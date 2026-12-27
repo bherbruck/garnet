@@ -22,39 +22,58 @@ priv fn contacts_with_paths(plan:Plan, m:Mesh, paths:[CornerPath]) -> Contacts f
     if n > 128 || n*m.points.len() > 60000000 { fail invalid("contacts","work limit") }
     let eps = 0.5*plan.pitch
     let active: Vec<u64> = []
-    let ids = Vec.filled(n*n,0u64)
+    let labels:Vec<str> = []
+    for t in plan.features { labels.push(t.id.clone()) }
+    let extra=Vec.filled(n,0u64)
+    for i in 0..n {
+        if plan.features[i].combine is .Some(f) {
+            extra[i]=labels.len()
+            labels.push(f.id.clone())
+        }
+    }
+    let ids = Vec.filled(labels.len()*labels.len(),0u64)
     let pairs: Vec<Contact> = []
     for p in m.points {
         active.clear()
-        let a = 1e12
+        let a:f64 = 1e12
+        let parent:f64=1e12
         for i in 0..n {
             let t = plan.features[i]
+            if i>0 && t.op=="base" { parent=a; a=1e12 }
             let q = local(t,p)
             let b = prism(t,q,1e9,paths[i])
-            let radius = t.blend + eps
-            let near_seam = t.blend>0.0 && std.f64.abs(a)<=radius && std.f64.abs(b)<=radius
+            let radius = std.num.max(t.blend,t.bevel) + eps
+            let near_seam = radius>eps && std.f64.abs(a)<=radius && std.f64.abs(b)<=radius
             let selected = t.edge=="both" || (t.edge=="top" && q.z>=0.0) || (t.edge=="bottom" && q.z<0.0)
             let cap = std.f64.abs(q.z)-t.height*0.5
             let near_rim = t.rim>0.0 && selected && std.f64.abs(cap)<=t.rim+eps &&
                            std.f64.abs(b)<=eps && cap < -0.02*t.rim
-            if near_seam || near_rim {
-                for j in active {
-                    let key = j*n+i
-                    if ids[key] == 0 {
-                        pairs.push(.{ first:plan.features[j].id.clone(), second:t.id.clone(),
-                                      samples:0, low:p, high:p, witness:p })
-                        ids[key] = pairs.len()
-                    }
-                    let k = ids[key]-1
-                    let lo = pairs[k].low
-                    let hi = pairs[k].high
-                    pairs[k].low = .{x:std.num.min(lo.x,p.x),y:std.num.min(lo.y,p.y),z:std.num.min(lo.z,p.z)}
-                    pairs[k].high = .{x:std.num.max(hi.x,p.x),y:std.num.max(hi.y,p.y),z:std.num.max(hi.z,p.z)}
-                    pairs[k].samples += 1
-                }
-                active.push(i)
+            if near_seam || near_rim { active.push(i) }
+            a = compose(a,b,t.op=="cut",t.blend,t.bevel)
+            if paths[i].bridge && a<=1e-9 { a=bridge_value(plan,paths,i,p,q,1e9,a) }
+            if t.combine is .Some(f) {
+                let band=std.num.max(f.blend,f.bevel)+eps
+                if band>eps && std.f64.abs(a)<=band && std.f64.abs(parent)<=band { active.push(extra[i]) }
+                a=compose(parent,a,f.cut,f.blend,f.bevel)
             }
-            a = if t.op=="cut" { rounded(a,-b,t.blend) } else { -rounded(-a,-b,t.blend) }
+        }
+        for k0 in 0..active.len() {
+            let i=active[k0]
+            for k1 in 0..k0 {
+                let j=active[k1]
+                let key = j*labels.len()+i
+                if ids[key] == 0 {
+                    pairs.push(.{ first:labels[j].clone(), second:labels[i].clone(),
+                                  samples:0, low:p, high:p, witness:p })
+                    ids[key] = pairs.len()
+                }
+                let k = ids[key]-1
+                let lo = pairs[k].low
+                let hi = pairs[k].high
+                pairs[k].low = .{x:std.num.min(lo.x,p.x),y:std.num.min(lo.y,p.y),z:std.num.min(lo.z,p.z)}
+                pairs[k].high = .{x:std.num.max(hi.x,p.x),y:std.num.max(hi.y,p.y),z:std.num.max(hi.z,p.z)}
+                pairs[k].samples += 1
+            }
         }
     }
     Contacts { pitch:plan.pitch, band:eps, candidates:move pairs }
@@ -75,6 +94,17 @@ pub fn execute(mode:str, text:str, path:str) -> u8 needs { std.sys.Stdio, std.sy
     let plan = resolve(h) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
     if mode=="--resolve" {
         std.sys.Fs.write_atomic(path,std.json.encode(plan))?
+        return 0
+    }
+    if mode=="--probe" {
+        if plan.features.is_empty() || h.probes.is_empty() || h.probes.len()>65536 {
+            std.sys.Stdio.eprintln("Probing needs a body and 1 to 65536 points")
+            return 1
+        }
+        let paths=corner_paths(plan) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+        let values:Vec<f64> = []
+        for p in h.probes { values.push(field_value(plan,paths,p,1e9)) }
+        std.sys.Fs.write_atomic(path,std.json.encode(values))?
         return 0
     }
     let mesh = preview_mesh(plan,mode) catch {

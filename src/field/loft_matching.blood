@@ -1,0 +1,155 @@
+namespace garnet.loft
+
+// The lookup table controls correspondence only. Every introduced
+// boundary splits the original rational span in homogeneous coordinates.
+priv struct LoftTrack { knots: Vec<f64>, points: Vec<P>, starts: Vec<f64> }
+
+priv fn loft_wrap(t:f64) -> f64 { t - std.f64.floor(t) }
+
+priv fn loft_track(path:[Span]) -> LoftTrack fails { LoftError } {
+    let track = LoftTrack {knots:[0.0], points:[path[0].points[0]], starts:[]}
+    let total = 0.0
+    let prev = track.points[0]
+    for s in path {
+        track.starts.push(total)
+        for j in 1..=32 {
+            let q = evaluate(s, j.to_f64()/32.0)
+            total += std.f64.hypot(q.x-prev.x,q.y-prev.y)
+            track.knots.push(total)
+            track.points.push(q)
+            prev = q
+        }
+    }
+    if !(total > 1e-9 && std.f64.is_finite(total)) {
+        fail LoftError {reason:"Loft profile has no finite perimeter"}
+    }
+    for k in mut track.knots { k /= total }
+    for k in mut track.starts { k /= total }
+    track
+}
+
+// Index plus fractional progress through one sample interval.
+priv fn loft_index(t:LoftTrack, u:f64) -> f64 {
+    let a = 0u64
+    let b = t.knots.len()-1
+    while a+1 < b {
+        let i = (a+b)/2
+        if t.knots[i] <= u { a=i } else { b=i }
+    }
+    a.to_f64() + (u-t.knots[a])/(t.knots[b]-t.knots[a])
+}
+
+priv fn loft_sample(t:LoftTrack,u:f64) -> P {
+    let h = loft_index(t,loft_wrap(u))
+    let i = std.num.min(h.to_u64(),t.points.len()-2)
+    let a = t.points[i]
+    let b = t.points[i+1]
+    let w = h-i.to_f64()
+    .{x:a.x+w*(b.x-a.x),y:a.y+w*(b.y-a.y)}
+}
+
+// Cross correlation is independent of translation and positive global
+// scaling. Evaluate uniformly spaced samples, then refine the best phase.
+priv fn loft_score(a:[P],b:LoftTrack,shift:f64) -> f64 {
+    let value = 0.0
+    for i in 0..a.len() {
+        let q = loft_sample(b,i.to_f64()/a.len().to_f64()+shift)
+        value += a[i].x*q.x+a[i].y*q.y
+    }
+    value
+}
+
+priv fn loft_phase(a:LoftTrack,b:LoftTrack) -> f64 {
+    let samples:Vec<P> = []
+    let mx = 0.0
+    let my = 0.0
+    for i in 0..96 {
+        let q = loft_sample(a,i.to_f64()/96.0)
+        mx += q.x/96.0
+        my += q.y/96.0
+        samples.push(q)
+    }
+    for q in mut samples { q.x -= mx; q.y -= my }
+    let best = -1e300
+    let phase = 0.0
+    for i in 0..96 {
+        let candidate = i.to_f64()/96.0
+        let score = loft_score(samples,b,candidate)
+        if score > best { phase = candidate; best = score }
+    }
+    let lo = phase - 1.0/96.0
+    let hi = phase + 1.0/96.0
+    for _ in 0..24 {
+        let l = (2.0*lo+hi)/3.0
+        let r = (lo+2.0*hi)/3.0
+        if loft_score(samples,b,l) < loft_score(samples,b,r) {lo=l} else {hi=r}
+    }
+    phase = loft_wrap(0.5*(lo+hi))
+    // Snap a near coincidence to a real knot to avoid tiny sliver spans.
+    let closest = 0.0002
+    let snap = phase
+    for x in a.starts {
+        for y in b.starts {
+            let d = std.f64.abs(loft_wrap(y-x-phase+0.5)-0.5)
+            if d < closest { closest=d; snap=loft_wrap(y-x) }
+        }
+    }
+    snap
+}
+
+priv fn loft_segments(path:[Span], track:LoftTrack, other:LoftTrack, shift:f64,
+                      seam:f64) -> Profile fails { LoftError } {
+    let cuts:Vec<f64> = []
+    for u in other.starts { cuts.push(loft_wrap(u+shift)) }
+    cuts.sort_by { (a:f64,b:f64) -> Ordering =>
+        if a<b { .Less } else if a>b { .Greater } else { .Equal }
+    }
+    let result:Vec<Span> = []
+    let nearest = 1.0
+    let index = 0u64
+    for i in 0..path.len() {
+        let s = path[i]
+        let lo = track.starts[i]
+        let hi = if i+1<path.len() { track.starts[i+1] } else { 1.0 }
+        let tail:Vec<PairH> = []
+        for q in s.points { tail.push(.{x:q.x*q.w,y:q.y*q.w,w:q.w}) }
+        let start = s.points[0]
+        let t = 0.0
+        let first = lo
+        for u in cuts {
+            if u <= lo+1e-10 || u >= hi-1e-10 { continue }
+            let next = loft_index(track,u)/32.0-i.to_f64()
+            if !(next>t && next<1.0) { fail LoftError {reason:"Loft split lost precision"} }
+            let left = take_left(mut tail,start,(next-t)/(1.0-t))?
+            let distance = std.f64.abs(loft_wrap(first-seam+0.5)-0.5)
+            if distance < nearest { nearest=distance; index=result.len() }
+            start=left.points[left.points.len()-1]
+            result.push(move left)
+            first=u
+            t=next
+        }
+        let distance = std.f64.abs(loft_wrap(first-seam+0.5)-0.5)
+        if distance < nearest { nearest=distance; index=result.len() }
+        let points:Vec<P> = [start]
+        for k in 1..tail.len()-1 { points.push(pair_point(tail[k])?) }
+        points.push(s.points[s.points.len()-1])
+        result.push(.{points:move points})
+    }
+    .{kind:"custom",spans:move result,seam:index}
+}
+
+/// Match closed contours without moving their poles off the input curves.
+/// The caller supplies both loops in the same oriented coordinate plane.
+pub fn loft_match(lower:[Span], upper:[Span]) -> (Profile,Profile) fails { LoftError } {
+    check_section(lower)?
+    check_section(upper)?
+    let a = loft_track(lower)?
+    let b = loft_track(upper)?
+    let phase = loft_phase(a,b)
+    let bottom = loft_segments(lower,a,b,-phase,0.0)?
+    let top = loft_segments(upper,b,a,phase,phase)?
+    if bottom.spans.len()!=top.spans.len() || bottom.spans.len()>64 {
+        fail LoftError {reason:"Loft requires at most 64 corresponding spans"}
+    }
+    (move bottom, move top)
+}

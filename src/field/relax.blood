@@ -9,12 +9,20 @@ priv fn normal_at(a:V,b:V,c:V) -> V {
 }
 
 priv fn field_value(plan:Plan,paths:[CornerPath],p:V,band:f64) -> f64 {
+    let parent = band
     let d = band
     for i in 0..plan.features.len() {
         let t = plan.features[i]
+        if i>0 && t.op=="base" { parent=d; d=band }
         let b = prism(t,local(t,p),band,paths[i])
-        let v = if t.op=="cut" { rounded(d,-b,t.blend) } else { -rounded(-d,-b,t.blend) }
+        let v = compose(d,b,t.op=="cut",t.blend,t.bevel)
+        if paths[i].bridge && v> -band && v<=1e-9 {
+            v=bridge_value(plan,paths,i,p,local(t,p),band,v)
+        }
         d = std.num.clamp(v,-band,band)
+        if t.combine is .Some(f) {
+            d=std.num.clamp(compose(parent,d,f.cut,f.blend,f.bevel),-band,band)
+        }
     }
     d
 }

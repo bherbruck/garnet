@@ -1,0 +1,98 @@
+namespace garnet.field
+
+test "boring across a shared cap does not round a phantom seam" {
+    let h=History {pitch:0.8,features:[
+        .{id:"neck",op:"base",kind:"circle",length:16.0,height:10.0},
+        .{id:"lip",op:"join",kind:"circle",length:14.0,height:6.0,at:.{x:0.0,y:0.0,z:8.0}},
+        .{id:"drill",op:"cut",kind:"circle",length:6.0,height:30.0,blend:2.0}
+    ]}
+    let plan=resolve(h)?
+    let paths=corner_paths(plan)?
+    for z in [4.9f64,5.0,5.1] {
+        assert field_value(plan,paths,.{x:3.1,y:0.0,z},100.0)< -0.09
+        assert field_value(plan,paths,.{x:2.9,y:0.0,z},100.0)>0.09
+    }
+    let result=audit_iso(mesh_plan(plan)?)?
+    assert result.shells==1 && result.euler==0
+    h.features[1].at.z+=0.2
+    let separated=resolve(h)?
+    assert field_value(separated,corner_paths(separated)?,.{x:5.0,y:0.0,z:5.1},100.0)>0.09
+}
+
+test "sketch on a chamfer retains lower fillet and propagates support edits" {
+    let h=History {features:[
+        .{id:"foot",op:"sketch",length:42.0,width:30.0},
+        .{id:"base",op:"extrude",sketch:"foot",height:20.0},
+        .{id:"round",op:"finish",anchor:"base",kind:"rim",edge:"bottom",rim:3.0},
+        .{id:"slope",op:"finish",anchor:"base",kind:"chamfer",chamfer:10.0},
+        .{id:"pad",op:"sketch",anchor:"base",face:"chamfer",kind:"circle",length:9.0},
+        .{id:"boss",op:"extrude",sketch:"pad",height:6.0,back:3.0},
+        .{id:"seat",op:"sketch",anchor:"boss",face:"top",profile:"pad"},
+        .{id:"out",op:"sketch",anchor:"seat",kind:"ellipse",length:13.0,width:8.0,at:.{x:0.0,y:0.0,z:14.0}},
+        .{id:"horn",op:"loft",sketch:"seat",to:"out"}
+    ]}
+    let old=resolve(h)?
+    h.features[3].chamfer=14.0
+    let revised=resolve(h)?
+    assert revised.features[0].rim==3.0 && revised.features[0].chamfer==14.0
+    for i in 1..4 {
+        let delta=difference(old.sketches[i].plane.c,revised.sketches[i].plane.c)
+        assert std.f64.abs(delta.x-2.0)<1e-10 && std.f64.abs(delta.z-2.0)<1e-10
+    }
+    assert revised.features[2].op=="join" && revised.features[2].kind=="transition"
+    h.features[3].chamfer=18.0
+    assert (try resolve(h)) is .Err
+}
+
+test "rollback keeps local drill isolated and finish belongs to the join" {
+    let h=History {features:[
+        .{id:"foot",op:"base",length:30.0,width:30.0,height:10.0},
+        .{id:"part",op:"begin"},
+        .{id:"lug",op:"base",kind:"circle",length:16.0,height:14.0,at:.{x:0.0,y:0.0,z:9.0}},
+        .{id:"drill",op:"cut",kind:"circle",length:6.0,height:42.0},
+        .{id:"bond",op:"combine"},
+        .{id:"root",op:"finish",anchor:"bond",kind:"bevel",bevel:2.0}
+    ]}
+    for stop in [4u64,5,6] {
+        h.stop=stop
+        let plan=resolve(h)?
+        let paths=corner_paths(plan)?
+        assert field_value(plan,paths,.{x:0.0,y:0.0,z:0.0},100.0)<0.0
+        assert field_value(plan,paths,.{x:0.0,y:0.0,z:9.0},100.0)>0.0
+        let root=field_value(plan,paths,.{x:8.5,y:0.0,z:5.5},100.0)
+        assert (root<0.0)==(stop==6)
+    }
+    h.stop=0
+    h.features[2].op="begin"
+    assert (try resolve(h)) is .Err
+    h.features[2].op="base"
+    let _=h.features.pop()?
+    let _=h.features.pop()?
+    assert (try resolve(h)) is .Err
+}
+
+test "local sampling windows retain oblique cuts and ignore distant cutters" {
+    let plan=resolve(History {pitch:1.2,features:[
+        .{id:"base",op:"base",length:18.0,width:13.0,height:9.0},
+        .{id:"ear",op:"join",kind:"circle",length:8.0,height:9.0,at:.{x:7.0,y:0.0,z:4.0},blend:1.1},
+        .{id:"cut",op:"cut",kind:"circle",length:5.0,height:25.0,axis:.{x:0.4,y:0.2,z:1.0},bevel:0.9},
+        .{id:"miss",op:"cut",length:4.0,width:6.0,height:7.0,at:.{x:-80.0,y:0.0,z:72.0}}
+    ]})?
+    let paths=corner_paths(plan)?
+    let g=lattice(plan)?
+    let empty=tool_window(g,plan.features[3])
+    assert empty.x0==empty.x1 && empty.z0==empty.z1
+    let samples=surface_samples(plan,g,paths)
+    for k in 0..g.nz {
+        for j in 0..g.ny {
+            for i in 0..g.nx {
+                let a=field_value(plan,paths,sample_point(g,i,j,k),g.band)
+                let b=samples[(k*g.ny+j)*g.nx+i]
+                if std.f64.abs(a)<g.pitch || std.f64.abs(b)<g.pitch {
+                    assert std.f64.abs(a-b)<1e-10
+                }
+                assert (a<0.0)==(b<0.0)
+            }
+        }
+    }
+}

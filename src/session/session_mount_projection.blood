@@ -1,0 +1,70 @@
+namespace garnet
+
+// Orthogonal projection onto the trimmed support surfaces. A planar
+// projection into an opening is discarded. Its nearest admissible point
+// is already a candidate on the bounded wall of that opening.
+priv struct MbFoot {priv point:XYZ,priv n:XYZ,priv d:f64=1e300,priv sharp:bool=false}
+
+priv fn mb_candidate(mut best:MbFoot,p:XYZ,q:XYZ,n:XYZ) {
+    let d=rx_len(rx_sub(q,p))
+    if best.d<1e300 && rx_len(rx_sub(q,best.point))<=1e-9 {
+        if rx_len(rx_sub(best.n,n))>1e-8 {best.sharp=true}
+        best.d=std.num.min(best.d,d)
+    } else if d<best.d {best=MbFoot{point:q,n,d}}
+}
+
+priv fn mb_radial(f:Placement,p:XYZ) -> XYZ {
+    let d=std.f64.hypot(p.x,p.y)
+    if d==0.0 {return f.x}
+    rx_add(rx_scale(f.x,p.x/d),rx_scale(f.y,p.y/d))
+}
+
+priv fn mb_project(s:MountedBoss,p:XYZ) -> MbFoot {
+    let best=MbFoot{point:p,n:rx_zero()}
+    let b=s.b
+    let local=pr_local(b.f,p)
+    let size=XYZ{x:b.w,y:b.d,z:b.h}
+    let foot=rx_max(rx_zero(),rx_min(local,size))
+    for k in 0..3 {
+        for i in 0..2 {
+            let v=direct_set(foot,k,if i==0 {0.0} else {rx_at(size,k)})
+            let q=rx_world(b.f,v)
+            if k==2 && mb_place(s,q)!="on" {continue}
+            let n=rx_scale(bx_axis(b.f,k),if i==0 {-1.0} else {1.0})
+            mb_candidate(mut best,p,q,n)
+        }
+    }
+    for hole in s.holes {
+        let v=pr_local(hole.f,p)
+        let radial=mb_radial(hole.f,v)
+        let z=std.num.clamp(v.z,0.0,hole.h)
+        let center=rx_add(hole.f.origin,rx_scale(hole.f.z,z))
+        let q=rx_add(center,rx_scale(radial,hole.r))
+        mb_candidate(mut best,p,q,rx_scale(radial,-1.0))
+    }
+    let f=s.post.f
+    let v=pr_local(f,p)
+    let radial=mb_radial(f,v)
+    let profile=rim_profile(s.rim)
+    // Walk only the outer wall, transition and land. The base disk
+    // and axial segment of the meridian have no exposed surface.
+    for k in 0..3 {
+        let m=rim_near(profile[k],profile[k+1],std.f64.hypot(v.x,v.y),v.z)
+        let q=rx_add(f.origin,rx_add(rx_scale(f.z,m.z),rx_scale(radial,m.r)))
+        if k==2 && mb_place(s,q)!="on" {continue}
+        let n=rx_add(rx_scale(radial,m.nr),rx_scale(f.z,m.nz))
+        mb_candidate(mut best,p,q,n)
+    }
+    move best
+}
+
+priv fn mb_projections(s:MountedBoss,points:[XYZ],normal:bool) -> str {
+    let out:Vec<Option<Vec<f64>>>=[]
+    for p in points {
+        if !normal && mb_place(s,p)=="in" {out.push(.Some(rx_array(p)));continue}
+        let m=mb_project(s,p)
+        if normal && (m.sharp || m.d>1e-6) {out.push(.None)}
+        else {out.push(.Some(rx_array(if normal {m.n} else {m.point})))}
+    }
+    std.json.encode(out)
+}

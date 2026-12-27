@@ -1,0 +1,45 @@
+# Parts and assemblies
+
+[Open Parts studio](https://bherbruck.github.io/garnet/parts.html) in a WebGL 2 browser with DecompressionStream. Drag to orbit, Shift-drag to pan and scroll to zoom. Choose a stage to see a saved rebuild or press play. In an assembly, click a body to select it, hide neighbouring parts or use **Explode assembly**. The single-file viewer works offline. It displays indexed meshes with 16-bit coordinates per axis and smooth shading for sampled parts. Zoom does not generate more triangles.
+
+| Design | What to try |
+|---|---|
+| [Rook intake](../examples/parts/rook.json) | Play 11 stages of a 41-entry history. Change the chamfer to move the socket, loft and lip together. The tower is drilled before it joins the base. |
+| [Riptide impeller](../examples/parts/impeller.json) | Change one Bézier outline to update seven tilted blades. Each local notch cuts its own blade. Finish the welded wheel with a keyed bore and seven rounded vents. |
+| [Quacklight](../tools/parts/lamp.py) | Explode 14 bodies or change the three joint angles with the generator's `--pose 8 -14 10` option. |
+| [Twin-rail vise](../tools/parts/vise.py) | Isolate the helical flight and bronze insert. Its 36 mm nominal travel takes 3.6 turns at 10 mm lead. The jaw returns manually. |
+| [Kraken manifold](../examples/parts/kraken.json) | Compare the casting and the common chamber with eight outlet sockets, one feed and four mounting holes. |
+| [Bearing mount](../examples/parts/mount.json) | Extrude a sketch, join the boss, drill five holes and fillet the boss rim. The final analytic solid is available as STEP. |
+| [Whirligig](../examples/parts/hybrid.json) | Join the impeller and manifold, blend the shoulder, ream through both bodies and round the opening. The resulting wheel is fixed. |
+
+## Rebuild from source
+
+Build the current main branch using the [README](../README.md). The new history operations require a fresh binary. Run these commands from the repository root. The gallery builder uses Python 3.11 or later and NumPy.
+
+~~~sh
+G=bin/garnet-linux-x86_64
+$G --resolve examples/parts/rook.json /tmp/plan.json
+$G --probe examples/parts/rook.json /tmp/signs.json
+$G --refine examples/parts/rook.json /tmp/rook.obj
+python3 tools/feature_tree.py examples/parts/mount.json --binary "$G" --out /tmp/mount --save-steps
+python3 tools/parts/build.py --exe "$G" --seed 42 --out /tmp/parts
+python3 tools/parts/rook.py --exe "$G" --out /tmp/sweep --seed 0 --stress 128
+~~~
+
+Open `/tmp/parts/parts.html`. Its history downloads use three formats. Documents with `features` use `--mesh` or `--refine`. The bearing mount has named `nodes` for `tools/feature_tree.py`. Vise bodies use arrays of native session requests. Replay those as one JSON object per line through `--conformance`. The Python generators place components and check their fits. Garnet constructs the solids.
+
+## Sketch and combine
+
+* A `sketch` places a `section` on an earlier feature's construction frame using `anchor` and `face`. It can also copy a `profile` by name and apply `profile_scale`. Local `at`, `axis` and `ref` set position and orientation. The plane follows support edits even if a later cut splits the face.
+* An `extrude` uses `sketch` and spans from `-back` to `height` along the normal. Both lengths are nonnegative. An outward-facing bore usually needs a long `back` and a short positive overrun. The first solid defaults to `mode` of `base`, later ones to `join`. Use `cut` to remove stock.
+* A `loft` connects `sketch` to `to` on distinct parallel planes. Its top datum preserves the upper plane's offset and rotation. Each end has a straight collar occupying 5% of the height. Profile matching preserves rational spans. Angular seams can have tangent jumps.
+* A `begin` starts a component with its own base. Work on it using local cuts and joins. A named `combine` adds it to the parent or subtracts it with `mode` of `cut`. A later `finish` can reference that combination for a `seam` fillet or a `bevel`. Components can be repeated sequentially. Nesting is unsupported. A positive `stop` inside a component previews its union with the parent.
+* `--probe` evaluates the supplied `probes` array of up to 65,536 world points. Negative means material, positive means air. Magnitudes are field values and may differ from shortest distances. See the [history reference](history.md) for limits.
+
+## What the checks establish
+
+The seed 42 gallery has 32 independently audited bodies. The assembly screen finds 160 separated mesh pairs and nine contact candidates at the intended vise seats. No pair was classified as overlapping. The lamp has nominal 0.10 mm bond allowances. The vise allows room for retaining compound. Adhesives, wiring, fasteners, load ratings and full-motion collision checks are outside this model.
+
+The native intake sweep checks material signs, connectivity and Euler characteristic on seeds 0 through 127. Its saved stages also check the direction of volume changes. The independent triangle check traces five segments per passage through the intake and combined casting. These samples do not certify a minimum wall thickness, self-intersection freedom or arbitrary part families.
+
+The analytic mount requires a fully supported cylindrical boss, an uninterrupted top rim and disjoint through-bores that clear the rim. The freeform builds use sampled implicit solids. Blending oblique fields approximates a rolling-ball fillet. Grid pitch can change topology, so the generators check expected shell counts and handles. The combined part uses 0.85 mm pitch. Its shared passage gives 26 handles and an Euler characteristic of −50. General trimmed B-rep export for these field histories remains open.

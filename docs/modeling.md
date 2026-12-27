@@ -2,7 +2,7 @@
 
 Build from a named feature history, extract a planar loop or join unlike profiles. Blood resolves supports and linked sketches, constructs rational transition patches, evaluates implicit solids and produces audited meshes. A separate Open Cascade companion constructs curved boundary representations, exports STEP, reopens the files and checks the results. The two evaluators can disagree. The [validation report](curved-validation.md) includes failures and measured discrepancies.
 
-[Open the offline gallery](../gallery/studio.html) · [Live editor](../tools/Start%20Garnet.cmd) · [History format](history.md) · [Blood sources](../src/field/history.blood) · [Earlier orthogonal kernel](v0.1.md)
+[Parts studio](https://bherbruck.github.io/garnet/parts.html) · [Build parts](parts.md) · [Open the offline gallery](../gallery/studio.html) · [Live editor](../tools/Start%20Garnet.cmd) · [History format](history.md) · [Blood sources](../src/field/history.blood) · [Earlier orthogonal kernel](v0.1.md)
 
 ![Hollow transition with linked flanges](duct.png)
 

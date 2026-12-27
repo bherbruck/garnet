@@ -1,6 +1,6 @@
 # Finite proofs in Garnet
 
-Blood 0.0.24 explored **14 finite models** using its [verification package](https://github.com/anomalyco/blood/tree/41b020de0f8213cccfbd1d538d937ca0eb4b9c1a/pkg/verify). Every model required a `Proved` verdict and exact counts for reachable states and generated transitions. A bounded, sampled or inconclusive exploration fails these tests. Two additional tests introduce a defect and require a counterexample.
+Blood 0.0.24 explored **15 finite models** using its [verification package](https://github.com/anomalyco/blood/tree/41b020de0f8213cccfbd1d538d937ca0eb4b9c1a/pkg/verify). Every model required a `Proved` verdict and exact counts for reachable states and generated transitions. A bounded, sampled or inconclusive exploration fails these tests. Two additional tests introduce a defect and require a counterexample.
 
 | Native operation | Models | States | Transitions | Scope of the proof |
 |---|---:|---:|---:|---|
@@ -11,7 +11,8 @@ Blood 0.0.24 explored **14 finite models** using its [verification package](http
 | [Predicates](../src/robust/robust_proof_tests.blood) | 3 | 930 | 5,178 | Ordered triples on a 3 × 3 lattice, queries at three scales, and all 120 permutations of five rows in a translated sphere predicate. |
 | [Editing and handles](../src/session/session_proof_tests.blood) | 2 | 100 | 290 | Prefix edits to one three-feature history, including broken links. Handle lifetime and constructive mode through resets with up to four allocations. |
 | [Splines](../src/spline/spline_proof_tests.blood) | 3 | 4,720 | 13,624 | Span selection for 16 degrees with varying knot multiplicities. Rational patch evaluation on a 25-point grid and quadratic refinement at nine parameters. |
-| **Total** | **14** | **8,828** | **26,953** | Summed across independent graphs. |
+| [Body composition](../src/field/composition_proof_tests.blood) | 1 | 64 | 384 | Parent, stock, local tool and final cutter membership, with independent local and combining operations. Compare the scalar field and sampled grid to Boolean logic away from boundaries. |
+| **Total** | **15** | **8,892** | **27,337** | Summed across independent graphs. |
 
 The negative controls reverse one STEP winding and swap two trim radii. Each must yield `Violated`. Counts exclude both controls. The proofs apply to the encoded domains. In particular, the spline grids leave intermediate parameter values open, and the box proof leaves curved supporting surfaces open. The [continuous G2 argument](g2-convexity.md) and [20 sampled mesh checks](verify-corner.json) provide separate evidence.
 

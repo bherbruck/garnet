@@ -1,0 +1,52 @@
+namespace garnet.field
+
+// Three tool memberships, the choice of local Boolean, the choice of
+// combination and the final cutter membership vary independently. At the
+// origin a unit half-width cube centered at x=3 misses, x=0 contains.
+@derive(Copy)
+priv struct ComponentProof {}
+
+priv fn component_x(bit:u64) -> V {
+    .{x:if bit==0 {3.0} else {0.0},y:0.0,z:0.0}
+}
+
+priv fn component_sign(s:u64) -> bool {
+    let h=History {features:[
+        .{id:"parent",op:"base",length:2.0,width:2.0,height:2.0,at:component_x(s&1)},
+        .{id:"part",op:"begin"},
+        .{id:"stock",op:"base",length:2.0,width:2.0,height:2.0,at:component_x(s&2)},
+        .{id:"local",op:if s&8==0 {"join"} else {"cut"},length:2.0,width:2.0,height:2.0,at:component_x(s&4)},
+        .{id:"merge",op:"combine",mode:if s&16==0 {"join"} else {"cut"}},
+        .{id:"last",op:"cut",length:2.0,width:2.0,height:2.0,at:component_x(s&32)}
+    ]}
+    let plan=resolve(h) ?? return false
+    let paths=corner_paths(plan) ?? return false
+    let p=V{x:0.0,y:0.0,z:0.0}
+    let grid=Lattice{origin:p,nx:1,ny:1,nz:1,pitch:1.0,band:10.0}
+    let value=field_value(plan,paths,p,10.0)
+    let sampled=surface_samples(plan,grid,paths)
+    let child=if s&8==0 {s&6!=0} else {s&6==2}
+    let combined=if s&16==0 {s&1!=0 || child} else {s&1!=0 && !child}
+    value==sampled[0] && value!=0.0 && (value<0.0)==(combined && s&32==0)
+}
+
+impl verify.Model<u64,u64> for ComponentProof {
+    fn init(_m:Self, mut out:Vec<u64>) { out.push(0) }
+    fn actions(_m:Self, _s:u64, mut out:Vec<u64>) {
+        for i in 0..6 { out.push(1u64 << i) }
+    }
+    fn step(_m:Self, s:u64, a:u64) -> Option<u64> { .Some(s^a) }
+    fn check(_m:Self, s:u64, mut broken:Vec<verify.FailureId>) {
+        if !component_sign(s) {
+            broken.push(verify.FailureId.invariant("body composition",.Custom("incorrect membership or sample at $s")))
+        }
+    }
+}
+
+test "local body edits and final cuts agree with Boolean membership at every truth assignment" {
+    let found=verify.spec<ComponentProof,u64,u64>(ComponentProof{}).try_explore(.{name:"body composition"})
+    found.verdict.assert_proved()
+    assert found.space.is_exhausted()
+    assert found.space.states_len()==64
+    assert found.space.generated_edges()==384
+}

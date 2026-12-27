@@ -1,7 +1,7 @@
 namespace garnet
 
 /// Session-owned immutable handles. Duplicate operands borrow the same entry.
-pub enum WireSolid { Housing(HrTray), Feature(AdPart), Drilled(AdBeam), Contact(ContactPrisms), Column(AzColumn), EdgeRoll(XgBody), Chained(ChainBody), Rect(RectBody), Round(RoundBody), Pair(PairBody), Blend(BlendBody), Poly(PolySolid), Change(ChangeShape), Swept(SweptBody), Bores(BoredPlate), Cluster(BallRegion), Nested(NestedBall), Tiled(TiledPlate), Height(HeightJoin), Imported(ImportedBrep), AffineRound(AffineRound), Slab(HeightBlock), Slice(RoundSlice), Layer(LayerBody), RimPlate(RimPlate), Opening(OpenPrism) }
+pub enum WireSolid { Mounted(MountedBoss), Housing(HrTray), Feature(AdPart), Drilled(AdBeam), Contact(ContactPrisms), Column(AzColumn), EdgeRoll(XgBody), Chained(ChainBody), Rect(RectBody), Round(RoundBody), Pair(PairBody), Blend(BlendBody), Poly(PolySolid), Change(ChangeShape), Swept(SweptBody), Bores(BoredPlate), Cluster(BallRegion), Nested(NestedBall), Tiled(TiledPlate), Height(HeightJoin), Imported(ImportedBrep), AffineRound(AffineRound), Slab(HeightBlock), Slice(RoundSlice), Layer(LayerBody), RimPlate(RimPlate), Opening(OpenPrism) }
 
 @derive(std.Json)
 priv struct WireFrame {
@@ -215,6 +215,7 @@ priv fn wire_rect(s:RectBody,r:WireRequest,points:[XYZ]) -> str fails { RectErro
 
 priv fn wire_query(s:WireSolid, r:WireRequest, points:[XYZ]) -> str fails { RectError } {
     if r.cmd=="mesh" && (s is .Pair(_) || s is .Chained(_) || s is .Bores(_) || s is .Feature(_)) {
+        if (try mb_preview(s,r.tolerance)) is .Ok(data) {return data}
         if (try ht_tools(s,r.tolerance)) is .Ok(mesh) {return std.json.encode(mesh)}
     }
     match s {
@@ -237,6 +238,7 @@ priv fn wire_query(s:WireSolid, r:WireRequest, points:[XYZ]) -> str fails { Rect
         .Slice(body) => slice_query(body,r.cmd,points)?
         .Slab(body) => slab_query(body,r.cmd,points)?
         .AffineRound(body) => affine_round_query(body,r.cmd,points)?
+        .Mounted(body) => mb_query(body,r.cmd,points,r.tolerance)?
         .Chained(body) => cq_query(body,r.cmd,points,r.tolerance)?
         .Height(body) => sj_query(body,r.cmd,points,r.tolerance)?
         .Feature(body) => ap_query(body,r.cmd,points)?
@@ -393,6 +395,7 @@ priv fn wire_answer(mut session:WireSession,r:WireRequest,line:str) -> str fails
                 .Change(body) => .Change(change_transform(body,r.matrix)?)
                 .Blend(body) => .Blend(ss_blend(body,wire_transform(r.matrix)?,r.matrix)?)
                 .Pair(body) => .Pair(ss_pair(body,wire_transform(r.matrix)?)?)
+                .Mounted(body) => .Mounted(mb_move(body,wire_transform(r.matrix)?)?)
                 .Chained(body) => .Chained(cq_move(body,wire_transform(r.matrix)?)?)
                 .Height(body) => .Height(sj_transform(body,wire_transform(r.matrix)?)?)
                 .Feature(_) => fail .Unsupported

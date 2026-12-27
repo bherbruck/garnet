@@ -6,7 +6,7 @@
 
 Build solids from profiles, select faces and edges, replay feature histories, and export STEP or triangle meshes.
 
-[Browse benchmark results](https://bherbruck.github.io/garnet/) · [Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
+[Open Parts studio](https://bherbruck.github.io/garnet/parts.html) · [Browse benchmark results](https://bherbruck.github.io/garnet/) · [Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
 
 ## Build
 
@@ -25,6 +25,8 @@ For a reproducible Linux build with the pinned Blood SDK, run `bash tools/build-
 
 ## Explore models
 
+[Parts studio](https://bherbruck.github.io/garnet/parts.html) includes seven designs. Play a chamfer-supported loft, explode a vise or lamp, or download the bearing mount as STEP. [Rebuild the parts](docs/parts.md) from editable histories with the development branch.
+
 Open `gallery/studio.html` locally in a WebGL 2 browser for the self-contained examples. For the editor and history browser, start the local server with Python 3.11 or later.
 
 ~~~sh
@@ -39,7 +41,7 @@ Open [the garnet](http://127.0.0.1:8743/gallery#examples/garnet), [the S profile
 
 ## Verification
 
-All 208 tests passed locally with Blood 0.0.24. [Fourteen finite models](docs/proofs.md) check 8,828 reachable states and 26,953 transitions across topology, Boolean operations, box blends, STEP frames, geometric predicates, editing and splines. Two negative controls require the verifier to find a defect. See the [inventory and open areas](docs/verification-inventory.md).
+All 221 tests passed locally with Blood 0.0.24. [Fifteen finite models](docs/proofs.md) check 8,892 reachable states and 27,337 transitions across topology, Boolean operations, box blends, STEP frames, geometric predicates, editing, splines and body composition. Two negative controls require the verifier to find a defect. See the [inventory and open areas](docs/verification-inventory.md).
 
 [CADEvolve and Zero-To-CAD](docs/dataset-checks.md) exposed a STEP import gap. Garnet read topology for 126 of 136 solid files in one shard. None transferred to editable solids.
 

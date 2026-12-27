@@ -1,0 +1,65 @@
+namespace garnet
+
+priv fn mb_sample() -> Vec<ChainTerm> fails {RectError} {
+    let f=rb_origin_frame()
+    let base=patch(.Rect(rect_box(f,XYZ{x:32.0,y:24.0,z:4.0})?))?
+    let g=Placement{origin:XYZ{x:14.0,y:12.0,z:4.0},..f}
+    let boss=patch(.Round(round_make("cylinder",g,6.0,9.0)?))?
+    let a=Placement{origin:XYZ{x:14.0,y:12.0,z:-1.0},..f}
+    let bore=patch(.Round(round_make("cylinder",a,2.0,16.0)?))?
+    let b=Placement{origin:XYZ{x:27.0,y:5.0,z:-1.0},..f}
+    let side=patch(.Round(round_make("cylinder",b,1.0,16.0)?))?
+    [ChainTerm{p:base,op:.Union},ChainTerm{p:boss,op:.Union},ChainTerm{p:bore,op:.Cut},ChainTerm{p:side,op:.Cut}]
+}
+
+test "mounted boss shares a support disk and retains open bores" {
+    let nodes=mb_sample()?
+    let edge=XYZ{x:20.0,y:12.0,z:13.0}
+    let part=mb_edit(nodes,"fillet",[edge],[1.0])?
+    let pi=std.f64.PI
+    // Removed square minus quadrant, first moment about the spin axis.
+    let removed=2.0*pi*(5.0*(1.0-pi/4.0)+0.5-1.0/3.0)
+    assert std.f64.abs(part.mass.v-(3072.0+268.0*pi-removed))<1e-8
+    assert mb_place(part,edge)=="out"
+    assert mb_place(part,XYZ{x:18.0,y:12.0,z:4.0})=="in"
+    assert mb_place(part,XYZ{x:14.0,y:12.0,z:13.0})=="out"
+    assert mb_place(part,XYZ{x:27.0,y:5.0,z:0.0})=="out"
+    assert mb_place(part,XYZ{x:19.0,y:12.0,z:13.0})=="on"
+    assert (try mb_edit(nodes,"fillet",[edge],[4.2])) is .Err(.Invalid)
+}
+
+test "mounted boss bevel and STEP round trip" {
+    let part=mb_edit(mb_sample()?,"chamfer",[XYZ{x:20.0,y:12.0,z:13.0}],[1.0])?
+    assert std.f64.abs(part.mass.v-(3072.0+(268.0-17.0/3.0)*std.f64.PI))<1e-8
+    let data=mb_step(part)?
+    let report=inspect_advanced(data)?
+    assert report.shells==1 && report.euler== -2
+    let file=parse_step(data)?
+    let reconstructed=mb_read(file)?
+    assert std.f64.abs(part.area-reconstructed.area)<1e-8
+}
+
+test "mounted boss face attachments skip the internal disk" {
+    let part=mb_edit(mb_sample()?,"fillet",[XYZ{x:20.0,y:12.0,z:13.0}],[1.0])?
+    let top=mb_project(part,XYZ{x:18.0,y:12.0,z:14.5})
+    assert !top.sharp && top.n.z==1.0 && top.point.z==13.0
+    let root=mb_project(part,XYZ{x:20.0,y:12.0,z:4.0})
+    assert root.sharp
+    let hole=mb_project(part,XYZ{x:15.5,y:12.0,z:7.0})
+    assert !hole.sharp && hole.n.x== -1.0 && hole.point.x==16.0
+    let t=std.f64.sqrt(0.5)
+    let roll=mb_project(part,XYZ{x:19.0+t,y:12.0,z:12.0+t})
+    assert !roll.sharp && std.f64.abs(roll.n.x-t)+std.f64.abs(roll.n.z-t)<1e-10
+}
+
+test "mounted boss preview has one shell before and after drilling" {
+    let nodes=mb_sample()?
+    for n in [2u64,3,4] {
+        let prefix:Vec<ChainTerm>=[]
+        for i in 0..n {prefix.push(nodes[i])}
+        let part=mb_form(prefix,"",[],[],true)?
+        let shape=mb_mesh(part,0.05)?
+        let betti=pp_betti(shape)?
+        assert betti[0]==1 && betti[1]==n.to_i64()-2 && betti[2]==0
+    }
+}

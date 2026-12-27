@@ -1,0 +1,108 @@
+namespace garnet.field
+
+/// A named plane and its local curve survive rollback and edits to the support.
+/// Planes do not add material, so a sketch-only prefix has no base solid yet.
+@derive(std.Json)
+pub struct PlacedSketch {
+    pub id:str, pub plane:LoftDatum, pub section:garnet.loft.Profile
+}
+
+priv fn sketch_id(items:[PlacedSketch], id:str) -> u64 fails {DesignError} {
+    for i in 0..items.len() { if items[i].id==id { return i } }
+    fail invalid(id,"expected a preceding sketch")
+}
+
+priv fn sketch_frame(p:LoftDatum) -> Frame { .{c:p.c,x:p.x,y:p.y,z:p.z} }
+
+priv fn sketch_support(f:Feature, tools:[Tool], sketches:[PlacedSketch]) -> Frame fails {DesignError} {
+    if f.anchor.is_empty() {
+        if f.face!="center" { fail invalid(f.id,"missing sketch support") }
+        return .{ c:.{x:0.0,y:0.0,z:0.0},x:.{x:1.0,y:0.0,z:0.0},
+                  y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0} }
+    }
+    for s in sketches {
+        if s.id==f.anchor {
+            if f.face!="center" { fail invalid(f.id,"a sketch has only its construction plane") }
+            return sketch_frame(s.plane)
+        }
+    }
+    datum(tools[lookup(tools,f.anchor)?],f.face)?
+}
+
+priv fn linked_section(f:Feature, tools:[Tool], sketches:[PlacedSketch]) -> garnet.loft.Profile fails {DesignError} {
+    if f.profile.is_empty() {
+        if !f.section.kind.is_empty() { return f.section.clone() }
+        return .{kind:f.kind.clone(),length:f.length,width:f.width,radius:f.corner,
+                 amplitude:f.amplitude,spans:f.spans.clone()}
+    }
+    if !f.section.kind.is_empty() { fail invalid(f.id,"choose a section or a profile reference") }
+    for s in sketches { if s.id==f.profile { return s.section.clone() } }
+    let t = tools[lookup(tools,f.profile)?]
+    if t.kind=="sphere" { fail invalid(f.id,"a sphere has no planar profile") }
+    if t.kind=="transition" {
+        if f.port=="lower" { return t.lower.clone() }
+        if f.port!="upper" { fail invalid(f.id,"choose lower or upper port") }
+        return t.upper.clone()
+    }
+    .{kind:t.kind.clone(),length:t.length,width:t.width,amplitude:t.amplitude,
+      radius:t.corner,spans:t.spans.clone()}
+}
+
+priv fn place_sketch(f:Feature, tools:[Tool], sketches:[PlacedSketch]) -> PlacedSketch fails {DesignError} {
+    let base = sketch_support(f,tools,sketches)?
+    let c = plus(base.c,rotate(base,f.at))
+    let z = unit(rotate(base,f.axis),f.id)?
+    let y = unit(cross(z,rotate(base,f.ref)),f.id)?
+    let factor = f.profile_scale
+    if !(factor>0.0 && factor<=10000.0 && dot(c,c)<=1e12) { fail invalid(f.id,"invalid sketch placement or scale") }
+    let p = linked_section(f,tools,sketches)?
+    if factor!=1.0 {
+        p.length *= factor
+        p.width *= factor
+        p.amplitude *= factor
+        p.radius *= factor
+        p.dx *= factor
+        p.dy *= factor
+        for span in mut p.spans { for q in mut span.points { q.x *= factor; q.y *= factor } }
+    }
+    let _ = garnet.loft.outline(p) catch { err => fail invalid(f.id,err.reason) }
+    PlacedSketch { id:f.id.clone(),plane:.{c,x:cross(y,z),y,z},section:move p }
+}
+
+// An extrusion spans [-back,height] along the plane normal. The datum
+// remains at the original sketch even when a root overlaps its support.
+priv fn linked_solid(f:Feature, mode:str, sketches:[PlacedSketch]) -> Tool fails {DesignError} {
+    let first = sketches[sketch_id(sketches,f.sketch)?]
+    let a = sketch_frame(first.plane)
+    let spec = f.clone()
+    spec.op = mode.clone()
+    if !f.anchor.is_empty() || !f.profile.is_empty() { fail invalid(f.id,"place the sketch on its support first") }
+    if f.op=="loft" {
+        let last = sketches[sketch_id(sketches,f.to)?]
+        let t = loft_tool(spec,a,first.section,sketch_frame(last.plane),last.section)?
+        t.bevel = f.bevel
+        check_tool(t)?
+        return t
+    }
+    if !(f.height>=0.0 && f.back>=0.0 && f.height+f.back>0.0) {
+        fail invalid(f.id,"extrusion needs a positive forward or backward depth")
+    }
+    let p = first.section
+    spec.at = plus(a.c,scale(a.z,(f.height-f.back)*0.5))
+    spec.ref = a.x
+    spec.axis = a.z
+    spec.height = f.height+f.back
+    // Keep the simple cases analytic. For every other section retain its
+    // rational spans, with local offsets applied exactly once by outline.
+    if p.dx==0.0 && p.dy==0.0 && (p.kind=="box" || p.kind=="circle" || p.kind=="spline") {
+        spec.kind = p.kind.clone()
+        spec.length = if p.kind=="circle" && p.radius>0.0 { 2.0*p.radius } else { p.length }
+        spec.width = p.width
+        spec.amplitude = p.amplitude
+        if p.kind=="spline" && spec.corner==0.0 { spec.corner = p.radius }
+    } else {
+        spec.kind = "custom"
+        spec.section = p.clone()
+    }
+    resolve_tool(spec,[])?
+}

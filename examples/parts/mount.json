@@ -1,0 +1,254 @@
+{
+  "constructive": false,
+  "preview": true,
+  "nodes": [
+    {
+      "id": "outline",
+      "cmd": "sketch",
+      "loops": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            80,
+            0
+          ],
+          [
+            80,
+            50
+          ],
+          [
+            0,
+            50
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "plate",
+      "cmd": "extrude",
+      "sketch": "outline",
+      "height": 8
+    },
+    {
+      "id": "hub",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          40,
+          25,
+          8
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 12,
+      "height": 14
+    },
+    {
+      "id": "joined",
+      "cmd": "union",
+      "a": "plate",
+      "b": "hub"
+    },
+    {
+      "id": "drill1",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          9,
+          9,
+          -2
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 3,
+      "height": 40
+    },
+    {
+      "id": "mount1",
+      "cmd": "difference",
+      "a": "joined",
+      "b": "drill1"
+    },
+    {
+      "id": "drill2",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          71,
+          9,
+          -2
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 3,
+      "height": 40
+    },
+    {
+      "id": "mount2",
+      "cmd": "difference",
+      "a": "mount1",
+      "b": "drill2"
+    },
+    {
+      "id": "drill3",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          71,
+          41,
+          -2
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 3,
+      "height": 40
+    },
+    {
+      "id": "mount3",
+      "cmd": "difference",
+      "a": "mount2",
+      "b": "drill3"
+    },
+    {
+      "id": "drill4",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          9,
+          41,
+          -2
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 3,
+      "height": 40
+    },
+    {
+      "id": "mount4",
+      "cmd": "difference",
+      "a": "mount3",
+      "b": "drill4"
+    },
+    {
+      "id": "boretool",
+      "cmd": "cylinder",
+      "frame": {
+        "origin": [
+          40,
+          25,
+          -2
+        ],
+        "x": [
+          1,
+          0,
+          0
+        ],
+        "y": [
+          0,
+          1,
+          0
+        ],
+        "z": [
+          0,
+          0,
+          1
+        ]
+      },
+      "radius": 5,
+      "height": 40
+    },
+    {
+      "id": "bored",
+      "cmd": "difference",
+      "a": "mount4",
+      "b": "boretool"
+    },
+    {
+      "id": "rim",
+      "cmd": "fillet",
+      "s": "bored",
+      "edges": [
+        [
+          52,
+          25,
+          22
+        ]
+      ],
+      "radius": 1.5
+    }
+  ],
+  "result": "rim"
+}

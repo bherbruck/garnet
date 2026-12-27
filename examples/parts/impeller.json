@@ -1,0 +1,892 @@
+{
+  "pitch": 0.75,
+  "features": [
+    {
+      "id": "hub",
+      "op": "base",
+      "length": 35,
+      "height": 14,
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 11
+      },
+      "rim": 1.5,
+      "kind": "circle"
+    },
+    {
+      "id": "seat",
+      "op": "join",
+      "length": 24,
+      "height": 6,
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 3
+      },
+      "rim": 1,
+      "bevel": 1,
+      "kind": "circle"
+    },
+    {
+      "id": "crown",
+      "op": "join",
+      "length": 23,
+      "height": 7,
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 20
+      },
+      "rim": 1.35,
+      "blend": 1,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_1_outline",
+      "op": "sketch",
+      "spans": [
+        {
+          "points": [
+            {
+              "x": -16,
+              "y": -4
+            },
+            {
+              "x": -5,
+              "y": -7
+            },
+            {
+              "x": 7,
+              "y": -7
+            },
+            {
+              "x": 13,
+              "y": -2
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 13,
+              "y": -2
+            },
+            {
+              "x": 19,
+              "y": 3
+            },
+            {
+              "x": 17,
+              "y": 12
+            },
+            {
+              "x": 10,
+              "y": 15.08
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 10,
+              "y": 15.08
+            },
+            {
+              "x": 9,
+              "y": 15.58
+            },
+            {
+              "x": 8.899999999999999,
+              "y": 14.08
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 8.899999999999999,
+              "y": 14.08
+            },
+            {
+              "x": 8,
+              "y": 4
+            },
+            {
+              "x": 4,
+              "y": 3
+            },
+            {
+              "x": -6,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": -6,
+              "y": 4
+            },
+            {
+              "x": -16,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": -16,
+              "y": 4
+            },
+            {
+              "x": -16,
+              "y": -4
+            }
+          ]
+        }
+      ],
+      "at": {
+        "x": 26.0,
+        "y": 0.0,
+        "z": 11
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.0,
+        "y": -0.2897001,
+        "z": 0.9571175
+      },
+      "kind": "custom"
+    },
+    {
+      "id": "claw_1_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_1",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_1_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_1_relief",
+      "op": "cut",
+      "anchor": "claw_1",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_1_boss",
+      "op": "join",
+      "anchor": "claw_1",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_1_eye",
+      "op": "cut",
+      "anchor": "claw_1",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_1_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_2_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": 16.2107348,
+        "y": 20.3276185,
+        "z": 11
+      },
+      "ref": {
+        "x": 0.6234898,
+        "y": 0.7818315,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.2264966,
+        "y": -0.180625,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_2_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_2",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_2_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_2_relief",
+      "op": "cut",
+      "anchor": "claw_2",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_2_boss",
+      "op": "join",
+      "anchor": "claw_2",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_2_eye",
+      "op": "cut",
+      "anchor": "claw_2",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_2_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_3_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": -5.7855443,
+        "y": 25.3481257,
+        "z": 11
+      },
+      "ref": {
+        "x": -0.2225209,
+        "y": 0.9749279,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.2824367,
+        "y": 0.0644643,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_3_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_3",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_3_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_3_relief",
+      "op": "cut",
+      "anchor": "claw_3",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_3_boss",
+      "op": "join",
+      "anchor": "claw_3",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_3_eye",
+      "op": "cut",
+      "anchor": "claw_3",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_3_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_4_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": -23.4251906,
+        "y": 11.2809772,
+        "z": 11
+      },
+      "ref": {
+        "x": -0.9009689,
+        "y": 0.4338837,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.1256961,
+        "y": 0.2610107,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_4_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_4",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_4_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_4_relief",
+      "op": "cut",
+      "anchor": "claw_4",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_4_boss",
+      "op": "join",
+      "anchor": "claw_4",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_4_eye",
+      "op": "cut",
+      "anchor": "claw_4",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_4_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_5_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": -23.4251906,
+        "y": -11.2809772,
+        "z": 11
+      },
+      "ref": {
+        "x": -0.9009689,
+        "y": -0.4338837,
+        "z": 0
+      },
+      "axis": {
+        "x": -0.1256961,
+        "y": 0.2610107,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_5_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_5",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_5_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_5_relief",
+      "op": "cut",
+      "anchor": "claw_5",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_5_boss",
+      "op": "join",
+      "anchor": "claw_5",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_5_eye",
+      "op": "cut",
+      "anchor": "claw_5",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_5_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_6_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": -5.7855443,
+        "y": -25.3481257,
+        "z": 11
+      },
+      "ref": {
+        "x": -0.2225209,
+        "y": -0.9749279,
+        "z": 0
+      },
+      "axis": {
+        "x": -0.2824367,
+        "y": 0.0644643,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_6_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_6",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_6_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_6_relief",
+      "op": "cut",
+      "anchor": "claw_6",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_6_boss",
+      "op": "join",
+      "anchor": "claw_6",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_6_eye",
+      "op": "cut",
+      "anchor": "claw_6",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_6_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "claw_7_outline",
+      "op": "sketch",
+      "profile": "claw_1_outline",
+      "at": {
+        "x": 16.2107348,
+        "y": -20.3276185,
+        "z": 11
+      },
+      "ref": {
+        "x": 0.6234898,
+        "y": -0.7818315,
+        "z": 0
+      },
+      "axis": {
+        "x": -0.2264966,
+        "y": -0.180625,
+        "z": 0.9571175
+      }
+    },
+    {
+      "id": "claw_7_module",
+      "op": "begin"
+    },
+    {
+      "id": "claw_7",
+      "op": "extrude",
+      "mode": "base",
+      "sketch": "claw_7_outline",
+      "height": 4,
+      "back": 4,
+      "rim": 1.11
+    },
+    {
+      "id": "claw_7_relief",
+      "op": "cut",
+      "anchor": "claw_7",
+      "at": {
+        "x": -9.7,
+        "y": -6,
+        "z": 0
+      },
+      "length": 7,
+      "height": 20,
+      "blend": 0.65,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_7_boss",
+      "op": "join",
+      "anchor": "claw_7",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 4.7
+      },
+      "length": 10.8,
+      "height": 4,
+      "rim": 1.1,
+      "blend": 0.8,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_7_eye",
+      "op": "cut",
+      "anchor": "claw_7",
+      "at": {
+        "x": 10,
+        "y": 4,
+        "z": 1
+      },
+      "length": 4.93,
+      "height": 19,
+      "bevel": 0.85,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_7_weld",
+      "op": "combine",
+      "mode": "join",
+      "blend": 1.49
+    },
+    {
+      "id": "shaft",
+      "op": "cut",
+      "anchor": "hub",
+      "length": 11.2,
+      "height": 36,
+      "kind": "circle"
+    },
+    {
+      "id": "shaft_round",
+      "op": "finish",
+      "anchor": "shaft",
+      "blend": 1.1,
+      "kind": "seam"
+    },
+    {
+      "id": "key",
+      "op": "cut",
+      "anchor": "hub",
+      "length": 6,
+      "width": 4,
+      "height": 36,
+      "at": {
+        "x": 5,
+        "y": 0,
+        "z": 0
+      },
+      "bevel": 0.6,
+      "kind": "box"
+    },
+    {
+      "id": "claw_1_vent",
+      "op": "cut",
+      "anchor": "claw_1",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_1_vent_lip",
+      "op": "finish",
+      "anchor": "claw_1_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_2_vent",
+      "op": "cut",
+      "anchor": "claw_2",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_2_vent_lip",
+      "op": "finish",
+      "anchor": "claw_2_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_3_vent",
+      "op": "cut",
+      "anchor": "claw_3",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_3_vent_lip",
+      "op": "finish",
+      "anchor": "claw_3_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_4_vent",
+      "op": "cut",
+      "anchor": "claw_4",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_4_vent_lip",
+      "op": "finish",
+      "anchor": "claw_4_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_5_vent",
+      "op": "cut",
+      "anchor": "claw_5",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_5_vent_lip",
+      "op": "finish",
+      "anchor": "claw_5_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_6_vent",
+      "op": "cut",
+      "anchor": "claw_6",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_6_vent_lip",
+      "op": "finish",
+      "anchor": "claw_6_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    },
+    {
+      "id": "claw_7_vent",
+      "op": "cut",
+      "anchor": "claw_7",
+      "at": {
+        "x": -2.5,
+        "y": -1,
+        "z": 0
+      },
+      "length": 4.94,
+      "height": 20,
+      "kind": "circle"
+    },
+    {
+      "id": "claw_7_vent_lip",
+      "op": "finish",
+      "anchor": "claw_7_vent",
+      "blend": 1.07,
+      "kind": "seam"
+    }
+  ]
+}

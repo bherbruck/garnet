@@ -1,0 +1,26 @@
+namespace garnet.field
+
+test "a continued extrusion follows the edited loft port without moving the lower plane" {
+    let design = History { features:[
+        .{id:"round",op:"sketch",kind:"circle",length:10.0},
+        .{id:"rim",op:"sketch",at:.{x:3.0,y:-4.0,z:19.0},ref:.{x:0.8,y:0.6,z:0.0},
+          section:.{kind:"rounded",length:18.0,width:10.0,radius:2.0}},
+        .{id:"reducer",op:"loft",sketch:"round",to:"rim"},
+        .{id:"copy",op:"sketch",anchor:"reducer",face:"top",profile:"reducer"},
+        .{id:"extension",op:"extrude",sketch:"copy",height:4.0}
+    ] }
+    for z in [19.0f64,26.0] {
+        design.features[1].at.z=z
+        let plan=resolve(design)?
+        assert plan.sketches.len()==3 && plan.features.len()==2
+        let tool=plan.features[0]
+        let extension=plan.features[1]
+        assert tool.height==z && tool.center.z==0.5*z
+        assert extension.center.x==3.0 && extension.center.y== -4.0 && extension.center.z==z+2.0
+        assert std.f64.abs(extension.x.x-0.8)<1e-12 && std.f64.abs(extension.x.y-0.6)<1e-12
+        let paths=corner_paths(plan)?
+        let point=plus(extension.center,plus(scale(extension.x,9.0),scale(extension.z,-2.0)))
+        assert std.f64.abs(prism(tool,local(tool,point),100.0,paths[0]))<1e-8
+        assert std.f64.abs(prism(extension,local(extension,point),100.0,paths[1]))<1e-8
+    }
+}

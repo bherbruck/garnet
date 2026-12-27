@@ -18,7 +18,7 @@ The src row holds entry files. Nested directories roll up to the parent subsyste
 | src/edge | 21 | 4 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/exchange | 10 | 8 | 14 | 2 | 2 | 1 | 0 | 1 | 1 |
 | src/extra | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| src/field | 8 | 9 | 17 | 0 | 0 | 0 | 0 | 0 | 0 |
+| src/field | 11 | 13 | 26 | 1 | 1 | 1 | 0 | 0 | 1 |
 | src/fullblend | 59 | 7 | 10 | 2 | 2 | 1 | 0 | 1 | 1 |
 | src/helix | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/housing | 5 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -40,19 +40,20 @@ The src row holds entry files. Nested directories roll up to the parent subsyste
 | src/robust | 2 | 3 | 7 | 3 | 3 | 3 | 0 | 0 | 3 |
 | src/roundbody | 12 | 2 | 6 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/seam | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| src/session | 42 | 8 | 12 | 2 | 2 | 2 | 0 | 0 | 2 |
+| src/session | 45 | 9 | 16 | 2 | 2 | 2 | 0 | 0 | 2 |
 | src/spin | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/spline | 1 | 2 | 7 | 3 | 3 | 3 | 0 | 0 | 3 |
 | src/swept | 26 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/vessel | 8 | 1 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/worm | 3 | 1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Total | 529 | 105 | 208 | 16 | 16 | 14 | 0 | 2 | 14 |
+| Total | 535 | 110 | 221 | 17 | 17 | 15 | 0 | 2 | 15 |
 
 ## Model proof tests
 
 - all cube face omissions and reversals classify by plane adjacency (CubeFaceModel) in `src/core/topology_proof_tests.blood#L96`
 - every single vertex weld of two cubes splits the fan without breaking edge pairs (VertexWeldModel) in `src/core/topology_proof_tests.blood#L154`
 - STEP proof covers every signed frame under rolls and folds (StepWinding) in `src/exchange/step_proof_tests.blood#L52`
+- local body edits and final cuts agree with Boolean membership at every truth assignment (ComponentProof) in `src/field/composition_proof_tests.blood#L46`
 - blend proof covers all ordered three-edge box selections (BlendSelections) in `src/fullblend/blend_proof_tests.blood#L83`
 - CSG proof checks all slab histories against bitset semantics (SlabProof) in `src/operations/boolean_proof_tests.blood#L112`
 - CSG proof distinguishes coincident faces, edge welds and vertex pinches (ContactProof) in `src/operations/boolean_proof_tests.blood#L213`
@@ -82,7 +83,6 @@ The src row holds entry files. Nested directories roll up to the parent subsyste
 - src/dispatch
 - src/edge
 - src/extra
-- src/field
 - src/field/iso
 - src/field/transition
 - src/helix

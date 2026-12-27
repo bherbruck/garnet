@@ -6,6 +6,9 @@ pub struct V { pub x: f64, pub y: f64, pub z: f64 }
 @derive(std.Json)
 pub struct Feature {
     pub id: str, pub op: str, pub kind: str = "box",
+    // Sketch-driven features reference an earlier named plane and contour.
+    pub sketch:str = "", pub to:str = "", pub mode:str = "",
+    pub back:f64 = 0.0, pub bevel:f64 = 0.0,
     pub port:str = "upper", pub profile_scale:f64 = 1.0,
     pub section: garnet.loft.Profile = .{kind:""},
     pub lower: garnet.loft.Profile = .{kind:""}, pub upper: garnet.loft.Profile = .{kind:""},
@@ -20,12 +23,22 @@ pub struct Feature {
 }
 
 @derive(std.Json)
-pub struct History { pub features: Vec<Feature>, pub pitch: f64 = 1.0, pub stop: u64 = 0 }
+pub struct History { pub features: Vec<Feature>, pub pitch: f64 = 1.0, pub stop: u64 = 0, pub probes:Vec<V> = [] }
+
+@derive(std.Json)
+pub struct Fusion {
+    pub id:str, pub cut:bool, pub blend:f64, pub bevel:f64
+}
 
 @derive(std.Json)
 pub struct Tool {
+    // A second base starts a local body. Only its last operation
+    // carries the Boolean that merges this body with the accumulator.
+    pub combine:Option<Fusion> = .None,
     pub id: str, pub op: str, pub kind: str,
     pub center: V, pub x: V, pub y: V, pub z: V,
+    pub loft_bottom:Option<LoftDatum> = .None, pub loft_top:Option<LoftDatum> = .None,
+    pub bevel:f64 = 0.0,
     pub inlet:Vec<garnet.loft.P> = [], pub outlet:Vec<garnet.loft.P> = [],
     pub neck:f64 = 0.0, pub collar:f64 = 0.0, pub net:garnet.loft.Net = .{patches:[]},
     pub lower:garnet.loft.Profile = .{kind:""}, pub upper:garnet.loft.Profile = .{kind:""},
@@ -35,7 +48,7 @@ pub struct Tool {
 }
 
 @derive(std.Json)
-pub struct Plan { pub features: Vec<Tool>, pub pitch: f64 }
+pub struct Plan { pub features: Vec<Tool>, pub pitch: f64, pub sketches: Vec<PlacedSketch> = [] }
 
 @derive(Show)
 pub struct DesignError { pub id: str, pub reason: str }
@@ -72,6 +85,12 @@ priv fn lookup(tools: [Tool], id: str) -> u64 fails { DesignError } {
 priv fn datum(t: Tool, face: str) -> Frame fails { DesignError } {
     let f = Frame { c: t.center, x: t.x, y: t.y, z: t.z }
     if face == "center" { return f }
+    if face == "top" && t.loft_top is .Some(d) {
+        return .{c:d.c,x:d.x,y:d.y,z:d.z}
+    }
+    if face == "bottom" && t.loft_bottom is .Some(d) {
+        return .{c:d.c,x:d.x,y:scale(d.y,-1.0),z:scale(d.z,-1.0)}
+    }
     let hz = if t.kind == "sphere" { t.length/2.0 } else { t.height/2.0 }
     if face == "top" { return .{ c: plus(t.center, scale(t.z,hz)), ..f } }
     if face == "bottom" {
@@ -109,7 +128,7 @@ priv fn check_tool(t: Tool) fails { DesignError } {
     }
     if t.edge != "both" && t.edge != "top" && t.edge != "bottom" { fail invalid(t.id,"invalid rim selector") }
     let w = if round { t.length } else { std.num.min(t.width,t.length) }
-    if !(t.rim >= 0.0 && t.blend >= 0.0 && t.blend <= w/2.0 && t.chamfer >= 0.0) {
+    if !(t.rim >= 0.0 && t.blend >= 0.0 && t.blend <= w/2.0 && t.chamfer >= 0.0 && t.bevel >= 0.0 && t.bevel <= w/2.0) {
         fail invalid(t.id,"invalid radius")
     }
     if !(t.corner >= 0.0) || (t.corner > 0.0 && (t.kind != "spline" || 2.0*t.corner >= w)) {
@@ -118,10 +137,12 @@ priv fn check_tool(t: Tool) fails { DesignError } {
     if t.rim > 0.0 && (sphere || t.kind=="transition" || t.rim*2.0 >= w || t.rim*2.0 >= t.height) {
         fail invalid(t.id,"rim exceeds local stock")
     }
-    if t.chamfer > 0.0 && (t.kind != "box" || t.chamfer >= std.num.min(t.height,t.length) || t.rim > 0.0) {
-        fail invalid(t.id,"chamfer requires an unrounded box and sufficient stock")
+    if t.chamfer > 0.0 && (t.kind != "box" || t.chamfer >= std.num.min(t.height,t.length) ||
+        (t.rim > 0.0 && (t.edge!="bottom" || t.chamfer+t.rim>=t.height))) {
+        fail invalid(t.id,"chamfer needs a clear upper box edge and sufficient stock")
     }
-    if t.op == "base" && t.blend > 0.0 { fail invalid(t.id,"base has no seam") }
+    if t.blend>0.0 && t.bevel>0.0 { fail invalid(t.id,"a seam cannot be rounded and beveled together") }
+    if t.op == "base" && (t.blend > 0.0 || t.bevel > 0.0) { fail invalid(t.id,"base has no seam") }
 }
 
 priv fn resolve_tool(f: Feature, tools: [Tool]) -> Tool fails { DesignError } {
@@ -135,7 +156,7 @@ priv fn resolve_tool(f: Feature, tools: [Tool]) -> Tool fails { DesignError } {
     let x = cross(y,z)
     let t = Tool { id:f.id.clone(), op:f.op.clone(), kind:f.kind.clone(), center, x, y, z,
         length:f.length, width:f.width, height:f.height, amplitude:f.amplitude,
-        corner:f.corner, rim:f.rim, blend:f.blend, chamfer:f.chamfer, edge:f.edge.clone() }
+        corner:f.corner, rim:f.rim, blend:f.blend, bevel:f.bevel, chamfer:f.chamfer, edge:f.edge.clone() }
     let section = f.section.clone()
     if !f.profile.is_empty() {
         let i = lookup(tools,f.profile)?
@@ -227,28 +248,69 @@ pub fn resolve(h: History) -> Plan fails { DesignError } {
         if f.op == "finish" {
             let found = false
             for source in mut ops {
-                if source.id != f.anchor { continue }
+                if source.id != f.anchor || source.op=="sketch" || source.op=="begin" { continue }
+                if source.op=="combine" && f.kind!="seam" && f.kind!="bevel" {
+                    fail invalid(f.id,"a combine only has a seam")
+                }
                 found = true
                 match f.kind {
                     "rim" => { source.rim = f.rim; source.edge = f.edge.clone() }
                     "corner" => { source.corner = f.corner }
-                    "seam" => { source.blend = f.blend }
+                    "seam" => { source.blend = f.blend; source.bevel = 0.0 }
+                    "bevel" => { source.bevel = f.bevel; source.blend = 0.0 }
                     "chamfer" => { source.chamfer = f.chamfer }
                     _ => fail invalid(f.id,"unknown finish")
                 }
             }
             if !found { fail invalid(f.id,"missing finish owner") }
         } else {
-            if (i == 0 && f.op != "base") || (i != 0 && f.op != "cut" && f.op != "join") {
-                fail invalid(f.id,"expected one base, then cuts or joins")
-            }
             ops.push(f.clone())
         }
     }
     let features: Vec<Tool> = []
+    let sketches: Vec<PlacedSketch> = []
+    let start = 0u64
     for f in ops {
-        let tool = resolve_tool(f,features)?
+        if f.op=="begin" {
+            if start!=0 || features.is_empty() { fail invalid(f.id,"expected a parent body and no open component") }
+            start=features.len()
+            continue
+        }
+        if f.op=="combine" {
+            if start==0 || features.len()==start { fail invalid(f.id,"expected an open component with material") }
+            if !f.mode.is_empty() && f.mode!="join" && f.mode!="cut" { fail invalid(f.id,"combine mode must be join or cut") }
+            if !(f.blend>=0.0 && f.bevel>=0.0 && f.blend+f.bevel<=5000.0) || (f.blend>0.0 && f.bevel>0.0) {
+                fail invalid(f.id,"invalid component seam")
+            }
+            let last=features.len()-1
+            features[last].combine=.Some(.{id:f.id.clone(),cut:f.mode=="cut",blend:f.blend,bevel:f.bevel})
+            start=0
+            continue
+        }
+        if f.op=="sketch" {
+            let plane = place_sketch(f,features,sketches)?
+            sketches.push(move plane)
+            continue
+        }
+        let initial = features.len()==start
+        let linked = f.op=="extrude" || f.op=="loft"
+        let mode = if !linked { f.op.clone() } else if !f.mode.is_empty() { f.mode.clone() }
+                   else if initial { "base" } else { "join" }
+        if (initial && mode!="base") ||
+           (!initial && mode!="join" && mode!="cut") {
+            fail invalid(f.id,"expected one base, then cuts or joins")
+        }
+        let tool = if linked { linked_solid(f,mode,sketches)? } else { resolve_tool(f,features)? }
         features.push(move tool)
     }
-    Plan { features, pitch:h.pitch }
+    if start!=0 {
+        if h.stop==0 { fail invalid("history","component requires a combine") }
+        // A rollback inside a component previews it together with the parent,
+        // keeping all unfinished subtractive operations local.
+        if start<features.len() {
+            let last=features.len()-1
+            features[last].combine=.Some(.{id:"",cut:false,blend:0.0,bevel:0.0})
+        }
+    }
+    Plan { features, pitch:h.pitch, sketches }
 }

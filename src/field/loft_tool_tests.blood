@@ -1,0 +1,61 @@
+namespace garnet.field
+
+priv fn loft_test_frame(z:f64) -> Frame {
+    .{c:.{x:0.0,y:0.0,z}, x:.{x:1.0,y:0.0,z:0.0}, y:.{x:0.0,y:1.0,z:0.0},
+      z:.{x:0.0,y:0.0,z:1.0}}
+}
+
+test "loft aligns a cyclically shifted square across reversed sketch normals" {
+    let a = loft_test_frame(3.0)
+    let b = Frame {c:.{x:6.0,y:2.0,z:15.0}, x:a.y, y:a.x, z:scale(a.z,-1.0)}
+    let t = loft_tool(.{id:"shell",op:"base"},a,.{kind:"box",length:8.0,width:8.0},
+                     b,.{kind:"box",length:8.0,width:8.0,seam:2})?
+    assert t.height == 12.0 && t.inlet.len() == 4 && t.outlet.len() == 4
+    assert t.loft_bottom is .Some(d) && d.c.z == 3.0
+    assert t.loft_top is .Some(d) && d.x.y == 1.0 && d.z.z == -1.0
+    for i in 0..4 {
+        assert std.f64.abs(t.outlet[i].x-t.inlet[i].x-6.0)<1e-10
+        assert std.f64.abs(t.outlet[i].y-t.inlet[i].y-2.0)<1e-10
+    }
+    let blocks = transition_blocks(t)?
+    assert transition_distance(t,.{x:0.0,y:0.0,z:0.0},blocks) == -4.0
+}
+
+test "loft preserves exact conic ports and edits the upper plane only" {
+    let a = loft_test_frame(0.0)
+    let b = loft_test_frame(20.0)
+    let circle = garnet.loft.Profile {kind:"circle",radius:7.0}
+    let cap = garnet.loft.Profile {kind:"rounded",length:18.0,width:10.0,radius:2.0}
+    let f = Feature {id:"duct",op:"join",blend:0.5}
+    let t = loft_tool(f,a,circle,b,cap)?
+    assert t.net.patches.len()>=24 && t.inlet.len()==t.outlet.len()
+    for p in t.inlet { assert std.f64.abs(std.f64.hypot(p.x,p.y)-7.0)<1e-10 }
+    for p in t.outlet {
+        let x = std.num.max(0.0,std.f64.abs(p.x)-7.0)
+        let y = std.num.max(0.0,std.f64.abs(p.y)-3.0)
+        assert std.f64.abs(std.f64.hypot(x,y)-2.0)<1e-10
+    }
+    let moved = loft_tool(f,a,circle,loft_test_frame(32.0),cap)?
+    assert moved.height==32.0 && moved.center.z==16.0 && moved.blend==0.5
+    assert moved.inlet.len()==t.inlet.len()
+    for i in 0..t.inlet.len() {
+        assert t.inlet[i].x==moved.inlet[i].x && t.inlet[i].y==moved.inlet[i].y
+    }
+}
+
+test "loft handles a cubic contour on tilted parallel supports in descending order" {
+    let a = Frame {c:.{x:2.0,y:1.0,z:4.0}, x:.{x:1.0,y:0.0,z:0.0},
+                  y:.{x:0.0,y:0.8,z:-0.6}, z:.{x:0.0,y:0.6,z:0.8}}
+    let b = Frame {c:plus(a.c,scale(a.z,-15.0)), ..a}
+    let f = Feature {id:"cutout",op:"cut"}
+    let bottom = garnet.loft.Profile {kind:"spline",length:20.0,width:8.0,amplitude:4.0}
+    let cap = garnet.loft.Profile {kind:"ellipse",length:14.0,width:10.0,seam:3}
+    let t = loft_tool(f,a,bottom,b,cap)?
+    assert t.height==15.0 && dot(t.z,a.z)< -0.99999999
+    let path = CornerPath {edges:[],blocks:transition_blocks(t)?}
+    assert prism(t,local(t,a.c),100.0,path)==0.0
+    assert prism(t,local(t,b.c),100.0,path)==0.0
+    assert prism(t,local(t,t.center),100.0,path)<0.0
+    assert (try loft_tool(f,a,bottom,a,cap)) is .Err
+    assert (try loft_tool(f,a,bottom,loft_test_frame(5.0),cap)) is .Err
+}

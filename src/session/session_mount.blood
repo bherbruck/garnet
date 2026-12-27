@@ -1,0 +1,213 @@
+namespace garnet
+
+// Face-mounted circular bosses. The full attachment disk must be supported
+// before drilling. Each through cutter either clears it entirely or passes
+// through the surviving planar land, so the toroidal trim stays unbroken.
+pub struct MountedBoss {
+    priv plate:PrimitivePatch, priv post:PrimitivePatch, priv rim:RimBlend,
+    priv tools:Vec<PrimitivePatch>, priv b:BoreBasis, priv holes:Vec<PrimitivePatch>,
+    priv mass:Moments, priv area:f64
+}
+
+priv fn mb_edit(nodes:[ChainTerm],cmd:str,edges:[XYZ],values:[f64]) -> MountedBoss fails {RectError} {
+    mb_form(nodes,cmd,edges,values,false)?
+}
+
+// Reuse the same planar caps and cylindrical walls for intermediate stages
+// before an edge finish. Never insert a zero-radius fillet into the model.
+priv fn mb_preview(body:WireSolid,tol:f64) -> str fails {RectError} {
+    let part=match body {
+        .Pair(p)=>{
+            if p.op!=.Union || p.bevel!=0.0 || p.blend!=0.0 {fail .Unsupported}
+            mb_form([ChainTerm{p:p.a,op:.Union},ChainTerm{p:p.b,op:.Union}],"",[],[],true)?
+        }
+        .Chained(c)=>mb_form(c.nodes,"",[],[],true)?
+        _=>fail .Unsupported
+    }
+    pp_mesh(mb_mesh(part,tol)?)
+}
+
+priv fn mb_form(nodes:[ChainTerm],cmd:str,edges:[XYZ],values:[f64],preview:bool) -> MountedBoss fails {RectError} {
+    if nodes.len()<2 || nodes[1].op!=.Union {fail .Unsupported}
+    let i=if nodes[0].p.kind==0 {0u64} else {1u64}
+    let base=nodes[i].p
+    let post=nodes[1-i].p
+    if base.kind!=0 || post.kind!=2 {fail .Unsupported}
+    let tools:Vec<PrimitivePatch>=[]
+    for j in 2..nodes.len() {
+        let t=nodes[j]
+        if t.op!=.Cut || t.reverse {fail .Unsupported}
+        tools.push(t.p)
+    }
+    if preview {
+        let bare=RimBlend{stock:xr_round(post),rounded:false,low:0.0,high:0.0,bore_high:0.0,bore_low:0.0}
+        return mb_make_body(base,post,bare,move tools)?
+    }
+    let rim=rim_blends(xr_round(post),cmd,edges,values)?
+    mb_build(base,post,rim,move tools)?
+}
+
+priv fn mb_build(plate:PrimitivePatch,post:PrimitivePatch,rim:RimBlend,move tools:Vec<PrimitivePatch>) -> MountedBoss fails {RectError} {
+    if !(rim.high>0.0) {fail .Invalid}
+    mb_make_body(plate,post,rim,move tools)?
+}
+
+priv fn mb_make_body(plate:PrimitivePatch,post:PrimitivePatch,rim:RimBlend,move tools:Vec<PrimitivePatch>) -> MountedBoss fails {RectError} {
+    let b=bore_basis(plate,post,true)?
+    if rx_dot(b.f.z,post.f.z)<0.0 {
+        b.f.origin=rx_world(b.f,XYZ{x:0.0,y:b.d,z:b.h})
+        b.f.y=rx_scale(b.f.y,-1.0)
+        b.f.z=rx_scale(b.f.z,-1.0)
+    }
+    if rx_det(b.f)<0.0 || tools.len()>128 {fail .Unsupported}
+    let q=pr_local(b.f,post.f.origin)
+    if std.f64.abs(q.z-b.h)>1e-9 || q.x<=post.r || q.y<=post.r ||
+        b.w-q.x<=post.r || b.d-q.y<=post.r {fail .Unsupported}
+    if rim.low!=0.0 || !(rim.high>=0.0 && rim.high<post.r && rim.high<post.h) {fail .Invalid}
+    let m=moments(post.f.origin)
+    full_moments(mut m,plate,1.0)
+    let turn=rim_mass(rim_profile(rim))
+    ss_mass_of_turn(mut m,post.f,turn,1.0)
+    let tau=2.0*std.f64.PI
+    // The two coincident contact disks are internal to the union.
+    let area=plate.area+turn.area-tau*post.r*post.r
+    let holes:Vec<PrimitivePatch>=[]
+    for t in tools {
+        let disk=bore_disk(b,t,true)?
+        if disk.x<=t.r || disk.y<=t.r || b.w-disk.x<=t.r || b.d-disk.y<=t.r {fail .Unsupported}
+        let d=std.f64.hypot(disk.x-q.x,disk.y-q.y)
+        let h=b.h
+        if d<=t.r+post.r {
+            if d+t.r>=post.r-rim.high {fail .Invalid}
+            h+=post.h
+            let _=bore_disk(BoreBasis{h,..b},t,true)?
+        }
+        let f=b.f
+        f.origin=rx_world(b.f,XYZ{x:disk.x,y:disk.y,z:0.0})
+        for hole in holes {
+            if rx_len(rx_sub(hole.f.origin,f.origin))<=hole.r+t.r {fail .Unsupported}
+        }
+        let cut=PrimitivePatch{f,h,volume:std.f64.PI*t.r*t.r*h,area:tau*t.r*(h+t.r),..t}
+        holes.push(cut)
+        full_moments(mut m,cut,-1.0)
+        area+=tau*t.r*(h-t.r)
+    }
+    if !(area>0.0 && m.v>0.0 && std.f64.is_finite(area+m.v)) {fail .Failed}
+    .{plate,post,rim,b,tools:move tools,holes:move holes,mass:move m,area}
+}
+
+priv fn mb_move(s:MountedBoss,f:Placement) -> MountedBoss fails {RectError} {
+    let k=ss_scale(f)?
+    let tools:Vec<PrimitivePatch>=[]
+    for t in s.tools {tools.push(ss_patch(t,f,k))}
+    let post=ss_patch(s.post,f,k)
+    mb_build(ss_patch(s.plate,f,k),post,RimBlend{stock:xr_round(post),high:s.rim.high*k,..s.rim},move tools)?
+}
+
+priv fn mb_place(s:MountedBoss,p:XYZ) -> str {
+    let q=pr_local(s.post.f,p)
+    let r=s.post.r-std.f64.hypot(q.x,q.y)
+    let z=s.post.h-q.z
+    let corner=ss_rim_gap(if s.rim.rounded {s.rim.high} else {-s.rim.high},r,z)
+    // Extend the boss through the supporting slab to avoid a spurious
+    // boundary on the interior of the shared disk.
+    let d=std.num.min(cq_gap(s.plate,p),std.num.max(corner,std.num.max(-z,-s.b.h-q.z)))
+    for hole in s.holes {
+        let v=pr_local(hole.f,p)
+        d=std.num.max(d,hole.r-std.f64.hypot(v.x,v.y))
+    }
+    if d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"}
+}
+
+
+priv fn mb_query(s:MountedBoss,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.mass.v)
+        "area"=>std.json.encode(s.area)
+        "inertia" | "centroid"=>sw_mass_query(s.mass,cmd)
+        "bounding_box"=>ss_bounds(s.plate,s.post)
+        "betti"=>{let n=s.holes.len();"[1,$n,0]"}
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {out.push(mb_place(s,p))}
+            std.json.encode(out)
+        }
+        "check"=>{
+            let q=mb_build(s.plate,s.post,s.rim,s.tools.clone())?
+            if q.mass.v!=s.mass.v || q.area!=s.area {return r#"["inconsistent measures"]"#}
+            let report=inspect_advanced(mb_step(s)?) ?? fail .Failed
+            if report.solids!=1 || report.shells!=1 || report.euler!=2-2*s.holes.len().to_i64() {return r#"["inconsistent mounted boundary"]"#}
+            "[]"
+        }
+        "closest" | "normal"=>mb_projections(s,points,cmd=="normal")
+        "mesh"=>pp_mesh(mb_mesh(s,tol)?)
+        "write_step"=>std.json.encode(mb_step(s)?)
+        _=>fail .Unsupported
+    }
+}
+
+// One vertex cycle per geometric junction. Adjacent cap and side patches
+// refer to the same indices, including both tangent circles of the fillet.
+priv fn mb_reverse(ids:[u64]) -> Vec<u64> {
+    let out:Vec<u64>=[]
+    for i in 0..ids.len() {out.push(ids[ids.len()-i-1])}
+    move out
+}
+
+priv fn mb_ring(mut m:PolySolid,c:XYZ,r:f64,h:f64,n:u64) -> Vec<u64> {
+    let ids:Vec<u64>=[]
+    for i in 0..n {
+        let a=2.0*std.f64.PI*i.to_f64()/n.to_f64()
+        ids.push(m.vertices.len())
+        m.vertices.push(XYZ{x:c.x+r*std.f64.cos(a),y:c.y+r*std.f64.sin(a),z:h})
+    }
+    move ids
+}
+
+priv fn mb_mesh(s:MountedBoss,tol:f64) -> PolySolid fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let b=s.b
+    let m=PolySolid{vertices:[],facets:[]}
+    let up=XYZ{x:0.0,y:0.0,z:1.0}
+    for p in [rx_zero(),ly_xy(b.w,0.0),ly_xy(b.w,b.d),ly_xy(0.0,b.d)] {
+        m.vertices.push(p)
+        m.vertices.push(rx_add(p,rx_scale(up,b.h)))
+    }
+    let low:Vec<u64>=[6,4,2,0]
+    let high:Vec<u64>=[1,3,5,7]
+    am_sleeve(mut m,high,[0,2,4,6])?
+    let underside:Vec<Vec<u64>>=[]
+    let deck:Vec<Vec<u64>>=[]
+    let lid:Vec<Vec<u64>>=[]
+    for cut in s.holes {
+        let c=pr_local(b.f,cut.f.origin)
+        let n=am_count(cut.r,2.0*std.f64.PI,tol)?
+        let bot=mb_ring(mut m,c,cut.r,0.0,n)
+        let top=mb_ring(mut m,c,cut.r,cut.h,n)
+        am_sleeve(mut m,bot,top)?
+        underside.push(move bot)
+        if cut.h>b.h {lid.push(mb_reverse(top))} else {deck.push(mb_reverse(top))}
+    }
+    let c=pr_local(b.f,s.post.f.origin)
+    let n=am_count(s.post.r,2.0*std.f64.PI,tol*0.5)?
+    let base=mb_ring(mut m,c,s.post.r,b.h,n)
+    deck.push(mb_reverse(base))
+    let h=b.h+s.post.h
+    let r=s.rim.high
+    let ring=mb_ring(mut m,c,s.post.r,h-r,n)
+    am_sleeve(mut m,ring,base)?
+    let count=if r==0.0 {0u64} else if s.rim.rounded {am_count(r,std.f64.HALF_PI,tol*0.5)?} else {1u64}
+    for j in 1..(count+1) {
+        let a=std.f64.HALF_PI*j.to_f64()/count.to_f64()
+        let next=mb_ring(mut m,c,s.post.r-r+r*std.f64.cos(a),h-r+r*std.f64.sin(a),n)
+        am_sleeve(mut m,next,ring)?
+        ring=move next
+    }
+    am_cap(mut m,mut low,underside,rx_scale(up,-1.0))?
+    am_cap(mut m,mut high,deck,up)?
+    am_cap(mut m,mut ring,lid,up)?
+    let topology=pp_betti(m)?
+    if topology[0]!=1 || topology[1]!=s.holes.len().to_i64() || topology[2]!=0 {fail .Failed}
+    for v in mut m.vertices {v=rx_world(b.f,v)}
+    move m
+}

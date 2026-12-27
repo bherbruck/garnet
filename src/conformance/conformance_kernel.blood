@@ -14,6 +14,11 @@ priv fn session_prism_pair(a:WireSolid,b:WireSolid) -> bool {
 
 // Route native operations by analytic support and operand type.
 pub fn solid_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails { RectError } {
+    if a is .Mounted(m) && cmd=="difference" {
+        let tools=m.tools.clone()
+        ad_members(mut tools,b)?
+        return .Mounted(mb_build(m.plate,m.post,m.rim,move tools)?)
+    }
     session_trimmed(a,b,cmd) catch {
         RectError.Unsupported => {
             if cmd=="difference" && (a is .Swept(_) || a is .Poly(_) || a is .Drilled(_)) {

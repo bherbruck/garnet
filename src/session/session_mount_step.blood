@@ -1,0 +1,124 @@
+namespace garnet
+
+// Construct one closed shell. The same four circle arcs bind each pair
+// of adjacent skins, including the concave shoulder at the boss root.
+priv fn mb_belt(mut w:BxWriter,mut faces:Vec<u64>,a:BxRim,b:BxRim,f:Placement,
+                surface:u64,major:f64,radius:f64) fails {RectError} {
+    let sides:Vec<u64>=[]
+    for i in 0..4 {
+        let d=bx_dir(f,i)
+        let curve=if radius>0.0 {
+            let o=rx_add(f.origin,rx_scale(d,major))
+            bxw_circle(mut w,o,rx_cross(d,f.z),d,radius)
+        } else {bxw_line(mut w,a.points[i],rb_unit(rx_sub(b.points[i],a.points[i]))?)}
+        sides.push(bxw_edge(mut w,a.nodes[i],b.nodes[i],curve))
+    }
+    for i in 0..4 {
+        let ids:Vec<u64>=[]
+        bxw_use_edge(mut w,mut ids,a.edges[i],true)
+        bxw_use_edge(mut w,mut ids,sides[(i+1)%4],true)
+        bxw_use_edge(mut w,mut ids,b.edges[i],false)
+        bxw_use_edge(mut w,mut ids,sides[i],false)
+        let bound=bxw_bound(mut w,ids,true)
+        let d=bx_dir(f,i)
+        let face=if surface!=0 {surface} else {bxw_plane(mut w,a.points[i],rx_cross(d,f.z),d)}
+        faces.push(bxw_face(mut w,bound,0,face,true))
+    }
+}
+
+priv fn mb_cap(mut w:BxWriter,mut faces:Vec<u64>,outer:BxRim,inner:[u64],f:Placement,up:bool) {
+    let ids:Vec<u64>=[bxw_ring(mut w,outer.edges,up,true)]
+    for h in inner {ids.push(h)}
+    let plane=bxw_plane(mut w,f.origin,if up {f.z} else {rx_scale(f.z,-1.0)},f.x)
+    faces.push(bxw_add(mut w,"ADVANCED_FACE('',(${bx_refs(ids)}),#$plane,.T.)"))
+}
+
+priv fn mb_step(s:MountedBoss) -> str fails {RectError} {
+    let w=BxWriter{text:step_preamble().replace("Orthogonal solid","Analytic mounted boss")}
+    let faces:Vec<u64>=[]
+    let b=s.b
+    let brick=BxSlice{f:b.f,lo:rx_zero(),hi:XYZ{x:b.w,y:b.d,z:b.h},r:0.0,ball:false,start:0.0,stop:b.h}
+    let bottom=bxw_latitude(mut w,brick,0.0,true)
+    let top=bxw_latitude(mut w,brick,b.h,true)
+    mb_belt(mut w,mut faces,bottom,top,b.f,0,0.0,0.0)?
+    let p=s.post
+    let t=s.rim.high
+    let major=p.r-t
+    let post=BxSlice{f:p.f,r:p.r,..brick}
+    let root=bxw_latitude(mut w,post,0.0,false)
+    let waist=bxw_latitude(mut w,post,p.h-t,false)
+    let crown=bxw_latitude(mut w,BxSlice{r:major,..post},p.h,false)
+    let frame=bxw_ax(mut w,p.f.origin,p.f.z,p.f.x)
+    let wall=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$frame,${placed_real(p.r)})")
+    mb_belt(mut w,mut faces,root,waist,p.f,wall,0.0,0.0)?
+    let f=Placement{origin:rx_add(p.f.origin,rx_scale(p.f.z,p.h-t)),..p.f}
+    let axis=bxw_ax(mut w,f.origin,if s.rim.rounded {f.z} else {rx_scale(f.z,-1.0)},f.x)
+    let roll=if s.rim.rounded {
+        bxw_add(mut w,"TOROIDAL_SURFACE('',#$axis,${placed_real(major)},${placed_real(t)})")
+    } else {
+        bxw_add(mut w,"CONICAL_SURFACE('',#$axis,${placed_real(p.r)},0.7853981633974483)")
+    }
+    mb_belt(mut w,mut faces,waist,crown,f,roll,major,if s.rim.rounded {t} else {0.0})?
+    let low:Vec<u64>=[]
+    let deck:Vec<u64>=[bxw_ring(mut w,root.edges,false,false)]
+    let high:Vec<u64>=[]
+    for hole in s.holes {
+        let ports:Vec<u64>=[0,0]
+        let ring=BxSlice{f:hole.f,r:hole.r,..brick}
+        bxw_band(mut w,ring,0.0,hole.h,false,false,true,true,mut faces,mut ports)
+        low.push(ports[0])
+        if hole.h>b.h {high.push(ports[1])} else {deck.push(ports[1])}
+    }
+    mb_cap(mut w,mut faces,bottom,low,b.f,false)
+    mb_cap(mut w,mut faces,top,deck,Placement{origin:rx_add(b.f.origin,rx_scale(b.f.z,b.h)),..b.f},true)
+    mb_cap(mut w,mut faces,crown,high,Placement{origin:rx_add(p.f.origin,rx_scale(p.f.z,p.h)),..p.f},true)
+    let body=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$body),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}
+
+// Candidate reconstruction from face supports. The complete ordered STEP
+// graph must match the regenerated shape before any geometry is accepted.
+priv fn mb_support(file:Map<u64,StepEntity>,id:u64,kind:str) -> view StepEntity fails {RectError} {
+    let .Some(face)=file.get_view(id) else {fail .Invalid}
+    if face.kind!="ADVANCED_FACE" || face.refs.len()<2 {fail .Unsupported}
+    let .Some(e)=file.get_view(face.refs[face.refs.len()-1]) else {fail .Invalid}
+    if e.refs.len()!=1 || (!kind.is_empty() && e.kind!=kind) {fail .Unsupported}
+    e
+}
+
+priv fn mb_plane(file:Map<u64,StepEntity>,id:u64) -> Placement fails {RectError} {
+    ar_frame(file,mb_support(file,id,"PLANE")?.refs[0])?
+}
+
+priv fn mb_read(file:Map<u64,StepEntity>) -> MountedBoss fails {RectError} {
+    let rep=require_entity(file,ar_root(file),"ADVANCED_BREP_SHAPE_REPRESENTATION",2) ?? fail .Unsupported
+    let shell=pt_root_shell(file,rep.refs[0])?
+    let faces=shell.refs.view_of()
+    let n=faces.len()
+    if n<15 || n>527 || (n-15)%4!=0 {fail .Unsupported}
+    let roll=mb_support(file,faces[8],"")?
+    let rounded=roll.kind=="TOROIDAL_SURFACE"
+    if !rounded && roll.kind!="CONICAL_SURFACE" {fail .Unsupported}
+    let deck=mb_plane(file,faces[n-2])?
+    let f=Placement{origin:mb_plane(file,faces[n-3])?.origin,..deck}
+    let w=pr_local(f,mb_plane(file,faces[1])?.origin).x
+    let d=pr_local(f,mb_plane(file,faces[3])?.origin).y
+    let h=pr_local(f,deck.origin).z
+    let plate=patch(.Rect(rect_box(f,XYZ{x:w,y:d,z:h})?))?
+    let wall=mb_support(file,faces[4],"CYLINDRICAL_SURFACE")?
+    let frame=ar_frame(file,wall.refs[0])?
+    let height=pr_local(frame,mb_plane(file,faces[n-1])?.origin).z
+    let post=round_make("cylinder",frame,ar_radius(wall,1)?,height)?
+    let high=height-pr_local(frame,ar_frame(file,roll.refs[0])?.origin).z
+    let rim=RimBlend{stock:post,rounded,high,low:0.0,bore_high:0.0,bore_low:0.0}
+    let tools:Vec<PrimitivePatch>=[]
+    for i in 0..((n-15)/4) {
+        let cut=mb_support(file,faces[12+4*i],"CYLINDRICAL_SURFACE")?
+        let origin=ar_frame(file,cut.refs[0])?
+        tools.push(patch(.Round(round_make("cylinder",origin,ar_radius(cut,1)?,h+height)?))?)
+    }
+    let result=mb_build(plate,patch(.Round(post))?,rim,move tools)?
+    if !ar_matches(file,mb_step(result)?) {fail .Unsupported}
+    move result
+}

@@ -27,6 +27,18 @@ priv fn rounded(a: f64, b: f64, r: f64) -> f64 {
     product(a+r,b+r)-r
 }
 
+// Negative inside. A bevel on a join adds material, on a cut it
+// removes material. For perpendicular planes the setback is exact.
+// Keep this operator shared by extraction, projection and queries.
+priv fn compose(a:f64, b:f64, cut:bool, radius:f64, bevel:f64) -> f64 {
+    let x = if cut { a } else { -a }
+    let y = -b
+    let d = if bevel > 0.0 {
+        std.num.max(std.num.max(x,y),(x+y+bevel)*0.7071067811865476)
+    } else { rounded(x,y,radius) }
+    if cut { d } else { -d }
+}
+
 priv fn local(t: Tool, p: V) -> V {
     let d = plus(p,scale(t.center,-1.0))
     .{ x:dot(d,t.x),y:dot(d,t.y),z:dot(d,t.z) }
@@ -34,7 +46,20 @@ priv fn local(t: Tool, p: V) -> V {
 
 @derive(Copy)
 priv struct Chord { priv x:f64, priv y:f64, priv end_y:f64, priv dx:f64, priv dy:f64, priv inv:f64 }
-priv struct CornerPath { priv edges:Vec<Chord>, priv blocks:Vec<TransitionBlock> }
+priv struct CornerPath { priv bridge:bool = false, priv edges:Vec<Chord>, priv blocks:Vec<TransitionBlock> }
+
+// Consecutive additive tools can share an entire plane. A plain min then
+// leaves a false zero sheet inside the joint. A subsequent edge blend on a
+// bore would round this buried sheet, carving an internal groove or void.
+// Only remove caps on directly adjacent unrounded ports in the same body.
+priv fn shared_plane(a:Tool,b:Tool) -> bool {
+    if b.op!="join" || a.op=="cut" || a.combine is .Some(_) ||
+       a.kind=="sphere" || b.kind=="sphere" || a.chamfer>0.0 ||
+       (a.rim>0.0 && a.edge!="bottom") || (b.rim>0.0 && b.edge!="top") { return false }
+    let delta=difference(a.z,b.z)
+    let gap=dot(difference(b.center,a.center),a.z)-0.5*(a.height+b.height)
+    dot(delta,delta)<1e-24 && std.f64.abs(gap)<1e-10
+}
 
 // Produce the local profile once per tool. The mesh and contact query use
 // identical chords, even on oblique supports and after profile reuse.
@@ -65,7 +90,9 @@ priv fn corner_paths(plan:Plan) -> Vec<CornerPath> fails { DesignError } {
             }
             if edges.len() < 3 { fail invalid(t.id,"collapsed corner profile") }
         }
-        paths.push(CornerPath { edges:move edges, blocks:transition_blocks(t)? })
+        let n=paths.len()
+        let bridge=n>0 && shared_plane(plan.features[n-1],t)
+        paths.push(CornerPath { bridge, edges:move edges, blocks:transition_blocks(t)? })
     }
     paths
 }
@@ -90,9 +117,26 @@ priv fn chord_distance(path:CornerPath,x:f64,y:f64) -> f64 {
 }
 
 priv fn prism(t: Tool, p: V, band: f64, path:CornerPath) -> f64 {
+    clipped(t,p,band,path,0)
+}
+
+// Include the intersection of both open-ended prisms. Each half lies in
+// its original capped solid, and their common interior has negative sign
+// across the shared plane. The exterior zero set is unchanged.
+priv fn bridge_value(plan:Plan, paths:[CornerPath], i:u64, p:V, q:V, band:f64, value:f64) -> f64 {
+    let a=plan.features[i-1]
+    let b=plan.features[i]
+    let u=clipped(a,local(a,p),band,paths[i-1],1)
+    if u>=value { return value }
+    let v=clipped(b,q,band,paths[i],-1)
+    std.num.min(value,std.num.max(u,v))
+}
+
+priv fn clipped(t:Tool,p:V,band:f64,path:CornerPath,open:i32) -> f64 {
     let h = t.length*0.5
     if t.kind == "sphere" { return std.f64.sqrt(dot(p,p))-h }
-    let dz = std.f64.abs(p.z)-t.height*0.5
+    let axial = if open==1 { -p.z } else if open== -1 { p.z } else { std.f64.abs(p.z) }
+    let dz = axial-t.height*0.5
     let dx = std.f64.abs(p.x)-h
     if dz >= band || dx >= band { return band }
     let dy = std.f64.abs(p.y)-t.width*0.5
@@ -119,12 +163,34 @@ priv fn prism(t: Tool, p: V, band: f64, path:CornerPath) -> f64 {
 @derive(Copy)
 priv struct Lattice { priv origin: V, priv nx:u64, priv ny:u64, priv nz:u64, priv pitch:f64, priv band:f64 }
 
+// Half-open sample ranges. Include one guard cell on each side, then
+// recheck metric bounds in the inner loop to preserve the clipped field.
+@derive(Copy)
+priv struct Window { priv x0:u64, priv x1:u64, priv y0:u64, priv y1:u64, priv z0:u64, priv z1:u64 }
+
+priv fn sample_limit(a:f64,n:u64) -> u64 {
+    std.num.clamp(a,0.0,n.to_f64()).to_u64()
+}
+
+priv fn tool_window(g:Lattice,t:Tool) -> Window {
+    let q=difference(t.center,g.origin)
+    let e=extent(t)
+    let h=g.pitch
+    let r=g.band
+    .{x0:sample_limit((q.x-e.x-r)/h-1.0,g.nx),x1:sample_limit((q.x+e.x+r)/h+2.0,g.nx),
+      y0:sample_limit((q.y-e.y-r)/h-1.0,g.ny),y1:sample_limit((q.y+e.y+r)/h+2.0,g.ny),
+      z0:sample_limit((q.z-e.z-r)/h-1.0,g.nz),z1:sample_limit((q.z+e.z+r)/h+2.0,g.nz)}
+}
+
 priv fn lattice(plan: Plan) -> Lattice fails { DesignError } {
     let low = V { x:1e9,y:1e9,z:1e9 }
     let high = scale(low,-1.0)
     let pad = 3.0*plan.pitch
     for t in plan.features {
-        pad = std.num.max(pad,2.0*t.blend+3.0*plan.pitch)
+        pad = std.num.max(pad,2.0*std.num.max(t.blend,t.bevel)+3.0*plan.pitch)
+        if t.combine is .Some(f) {
+            pad=std.num.max(pad,2.0*std.num.max(f.blend,f.bevel)+3.0*plan.pitch)
+        }
         if t.op == "cut" { continue }
         let reach = extent(t)
         let a = plus(t.center,scale(reach,-1.0))
@@ -137,14 +203,23 @@ priv fn lattice(plan: Plan) -> Lattice fails { DesignError } {
     let nx = span.x.to_u64()+2*extra+2
     let ny = span.y.to_u64()+2*extra+2
     let nz = span.z.to_u64()+2*extra+2
-    if nx > 8192 || ny > 8192 || nz > 8192 || nx*ny*nz > 8000000 ||
-       nx*ny*nz*plan.features.len() > 80000000 {
+    if nx > 8192 || ny > 8192 || nz > 8192 || nx*ny*nz > 8000000 {
         fail invalid("sampling","grid too large, increase pitch")
     }
     // A sub-cell phase avoids systematic alignment with coincident lattice planes.
     let origin = plus(low,scale(.{x:0.317,y:0.431,z:0.277},-plan.pitch))
     let k = -extra.to_f64()*plan.pitch
-    Lattice { origin:plus(origin,.{x:k,y:k,z:k}),nx,ny,nz,pitch:plan.pitch,band:pad }
+    let g=Lattice { origin:plus(origin,.{x:k,y:k,z:k}),nx,ny,nz,pitch:plan.pitch,band:pad }
+    // Bound the actual raster loops and all full-grid component merges.
+    // A small local feature no longer consumes an entire lattice of work.
+    let work=0u64
+    for t in plan.features {
+        let u=tool_window(g,t)
+        work+=(u.x1-u.x0)*(u.y1-u.y0)*(u.z1-u.z0)
+        if t.combine is .Some(_) { work+=nx*ny*nz }
+        if work>80000000 {fail invalid("sampling","grid too large, increase pitch")}
+    }
+    g
 }
 
 priv fn sample_point(g:Lattice, i:u64, j:u64, k:u64) -> V {
@@ -153,28 +228,44 @@ priv fn sample_point(g:Lattice, i:u64, j:u64, k:u64) -> V {
 
 priv fn surface_samples(plan:Plan,g:Lattice,paths:[CornerPath]) -> Vec<f64> {
     let field = Vec.filled(g.nx*g.ny*g.nz,g.band)
+    let parent:Vec<f64> = []
     for index in 0..plan.features.len() {
         let t = plan.features[index]
+        if index>0 && t.op=="base" {
+            parent=move field
+            field=Vec.filled(g.nx*g.ny*g.nz,g.band)
+        }
         let path = paths[index]
         let subtract = t.op == "cut"
         let reach = extent(t)
-        for k in 0..g.nz {
-            for j in 0..g.ny {
+        let u=tool_window(g,t)
+        for k in u.z0..u.z1 {
+            for j in u.y0..u.y1 {
                 let start = sample_point(g,0,j,k)
                 if std.f64.abs(start.y-t.center.y)>reach.y+g.band ||
                    std.f64.abs(start.z-t.center.z)>reach.z+g.band { continue }
                 let base = (k*g.ny+j)*g.nx
                 let q = local(t,start)
-                for i in 0..g.nx {
+                for i in u.x0..u.x1 {
                     let x = i.to_f64()*g.pitch
                     if std.f64.abs(start.x+x-t.center.x)>reach.x+g.band { continue }
                     let p = V { x:q.x+t.x.x*x, y:q.y+t.y.x*x, z:q.z+t.z.x*x }
                     let a = field[base+i]
                     let b = prism(t,p,g.band,path)
-                    let v = if subtract { rounded(a,-b,t.blend) } else { -rounded(-a,-b,t.blend) }
+                    let v = compose(a,b,subtract,t.blend,t.bevel)
+                    if path.bridge && v> -g.band && v<=1e-9 {
+                        v=bridge_value(plan,paths,index,.{x:start.x+x,y:start.y,z:start.z},p,g.band,v)
+                    }
                     field[base+i] = std.num.clamp(v,-g.band,g.band)
                 }
             }
+        }
+        if t.combine is .Some(f) {
+            for j in 0..field.len() {
+                let value=compose(parent[j],field[j],f.cut,f.blend,f.bevel)
+                field[j]=std.num.clamp(value,-g.band,g.band)
+            }
+            parent.clear()
         }
     }
     field

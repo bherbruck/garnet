@@ -252,6 +252,7 @@ pub fn read_analytic_step(text:str) -> WireSolid fails {RectError} {
     }
     if assembly {return ia_resolve(move file,move uses,report)?}
     if scale==1000.0 {
+        if report.solids==1 && report.shells==1 && report.faces>=15 && (try mb_read(file)) is .Ok(boss) {return .Mounted(move boss)}
         if report.solids==2 && (try cg_read(file)) is .Ok(pair) {return move pair}
         if (try ic_read(file,uses,report)) is .Ok(conic) {
             let mass=ic_measure(conic)

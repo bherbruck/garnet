@@ -1,0 +1,79 @@
+namespace garnet.field
+
+/// A sketch keeps its own construction plane, even when the tool uses
+/// the opposite normal or a different origin for its internal section.
+@derive(Copy, std.Json)
+pub struct LoftDatum { pub c:V, pub x:V, pub y:V, pub z:V }
+
+priv fn loft_datum(f:Frame) -> LoftDatum { .{ c:f.c, x:f.x, y:f.y, z:f.z } }
+
+// Express the original weighted Cartesian poles in the tool's XY frame.
+// A reflected chart reverses the loop. Reversing both span order and
+// each control polygon restores CCW winding without relocating the seam.
+priv fn loft_plane(id:str, source:Frame, p:garnet.loft.Profile, frame:Frame)
+        -> Vec<garnet.loft.Span> fails { DesignError } {
+    let spans = garnet.loft.outline(p) catch { err => fail invalid(id,err.reason) }
+    let reverse = dot(source.z,frame.z)<0.0
+    let delta = plus(source.c,scale(frame.c,-1.0))
+    let result:Vec<garnet.loft.Span> = []
+    for i in 0..spans.len() {
+        let j = if reverse { spans.len()-1-i } else { i }
+        let curve = spans[j].points
+        let points:Vec<garnet.loft.P> = []
+        for k in 0..curve.len() {
+            let q = curve[if reverse { curve.len()-1-k } else { k }]
+            let v = plus(delta,plus(scale(source.x,q.x),scale(source.y,q.y)))
+            points.push(.{ x:dot(v,frame.x), y:dot(v,frame.y), w:q.w })
+        }
+        result.push(.{points:move points})
+    }
+    result
+}
+
+/// A loft starts and ends on the two sketch planes. Use short straight
+/// extensions inside that interval so the same positive-height three
+/// patch bands serve both the sampled field and the STEP exporter.
+priv fn loft_tool(f:Feature, a:Frame, lower:garnet.loft.Profile,
+                  b:Frame, upper:garnet.loft.Profile) -> Tool fails { DesignError } {
+    let tilt = cross(a.z,b.z)
+    if !(dot(tilt,tilt)<1e-20) { fail invalid(f.id,"loft needs parallel sketch planes") }
+    let delta = plus(b.c,scale(a.c,-1.0))
+    let rise = dot(delta,a.z)
+    let height = std.f64.abs(rise)
+    if !(height>1e-6 && height<=10000.0) {
+        fail invalid(f.id,"loft requires separated sketch planes within 10000 mm")
+    }
+    let z = if rise<0.0 { scale(a.z,-1.0) } else { a.z }
+    let frame = Frame {c:plus(a.c,scale(delta,0.5)), x:a.x, y:cross(z,a.x), z}
+    let low = loft_plane(f.id,a,lower,frame)?
+    let high = loft_plane(f.id,b,upper,frame)?
+    let pair = garnet.loft.loft_match(low,high) catch { err => fail invalid(f.id,err.reason) }
+    let neck = height*0.05
+    let collar = neck
+    let spec = Feature { id:f.id.clone(), op:f.op.clone(), kind:"transition",
+                         lower:pair.0.clone(), upper:pair.1.clone(),
+                         neck, collar, height:height-neck-collar }
+    let section = garnet.loft.prepare_sections(spec) catch { err => fail invalid(f.id,err.reason) }
+    let net = garnet.loft.resolve_net(section,spec) catch { err => fail invalid(f.id,err.reason) }
+    let length = 0.0
+    let width = 0.0
+    for patch in net.patches {
+        for row in patch.rows {
+            for q in row {
+                length = std.num.max(length,2.0*std.f64.abs(q.x))
+                width = std.num.max(width,2.0*std.f64.abs(q.y))
+            }
+        }
+    }
+    let t = Tool {
+        id:f.id.clone(), op:f.op.clone(), kind:"transition",
+        center:frame.c, x:frame.x, y:frame.y, z:frame.z,
+        inlet:section.a.clone(), outlet:section.b.clone(), net:move net,
+        lower:lower.clone(), upper:upper.clone(),
+        loft_bottom:.Some(loft_datum(a)), loft_top:.Some(loft_datum(b)),
+        neck, collar, height, length, width, amplitude:0.0,
+        rim:f.rim, corner:f.corner, chamfer:f.chamfer, blend:f.blend, edge:f.edge.clone()
+    }
+    check_tool(t)?
+    t
+}

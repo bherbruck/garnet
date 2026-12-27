@@ -1,6 +1,6 @@
 # Editing a Garnet history
 
-The editable model is a JSON object containing an ordered `features` array. Lengths are millimetres. `pitch` selects the preview lattice spacing, default 1 mm. `stop` is the number of history entries to evaluate. Zero or omission evaluates all entries. IDs must be unique. A reference points to an earlier solid-producing entry.
+The editable model is a JSON object containing an ordered `features` array. Lengths are millimetres. `pitch` selects the preview lattice spacing, default 1 mm. `stop` is the number of history entries to evaluate. Zero or omission evaluates all entries. IDs must be unique. References name earlier sketches or solid features. A finish can also target the seam of a named combination.
 
 ## Minimal pattern
 
@@ -24,7 +24,7 @@ Select a profile with `"profile":"boss"` on a later cut or join to inherit its s
 
 | Key | Meaning |
 |---|---|
-| `op` | First operation is `base`. Subsequent solids are `cut` or `join`. A `finish` edits its owner's construction. |
+| `op` | For primitive tools start with `base`, then use `cut` or `join`. For linked sections see [Parts and assemblies](parts.md). A `finish` edits its owner's construction. |
 | `kind` | `box` extrudes a rectangle, `circle` a disk, `spline` a closed cubic S strip. `sphere` is a solid primitive. |
 | `length` | Full local x span or full diameter for circles and spheres |
 | `width` | Full rectangle width or vertical spacing between the spline rails |
@@ -34,7 +34,8 @@ Select a profile with `"profile":"boss"` on a later cut or join to inherit its s
 | `at` | Local coordinates of the new solid's centre relative to the datum |
 | `axis`, `ref` | Local extrusion direction and approximate local x axis, default +Z and +X. Enter each as an object with numeric x, y and z. |
 | `rim`, `edge` | Pre-Boolean fillet of cap perimeter edges. Choose `both`, `top` or `bottom`. |
-| `chamfer` | Equal distances along +X and +Z faces of a box, on their common edge. Cannot combine with a rim on that same tool. |
+| `chamfer` | Equal distances along +X and +Z faces of a box, on their common edge. A bottom rim can coexist if its radius plus the chamfer is less than the height. |
+| `bevel` | Chamfer the joining or cutting seam. Choose a bevel or a blend on each seam. |
 | `blend` | Fillet of the joining or cutting seam at the feature's insertion point |
 
 The orthonormal frame uses normalized axis z, y = normalize(z × ref), x = y × z. Parallel or vanishing directions fail. At a top datum, pick z displacement equal to half the new height minus desired penetration. For an 18 mm high boss, 7 mm displacement gives 2 mm overlap.
@@ -43,7 +44,7 @@ Datums are `center`, `top`, `bottom`, `right` (+X), `left` (−X), `front` (−Y
 
 ## Editing semantics
 
-`finish` with kind `corner`, `rim`, `seam` or `chamfer` sets the corresponding radius or distance on its named `anchor`. Last assignment for each attribute wins within the active prefix. A zero value suppresses that finish. Rebuilding replays the modified owner and its downstream dependants. Rim and bevel operations act on the original extrusion. Seam rounding acts immediately after that feature's Boolean. A later finish cannot arbitrarily select an edge left by several subsequent cuts.
+`finish` with kind `corner`, `rim`, `seam`, `bevel` or `chamfer` sets the corresponding radius or distance on its named `anchor`. Last assignment for each attribute wins within the active prefix. A zero value suppresses that finish. Rebuilding replays the modified owner and its downstream dependants. Rim and chamfer operations act on the original extrusion. Seam rounding and bevels act immediately after that feature's Boolean. A later finish cannot arbitrarily select an edge left by several subsequent cuts.
 
 Construction datums persist even when a face has split or disappeared. The native preview permits disconnected components. The companion requires a connected, positive-volume result and rejects a no-op or invalid Boolean. There is no automatic nearest-face retargeting.
 
@@ -57,7 +58,7 @@ A locally orthogonal intersection uses the distance to the product of two interv
 
 `--contacts` evaluates the active bands of earlier and later finishes at sampled mesh vertices. Each pair gets a count, an axis-aligned bounding box and a witness in mm. Multiple disconnected regions for one pair share that box. A sample can be near a hidden intermediate surface. Missing pairs can result from insufficient sampling. Use the output to locate candidates for inspection.
 
-History is limited to 128 entries, pitch 0.01–100 mm, extents up to 10000 mm per local dimension, 8192 grid points per axis, eight million grid samples and 80 million sample-feature visits. Contact reports have a separate 60 million vertex-feature limit. The editor limits request size to 200000 bytes and output size to 48 MB. Reduce complexity or increase pitch when a guard trips.
+History is limited to 128 entries, pitch 0.01–100 mm, extents up to 10000 mm per local dimension, 8192 grid points per axis, eight million grid samples and 80 million sample-feature visits, including full-grid combination passes. Individual tools only visit a padded bounding window. Contact reports have a separate 60 million vertex-feature limit. The editor limits request size to 200000 bytes and output size to 48 MB. Reduce complexity or increase pitch when a guard trips.
 ## Round all the S corners
 
 [The rounded S](../examples/profiles/rounded-s.json) uses `corner: 3` at the four vertical junctions and `rim: 2` on both cap loops. For separate history entries, choose finish kind `corner` and supply the planar radius in `corner`. An ordinary linked spline inherits this radius unless it has its own nonzero corner. The direct CAD evaluator rounds the four axial edges before dressing the end loops. The native preview trims the cubics and inserts rational circular arcs, then uses 48 chords per curved span for signed distances.
