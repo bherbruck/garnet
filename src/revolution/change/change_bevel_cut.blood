@@ -9,11 +9,11 @@ namespace garnet.revolution
 // resulting ray with the back and front cones. Mirror the other flank.
 @derive(Copy)
 priv struct BvTooth {
-    outer:f64,inner:f64,ratio:f64,slope:f64,half:f64,depth:f64,
-    tip:f64,bore:f64,g:V,d:V,turn:f64
+    priv outer:f64,priv inner:f64,priv ratio:f64,priv slope:f64,priv half:f64,priv depth:f64,
+    priv tip:f64,priv bore:f64,priv g:V,priv d:V,priv turn:f64
 }
 @derive(Copy)
-priv struct BvRun {kind:u64,lo:f64,hi:f64}
+priv struct BvRun {priv kind:u64,priv lo:f64,priv hi:f64}
 
 priv fn bv_edge(b:BvTooth,kind:u64,u:f64) -> V {
     let x=if kind==1 {u} else {b.depth}

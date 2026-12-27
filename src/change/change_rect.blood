@@ -62,7 +62,7 @@ priv fn change_rect(s:RectBody,cmd:str,points:[XYZ],d:f64,origin:XYZ,pull:XYZ) -
 }
 
 @derive(Copy)
-priv struct ChPlane { n:XYZ,d:f64 }
+priv struct ChPlane { priv n:XYZ,priv d:f64 }
 
 // Enumerate vertices of a bounded convex intersection. Triple intersections
 // beyond a ridge or apex are discarded against all six half spaces.

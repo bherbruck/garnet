@@ -3,7 +3,7 @@ namespace garnet.revolution
 // A casting pad is a short drafted prism. Its side and sole planes
 // meet at rolling radius 10. In an inward corner the running radius
 // travels over the outside of the previous round.
-priv struct PadPlane {n:V,d:f64}
+priv struct PadPlane {priv n:V,priv d:f64}
 
 priv fn pad_plane(point:V,n:V) -> PadPlane {PadPlane{n,d:inner3(point,n)}}
 
@@ -15,8 +15,8 @@ priv fn pad_three(a:PadPlane,b:PadPlane,c:PadPlane,r:f64) -> V {
     mul(addv(p,mul(w,c.d-r)),1.0/inner3(u,a.n))
 }
 
-priv struct PadTurn {a:V,b:V,m:V,t:V,u:V}
-priv struct PadRolling {a:V,b:V,c:V,d:V}
+priv struct PadTurn {priv a:V,priv b:V,priv m:V,priv t:V,priv u:V}
+priv struct PadRolling {priv a:V,priv b:V,priv c:V,priv d:V}
 
 // Clip a tilted cylinder to a level by an affine projection of
 // its normal section. The tangent intersection gives the control point
@@ -86,14 +86,14 @@ priv fn pad_strip(mut s:PatchShell,mut w:Writer,a:PadPlane,b:PadPlane,p:V,pts:[V
 }
 
 priv struct PadEnd {
-    wall:Vec<V>=[], step:Vec<V>=[], top:Vec<V>=[],
-    sole:Vec<V>=[], toe:Vec<V>=[], notch:Vec<V>=[],
-    inside:Vec<V>=[], root:Vec<V>=[]
+    priv wall:Vec<V>=[], priv step:Vec<V>=[], priv top:Vec<V>=[],
+    priv sole:Vec<V>=[], priv toe:Vec<V>=[], priv notch:Vec<V>=[],
+    priv inside:Vec<V>=[], priv root:Vec<V>=[]
 }
 
 priv struct DieShoe {
-    sign:f64,wide:bool,width:f64,y:f64,wall:PadPlane,sole:PadPlane,
-    side:PadPlane,slot:PadPlane
+    priv sign:f64,priv wide:bool,priv width:f64,priv y:f64,priv wall:PadPlane,priv sole:PadPlane,
+    priv side:PadPlane,priv slot:PadPlane
 }
 
 priv fn pad_end(mut s:PatchShell,mut w:Writer,h:DieShoe,sy:f64) -> PadEnd fails {Error} {

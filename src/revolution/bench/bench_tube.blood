@@ -3,11 +3,11 @@ namespace garnet.revolution
 /// A section coordinate system along a rail. x and y include the
 /// local radius or half width, perpendicular to the tangent.
 @derive(Copy)
-priv struct Slice { p:V,x:V,y:V }
+priv struct Slice { priv p:V,priv x:V,priv y:V }
 
 @derive(Copy,std.Json)
 priv struct CoilSpec {
-    radius:f64 = 10.0, pitch:f64 = 5.0, turns:f64 = 3.0, section:f64 = 1.0,
+    priv radius:f64 = 10.0, priv pitch:f64 = 5.0, priv turns:f64 = 3.0, priv section:f64 = 1.0,
 }
 
 priv enum TubeRail {
@@ -120,7 +120,7 @@ priv fn rail_controls(path:TubeRail,start:f64,end:f64,spans:u64,d:u64,basis:[Vec
 }
 
 @derive(Copy)
-priv struct Rim { id:u64, vertex:u64 }
+priv struct Rim { priv id:u64, priv vertex:u64 }
 
 priv fn ring_at(mut w:Writer,f:Slice) -> Rim fails {Error} {
     let axis=unit(cross(f.x,f.y))?

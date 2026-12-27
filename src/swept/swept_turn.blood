@@ -4,10 +4,10 @@ namespace garnet
 // an annulus. Store the retained parameter interval, optional rounds,
 // and any plate covering the plane, all in the original placement.
 @derive(Copy)
-priv struct AjEnd {t:f64,r:f64,s:f64=0.0,d:f64=0.0,round:bool=false}
+priv struct AjEnd {priv t:f64,priv r:f64,priv s:f64=0.0,priv d:f64=0.0,priv round:bool=false}
 priv struct AjTurn {
-    level:f64,side:f64,ends:Vec<AjEnd>,plate:Option<PrimitivePatch> = .None,
-    trace:Vec<XYZ>=[],joins:Vec<SwEdge>=[]
+    priv level:f64,priv side:f64,priv ends:Vec<AjEnd>,priv plate:Option<PrimitivePatch> = .None,
+    priv trace:Vec<XYZ>=[],priv joins:Vec<SwEdge>=[]
 }
 priv fn aj_disk(s:SweptBody,b:PrimitivePatch) -> XYZ fails {RectError} {
     if b.kind!=0 {fail .Unsupported}

@@ -126,17 +126,3 @@ pub fn control_net(pair:Pairs, neck:f64, height:f64, collar:f64) -> Net fails { 
     }
     Net { patches }
 }
-
-test "mixed harmonic and conic use an affine z and a common denominator" {
-    let low = outline(.{ kind:"circle", length:40.0 })?
-    let high = outline(.{ kind:"organic", length:60.0,width:40.0,lobes:0.14,skew:0.06 })?
-    let pair = pair_sections(low,high)?
-    let net = control_net(pair,12.0,55.0,8.0)?
-    assert net.patches.len()==12
-    let rows = net.patches[4].rows
-    assert rows[0].len()==13 && rows[2][0].z==34.0
-    for i in 0..13 {
-        assert rows[0][i].w==rows[5][i].w && rows[0][i].x==rows[2][i].x
-        assert rows[3][i].x==rows[5][i].x
-    }
-}

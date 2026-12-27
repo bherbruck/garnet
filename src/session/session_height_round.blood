@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct SjOrbit { patch:PrimitivePatch,c:XYZ,r:f64,ball:bool }
+priv struct SjOrbit { priv patch:PrimitivePatch,priv c:XYZ,priv r:f64,priv ball:bool }
 
 priv fn sj_round(a:HeightBlock,t:PrimitivePatch,op:Op,flip:bool) -> HeightJoin fails {RectError} {
     if t.kind!=1 && t.kind!=2 {fail .Unsupported}

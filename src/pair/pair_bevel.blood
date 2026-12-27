@@ -14,7 +14,7 @@ priv fn xj_contact(p:XYZ,n:XYZ,u:XYZ,l:f64,r:f64,d:f64) -> XYZ {
 }
 
 @derive(Copy)
-priv struct XjRule {p:XYZ,a:XYZ,b:XYZ,tangent:XYZ}
+priv struct XjRule {priv p:XYZ,priv a:XYZ,priv b:XYZ,priv tangent:XYZ}
 priv fn xj_rule(f:XjBody,t:f64) -> XjRule {
     let x=f.stem*std.f64.cos(t)
     let y=f.stem*std.f64.sin(t)
@@ -88,7 +88,7 @@ priv fn xj_bevel_distance(f:XjBody,p:XYZ,base:f64) -> f64 {
 }
 
 @derive(std.Json)
-priv struct XjRequest {edge:Vec<f64>,face:Vec<f64>,d1:f64,d2:f64}
+priv struct XjRequest {priv edge:Vec<f64>,priv face:Vec<f64>,priv d1:f64,priv d2:f64}
 pub fn pair_two(p:PairBody,line:str) -> PairBody fails {RectError} {
     let q=std.json.decode<XjRequest>(line) ?? fail .Invalid
     let point=wire_vector(q.face)?

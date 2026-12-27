@@ -3,7 +3,7 @@ namespace garnet
 /// Exact affine image of a rotational solid. The two frames are retained
 /// separately so successive transforms do not resample the source surface.
 @derive(Copy)
-pub struct AffineRound { source:RoundBody, map:Placement }
+pub struct AffineRound { pub source:RoundBody, pub map:Placement }
 
 priv fn ss_compose(map:Placement,f:Placement) -> Placement {
     Placement {origin:rx_world(map,f.origin),x:rx_vector(map,f.x),y:rx_vector(map,f.y),z:rx_vector(map,f.z)}

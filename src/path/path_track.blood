@@ -3,7 +3,7 @@ namespace garnet
 // One polynomial fit of the moving orthonormal basis on a short path
 // interval. The swept patches use this same basis, including after STEP
 // transfer. All columns are in world coordinates.
-priv struct PathTrack {o:Vec<XYZ>,x:Vec<XYZ>,y:Vec<XYZ>}
+priv struct PathTrack {priv o:Vec<XYZ>,priv x:Vec<XYZ>,priv y:Vec<XYZ>}
 
 priv fn pt_frame(row:PathTrack,t:f64) -> Placement {
     let b=swx_bern(t)

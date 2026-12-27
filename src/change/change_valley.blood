@@ -4,12 +4,12 @@ namespace garnet
 // to a smooth shoulder, the square fillet spandrel is constant. Its volume
 // density at offset t is exactly 1+k*t including signed concave turns.
 priv struct ChValley {
-    f:Placement,h:f64,w:f64,path:Vec<garnet.revolution.Node>,back:Vec<garnet.revolution.Node>,
-    radius:f64=0.0,length:f64,turn:f64,reach:f64,volume:f64,area:f64,
-    ends:Vec<ChSide>=[]
+    priv f:Placement,priv h:f64,priv w:f64,priv path:Vec<garnet.revolution.Node>,priv back:Vec<garnet.revolution.Node>,
+    priv radius:f64=0.0,priv length:f64,priv turn:f64,priv reach:f64,priv volume:f64,priv area:f64,
+    priv ends:Vec<ChSide>=[]
 }
 @derive(Copy)
-priv struct ChSide {o:XYZ,u:XYZ,n:XYZ,height:f64,floor:f64,depth:f64=0.0}
+priv struct ChSide {priv o:XYZ,priv u:XYZ,priv n:XYZ,priv height:f64,priv floor:f64,priv depth:f64=0.0}
 
 priv fn ch_valley_join(a:SweptBody,b:Prism) -> WireSolid fails {RectError} {
     if a.mode!="extrude" || a.profile.len()!=1 || a.profile[0].len()<5 || b.path.len()!=4 ||

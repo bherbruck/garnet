@@ -1,0 +1,58 @@
+namespace garnet
+
+test "saddle contacts share the same sphere centre on either side of the flush station" {
+    let s=SdRun{f:rb_origin_frame(),lo:.{x: -14.0,y: -7.0,z: -9.0},
+                hi:.{x:9.0,y:6.0,z:4.0},k:0.05,r:3.8,round:true}
+    for y in [-6.2f64,-0.001,0.0,0.001,5.4] {
+        let span=sd_span(s,y)
+        let a=sd_field(s,span.x,y)
+        let b=sd_field(s,span.y,y)
+        assert rx_len(a)<1e-12
+        assert std.f64.abs(b.z-s.k*y*span.y)<1e-12
+        assert std.f64.abs(b.x-s.k*y)<1e-12
+        assert std.f64.abs(b.y-s.k*span.y)<1e-12
+        if y!=0.0 {
+            let profile=sd_field(s,0.0,y)
+            assert sd_gap(s,.{x:0.0,y,z:profile.z})==0.0
+            assert profile.z*y>0.0
+        }
+    }
+}
+
+test "complementary run-on reliefs displace the same volume with unequal waist radii" {
+    let pad=Brick{lo:pr_xy(-12.0,-4.0),hi:.{x:0.0,y:30.0,z:8.0}}
+    let s=NeckBlend{f:rb_origin_frame(),pad,low:6.0,high:3.0,length:22.0,
+                    width:25.0,height:8.0,extra:5.0,convex:false}
+    let roll=NeckBlend{r:2.2,..s}
+    let cap=NeckBlend{convex:true,..s}
+    let trim=NeckBlend{r:2.2,..cap}
+    let filled=nw_size(roll).x-nw_size(s).x
+    let cut=nw_size(cap).x-nw_size(trim).x
+    assert std.f64.abs(nw_mass(roll).v-nw_size(roll).x)<1e-8
+    assert std.f64.abs(nw_mass(trim).v-nw_size(trim).x)<1e-8
+    assert filled>0.0 && std.f64.abs(filled-cut)<1e-10
+    let p=XYZ{x:0.2,y:11.0,z: -0.2}
+    assert nw_gap(s,p)>0.0 && nw_gap(roll,p)<0.0
+    let q=XYZ{z:s.height+s.extra+p.z,..p}
+    assert nw_gap(cap,q)<0.0 && nw_gap(trim,q)>0.0
+    assert nw_gap(roll,.{y:0.1,..p})>0.0
+}
+
+test "ellipse equators of drafted inside rolls keep their contact under a reflection" {
+    let s=ElbowBlend{f:rb_origin_frame(),end:.{x:22.0,y:17.0,z:8.0},
+                     leg:pr_xy(5.0,6.0),slope:0.05,rho:1.5,r:1.25}
+    let f=Placement{origin:pr_xy(2.0,7.0),x:pr_xy(0.0,3.0),y:pr_xy(3.0,0.0),z:.{x:0.0,y:0.0,z:3.0}}
+    let .Extended(.Elbow(t))=flr_transform(s,f,3.0) else {fail RectError.Failed}
+    let a=flr_axis(s)?
+    let b=flr_axis(t)?
+    let x=flr_size(s,a)
+    let y=flr_size(t,b)
+    assert std.f64.abs(y.x-27.0*x.x)<1e-9 && std.f64.abs(y.y-9.0*x.y)<1e-9
+    let z=s.end.z-s.r
+    let angle=0.37*a.angle
+    let center=flr_arc(a,z,s.rho+s.r,angle)
+    let outward=rx_sub(vc_axis(2),flr_dir(a,angle))
+    let p=rx_add(center,rx_scale(rb_unit(outward)?,s.r))
+    assert flr_query(s,"classify",[p])?==r#"["on"]"#
+    assert flr_query(t,"classify",[rx_world(f,p)])?==r#"["on"]"#
+}

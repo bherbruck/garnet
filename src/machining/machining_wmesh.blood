@@ -3,7 +3,7 @@ namespace garnet.machining
 // Conforming tetrahedral clipping against the implicit union of
 // rings. Use one canonical intersection on both sides of an edge.
 @derive(Copy)
-priv struct WNode {p:P,d:f64}
+priv struct WNode {priv p:P,priv d:f64}
 priv fn wi(a:WNode,b:WNode) -> P {
     let x=if a.d>0.0 {a} else {b}
     let y=if a.d>0.0 {b} else {a}

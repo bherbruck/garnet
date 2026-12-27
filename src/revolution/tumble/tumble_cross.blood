@@ -56,7 +56,7 @@ priv fn tx_caproot(q:TmMotion,gap:f64,seed:f64,eta:f64) -> f64 fails {Error} {
 }
 
 priv struct TxPath {
-    one:Vec<V>,two:Vec<V>,
+    priv one:Vec<V>,priv two:Vec<V>,
 }
 
 priv fn tx_dual(q:TmMotion,v:V,da:f64,db:f64,n:u64,eta:f64,unwrap:bool) -> TxPath fails {Error} {

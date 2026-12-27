@@ -1,0 +1,11 @@
+namespace garnet.field
+
+test "history JSON defaults give an oriented centered prism" {
+    let h = std.json.decode<History>(r#"{"features":[{"op":"base","id":"blank","length":20,"height":10,"width":12}]}"#)?
+    let p = resolve(h)?
+    assert p.features[0].x.x == 1.0
+    let mesh = mesh_plan(p)?
+    let a = audit_iso(mesh)?
+    assert a.shells == 1 && a.euler == 2
+    assert a.volume > 2300.0 && a.volume <= 2401.0
+}

@@ -22,7 +22,7 @@ priv fn vc_equal_area() -> f64 {
 }
 
 @derive(Copy)
-priv struct VcField {f:f64,df:f64}
+priv struct VcField {priv f:f64,priv df:f64}
 
 // Let x=alpha(t), y=alpha(1-t), speed=sqrt(x'^2+y'^2).
 // The primitive H(t) of -x'y'/speed has symmetric density. Divide

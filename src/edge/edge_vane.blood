@@ -6,13 +6,13 @@ namespace garnet
 // or on the sharp intersection when cutting equal-distance chords.
 @derive(Copy)
 priv struct XvBody {
-    f:Placement,disc:f64,big:f64,c:f64,start:f64,stop:f64,y:f64,
-    width:f64,top:f64,r:f64,round:bool
+    priv f:Placement,priv disc:f64,priv big:f64,priv c:f64,priv start:f64,priv stop:f64,priv y:f64,
+    priv width:f64,priv top:f64,priv r:f64,priv round:bool
 }
 @derive(Copy)
-priv struct XvFrame {p:XYZ,t:XYZ,d:XYZ,n:XYZ}
+priv struct XvFrame {priv p:XYZ,priv t:XYZ,priv d:XYZ,priv n:XYZ}
 @derive(Copy)
-priv struct XvPair {a:XYZ,b:XYZ,da:XYZ,db:XYZ}
+priv struct XvPair {priv a:XYZ,priv b:XYZ,priv da:XYZ,priv db:XYZ}
 
 priv fn xv_center(g:XvBody) -> XYZ { .{x:0.0,y:0.0,z:g.c} }
 priv fn xv_rad(g:XvBody) -> f64 {g.width+if g.round {g.r} else {0.0}}

@@ -4,7 +4,7 @@ pub enum ExtendedBlend { Elbow(ElbowBlend), Saddle(SaddleBlend), Neck(NeckBlend)
 
 // Signed treatments of a closed tangent chain. Positive is a rolling
 // radius, negative a straight bevel. The side profile is unchanged.
-pub struct CapBlend {shaft:Prism, low:f64, high:f64, bottom:Prism, top:Prism}
+pub struct CapBlend {pub shaft:Prism, pub low:f64, pub high:f64, pub bottom:Prism, pub top:Prism}
 
 priv fn pr_planes(a:Prism,edges:[XYZ],values:[f64],round:bool,low:f64,high:f64)
     -> Vec<f64> fails {RectError} {

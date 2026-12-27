@@ -3,8 +3,8 @@ namespace garnet.revolution
 /// A closed path in counterclockwise order, with its outgoing edges
 /// signed independently to allow both concave and convex corners.
 @derive(Copy)
-priv struct CutPoint {p:V,c:V=V{},turn:i64=0}
-priv struct CutLevel {vertices:Vec<u64>=[],edges:Vec<u64>=[]}
+priv struct CutPoint {priv p:V,priv c:V=V{},priv turn:i64=0}
+priv struct CutLevel {priv vertices:Vec<u64>=[],priv edges:Vec<u64>=[]}
 
 priv fn level_edges(mut w:Writer,cp:[CutPoint],z:f64) -> CutLevel fails {Error} {
     let result=CutLevel{}

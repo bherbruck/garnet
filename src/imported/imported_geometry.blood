@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct ImUnits {mm:f64,rad:f64,tol:f64}
+priv struct ImUnits {priv mm:f64,priv rad:f64,priv tol:f64}
 
 priv fn im_measure(s:str,key:str) -> f64 fails {RectError} {
     let at=s.find(key) ?? fail .Unsupported
@@ -101,7 +101,7 @@ priv fn im_frame(file:Map<u64,StepEntity>,id:u64) -> Placement fails {RectError}
     .{origin,x:rx_cross(y,z),y,z}
 }
 
-priv struct ImFace {kind:u64, f:Placement, r:f64, k:f64, sense:f64, tol:f64}
+priv struct ImFace {priv kind:u64, priv f:Placement, priv r:f64, priv k:f64, priv sense:f64, priv tol:f64}
 priv fn im_face(file:Map<u64,StepEntity>,use:EdgeUse,u:ImUnits) -> ImFace fails {RectError} {
     let .Some(g)=file.get_view(use.surface) else {fail .Invalid}
     let .Some(face)=file.get_view(use.face) else {fail .Invalid}
@@ -129,8 +129,8 @@ priv fn im_face(file:Map<u64,StepEntity>,use:EdgeUse,u:ImUnits) -> ImFace fails 
 }
 
 @derive(Copy)
-priv struct ImSample {p:XYZ,d:XYZ}
-priv struct ImIntegral {vector:XYZ,area:f64=0.0,moment:f64=0.0,ref:f64=0.0,pole:XYZ,mass:Moments,nodes:Vec<f64>,weights:Vec<f64>,samples:Vec<ImSample>=[]}
+priv struct ImSample {priv p:XYZ,priv d:XYZ}
+priv struct ImIntegral {priv vector:XYZ,priv area:f64=0.0,priv moment:f64=0.0,priv ref:f64=0.0,priv pole:XYZ,priv mass:Moments,priv nodes:Vec<f64>,priv weights:Vec<f64>,priv samples:Vec<ImSample>=[]}
 
 // Vector area is one half the contour integral of p cross dp. For
 // rotational supports integrate a primitive of the surface Jacobian
@@ -177,7 +177,7 @@ priv fn im_point(mut out:ImIntegral,s:ImFace,q:ImSample) fails {RectError} {
 }
 
 @derive(Copy)
-priv struct ImMass {area:f64,vol:f64}
+priv struct ImMass {priv area:f64,priv vol:f64}
 
 priv fn im_finish(out:ImIntegral,s:ImFace) -> ImMass fails {RectError} {
     let area=out.area*s.sense

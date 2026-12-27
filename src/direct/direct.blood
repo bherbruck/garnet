@@ -3,7 +3,7 @@ namespace garnet
 // An edit names a supporting surface by a point in the relative interior
 // of a face. Resolve every pick on the original body before moving anything.
 @derive(Copy)
-priv struct DirectPlane {normal:XYZ, distance:f64}
+priv struct DirectPlane {priv normal:XYZ, priv distance:f64}
 
 priv fn direct_near(a:f64,b:f64) -> bool {std.f64.abs(a-b)<=1e-8}
 
@@ -87,7 +87,7 @@ priv fn direct_convex(points:[XYZ],loops:[Vec<u64>],picks:[XYZ],erase:bool,
 }
 
 @derive(Copy)
-priv struct DirectLevel {axis:u64, before:f64, after:f64}
+priv struct DirectLevel {priv axis:u64, priv before:f64, priv after:f64}
 
 priv fn direct_set(p:XYZ,k:u64,x:f64) -> XYZ {
     if k==0 {return .{x,..p}}

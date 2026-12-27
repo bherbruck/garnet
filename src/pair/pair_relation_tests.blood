@@ -1,0 +1,19 @@
+namespace garnet
+
+test "analytic separated components and inscribed contacts" {
+    let f=rb_origin_frame()
+    let box=WireSolid.Rect(rect_box(f,.{x:8.0,y:8.0,z:8.0})?)
+    let g=f
+    g.origin=.{x:4.0,y:4.0,z:4.0}
+    let sphere=WireSolid.Round(round_make("sphere",g,4.0,0.0)?)
+    let outer=crossed(sphere,box,"union")?
+    assert outer.volume==512.0 && outer.area==384.0
+    assert inspect_advanced(pair_step(outer)?)?.faces==6
+    g.origin.z=8.0
+    let cone=WireSolid.Round(round_cone(g,0.0,2.0,6.0)?)
+    let union=crossed(cone,box,"union")?
+    assert union.overlap==0.0
+    let step=pair_step(union)?
+    assert step.contains("CONICAL_SURFACE") && inspect_advanced(step)?.solids==2
+    assert crossed(cone,box,"intersection")?.volume==0.0
+}

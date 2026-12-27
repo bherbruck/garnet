@@ -1,0 +1,22 @@
+namespace garnet
+
+test "oblique torus sections preserve both annular chords" {
+    let a=patch(WireSolid.Round(round_make("torus",rb_origin_frame(),4.0,1.0)?))?
+    let s=xt_section(a,rx_zero(),a.f.x,-1.0,1.0,5.0,rx_zero())
+    assert std.f64.abs(s-2.0*std.f64.PI)<1e-8
+    let t=xt_section(a,rx_zero(),a.f.z,-1.0,1.0,5.0,rx_zero())
+    assert std.f64.abs(t-16.0*std.f64.PI)<1e-8
+}
+
+test "annular intersection retains both analytic surfaces" {
+    let f=rb_origin_frame()
+    let t=WireSolid.Round(round_make("torus",f,4.0,1.0)?)
+    f.origin.z= -2.0
+    let c=WireSolid.Round(round_make("cylinder",f,3.1,4.0)?)
+    let cut=crossed(t,c,"intersection")?
+    assert cut.volume>0.0 && cut.volume<2.0
+    for cmd in ["union","intersection","difference"] {
+        let step=pair_step(crossed(c,t,cmd)?)?
+        assert step.contains("TOROIDAL_SURFACE") && step.contains("CYLINDRICAL_SURFACE")
+    }
+}

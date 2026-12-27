@@ -61,9 +61,3 @@ pub fn command(path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs }
     std.sys.Stdio.write_out(output)?
     0
 }
-
-test "grid and binary64 command formats" {
-    assert fold_line("grid -500000 -500000 500000 -500000 500000 500000")? == "1000000000000"
-    assert fold_line("grid 0 0 0 0 0 500001")? == "out"
-    assert fold_line("orient2d 0 0 bits=1 0 0 bits=1")? == "1"
-}

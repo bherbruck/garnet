@@ -10,8 +10,8 @@ pub struct ThreadTool {
     pub offset:f64=0.0,pub lean:f64=0.0,pub major:f64=0.0,pub radial:f64=1.0,pub axial:f64=1.0,pub slope:f64=0.0,
     pub poles:Vec<V>=[],
 }
-priv struct ThreadSpan { kind:str, lo:f64,hi:f64,pieces:u64=1 }
-priv struct ThreadEdge { cp:Vec<V>,basis:Basis }
+priv struct ThreadSpan { priv kind:str, priv lo:f64,priv hi:f64,priv pieces:u64=1 }
+priv struct ThreadEdge { priv cp:Vec<V>,priv basis:Basis }
 
 // Solve A sin(b)+B cos(b)=C on the branch with positive derivative.
 priv fn thread_angle(a:f64,b:f64,c:f64) -> f64 {

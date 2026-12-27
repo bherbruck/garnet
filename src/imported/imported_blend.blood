@@ -1,8 +1,8 @@
 namespace garnet
 
 priv struct ImBlend {
-    clip:Vec<PolyPlane>, origin:XYZ,axis:XYZ, inward:XYZ,
-    chord:f64, radius:f64, center:f64,
+    priv clip:Vec<PolyPlane>, priv origin:XYZ,priv axis:XYZ, priv inward:XYZ,
+    priv chord:f64, priv radius:f64, priv center:f64,
 }
 
 priv fn im_blend_location(blend:ImBlend,p:XYZ) -> str {

@@ -4,9 +4,9 @@ namespace garnet
 priv struct PipeRequest {pub path:SwSpline,pub frame:WireFrame,pub profile:Vec<Vec<SwEdge>>,pub twist:f64=0.0}
 
 pub struct PathPipe {
-    tracks:Vec<PathTrack>,edges:Vec<PathSegment>,
-    mass:Moments,clip:Option<PrimitivePatch> = .None,
-    op:str="",reverse:bool=false,caps:Vec<PtCap>=[]
+    pub tracks:Vec<PathTrack>,pub edges:Vec<PathSegment>,
+    pub mass:Moments,pub clip:Option<PrimitivePatch> = .None,
+    pub op:str="",pub reverse:bool=false,pub caps:Vec<PtCap>=[]
 }
 
 pub fn path_solid(line:str) -> WireSolid fails {RectError} {

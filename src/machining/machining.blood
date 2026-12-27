@@ -17,7 +17,7 @@ pub struct Error {pub reason:str}
 pub struct ChartBody {
     pub volume:f64=0.0,pub area:f64=0.0,
     pub triangles:u64=0,pub mesh_volume:f64=0.0,
-    stl:str="solid machined\n"
+    pub stl:str="solid machined\n"
 }
 
 priv fn xyz(a:P) -> str {"${a.x} ${a.y} ${a.z}"}
@@ -39,7 +39,7 @@ pub fn ChartBody.ascii_stl(move body:ChartBody) -> str fails {Error} {
     body.stl
 }
 @derive(Copy)
-priv struct Node {u:f64,w:f64}
+priv struct Node {priv u:f64,priv w:f64}
 
 priv fn gauss(panels:u64) -> Vec<Node> {
     let a=[0.9602898564975363f64,0.7966664774136267,0.5255324099163290,0.1834346424956498]

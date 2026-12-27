@@ -28,4 +28,3 @@ test "pipe chamfer agrees with volume and area of a conical frustum" {
     assert std.f64.abs(q.volume-volume)<1e-7
     assert std.f64.abs(q.area-area)<1e-7
 }
-

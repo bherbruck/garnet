@@ -1,9 +1,9 @@
 namespace garnet.revolution
 
 @derive(Copy)
-priv struct BallEdge {a:u64,b:u64,va:u64,vb:u64,id:u64,face:u64}
+priv struct BallEdge {priv a:u64,priv b:u64,priv va:u64,priv vb:u64,priv id:u64,priv face:u64}
 @derive(Copy)
-priv struct BallCut {v:u64,f:u64,g:u64,id:u64,forward:bool}
+priv struct BallCut {priv v:u64,priv f:u64,priv g:u64,priv id:u64,priv forward:bool}
 
 // A rolling ball leaves one plane per core facet, one cylindrical
 // strip per shared edge, and one spherical polygon at each vertex.

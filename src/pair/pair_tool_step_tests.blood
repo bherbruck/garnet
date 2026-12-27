@@ -1,0 +1,7 @@
+namespace garnet
+
+test "ball cutter throat changes the genus without a hidden spherical cap" {
+    let join=inspect_advanced(xa_bores("")?)?
+    let apart=inspect_advanced(xa_bores(r#"{"connected":0,"step":0.1}"#)?)?
+    assert join.euler==0 && apart.euler==2
+}

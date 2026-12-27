@@ -6,7 +6,7 @@ namespace garnet.revolution
 /// flat this gives y = D sin(phase)/k; on a constant-y flat it gives
 /// x = -D cos(phase)/k. Corners follow their own trochoids.
 @derive(Copy)
-priv struct Carrier {distance:f64,k:f64,x:f64,y:f64,kind:u64}
+priv struct Carrier {priv distance:f64,priv k:f64,priv x:f64,priv y:f64,priv kind:u64}
 
 priv fn carrier_point(g:Carrier,t:f64) -> V {
     let phase=(g.k-1.0)*t

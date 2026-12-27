@@ -69,11 +69,6 @@ priv fn grid_number(value: f64, id: u64) -> i64 fails { StepError } {
     nearest
 }
 
-test "STEP decimal conversion" {
-    assert grid_number(step_number("1.E-3", 22)? * 1000000.0, 22)? == 1000
-    assert grid_number(-12.000000001, 22)? == -12
-}
-
 priv fn triple(entities: Map<u64, StepEntity>, id: u64, name: str)
     -> Vec<f64> fails { StepError } {
     let args = require_entity(entities, id, name, 0)?.args.clone()
@@ -178,5 +173,3 @@ pub fn decode_edges(entities: Map<u64, StepEntity>, uses: [EdgeUse])
     }
     segments
 }
-
-

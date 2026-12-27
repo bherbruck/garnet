@@ -4,12 +4,12 @@ namespace garnet
 // circular arc. Its second coordinate is height for meridian sweeps,
 // and the local y coordinate for straight and twisted extrusions.
 @derive(Copy)
-priv struct HxSpan {a:XYZ,b:XYZ,c:XYZ,r:f64=0.0,start:f64=0.0,sweep:f64=0.0}
+priv struct HxSpan {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv r:f64=0.0,priv start:f64=0.0,priv sweep:f64=0.0}
 priv struct HxNode {
-    kind:u64,path:Vec<HxSpan>=[],z:f64=0.0,h:f64=0.0,
-    phi:f64=0.0,angle:f64=0.0,rise:f64=0.0,op:Op = .Union
+    priv kind:u64,priv path:Vec<HxSpan>=[],priv z:f64=0.0,priv h:f64=0.0,
+    priv phi:f64=0.0,priv angle:f64=0.0,priv rise:f64=0.0,priv op:Op = .Union
 }
-priv struct HxBody {nodes:Vec<HxNode>,mass:Moments,area:f64,angular:bool}
+priv struct HxBody {priv nodes:Vec<HxNode>,priv mass:Moments,priv area:f64,priv angular:bool}
 priv fn hx_tau() -> f64 {2.0*std.f64.PI}
 priv fn hx_wrap(t:f64) -> f64 {t-hx_tau()*std.f64.floor(t/hx_tau())}
 priv fn hx_line(a:XYZ,b:XYZ) -> HxSpan {.{a,b,c:rx_zero()}}

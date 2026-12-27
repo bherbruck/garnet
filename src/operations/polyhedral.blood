@@ -32,7 +32,7 @@ pub fn PolySolid.transformed(s:PolySolid,map:Placement) -> PolySolid fails { Rec
 
 
 @derive(Copy)
-priv struct PolyPlane { p:XYZ,n:XYZ }
+priv struct PolyPlane { priv p:XYZ,priv n:XYZ }
 
 priv fn pp_prism(p:Prism) -> PolySolid fails {RectError} {
     let out=PolySolid {vertices:[],facets:[]}

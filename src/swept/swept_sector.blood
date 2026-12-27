@@ -3,10 +3,10 @@ namespace garnet
 // Two spherical sectors with the same centre and radius. Their directions
 // on the unit sphere are bounded by intersecting small circles.
 @derive(Copy)
-priv struct SwCap {n:XYZ,h:f64}
+priv struct SwCap {priv n:XYZ,priv h:f64}
 @derive(Copy)
-priv struct SwSmall {z:XYZ,x:XYZ,y:XYZ,h:f64,s:f64,a:f64,span:f64}
-priv struct SwSector {o:XYZ,r:f64,arcs:Vec<SwSmall>,a:SwCap,b:SwCap,op:str,m:Moments,area:f64}
+priv struct SwSmall {priv z:XYZ,priv x:XYZ,priv y:XYZ,priv h:f64,priv s:f64,priv a:f64,priv span:f64}
+priv struct SwSector {priv o:XYZ,priv r:f64,priv arcs:Vec<SwSmall>,priv a:SwCap,priv b:SwCap,priv op:str,priv m:Moments,priv area:f64}
 priv fn swsc_profile(x:SweptBody) -> bool {
     if x.mode!="revolve" || x.zone is .Some(_) || std.f64.abs(x.angle-2.0*std.f64.PI)>1e-10 ||
        x.profile.len()!=1 || x.profile[0].len()!=3 {return false}

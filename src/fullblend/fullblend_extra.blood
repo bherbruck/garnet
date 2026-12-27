@@ -2,11 +2,11 @@ namespace garnet
 
 @derive(std.Json)
 priv struct PrRequest {
-    edge:Vec<f64>=[], face:Vec<f64>=[], face_a:Vec<f64>=[], face_b:Vec<f64>=[],
-    side_a:Vec<f64>=[], side_b:Vec<f64>=[], middle:Vec<f64>=[],
-    edges:Vec<Vec<f64>>=[], from:Vec<f64>=[], r_from:f64=0.0, r_to:f64=0.0,
-    d1:f64=0.0, d2:f64=0.0, radius:f64=0.0, rho:f64=0.0, setback:f64=0.0,
-    offset:f64=0.0, center:f64=0.0
+    priv edge:Vec<f64>=[], priv face:Vec<f64>=[], priv face_a:Vec<f64>=[], priv face_b:Vec<f64>=[],
+    priv side_a:Vec<f64>=[], priv side_b:Vec<f64>=[], priv middle:Vec<f64>=[],
+    priv edges:Vec<Vec<f64>>=[], priv from:Vec<f64>=[], priv r_from:f64=0.0, priv r_to:f64=0.0,
+    priv d1:f64=0.0, priv d2:f64=0.0, priv radius:f64=0.0, priv rho:f64=0.0, priv setback:f64=0.0,
+    priv offset:f64=0.0, priv center:f64=0.0
 }
 
 priv fn pr_box_reference(a:RectBody,marks:[XYZ]) -> Prism fails {RectError} {

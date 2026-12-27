@@ -6,7 +6,7 @@ namespace garnet
 // This lies between the unclipped footprint and the pivoting sphere
 // (r*sin(theta)). At each end it joins the next face tangentially.
 @derive(Copy)
-pub struct PivotBlend {f:Placement,width:XYZ,r:f64,rho:f64,cut:Option<PvBall> = .None}
+pub struct PivotBlend {pub f:Placement,pub width:XYZ,pub r:f64,pub rho:f64,pub cut:Option<PvBall> = .None}
 
 priv fn pv_build(a:Prism,p:XYZ,r:f64) -> BlendBody fails {RectError} {
     if a.polygon.len()!=4 || a.treatments.len()!=4 {fail .Unsupported}

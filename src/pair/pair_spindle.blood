@@ -4,7 +4,7 @@ namespace garnet
 // intersections of the two meridians; within each strip one analytic
 // surface bounds the smaller disk for its entire length.
 @derive(Copy)
-priv struct XsBand { lo:f64,hi:f64,a:f64,b:f64,ball:bool }
+priv struct XsBand { priv lo:f64,priv hi:f64,priv a:f64,priv b:f64,priv ball:bool }
 
 priv fn xs_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
     (a.kind==1 && (b.kind==2 || b.kind==4)) || (b.kind==1 && (a.kind==2 || a.kind==4))
@@ -187,18 +187,4 @@ priv fn xs_mesh(f:Placement,p:[garnet.revolution.Node],tol:f64) -> str fails {Re
         if mesh.triangles.len()>800000 {fail .Unsupported}
     }
     std.json.encode(mesh)
-}
-
-test "ball crossed by a coaxial drill preserves the napkin ring identity" {
-    let f=rb_origin_frame()
-    let ball=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
-    f.origin.z= -6.0
-    let rod=WireSolid.Round(round_make("cylinder",f,3.0,12.0)?)
-    let ring=crossed(ball,rod,"difference")?
-    assert std.f64.abs(ring.volume-256.0*std.f64.PI/3.0)<1e-10
-    let join=crossed(ball,rod,"union")?
-    let data=pair_step(join)?
-    assert data.contains("SPHERICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
-    let both=crossed(rod,ball,"intersection")?
-    assert std.f64.abs(pair_section_area(both,rx_zero(),f.z)?-9.0*std.f64.PI)<1e-10
 }

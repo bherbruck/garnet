@@ -82,7 +82,7 @@ priv fn sj_extend(mut m:Moments,q:Moments,k:f64) {
 }
 
 @derive(Copy)
-priv struct SjArea {left:f64=0.0,right:f64=0.0,shared:f64=0.0}
+priv struct SjArea {priv left:f64=0.0,priv right:f64=0.0,priv shared:f64=0.0}
 
 priv fn sj_height(q:HeightJoin,x:f64,y:f64) -> f64 {
     std.num.min(sj_top(q.a,q.frame,x,y),sj_top(q.b,q.frame,x,y))-std.num.max(q.left.lo.z,q.right.lo.z)

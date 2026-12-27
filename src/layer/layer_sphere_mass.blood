@@ -1,6 +1,6 @@
 namespace garnet
 
-priv struct LgIntegral { volume:f64=0.0,area:f64=0.0,first:XYZ,second:Vec<f64> }
+priv struct LgIntegral { priv volume:f64=0.0,priv area:f64=0.0,priv first:XYZ,priv second:Vec<f64> }
 
 priv fn lg_skin_face(s:PolySolid,f:[u64],r:f64,eps:f64) -> bool {
     for i in f {if std.f64.abs(rx_len(s.vertices[i])-r)>eps {return false}}

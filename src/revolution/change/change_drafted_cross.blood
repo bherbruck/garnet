@@ -4,10 +4,10 @@ namespace garnet.revolution
 // The ball closing the inside corner has the same radius as the bars'
 // outward rounds. All points are derived from the inset frusta.
 @derive(Copy)
-priv struct DcSpec {extent:f64,width:f64,h:f64,r:f64,draft:f64}
+priv struct DcSpec {priv extent:f64,priv width:f64,priv h:f64,priv r:f64,priv draft:f64}
 @derive(Copy)
 priv struct DcLevel {
-    l:f64,k:f64,z:f64,r:f64,c:f64,s:f64,sign:f64,angle:f64,weight:f64
+    priv l:f64,priv k:f64,priv z:f64,priv r:f64,priv c:f64,priv s:f64,priv sign:f64,priv angle:f64,priv weight:f64
 }
 priv fn dc_level(b:DcSpec,top:bool) -> DcLevel {
     let c=std.f64.cos(b.draft)
@@ -72,7 +72,7 @@ priv fn dc_canal(mut w:Writer,q:u64,b:DcLevel) -> u64 {
 
 // Poles, ball centers and both tangencies at the end of a crease.
 @derive(Copy)
-priv struct DcThroat {p:V,o:V,a:V,b:V}
+priv struct DcThroat {priv p:V,priv o:V,priv a:V,priv b:V}
 priv fn dc_throat(q:u64,l:DcLevel) -> DcThroat {
     let u=l.k+l.r*l.c
     let v=l.k+2.0*l.r*l.c
@@ -107,7 +107,7 @@ priv fn dc_cylinder(mut sh:PatchShell,mut w:Writer,r:f64,a:V,b:V,out:V,points:[V
 }
 
 @derive(Copy)
-priv struct DcCorner {o:V,p:V,x:V,y:V}
+priv struct DcCorner {priv o:V,priv p:V,priv x:V,priv y:V}
 priv fn dc_corner(q:u64,l:DcLevel,sign:f64) -> DcCorner {
     let x=l.l+l.r*l.c
     let y=sign*(l.k+l.r*l.c)

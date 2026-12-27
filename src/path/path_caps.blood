@@ -2,9 +2,9 @@ namespace garnet
 
 // Circular end rims of a pipe. The wall is the envelope of spheres
 // along a regular centreline. Restrict a trim to one terminal span.
-priv struct PtCap {f:Placement,axis:Vec<XYZ>,r:f64,w:f64,h:f64,round:bool,sign:f64}
+priv struct PtCap {priv f:Placement,priv axis:Vec<XYZ>,priv r:f64,priv w:f64,priv h:f64,priv round:bool,priv sign:f64}
 
-priv struct PtArc {a:XYZ,b:XYZ,n:XYZ,e:XYZ,t:f64,angle:f64}
+priv struct PtArc {priv a:XYZ,priv b:XYZ,priv n:XYZ,priv e:XYZ,priv t:f64,priv angle:f64}
 
 priv fn pc_unit(v:XYZ) -> XYZ {rx_scale(v,1.0/rx_len(v))}
 priv fn pc_contact(c:PtCap,u:XYZ) -> PtArc fails {RectError} {

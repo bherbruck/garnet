@@ -3,12 +3,12 @@ namespace garnet
 // Single-section prisms with disjoint mates, axial end discs or blind
 // cross drills. All subordinate features use the stock's local coordinates.
 @derive(Copy)
-priv struct ChDisc {r:f64,h:f64,z:f64}
+priv struct ChDisc {priv r:f64,priv h:f64,priv z:f64}
 @derive(Copy)
-priv struct ChDrill {p:XYZ,n:XYZ,r:f64,h:f64}
+priv struct ChDrill {priv p:XYZ,priv n:XYZ,priv r:f64,priv h:f64}
 priv struct ChGear {
-    f:Placement,stock:SweptBody,mate:Option<SweptBody> = .None,
-    discs:Vec<ChDisc>=[],drills:Vec<ChDrill>=[],bore:f64=0.0
+    priv f:Placement,priv stock:SweptBody,priv mate:Option<SweptBody> = .None,
+    priv discs:Vec<ChDisc>=[],priv drills:Vec<ChDrill>=[],priv bore:f64=0.0
 }
 
 priv fn cg_prism(a:SweptBody) -> bool {
@@ -22,7 +22,7 @@ priv fn cg_prism(a:SweptBody) -> bool {
 // at t=1/2 then normalizing weights by a geometric progression gives
 // exact children with endpoint weights 1, even for circular arcs.
 @derive(Copy)
-priv struct CgSpan {a:XYZ,b:XYZ,m:XYZ,w:f64,lo:XYZ,hi:XYZ}
+priv struct CgSpan {priv a:XYZ,priv b:XYZ,priv m:XYZ,priv w:f64,priv lo:XYZ,priv hi:XYZ}
 priv fn cg_piece(a:XYZ,m:XYZ,b:XYZ,w:f64) -> CgSpan {
     .{a,b,m,w,lo:rx_min(a,rx_min(m,b)),hi:rx_max(a,rx_max(m,b))}
 }

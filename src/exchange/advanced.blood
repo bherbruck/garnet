@@ -27,14 +27,14 @@ pub struct EdgeUse {
 }
 
 priv struct StepShell {
-    uses: Vec<EdgeUse>,
-    origins: Vec<u64>,
-    next: Vec<u64>,
-    first: Map<u64, u64>,
-    twins: Vec<u64>,
-    faces: Set<u64>,
-    poles: Set<u64>,
-    loops: u64,
+    priv uses: Vec<EdgeUse>,
+    priv origins: Vec<u64>,
+    priv next: Vec<u64>,
+    priv first: Map<u64, u64>,
+    priv twins: Vec<u64>,
+    priv faces: Set<u64>,
+    priv poles: Set<u64>,
+    priv loops: u64,
 }
 
 priv fn vertex_point(file: Map<u64, StepEntity>, id: u64) -> u64 fails { StepError } {
@@ -256,51 +256,4 @@ pub fn inspect_entities(entities: Map<u64, StepEntity>, mut uses: Vec<EdgeUse>) 
 pub fn inspect_advanced(text: str) -> Inspection fails { StepError } {
     let uses: Vec<EdgeUse> = []
     inspect_records(parse_step(text)?, mut uses, true)?
-}
-
-test "point-bounded sphere counts isolated vertices without inventing edges" {
-    let source = """
-    DATA;
-    #1=MANIFOLD_SOLID_BREP('',#2);
-    #2=CLOSED_SHELL('',(#3));
-    #3=ADVANCED_FACE('',(#4,#5),#20,.T.);
-    #4=FACE_BOUND('',#6,.T.);
-    #5=FACE_BOUND('',#7,.T.);
-    #6=VERTEX_LOOP('',#8);
-    #7=VERTEX_LOOP('',#9);
-    #8=VERTEX_POINT('',#10);
-    #9=VERTEX_POINT('',#11);
-    #10=CARTESIAN_POINT('',(0.,0.,-1.));
-    #11=CARTESIAN_POINT('',(0.,0.,1.));
-    #20=SPHERICAL_SURFACE();
-    ENDSEC;
-    """
-    let report = inspect_advanced(source)?
-    assert report.faces == 1 && report.vertices == 2 && report.edges == 0
-    assert report.loops == 2 && report.euler == 2
-    let uses: Vec<EdgeUse> = []
-    assert (try inspect_entities(parse_step(source)?, mut uses)) is .Err
-    assert (try inspect_advanced(source.replace("#7=VERTEX_LOOP('',#9)", "#7=VERTEX_LOOP('',#8)"))) is .Err
-    assert (try inspect_advanced(source.replace("#9=VERTEX_POINT", "#9=BAD_VERTEX"))) is .Err
-    assert (try inspect_advanced(source.replace("#9=VERTEX_POINT('',#11)", "#9=VERTEX_POINT('',#99)"))) is .Err
-    let cavity = source.replace("#1=MANIFOLD_SOLID_BREP('',#2);", """
-        #1=BREP_WITH_VOIDS('',#2,(#21));
-        #21=ORIENTED_CLOSED_SHELL('',*,#22,.F.);
-        #22=CLOSED_SHELL('',(#23));
-        #23=ADVANCED_FACE('',(#24,#25),#30,.T.);
-        #24=FACE_BOUND('',#26,.T.);
-        #25=FACE_BOUND('',#27,.T.);
-        #26=VERTEX_LOOP('',#28);
-        #27=VERTEX_LOOP('',#29);
-        #28=VERTEX_POINT('',#31);
-        #29=VERTEX_POINT('',#32);
-        #30=SPHERICAL_SURFACE();
-        #31=CARTESIAN_POINT('',(0.,0.,-0.5));
-        #32=CARTESIAN_POINT('',(0.,0.,0.5));
-        """)
-    let nested = inspect_advanced(cavity)?
-    assert nested.solids == 1 && nested.shells == 2 && nested.euler == 4
-    assert (try inspect_advanced(cavity.replace("#22,.F.", "#2,.F."))) is .Err
-    assert (try inspect_advanced(cavity.replace("#22,.F.", "#22,.T."))) is .Err
-    assert (try inspect_entities(parse_step(cavity)?, mut uses)) is .Err
 }

@@ -7,8 +7,8 @@ pub struct StraightWall {
     pub low:Vec<Node>,pub high:Vec<Node>,pub z0:f64,pub z1:f64
 }
 
-priv struct WallRings { v:Vec<u64>=[],edges:Vec<u64>=[] }
-priv struct WallFaces { low:WallRings,high:WallRings }
+priv struct WallRings { priv v:Vec<u64>=[],priv edges:Vec<u64>=[] }
+priv struct WallFaces { priv low:WallRings,priv high:WallRings }
 
 priv fn wall_point(f:Plane,x:f64,y:f64,z:f64) -> V {
     addv(addv(f.o,addv(mul(f.x,x),mul(f.z,z))),mul(cross(f.z,f.x),y))

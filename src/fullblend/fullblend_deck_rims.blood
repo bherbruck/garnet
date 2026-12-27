@@ -4,8 +4,8 @@ namespace garnet
 // edge treatment are sampled from actual contacts with the supports,
 // independently of each other and of the existing axial topology.
 @derive(Copy)
-priv struct FjRim {c:XYZ,r:f64,boss:bool,h:f64,round:bool=false,wall:f64=0.0,top:f64=0.0}
-pub struct RimDeck {deck:KnotBlend,rims:Vec<FjRim>,volume:f64,area:f64}
+priv struct FjRim {priv c:XYZ,priv r:f64,priv boss:bool,priv h:f64,priv round:bool=false,priv wall:f64=0.0,priv top:f64=0.0}
+pub struct RimDeck {pub deck:KnotBlend,pub rims:Vec<FjRim>,pub volume:f64,pub area:f64}
 
 priv fn fj_new(q:HeightJoin,body:RoundBody,cmd:str) -> WireSolid fails {RectError} {
     let .Some(c)=q.orbit else {fail .Unsupported}

@@ -1,0 +1,12 @@
+namespace garnet
+
+test "post trimmed to a spherical crown has a circular arc on each side" {
+    let f=rb_origin_frame()
+    let ball=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
+    f.origin=.{x:-1.0,y:-1.0,z:2.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:2.0,y:2.0,z:5.0})?)
+    let q=crossed(ball,box,"intersection")?
+    assert q.volume<12.0 && q.volume>11.0
+    let step=pair_step(crossed(box,ball,"union")?)?
+    assert step.contains("SPHERICAL_SURFACE") && inspect_advanced(step)?.euler==2
+}

@@ -1,0 +1,12 @@
+namespace garnet
+
+test "eccentric ball bore shares quartic seams on both analytic surfaces" {
+    let f=rb_origin_frame()
+    let ball=WireSolid.Round(round_make("sphere",f,8.0,0.0)?)
+    f.origin=.{x:2.0,y:0.0,z:-9.0}
+    let rod=WireSolid.Round(round_make("cylinder",f,3.0,18.0)?)
+    let cut=crossed(ball,rod,"difference")?
+    let data=pair_step(cut)?
+    assert data.contains("SPHERICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
+    assert inspect_advanced(data)?.euler==0
+}

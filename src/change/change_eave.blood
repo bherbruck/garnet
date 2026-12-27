@@ -5,8 +5,8 @@ namespace garnet
 // Thus a meridian can be integrated as a combination of a straight
 // extrusion, a body of revolution and a rectangular prism.
 priv struct ChEave {
-    f:Placement,lo:XYZ,hi:XYZ,tall:f64,thick:f64,a:f64,b:f64,
-    inner:f64=0.0,outer:f64=0.0,sharp:bool=false,path:Vec<garnet.revolution.Node>=[]
+    priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv tall:f64,priv thick:f64,priv a:f64,priv b:f64,
+    priv inner:f64=0.0,priv outer:f64=0.0,priv sharp:bool=false,priv path:Vec<garnet.revolution.Node>=[]
 }
 
 priv fn ch_eave_draw(mut s:ChEave) fails {RectError} {

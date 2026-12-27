@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// outward unit normal. For inward offsets past the first cusp the
 /// two branches meet on the major axis. Keep only the exposed arc.
 @derive(Copy)
-priv struct ConicOffset {a:f64,b:f64,d:f64}
+priv struct ConicOffset {priv a:f64,priv b:f64,priv d:f64}
 
 priv fn cut_angle(e:ConicOffset) -> f64 fails {Error} {
     if !(e.a>0.0 && e.b>0.0 && e.a+e.d>0.0 && e.b+e.d>0.0) {
@@ -99,7 +99,7 @@ pub fn offset_spheroid(a:f64,c:f64,d:f64,wall:bool) -> str fails {Error} {
 }
 
 @derive(std.Json)
-priv struct WallParam {thickness:f64=2.0}
+priv struct WallParam {priv thickness:f64=2.0}
 
 pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
     match id {

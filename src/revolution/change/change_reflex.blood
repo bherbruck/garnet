@@ -6,7 +6,7 @@ namespace garnet.revolution
 // trim arcs past that point bound a patch of a spindle torus.
 @derive(Copy)
 priv struct EndBranch {
-    a:V,b:V,lo:u64,hi:u64,seam:u64,left:u64=0,right:u64=0,rim:u64=0
+    priv a:V,priv b:V,priv lo:u64,priv hi:u64,priv seam:u64,priv left:u64=0,priv right:u64=0,priv rim:u64=0
 }
 
 priv fn groove_tip(mut w:Writer,mut faces:Vec<u64>,a:V,id:u64,m:V,n:V,d:f64,c:f64,sign:f64)

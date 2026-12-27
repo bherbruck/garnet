@@ -1,0 +1,18 @@
+namespace garnet
+
+test "read back a quad exactly and reject unsupported edits" {
+    let p: Vec<Point> = [
+        .{ x: -1, y: 3, z: 0 }, .{ x: 500000, y: 3, z: 0 },
+        .{ x: 500000, y: 499, z: 0 }, .{ x: -1, y: 499, z: 0 },
+    ]
+    let q: Vec<Quad> = [.{ a: 0, b: 1, c: 2, d: 3 }]
+    let text = step_text(p, q)
+    let copy = read_facets(text.replace("\n", "\r\n"))?
+    assert copy.vertices[0] == p[0]
+    assert copy.vertices[1] == p[1]
+    assert copy.faces[0].d == 3
+    assert (try read_facets(text.replace(".MILLI.", ".CENTI."))) is .Err
+    assert (try read_facets(text.replace("-0.001", "-0.0011"))) is .Err
+    assert (try read_facets(text.replace("#25,", "#0,"))) is .Err
+    assert (try read_facets(text.replace(".T.", ".F."))) is .Err
+}

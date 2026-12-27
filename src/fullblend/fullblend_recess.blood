@@ -4,8 +4,8 @@ namespace garnet
 // The same family of parallel sections is swept upward or downward.
 // The horizontal plane loses the footprint between the two profiles.
 pub struct RecessBlend {
-    b:Brick,p:CurvePrism,chosen:Vec<bool>,boss:bool,
-    round:bool,r:f64,volume:f64,area:f64,sequence:Vec<f64>=[],mass:Option<PrMoments> = .None
+    pub b:Brick,pub p:CurvePrism,pub chosen:Vec<bool>,pub boss:bool,
+    pub round:bool,pub r:f64,pub volume:f64,pub area:f64,pub sequence:Vec<f64>=[],pub mass:Option<PrMoments> = .None
 }
 
 priv fn rc_make(b:Brick,p:CurvePrism,boss:bool,move chosen:Vec<bool>,r:f64,round:bool)

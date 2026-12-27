@@ -3,7 +3,7 @@ namespace garnet
 // One rectangular face bisects the torus through the equator or
 // through its axis. All five other planes are strictly outside it.
 @derive(Copy)
-priv struct XtHalf { t:PrimitivePatch,box:PrimitivePatch,n:XYZ,k:u64,axial:bool }
+priv struct XtHalf { priv t:PrimitivePatch,priv box:PrimitivePatch,priv n:XYZ,priv k:u64,priv axial:bool }
 
 priv fn xtb_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
     (a.kind==0 && b.kind==3) || (a.kind==3 && b.kind==0)
@@ -201,18 +201,4 @@ priv fn xtb_step(s:PairBody) -> str fails {RectError} {
     let id=bxw_solid(mut w,faces,0)
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
-}
-
-test "bisecting a ring yields an annulus or a pair of disks" {
-    let f=rb_origin_frame()
-    let t=WireSolid.Round(round_make("torus",f,4.0,1.0)?)
-    for axial in [true,false] {
-        let g=f
-        g.origin=if axial {XYZ{x:-6.0,y:-6.0,z:0.0}} else {XYZ{x:0.0,y:-6.0,z:-6.0}}
-        let b=WireSolid.Rect(rect_box(g,.{x:12.0,y:12.0,z:12.0})?)
-        let common=crossed(b,t,"intersection")?
-        assert std.f64.abs(common.volume-4.0*std.f64.PI*std.f64.PI)<1e-10
-        let step=pair_step(crossed(t,b,"union")?)?
-        assert step.contains("TOROIDAL_SURFACE") && inspect_advanced(step)?.solids==1
-    }
 }

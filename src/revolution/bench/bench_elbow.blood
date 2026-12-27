@@ -100,7 +100,7 @@ priv fn corner_pipe(length:f64,r:f64) -> str fails {Error} {
 }
 
 @derive(Copy,std.Json)
-priv struct GapSpec {gap:f64=0.001}
+priv struct GapSpec {priv gap:f64=0.001}
 
 /// One circular station, subdivided at pi/8 so adjacent quarter patches
 /// with different origins share oriented edges on their common boundary.

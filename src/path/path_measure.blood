@@ -3,7 +3,7 @@ namespace garnet
 // Quadratic rational sections include circular arcs split into pieces
 // no larger than a right angle. A line is represented by a collinear
 // polynomial quadratic, giving all side surfaces the same degree.
-priv struct PathSegment {a:XYZ,b:XYZ,c:XYZ,w:f64,third:Option<XYZ> = .None}
+priv struct PathSegment {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv w:f64,priv third:Option<XYZ> = .None}
 
 priv fn pt_segments(ring:[SwEdge],shift:XYZ) -> Vec<PathSegment> fails {RectError} {
     let result:Vec<PathSegment>=[]
@@ -65,7 +65,7 @@ priv fn pt_edge(s:PathSegment,t:f64) -> SwJet {
 }
 
 @derive(Copy)
-priv struct PathWeight {p:XYZ,t:XYZ,w:f64}
+priv struct PathWeight {priv p:XYZ,priv t:XYZ,priv w:f64}
 
 priv fn pt_quadrature(edges:[PathSegment]) -> Vec<PathWeight> fails {RectError} {
     let nodes=im_nodes()
@@ -88,7 +88,7 @@ priv fn pt_quadrature(edges:[PathSegment]) -> Vec<PathWeight> fails {RectError} 
 
 // Tight twist creates narrow peaks in the surface metric. Resolve
 // these independently of volume moments by adaptive quadrature.
-priv struct PtMotion {f:Placement,o:XYZ,u:XYZ,v:XYZ,nodes:Vec<f64>,weights:Vec<f64>}
+priv struct PtMotion {priv f:Placement,priv o:XYZ,priv u:XYZ,priv v:XYZ,priv nodes:Vec<f64>,priv weights:Vec<f64>}
 priv fn pt_surface(s:PtMotion,e:PathSegment,a:f64,b:f64) -> f64 {
     let total=0.0f64
     let h=(b-a)*0.5

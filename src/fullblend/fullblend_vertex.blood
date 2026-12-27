@@ -4,7 +4,7 @@ namespace garnet
 // the selected vertex. Frame axes may be reflected. Section radii
 // approach a shared rolling-ball octant through a C2 quintic law.
 @derive(Copy)
-pub struct CornerBlend {f:Placement,width:XYZ,rad:XYZ,core:f64,extent:f64,w:f64=0.0}
+pub struct CornerBlend {pub f:Placement,pub width:XYZ,pub rad:XYZ,pub core:f64,pub extent:f64,pub w:f64=0.0}
 
 priv fn vc_max(v:XYZ) -> f64 {std.num.max(v.x,std.num.max(v.y,v.z))}
 priv fn vc_axis(i:u64) -> XYZ {fb_permute(i,1.0,0.0,0.0)}
@@ -62,7 +62,7 @@ priv fn vc_bevel(a:RectBody,s:CornerBlend) -> BlendBody fails {RectError} {
 }
 
 @derive(Copy)
-priv struct VcSize {radius:f64,slope:f64}
+priv struct VcSize {priv radius:f64,priv slope:f64}
 
 priv fn vc_size(s:CornerBlend,axis:u64,d:f64) -> VcSize {
     let target=rx_at(s.rad,axis)

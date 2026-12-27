@@ -3,7 +3,7 @@ namespace garnet
 // Along a prismatic step, the centre locus may reach a limiting edge
 // before both tangent points fit. Pin one contact to that edge and
 // solve for the other on the long support by Pythagoras.
-pub struct RideBlend {stock:RectBody,f:Placement,r:f64,a:f64,b:f64,h:f64,fill:bool,volume:f64,area:f64}
+pub struct RideBlend {pub stock:RectBody,pub f:Placement,pub r:f64,pub a:f64,pub b:f64,pub h:f64,pub fill:bool,pub volume:f64,pub area:f64}
 
 priv fn ride_span(levels:[f64],x:f64,s:f64) -> f64 {
     let distance=1e300

@@ -4,7 +4,7 @@ namespace garnet
 // outer radius over each open axial band. Remove internal caps and keep
 // every exposed radial shoulder in the merged meridian.
 @derive(Copy)
-priv struct AdBand {lo:f64,hi:f64,r:f64}
+priv struct AdBand {priv lo:f64,priv hi:f64,priv r:f64}
 priv fn ad_annulus(a:WireSolid,b:RoundBody) -> WireSolid fails {RectError} {
     if b.kind!=2 || b.inner<=0.0 {fail .Unsupported}
     let f=rb_origin_frame()

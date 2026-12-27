@@ -6,9 +6,9 @@ namespace garnet
 // change only when a cylinder vanishes, a pair of parallel supports
 // meet, or three boundary lines meet at one point.
 @derive(Copy)
-priv struct XvSegment { face:u64,a:u64,b:u64 }
+priv struct XvSegment { priv face:u64,priv a:u64,priv b:u64 }
 @derive(Copy)
-priv struct XvClip { lo:f64,hi:f64,a:u64,b:u64 }
+priv struct XvClip { priv lo:f64,priv hi:f64,priv a:u64,priv b:u64 }
 
 priv fn xv_base(a:PrimitivePatch,b:PrimitivePatch,f:XStation) -> XSeam {
     let u=a.f.z
@@ -170,7 +170,7 @@ priv fn xv_events(f:XStation) -> Vec<f64> {
 // Interpolate the same normal-coordinate station on all incident
 // faces. With z=l+(h-l)sin²(t), the angular speed on a radius-r wall
 // is at most sqrt(2(h-l)/r), even at the pole.
-priv struct XvRing { points:Vec<XYZ>=[],ids:Vec<u64>=[] }
+priv struct XvRing { priv points:Vec<XYZ>=[],priv ids:Vec<u64>=[] }
 
 priv fn xv_mesh_node(mut mesh:RbMesh,mut ring:XvRing,x:XSeam,v:XYZ) -> u64 {
     let eps=1e-10*(x.f.ar+x.f.br)
@@ -215,19 +215,4 @@ priv fn xv_mesh(x:XSeam,tol:f64) -> str fails {RectError} {
         }
     }
     std.json.encode(mesh)
-}
-
-test "oblique cylinders end at the common trimmed cap" {
-    let x=XYZ{x:1.0,y:0.0,z:0.0}
-    let b=XYZ{x:0.8,y:0.6,z:0.0}
-    let p=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(x,-4.0),x)?,2.5,8.0)?)
-    let q=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(b,-3.0),b)?,1.7,6.0)?)
-    let either=crossed(p,q,"union")?
-    let both=crossed(q,p,"intersection")?
-    let sum=either.a.volume+either.b.volume
-    assert std.f64.abs(either.volume+both.volume-sum)<1e-9
-    let text=pair_step(either)?
-    assert text.contains("ELLIPSE") && text.contains("B_SPLINE_CURVE_WITH_KNOTS")
-    let mesh=std.json.decode<RbMesh>(pair_mesh(both,0.02)?)?
-    assert mesh.triangles.len()==2*mesh.positions.len()-4
 }

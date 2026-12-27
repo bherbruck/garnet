@@ -2,12 +2,12 @@ namespace garnet.revolution
 
 @derive(std.Json)
 priv struct StockSize {
-    length:f64=10.0, width:f64=10.0, height:f64=10.0,
-    count:f64=1.0, round:f64=2.0, radius:f64=20.0,
-    thickness:f64=5.0, circle:f64=12.0, hole:f64=2.0
+    priv length:f64=10.0, priv width:f64=10.0, priv height:f64=10.0,
+    priv count:f64=1.0, priv round:f64=2.0, priv radius:f64=20.0,
+    priv thickness:f64=5.0, priv circle:f64=12.0, priv hole:f64=2.0
 }
 @derive(std.Json)
-priv struct DrillCross { radius:f64=5.0, angle:f64=90.0, length:f64=30.0 }
+priv struct DrillCross { priv radius:f64=5.0, priv angle:f64=90.0, priv length:f64=30.0 }
 
 pub fn plate_case(id:str,params:str) -> str fails {Error,std.json.Bad} {
     if id=="boolean/steinmetz-common" || id=="boolean/steinmetz-union" || id=="boolean/crossed-cylinders-common" {
@@ -72,14 +72,3 @@ pub fn plate_json(source:str) -> str fails {Error,std.json.Bad} {
     let p=std.json.decode<Plate>(source)?
     plate_step(p)?
 }
-
-test "capsule tools are checked before the boundary is written" {
-    let p=Plate{length:20.0,width:10.0,height:1.0}
-    p.cuts.push(.{x:5.0,y:4.0,radius:1.0,half_travel:2.0})
-    p.cuts.push(.{x:12.0,y:4.0,radius:1.0,half_travel:2.0})
-    let file=plate_step(p)?
-    assert file.contains("CYLINDRICAL_SURFACE")
-    p.cuts[1].x=11.0
-    assert (try plate_step(p)) is .Err
-}
-

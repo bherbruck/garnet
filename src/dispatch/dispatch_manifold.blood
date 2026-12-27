@@ -36,7 +36,7 @@ priv fn ch_cut_block(height:f64,d:f64) -> str fails {RectError} {
 
 @derive(Copy,std.Json)
 priv struct ChRoundedBlock {
-    length:f64=10.0,width:f64=8.0,height:f64=6.0,round:f64=1.0,shrink:f64=2.0
+    priv length:f64=10.0,priv width:f64=8.0,priv height:f64=6.0,priv round:f64=1.0,priv shrink:f64=2.0
 }
 
 priv fn ch_shrink_block(params:str) -> str fails {RectError} {
@@ -77,7 +77,7 @@ priv fn ch_shrink_prism(p:[XYZ],h:f64,wall:bool) -> str fails {RectError} {
 }
 
 @derive(Copy,std.Json)
-priv struct ChPlate {length:f64=20.0,width:f64=20.0,thickness:f64=4.0,radius:f64=3.0,x:f64=0.0,y:f64=0.0,growth:f64=1.0}
+priv struct ChPlate {priv length:f64=20.0,priv width:f64=20.0,priv thickness:f64=4.0,priv radius:f64=3.0,priv x:f64=0.0,priv y:f64=0.0,priv growth:f64=1.0}
 
 priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
     let f=rb_origin_frame()
@@ -407,17 +407,17 @@ pub fn manifold_bench(id:str,params:str) -> Option<str> {
     if (try ch_bench_solid(id,params)) is .Ok(text) {.Some(move text)} else {.None}
 }
 @derive(Copy,std.Json)
-priv struct ChFloorTray {length:f64=20.0,width:f64=14.0,height:f64=10.0,round:f64=2.0,thickness:f64=1.0}
+priv struct ChFloorTray {priv length:f64=20.0,priv width:f64=14.0,priv height:f64=10.0,priv round:f64=2.0,priv thickness:f64=1.0}
 
 @derive(Copy,std.Json)
 priv struct ChPocketSetup {
-    length:f64=20.0,width:f64=20.0,height:f64=10.0,fillet:f64=0.0,diameter:f64=6.0,depth:f64=8.0,
-    growth:f64=4.0,shrink:f64=1.0
+    priv length:f64=20.0,priv width:f64=20.0,priv height:f64=10.0,priv fillet:f64=0.0,priv diameter:f64=6.0,priv depth:f64=8.0,
+    priv growth:f64=4.0,priv shrink:f64=1.0
 }
 @derive(Copy,std.Json)
 priv struct ChRowSetup {
-    length:f64=20.0,width:f64=20.0,thickness:f64=4.0,radius:f64=3.0,bores:f64=1.0,posts:f64=0.0,
-    growth:f64=1.0,rise:f64=8.0,pitch:f64=10.0
+    priv length:f64=20.0,priv width:f64=20.0,priv thickness:f64=4.0,priv radius:f64=3.0,priv bores:f64=1.0,priv posts:f64=0.0,
+    priv growth:f64=1.0,priv rise:f64=8.0,priv pitch:f64=10.0
 }
 
 priv fn ch_pocket_job(s:ChPocketSetup,d:f64) -> str fails {RectError} {
@@ -440,5 +440,5 @@ priv fn ch_row_job(s:ChRowSetup) -> str fails {RectError} {
 }
 
 @derive(Copy,std.Json)
-priv struct ChSkew {half_length:f64=3.0,half_width:f64=3.0,half_height:f64=3.0,growth:f64=1.0}
+priv struct ChSkew {priv half_length:f64=3.0,priv half_width:f64=3.0,priv half_height:f64=3.0,priv growth:f64=1.0}
 

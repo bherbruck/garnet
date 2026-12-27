@@ -17,15 +17,15 @@ pub enum MeshError {
 }
 
 @derive(Copy, Eq, Hash)
-priv struct LatticeEdge { lo: u64, hi: u64 }
+priv struct LatticeEdge { priv lo: u64, priv hi: u64 }
 
 priv struct Contour {
-    nx: u64,
-    layer: u64,
-    origin: V,
-    pitch: f64,
-    cache: Map<LatticeEdge, u64>,
-    mesh: Mesh,
+    priv nx: u64,
+    priv layer: u64,
+    priv origin: V,
+    priv pitch: f64,
+    priv cache: Map<LatticeEdge, u64>,
+    priv mesh: Mesh,
 }
 
 // Divide the smaller magnitude by the larger one first, so even opposite
@@ -187,30 +187,4 @@ pub fn extract_iso(samples: [f64], nx: u64, ny: u64, nz: u64, origin: V, pitch: 
         }
     }
     out.mesh
-}
-
-test "sphere through lattice sites yields one outward closed surface" {
-    let samples: Vec<f64> = []
-    for z in 0..9 {
-        for y in 0..9 {
-            for x in 0..9 {
-                let i = x.to_f64() - 4.0
-                let j = y.to_f64() - 4.0
-                let k = z.to_f64() - 4.0
-                samples.push(std.f64.sqrt(i*i + j*j + k*k) - 3.0)
-            }
-        }
-    }
-    let origin = V { x: -4.0, y: -4.0, z: -4.0 }
-    let mesh = extract_iso(samples, 9, 9, 9, origin, 1.0)?
-    let report = audit_iso(mesh)?
-    assert report.shells == 1 && report.euler == 2
-    // Analytic volume is 36π. Allow for the coarse six-cell diameter.
-    assert report.volume > 100.0 && report.volume < 114.0
-}
-
-test "invalid grid sizes fail before multiplying dimensions" {
-    let origin = V { x: 0.0, y: 0.0, z: 0.0 }
-    let empty: Vec<f64> = []
-    assert (try extract_iso(empty, std.u64.MAX, 3, 4, origin, 1.0)) is .Err(.InvalidGrid)
 }

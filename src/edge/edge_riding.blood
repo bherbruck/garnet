@@ -8,9 +8,9 @@ namespace garnet
 priv enum XgMode { Block, Rib, Room, Tub, Drum, Tower }
 @derive(Copy)
 priv struct XgWall {
-    mode:XgMode, f:Placement, length:f64, height:f64, depth:f64, bow:f64=0.0,
-    drum:f64=0.0, tool:PrimitivePatch, origin:XYZ, axis:XYZ,
-    stock:Option<PrimitivePatch> = .None, r:f64=0.0
+    priv mode:XgMode, priv f:Placement, priv length:f64, priv height:f64, priv depth:f64, priv bow:f64=0.0,
+    priv drum:f64=0.0, priv tool:PrimitivePatch, priv origin:XYZ, priv axis:XYZ,
+    priv stock:Option<PrimitivePatch> = .None, priv r:f64=0.0
 }
 priv fn xg_grow(g:XgWall) -> bool {g.mode==.Rib || g.mode==.Tub || g.mode==.Tower}
 priv fn xg_out(g:XgWall) -> f64 {if g.mode==.Tower {1.0} else {-1.0}}
@@ -27,7 +27,7 @@ priv fn xg_delta(g:XgWall,t:f64) -> f64 {
 }
 
 @derive(Copy)
-priv struct XgJet { c:XYZ,w:XYZ,d:XYZ,rate:f64,cosine:f64,area:f64 }
+priv struct XgJet { priv c:XYZ,priv w:XYZ,priv d:XYZ,priv rate:f64,priv cosine:f64,priv area:f64 }
 priv fn xg_perp(v:XYZ) -> XYZ {pr_xy(-v.y,v.x)}
 
 // A center C on z=r touches Q=(B(t),z(t)) on the rim if |C-Q|=r

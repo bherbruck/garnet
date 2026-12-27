@@ -4,7 +4,7 @@ namespace garnet
 // angle. The meridian radius changes with angle, introducing an extra
 // tangential component of the gradient and of the area element.
 @derive(Copy)
-pub struct VariableArc {f:Placement,big:f64,h:f64,a:f64,k:f64}
+pub struct VariableArc {pub f:Placement,pub big:f64,pub h:f64,pub a:f64,pub k:f64}
 
 priv fn ga_variable(s:SweptBody,req:PrRequest,pick:XYZ) -> BlendBody fails {RectError} {
     if s.mode!="extrude" || s.profile.len()!=1 || s.profile[0].len()!=2 || s.clip is .Some(_) {fail .Unsupported}

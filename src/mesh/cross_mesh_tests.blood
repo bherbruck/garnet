@@ -1,0 +1,25 @@
+namespace garnet
+
+test "equal drills at right angles have the Steinmetz mass and a closed rim" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-6.0},x:.{x:1.0,y:0.0,z:0.0},
+        y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:.{x:-6.0,y:0.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=round_make("cylinder",f,3.0,12.0)?
+    let b=round_make("cylinder",g,3.0,12.0)?
+    let s=crossed(.Round(a),.Round(b),"intersection")?
+    assert s.volume==144.0 && s.area==144.0
+    let q=std.json.decode<Vec<Vec<f64>>>(pair_moments(s,"inertia")?)?
+    assert std.f64.abs(q[1][1]-691.2)<1e-9
+    let mesh=std.json.decode<RbMesh>(cross_mesh(s.a,s.b,0.002)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+    let v=0.0
+    for t in mesh.triangles {
+        let p:Vec<XYZ>=[]
+        for i in t {
+            let j=mesh.positions[i]
+            p.push(.{x:j[0],y:j[1],z:j[2]})
+        }
+        v+=rx_dot(p[0],rx_cross(p[1],p[2]))/6.0
+    }
+    assert v>143.5 && v<=144.0
+}

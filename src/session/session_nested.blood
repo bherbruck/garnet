@@ -3,7 +3,7 @@ namespace garnet
 /// A sphere fully inside a closed spherical cavity in stock. Positive
 /// separation permits independent shells, including a disconnected island.
 @derive(Copy)
-pub struct NestedBall { block:PairBody, island:PrimitivePatch, clearance:f64 }
+pub struct NestedBall { pub block:PairBody, pub island:PrimitivePatch, pub clearance:f64 }
 
 priv fn ss_nested(s:WireSolid,t:WireSolid) -> Option<NestedBall> {
     let .Pair(p)=s else {return .None}
@@ -140,7 +140,7 @@ priv fn ss_bore_nearest(p:PairBody,points:[XYZ]) -> str fails {RectError} {
     std.json.encode(out)
 }
 
-priv struct BoreFoot {point:XYZ,ambiguous:bool}
+priv struct BoreFoot {priv point:XYZ,priv ambiguous:bool}
 priv fn ss_bore_foot(b:BxSlice,point:XYZ) -> BoreFoot {
         let v=rb_local(b.f,rx_sub(point,b.f.origin))
         let ambiguous=false

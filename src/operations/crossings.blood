@@ -4,7 +4,7 @@ namespace garnet
 /// in the other operand. Transverse cylinders integrate clipped analytic sections.
 @derive(Copy)
 priv struct PrimitivePatch {
-    f:Placement, kind:u64, r:f64, h:f64, lo:XYZ, hi:XYZ, volume:f64, area:f64, top:f64=0.0
+    priv f:Placement, priv kind:u64, priv r:f64, priv h:f64, priv lo:XYZ, priv hi:XYZ, priv volume:f64, priv area:f64, priv top:f64=0.0
 }
 @derive(Copy)
 pub struct PairBody {
@@ -17,7 +17,7 @@ pub struct PairBody {
 // and opposed coplanar contacts need separate terms in the area identities.
 @derive(Copy)
 priv struct Overlap {
-    v:f64=0.0, a:f64=0.0, b:f64=0.0, same:f64=0.0, against:f64=0.0
+    priv v:f64=0.0, priv a:f64=0.0, priv b:f64=0.0, priv same:f64=0.0, priv against:f64=0.0
 }
 priv fn patch(s:WireSolid) -> PrimitivePatch fails { RectError } {
     if s is .Round(q) {

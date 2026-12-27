@@ -4,8 +4,8 @@ namespace garnet
 // is disk zero. Through cuts have clockwise wall loops, material islands
 // have counterclockwise loops even though their individual arcs turn CW.
 @derive(Copy)
-priv struct DeFragment {a:XYZ,b:XYZ,c:XYZ,sweep:f64}
-priv struct DeLoop {wire:Vec<garnet.revolution.Node>,parts:Vec<DeFragment>,area:f64}
+priv struct DeFragment {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv sweep:f64}
+priv struct DeLoop {priv wire:Vec<garnet.revolution.Node>,priv parts:Vec<DeFragment>,priv area:f64}
 
 priv fn de_polar(c:BoreDisk,t:f64) -> XYZ {
     de_xy(c.x+c.r*std.f64.cos(t),c.y+c.r*std.f64.sin(t))

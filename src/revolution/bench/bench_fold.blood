@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// Using the branch parameter directly keeps the near layer separate
 /// and permits an exact polynomial restriction of every exposed edge.
 @derive(Copy)
-priv struct BranchGraph {a:f64,b:f64,degree:u64}
+priv struct BranchGraph {priv a:f64,priv b:f64,priv degree:u64}
 
 priv fn branch_point(g:BranchGraph,s:f64,y:f64) -> V {
     V{x:s*s,y,z:0.5+s*s*s*(g.b+g.a*s)+y*0.1}

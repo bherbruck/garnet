@@ -1,0 +1,51 @@
+namespace garnet
+
+test "box pair STEP has shared through-hole wires and separate boss end faces" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:6.0,y:7.0,z:-3.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,16.0)?)
+    let bore=box_pair_step(crossed(box,tool,"difference")?)?
+    assert bore.contains("CYLINDRICAL_SURFACE") && bore.contains("FACE_BOUND")
+    let hole=inspect_advanced(bore)?
+    assert hole.solids==1 && hole.shells==1 && hole.euler==0
+    assert hole.faces==10 && hole.loops==12
+    let boss=inspect_advanced(box_pair_step(crossed(tool,box,"union")?)?)?
+    assert boss.faces==16 && boss.loops==18 && boss.euler==2
+    let split=inspect_advanced(box_pair_step(crossed(tool,box,"difference")?)?)?
+    assert split.solids==2 && split.euler==4
+    g.origin.x=1.0
+    let notch=WireSolid.Round(round_make("cylinder",g,2.0,16.0)?)
+    let trimmed=crossed(box,notch,"difference")?
+    assert (try box_pair_step(trimmed)) is .Err(.Unsupported)
+}
+
+test "box pair STEP distinguishes an open spherical bowl from a sealed void" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:8.0,y:7.0,z:10.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("sphere",g,3.0,0.0)?)
+    let bowl=box_pair_step(crossed(box,tool,"difference")?)?
+    assert bowl.contains("SPHERICAL_SURFACE") && bowl.contains("CIRCLE")
+    let open=inspect_advanced(bowl)?
+    assert open.shells==1 && open.faces==10 && open.euler==2
+    g.origin.z=5.0
+    let ball=WireSolid.Round(round_make("sphere",g,3.0,0.0)?)
+    let closed=inspect_advanced(box_pair_step(crossed(box,ball,"difference")?)?)?
+    assert closed.solids==1 && closed.shells==2 && closed.euler==4
+}
+
+test "box pair STEP discards a roundoff-height cap on a rotated flush tool" {
+    let f=Placement{origin:.{x:-4.0,y:5.0,z:15.0},x:.{x:0.6,y:0.0,z:-0.8},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.8,y:0.0,z:0.6}}
+    let g=f
+    g.origin=rx_world(f,.{x:7.0,y:6.0,z:0.0})
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,10.0)?)
+    let result=inspect_advanced(box_pair_step(crossed(box,tool,"union")?)?)?
+    assert result.faces==6 && result.euler==2
+}

@@ -108,9 +108,9 @@ priv fn vaulted_stock(a:f64,low:f64,control:f64,q:f64,paired:bool,limit:f64) -> 
 /// equality at the integer grid points. Each directed use must be paired
 /// with its reverse. A collapsed span contributes no edge.
 priv struct Cell {
-    points:Vec<V>=[], vertices:Vec<u64>=[],
-    starts:Vec<u64>=[], ends:Vec<u64>=[], edges:Vec<u64>=[],
-    counts:Vec<u64>=[],faces:Vec<u64>=[],
+    priv points:Vec<V>=[], priv vertices:Vec<u64>=[],
+    priv starts:Vec<u64>=[], priv ends:Vec<u64>=[], priv edges:Vec<u64>=[],
+    priv counts:Vec<u64>=[],priv faces:Vec<u64>=[],
 }
 
 priv fn Cell.vertex(mut cell:Cell,mut w:Writer,p:V) -> u64 {

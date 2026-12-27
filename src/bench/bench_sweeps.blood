@@ -39,8 +39,8 @@ priv fn pg_notch() -> str fails {RectError} {
 // Circle arrangement, first disk minus the union of all following disks.
 // A retained arc has material on its left. Reject more than one boundary.
 @derive(Copy)
-priv struct PgCircle { o:XYZ,r:f64 }
-priv struct PgSpan { a:PgNode,b:XYZ }
+priv struct PgCircle { priv o:XYZ,priv r:f64 }
+priv struct PgSpan { priv a:PgNode,priv b:XYZ }
 
 priv fn pg_disk_cut(disks:[PgCircle]) -> Vec<PgNode> fails {RectError} {
     let arcs:Vec<PgSpan>=[]

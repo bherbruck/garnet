@@ -28,7 +28,7 @@ priv fn cq_field(v:[ChainTerm],p:XYZ) -> f64 {
 }
 
 @derive(Copy)
-priv struct CqCell {center:XYZ,bound:f64}
+priv struct CqCell {priv center:XYZ,priv bound:f64}
 
 // Adaptive octree in the first operand's frame. Keep the nearest
 // surviving cells at each scale. Every finite answer has an actual

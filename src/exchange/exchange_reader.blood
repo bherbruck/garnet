@@ -35,7 +35,7 @@ priv fn sr_normal(file:Map<u64,StepEntity>,use:EdgeUse) -> XYZ fails {RectError}
     if positive {f.z} else {rx_scale(f.z,-1.0)}
 }
 
-priv struct SrCircle {origin:XYZ,normal:XYZ,r:f64,point:XYZ}
+priv struct SrCircle {priv origin:XYZ,priv normal:XYZ,priv r:f64,priv point:XYZ}
 
 priv fn sr_cap(file:Map<u64,StepEntity>,use:EdgeUse) -> SrCircle fails {RectError} {
     if use.start!=use.end {fail .Unsupported}
@@ -99,7 +99,7 @@ priv fn sr_periodic(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> RoundBody fails 
     round_cone(f,a.r,b.r,h)?
 }
 
-priv struct SrFace { normal:XYZ, vertices:Vec<XYZ> }
+priv struct SrFace { priv normal:XYZ, priv vertices:Vec<XYZ> }
 
 priv fn sr_faces(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> Vec<SrFace> fails {RectError} {
     let faces:Vec<SrFace>=[]

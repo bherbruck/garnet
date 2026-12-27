@@ -3,7 +3,7 @@ namespace garnet
 // The erosion of a convex polyhedron by a sphere is the intersection
 // of all of its inward offset halfspaces, even when a facet disappears.
 // Store the eroded body rather than sampling the rolling envelope.
-pub struct BallBlend {core:PolySolid, r:f64}
+pub struct BallBlend {pub core:PolySolid, pub r:f64}
 
 pub fn ball_all(s:PolySolid,edges:[XYZ],values:[f64]) -> BlendBody fails {RectError} {
     if values.is_empty() || edges.len()!=values.len() {fail .Invalid}

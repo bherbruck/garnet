@@ -94,16 +94,3 @@ pub fn pair_step(s:PairBody) -> str fails {RectError} {
     }
     fail .Unsupported
 }
-
-test "overlapping spheres preserve their analytic faces in STEP" {
-    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
-    let a=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
-    f.origin=.{x:3.0,y:2.0,z:1.0}
-    let b=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
-    for cmd in ["union","intersection","difference"] {
-        let s=crossed(a,b,cmd)?
-        let output=pair_step(s)?
-        assert output.contains("SPHERICAL_SURFACE") && output.contains("MANIFOLD_SOLID_BREP")
-        let _=inspect_advanced(output)?
-    }
-}

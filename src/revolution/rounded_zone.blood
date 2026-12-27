@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// If every triple is independent, pairs of generators define the
 /// support planes. Their normal cones give the cylindrical edge sectors
 /// and spherical vertex polygons of the parallel body.
-priv struct ZoneFace {vertices:[u64;4],normal:V}
+priv struct ZoneFace {priv vertices:[u64;4],priv normal:V}
 
 priv fn has_id(f:ZoneFace,id:u64) -> bool {
     for v in f.vertices {if v==id {return true}}

@@ -3,10 +3,10 @@ namespace garnet
 // A clamped cubic segment, in the plane of a section. Knot spans of
 // degrees 1 through 3 are degree elevated by matching endpoint jets.
 @derive(Copy)
-priv struct SwCubic {a:XYZ,b:XYZ,c:XYZ,d:XYZ}
+priv struct SwCubic {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv d:XYZ}
 @derive(Copy)
-priv struct SwWall {curve:SwCubic,lo:f64,hi:f64}
-priv struct SwWalls {source:Option<FcLens> = .None,walls:Vec<SwWall>,mass:Moments,area:f64}
+priv struct SwWall {priv curve:SwCubic,priv lo:f64,priv hi:f64}
+priv struct SwWalls {priv source:Option<FcLens> = .None,priv walls:Vec<SwWall>,priv mass:Moments,priv area:f64}
 priv fn swc_reverse(c:SwCubic) -> SwCubic {.{a:c.d,b:c.c,c:c.b,d:c.a}}
 priv fn swc_at(c:SwCubic,t:f64) -> SwJet {
     let a=sw_mix(c.a,c.b,t)
@@ -166,7 +166,7 @@ priv fn swc_split(a:[SwCubic],b:[SwCubic],mut ca:Vec<f64>,mut cb:Vec<f64>) {
     }
 }
 @derive(Copy)
-priv struct SwSeg {curve:SwCubic,first:bool,inside:bool}
+priv struct SwSeg {priv curve:SwCubic,priv first:bool,priv inside:bool}
 priv fn swc_parts(mut result:Vec<SwSeg>,a:[SwCubic],b:[SwCubic],cuts:[f64],first:bool) {
     let split:Vec<f64>=[]
     for i in 0..a.len()+1 {split.push(i.to_f64())}

@@ -2,8 +2,8 @@ namespace garnet
 
 // Retain both unclipped spline supports. A rolling contact may cross a
 // knot, or continue past an earlier intersection, even at a sharp tip.
-priv struct FcSupport {path:Vec<SwCubic>,lo:f64,hi:f64}
-priv struct FcLens {a:FcSupport,b:FcSupport,inside:bool,lo:f64,hi:f64}
+priv struct FcSupport {priv path:Vec<SwCubic>,priv lo:f64,priv hi:f64}
+priv struct FcLens {priv a:FcSupport,priv b:FcSupport,priv inside:bool,priv lo:f64,priv hi:f64}
 
 priv fn fc_support(path:[SwCubic],other:[SwCubic],cuts:[f64],inside:bool) -> FcSupport fails {RectError} {
     let lo=std.num.min(cuts[0],cuts[1])

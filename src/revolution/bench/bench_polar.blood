@@ -84,7 +84,7 @@ pub fn polar_cells(radius:[f64],angle:[f64],z:[f64],solid:[bool]) -> str fails {
 }
 
 @derive(std.Json)
-priv struct PortParams {open_port:f64=1.0,shift:f64=0.001}
+priv struct PortParams {priv open_port:f64=1.0,priv shift:f64=0.001}
 
 priv fn radial_valve(p:PortParams) -> str fails {Error} {
     let width=1.0471975511965976

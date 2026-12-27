@@ -4,8 +4,8 @@ namespace garnet
 // Work from the flush point. Fold y and z about zero on the convex
 // side so both halves use the same unsigned envelope construction.
 @derive(Copy)
-priv struct SdRun {f:Placement,lo:XYZ,hi:XYZ,k:f64,r:f64,round:bool}
-pub struct SaddleBlend {run:SdRun,area:f64,m:Moments}
+priv struct SdRun {priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv k:f64,priv r:f64,priv round:bool}
+pub struct SaddleBlend {pub run:SdRun,pub area:f64,pub m:Moments}
 
 priv fn sd_profile(q:HeightJoin,p:XYZ,r:f64,round:bool) -> SdRun fails {RectError} {
     if q.op!=.Union || q.orbit is .Some(_) || !(r>0.0) {fail .Unsupported}

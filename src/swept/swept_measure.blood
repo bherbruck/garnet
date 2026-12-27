@@ -2,10 +2,10 @@ namespace garnet
 
 @derive(Copy)
 priv struct SwSlice {
-    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,yy:f64=0.0,xy:f64=0.0,
-    side:f64=0.0,cut:f64=0.0
+    priv a:f64=0.0,priv x:f64=0.0,priv y:f64=0.0,priv xx:f64=0.0,priv yy:f64=0.0,priv xy:f64=0.0,
+    priv side:f64=0.0,priv cut:f64=0.0
 }
-priv struct SwMeasure {mass:Moments,side:f64=0.0,ends:f64=0.0,trim:f64=0.0}
+priv struct SwMeasure {priv mass:Moments,priv side:f64=0.0,priv ends:f64=0.0,priv trim:f64=0.0}
 priv fn sw_difference(a:SwSlice,b:SwSlice) -> SwSlice {
     .{a:a.a-b.a,x:a.x-b.x,y:a.y-b.y,xx:a.xx-b.xx,yy:a.yy-b.yy,xy:a.xy-b.xy,
       side:a.side-b.side,cut:a.cut+b.cut}

@@ -4,7 +4,7 @@ namespace garnet
 // positive to the left of the oriented boundary. A zero radius denotes
 // an infinite straight support with unit direction t.
 @derive(Copy)
-priv struct SkSupport {p:XYZ,t:XYZ,r:f64}
+priv struct SkSupport {priv p:XYZ,priv t:XYZ,priv r:f64}
 
 priv fn sk_support(e:SkEdge,d:f64) -> SkSupport fails {RectError} {
     if e.sense==0.0 {

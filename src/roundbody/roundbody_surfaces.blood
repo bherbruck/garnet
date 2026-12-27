@@ -3,7 +3,7 @@ namespace garnet
 // Exposed segments of the common meridian, wound with material to the
 // left. Boundary intervals hidden inside a neighboring strip are removed.
 @derive(Copy)
-priv struct RbStroke { a:f64, z:f64, b:f64, w:f64 }
+priv struct RbStroke { priv a:f64, priv z:f64, priv b:f64, priv w:f64 }
 
 priv fn rb_cap_line(mut out:Vec<RbStroke>,i:f64,r:f64,z:f64,base:bool) {
     if r-i<=1e-12 {return}

@@ -122,21 +122,3 @@ priv fn fb_render(s:FullBlend,cmd:str,tol:f64) -> str fails {RectError} {
     }
     std.json.encode(mesh)
 }
-
-test "blended box tangent edges and planar bevel turns share the same incidence" {
-    for flag in [true,false] {
-        let s=FullBlend {f:rb_origin_frame(),core:fb_ones(2.0),r:1.0,round:flag}
-        let d=fb_display(s,0.15)?
-        assert d.faces.len()==26 && d.edges.len()==48
-        for e in d.edge_turns {assert (e[0]==0.0)==flag && e[0]==e[1]}
-        for f in d.faces {
-            for t in f.triangles {
-                let a=fb_xyz(f.positions[t[0]])
-                let b=fb_xyz(f.positions[t[1]])
-                let c=fb_xyz(f.positions[t[2]])
-                assert rx_dot(rx_cross(rx_sub(b,a),rx_sub(c,a)),a)>0.0
-            }
-        }
-    }
-}
-

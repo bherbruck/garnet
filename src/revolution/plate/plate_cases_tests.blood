@@ -1,0 +1,11 @@
+namespace garnet.revolution
+
+test "capsule tools are checked before the boundary is written" {
+    let p=Plate{length:20.0,width:10.0,height:1.0}
+    p.cuts.push(.{x:5.0,y:4.0,radius:1.0,half_travel:2.0})
+    p.cuts.push(.{x:12.0,y:4.0,radius:1.0,half_travel:2.0})
+    let file=plate_step(p)?
+    assert file.contains("CYLINDRICAL_SURFACE")
+    p.cuts[1].x=11.0
+    assert (try plate_step(p)) is .Err
+}

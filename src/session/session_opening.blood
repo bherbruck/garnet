@@ -2,8 +2,8 @@ namespace garnet
 
 /// Ball opening of an orthogonal prism whose convex edges were all
 /// selected, including the two perimeter loops. Reentrant edges stay sharp.
-pub struct OpenPrism { f:Placement, z:f64, h:f64, r:f64, core:Vec<Brick>, volume:f64, area:f64 }
-priv struct OpenCounts { convex:f64=0.0, concave:f64=0.0, perimeter:f64=0.0, area:f64=0.0 }
+pub struct OpenPrism { pub f:Placement, pub z:f64, pub h:f64, pub r:f64, pub core:Vec<Brick>, pub volume:f64, pub area:f64 }
+priv struct OpenCounts { priv convex:f64=0.0, priv concave:f64=0.0, priv perimeter:f64=0.0, priv area:f64=0.0 }
 
 priv fn ss_mark(mut selected:Vec<bool>,p:[XYZ],a:XYZ,b:XYZ) fails {RectError} {
     let d=rx_sub(b,a)
@@ -202,7 +202,7 @@ priv fn ss_open_query(s:OpenPrism,cmd:str,points:[XYZ]) -> str fails {RectError}
 // Decompose the circular offset of the inset polygon into the polygon,
 // straight strips, convex quarter-disks and signed reentrant overlap squares.
 @derive(Copy)
-priv struct OpPatch { x:f64,y:f64,w:f64,h:f64,dx:f64,dy:f64,sign:f64,arc:bool }
+priv struct OpPatch { priv x:f64,priv y:f64,priv w:f64,priv h:f64,priv dx:f64,priv dy:f64,priv sign:f64,priv arc:bool }
 
 priv fn op_parts(s:OpenPrism) -> Vec<OpPatch> fails {RectError} {
     let grid=from_bricks(bench_frame(),s.core)?

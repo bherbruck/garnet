@@ -4,9 +4,9 @@ namespace garnet
 // The strip has canonical parameter t along the projected edge and v
 // from plane to side. All distances use local Euclidean length.
 @derive(Copy)
-priv struct SwLip {h:f64,u:f64,k:f64,r:f64,d:f64,round:bool,conv:f64=1.0}
+priv struct SwLip {priv h:f64,priv u:f64,priv k:f64,priv r:f64,priv d:f64,priv round:bool,priv conv:f64=1.0}
 @derive(Copy)
-priv struct SwContacts {p:XYZ,s:XYZ,c:XYZ,n:XYZ,beta:f64,tau:f64}
+priv struct SwContacts {priv p:XYZ,priv s:XYZ,priv c:XYZ,priv n:XYZ,priv beta:f64,priv tau:f64}
 priv fn swlt_at(a:SwSpline,t:f64) -> SwJet {
     let l=a.knots[a.degree]
     let h=a.knots[a.ctrl.len()]

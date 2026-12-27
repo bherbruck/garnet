@@ -9,7 +9,7 @@ pub struct Tumble {
 }
 priv fn local(p:garnet.field.V) -> V {.{x:p.x,y:p.y,z:p.z}}
 @derive(Copy)
-priv struct Pose {o:V,x:V,y:V,z:V}
+priv struct Pose {priv o:V,priv x:V,priv y:V,priv z:V}
 priv fn pose(m:Tumble,t:f64) -> Pose {
     let h=1.0-t
     let o=add(add(scale(local(m.a),h*h*h),scale(local(m.b),3.0*h*h*t)),
@@ -36,7 +36,7 @@ priv fn inverse_grid(g:Raster,out:Raster,p:Pose,pivot:V) -> Pose {
 }
 
 @derive(Copy)
-priv struct Slab {lo:f64,hi:f64}
+priv struct Slab {priv lo:f64,priv hi:f64}
 priv fn span(s:Slab,q:f64,d:f64,max:f64) -> Slab {
     if std.f64.abs(d)<1e-12 {
         if q<0.0 || q>max {return .{lo:1.0,hi:0.0}}

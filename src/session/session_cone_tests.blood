@@ -1,0 +1,12 @@
+namespace garnet
+
+test "off-axis disk quadrature agrees with Viviani solid" {
+    let f=rb_origin_frame()
+    let a=patch(.Round(round_make("sphere",f,2.0,0.0)?))?
+    f.origin=XYZ{x:1.0,y:0.0,z:-3.0}
+    let b=patch(.Round(round_make("cylinder",f,1.0,6.0)?))?
+    let q=ss_conic_overlap(a,b)?
+    assert std.f64.abs(q.v-(16.0/3.0)*(std.f64.PI-4.0/3.0))<1e-9
+    assert std.f64.abs(q.a-8.0*(std.f64.PI-2.0))<1e-9
+    assert std.f64.abs(q.b-16.0)<1e-9
+}

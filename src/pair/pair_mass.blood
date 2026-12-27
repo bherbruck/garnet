@@ -3,7 +3,7 @@ namespace garnet
 // Raw moments relative to a nearby origin. Each entry is additive, so material
 // removed by a cut subtracts the same tensor as it contributes to a union.
 priv struct Moments {
-    refpoint:XYZ, v:f64=0.0, first:XYZ, second:Vec<f64>
+    priv refpoint:XYZ, priv v:f64=0.0, priv first:XYZ, priv second:Vec<f64>
 }
 priv fn moments(p:XYZ) -> Moments { .{refpoint:p,first:rx_zero(),second:Vec.filled<f64>(9,0.0)} }
 priv fn dyad(mut m:Moments,x:XYZ,v:f64) {

@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// or the underside of the plate. The meridian points with material on
 /// the left, so the same operation accepts a drilled hole and a post.
 pub struct DeckPort {pub x:f64=0.0,pub y:f64=0.0,pub p:Vec<Node>}
-priv struct ChEnds {low:Vec<u64>=[],high:Vec<u64>=[]}
+priv struct ChEnds {priv low:Vec<u64>=[],priv high:Vec<u64>=[]}
 
 priv fn deck_feature(mut w:Writer,mut faces:Vec<u64>,port:DeckPort,lo:f64,hi:f64) -> ChEnds fails {Error} {
     let n=port.p.len()

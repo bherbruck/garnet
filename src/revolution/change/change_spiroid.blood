@@ -8,7 +8,7 @@ namespace garnet.revolution
 // delta is convex, bounded below by the core, with both ends at +2.5.
 // Consequently only the two extreme phases survive as tooth flanks.
 @derive(Copy)
-priv struct SpdPoint {lo:f64,hi:f64,dl:f64,dh:f64,dr:f64}
+priv struct SpdPoint {priv lo:f64,priv hi:f64,priv dl:f64,priv dh:f64,priv dr:f64}
 priv fn spd_x(r:f64,d:f64) -> f64 {std.f64.sqrt((r-30.0-d)*(r+30.0+d))}
 priv fn spd_taper() -> f64 {std.f64.tan(std.f64.PI/36.0)}
 priv fn spd_point(r:f64,b:f64,d:f64) -> SpdPoint {
@@ -76,7 +76,7 @@ priv fn spd_split() -> f64 {
     0.5*(lo+hi)
 }
 @derive(Copy)
-priv struct SpdStation {r:f64,root:f64,peak:f64,transition:f64,d:f64,top:f64}
+priv struct SpdStation {priv r:f64,priv root:f64,priv peak:f64,priv transition:f64,priv d:f64,priv top:f64}
 priv fn spd_station(r:f64,split:f64) -> SpdStation {
     let top=spd_crest(r)
     let lo=top

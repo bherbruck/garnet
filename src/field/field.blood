@@ -33,8 +33,8 @@ priv fn local(t: Tool, p: V) -> V {
 }
 
 @derive(Copy)
-priv struct Chord { x:f64, y:f64, end_y:f64, dx:f64, dy:f64, inv:f64 }
-priv struct CornerPath { edges:Vec<Chord>, blocks:Vec<TransitionBlock> }
+priv struct Chord { priv x:f64, priv y:f64, priv end_y:f64, priv dx:f64, priv dy:f64, priv inv:f64 }
+priv struct CornerPath { priv edges:Vec<Chord>, priv blocks:Vec<TransitionBlock> }
 
 // Produce the local profile once per tool. The mesh and contact query use
 // identical chords, even on oblique supports and after profile reuse.
@@ -117,7 +117,7 @@ priv fn prism(t: Tool, p: V, band: f64, path:CornerPath) -> f64 {
 }
 
 @derive(Copy)
-priv struct Lattice { origin: V, nx:u64, ny:u64, nz:u64, pitch:f64, band:f64 }
+priv struct Lattice { priv origin: V, priv nx:u64, priv ny:u64, priv nz:u64, priv pitch:f64, priv band:f64 }
 
 priv fn lattice(plan: Plan) -> Lattice fails { DesignError } {
     let low = V { x:1e9,y:1e9,z:1e9 }
@@ -199,30 +199,4 @@ pub fn triangle_obj(m:Mesh) -> str {
     for p in m.points { out.push("v ${p.x} ${p.y} ${p.z}\n") }
     for t in m.triangles { out.push("f ${t.a+1} ${t.b+1} ${t.c+1}\n") }
     out
-}
-
-test "right angle rim is a quarter circle in the normal section" {
-    for i in 0..101 {
-        let x = i.to_f64()/100.0
-        let y = std.f64.sqrt(1.0-x*x)
-        assert std.f64.abs(rounded(x-1.0,y-1.0,1.0)) < 1e-12
-    }
-}
-
-
-
-test "a corner finish propagates through a reused spline profile" {
-    let h = History { features:[
-        .{id:"rail",op:"base",kind:"spline",length:80.0,width:20.0,height:14.0,amplitude:50.0},
-        .{id:"second",op:"join",profile:"rail",height:18.0},
-        .{id:"round",op:"finish",kind:"corner",anchor:"rail",corner:3.0}
-    ] }
-    let p = resolve(h)?
-    assert p.features[1].corner == 3.0
-    let paths = corner_paths(p)?
-    assert paths[0].edges.len() == 290
-    assert chord_distance(paths[0],0.0,0.0) < 0.0
-    assert chord_distance(paths[1],40.0,10.0) > 0.0
-    h.features[0].kind = "box"
-    assert (try resolve(h)) is .Err
 }

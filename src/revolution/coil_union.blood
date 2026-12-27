@@ -100,7 +100,7 @@ priv fn winding_cut(mut w:Writer,h:CoilRod,seed:f64,mid:f64) -> [u64;2] fails {E
     [edges[0],edges[1]]
 }
 
-priv struct DiskEdges {v:Vec<u64>,e:Vec<u64>}
+priv struct DiskEdges {priv v:Vec<u64>,priv e:Vec<u64>}
 
 priv fn winding_disk(mut w:Writer,h:CoilRod,t:f64) -> DiskEdges {
     let ring:Vec<V>=[]

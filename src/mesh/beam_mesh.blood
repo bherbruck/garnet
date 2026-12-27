@@ -80,7 +80,7 @@ priv fn am_sleeve(mut m:PolySolid,lo:[u64],hi:[u64]) fails {RectError} {
     }
 }
 
-priv struct AmWall {path:Vec<u64>,n:XYZ,holes:Vec<Vec<u64>>}
+priv struct AmWall {priv path:Vec<u64>,priv n:XYZ,priv holes:Vec<Vec<u64>>}
 priv fn am_port(mut m:PolySolid,mut walls:Vec<AmWall>,d:AdDrill,tol:f64) fails {RectError} {
     let slot=rx_len(rx_sub(d.b,d.a))>1e-10
     let u=if slot {rb_unit(rx_sub(d.b,d.a))?} else {de_xy(d.n.y,-d.n.x)}
@@ -119,7 +119,7 @@ priv fn am_port(mut m:PolySolid,mut walls:Vec<AmWall>,d:AdDrill,tol:f64) fails {
 }
 
 @derive(Copy)
-priv struct AmCol {base:u64,flat:bool,lo:u64=0,hi:u64=0}
+priv struct AmCol {priv base:u64,priv flat:bool,priv lo:u64=0,priv hi:u64=0}
 priv fn am_column(mut m:PolySolid,p:XYZ,h:f64,flat:bool) -> AmCol {
     let base=m.vertices.len()
     m.vertices.push(de_xy(p.x,p.y))

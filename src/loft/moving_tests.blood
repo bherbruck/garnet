@@ -1,0 +1,31 @@
+namespace garnet.loft
+
+test "moving chords detect a grazing contact between all 33 sampled slices" {
+    // The top chord grazes the notch (0,0) only at s = 1/3.
+    let low: Vec<P> = [
+        P { x: 8.0, y: -2.0 }, P { x: -6.0, y: 2.0 },
+        P { x: -8.0, y: -16.0 }, P { x: 0.0, y: 0.0 }, P { x: 8.0, y: -16.0 },
+    ]
+    let high = low.clone()
+    high[0] = P { x: 8.0, y: 4.0 }
+    high[1] = P { x: -12.0, y: -4.0 }
+    let ring: Vec<P> = []
+    for i in 0..33 {
+        blend_ring(mut ring, low, high, i.to_f64() / 32.0)
+        validate_section(ring)?
+    }
+    assert (try validate_rings(low, high)) is .Err
+    high[0].y += 0.01
+    validate_rings(low, high)?
+}
+
+test "motion roots distinguish overlap from continuing through a shared vertex" {
+    let x = Trace2 { x: 1.0, y: 0.0, u: 0.0, v: 0.0 }
+    let y = Trace2 { x: 1.0, y: -1.0, u: 0.0, v: 3.0 }
+    assert ray_contact(x, y, true)
+    assert !ray_contact(x, y, false)
+    let opposite = Trace2 { x: -1.0, y: 0.0, u: 0.0, v: 0.0 }
+    assert !ray_contact(x, opposite, true)
+    let shrinking = Trace2 { x: -1.0, y: 0.0, u: 3.0, v: 0.0 }
+    assert ray_contact(shrinking, shrinking, false)
+}

@@ -55,7 +55,7 @@ priv fn valid_move(m:Mesh,links:Incidence,initial:[V],index:u64,candidate:V,proj
 }
 
 @derive(Copy)
-priv struct Stencil { normal:V, tangent:V }
+priv struct Stencil { priv normal:V, priv tangent:V }
 
 priv fn stencil(m:Mesh,links:Incidence,index:u64) -> Option<Stencil> {
     let p = m.points[index]
@@ -148,45 +148,3 @@ pub fn mesh_relaxed(plan:Plan) -> Mesh fails { MeshError, DesignError } {
     project_sweep(mut m,links,initial,origin,plan,paths,g.band)
     m
 }
-
-test "field relaxation keeps sphere connectivity and reduces radial residual" {
-    let plan = resolve(History { pitch:1.0, features:[.{id:"ball",op:"base",kind:"sphere",length:12.0}] })?
-    let raw = mesh_plan(plan)?
-    let fair = mesh_relaxed(plan)?
-    let report = audit_iso(fair)?
-    assert report.shells == 1 && report.euler == 2
-    assert raw.points.len() == fair.points.len()
-    assert raw.triangles.len() == fair.triangles.len()
-    let old_error = 0.0
-    let new_error = 0.0
-    for i in 0..raw.points.len() {
-        let p = raw.points[i]
-        let q = fair.points[i]
-        let d = difference(q,p)
-        assert dot(d,d) <= 0.641
-        old_error += std.f64.abs(std.f64.sqrt(dot(p,p))-6.0)
-        new_error += std.f64.abs(std.f64.sqrt(dot(q,q))-6.0)
-    }
-    assert new_error < 0.01*old_error
-    for i in 0..raw.triangles.len() {
-        let t = raw.triangles[i]
-        let u = fair.triangles[i]
-        assert t.a == u.a && t.b == u.b && t.c == u.c
-        let a = normal_at(raw.points[t.a],raw.points[t.b],raw.points[t.c])
-        let b = normal_at(fair.points[u.a],fair.points[u.b],fair.points[u.c])
-        assert dot(a,b) > 0.0
-    }
-}
-
-test "a proposed face flip and collapse are rejected" {
-    let m = Mesh {
-        points:[.{x:0.0,y:0.0,z:0.0},.{x:1.0,y:0.0,z:0.0},.{x:0.0,y:1.0,z:0.0}],
-        triangles:[.{a:0,b:1,c:2}]
-    }
-    let links = incidence(m)?
-    let ns = [V{x:0.0,y:0.0,z:1.0}]
-    assert valid_move(m,links,ns,0,.{x:0.1,y:0.1,z:0.0},false)
-    assert !valid_move(m,links,ns,0,.{x:0.5,y:0.5,z:0.0},false)
-    assert !valid_move(m,links,ns,0,.{x:1.0,y:1.0,z:0.0},true)
-}
-

@@ -1,0 +1,23 @@
+namespace garnet
+
+test "supporting face disappears only inside the contact patch" {
+    let f=rb_origin_frame()
+    let plate=PrimitivePatch{kind:0,f,lo:.{x: -2.0,y: -2.0,z: -1.0},hi:.{x:2.0,y:2.0,z:0.0},r:0.0,h:0.0,volume:16.0,area:48.0}
+    let post=PrimitivePatch{kind:2,f,lo:rx_zero(),hi:rx_zero(),r:1.0,top:1.0,h:1.0,volume:std.f64.PI,area:4.0*std.f64.PI}
+    let p=AdPart{terms:[],volume:0.0,area:0.0}
+    ap_term(mut p,.Solid(plate),true,plate.volume,plate.area)?
+    ap_term(mut p,.Solid(post),true,post.volume,2.0*std.f64.PI)?
+    assert ap_position(p,rx_zero())?=="in"
+    assert ap_position(p,f.x)?=="on"
+    assert ap_position(p,rx_scale(f.x,1.5))?=="on"
+}
+
+test "Green integral of a circular segment recovers its wall and arc" {
+    let d=ApDisk{}
+    let path=[ly_xy(0.5,-2.0),ly_xy(2.0,-2.0),ly_xy(2.0,2.0),ly_xy(0.5,2.0)]
+    for i in 0..4 {ap_disk_line(mut d,path[i],path[(i+1)%4],1.0)}
+    let length=std.f64.sqrt(3.0)
+    assert std.f64.abs(d.area-(std.f64.PI/3.0-length/4.0))<1e-12
+    assert std.f64.abs(d.wall-length)<1e-12
+    assert std.f64.abs(d.angle-2.0*std.f64.PI/3.0)<1e-12
+}

@@ -4,7 +4,7 @@ namespace garnet
 // Its disk must contain the ball center in projection and both caps
 // must be clear of the ball. Avoid ambiguous singular tangent seams.
 @derive(Copy)
-priv struct XbAxis { f:Placement,r:f64,c:f64,d:f64,lo:f64,hi:f64,phi:f64 }
+priv struct XbAxis { priv f:Placement,priv r:f64,priv c:f64,priv d:f64,priv lo:f64,priv hi:f64,priv phi:f64 }
 
 priv fn xb_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
     if !((a.kind==1 && b.kind==2) || (a.kind==2 && b.kind==1)) {return false}
@@ -84,7 +84,7 @@ priv fn xb_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectErro
 }
 
 @derive(Copy)
-priv struct XbScan { r:f64,c:f64,x:f64,y:f64,nz:f64 }
+priv struct XbScan { priv r:f64,priv c:f64,priv x:f64,priv y:f64,priv nz:f64 }
 priv fn xb_width(f:XbScan,t:f64) -> f64 {
     let a=pm_width(f.r,t)
     let b=pm_width(f.c,f.x+t*f.nz)

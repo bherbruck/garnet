@@ -4,7 +4,7 @@ namespace garnet
 /// transverse bar. All cross sections perpendicular to local Y consist of
 /// rectangles. Their endpoints follow circular arcs in X or in Z.
 @derive(Copy)
-priv struct TpAxis { x0:f64,x1:f64,y:f64,z:f64,r:f64 }
+priv struct TpAxis { priv x0:f64,priv x1:f64,priv y:f64,priv z:f64,priv r:f64 }
 
 priv fn tp_from(a:BoredPlate,t:RoundBody,cmd:str,flip:bool) -> TiledPlate fails {RectError} {
     if !a.cut || t.kind!=2 || t.inner!=0.0 {fail .Unsupported}

@@ -5,15 +5,15 @@ namespace garnet
 // full, empty, a swept arc, or its complement. Clipping a thread at a
 // plane therefore does not require sampling individual teeth.
 @derive(Copy)
-priv struct HxEvent {z:f64,d:f64}
+priv struct HxEvent {priv z:f64,priv d:f64}
 @derive(Copy)
 priv struct HxArc {
-    width:f64=0.0,slope:f64=0.0,wall:f64=0.0,
-    a:f64=0.0,b:f64=0.0,da:f64=0.0,db:f64=0.0,sign:f64=0.0
+    priv width:f64=0.0,priv slope:f64=0.0,priv wall:f64=0.0,
+    priv a:f64=0.0,priv b:f64=0.0,priv da:f64=0.0,priv db:f64=0.0,priv sign:f64=0.0
 }
 @derive(Copy)
-priv struct HxOrbit {low:HxEvent=.{z:0.0,d:0.0},high:HxEvent=.{z:0.0,d:0.0},active:bool=false,arc:HxArc=.{}}
-priv struct HxSlice {events:Vec<HxEvent>=[],rings:Vec<HxOrbit>=[],r:f64}
+priv struct HxOrbit {priv low:HxEvent=.{z:0.0,d:0.0},priv high:HxEvent=.{z:0.0,d:0.0},priv active:bool=false,priv arc:HxArc=.{}}
+priv struct HxSlice {priv events:Vec<HxEvent>=[],priv rings:Vec<HxOrbit>=[],priv r:f64}
 
 priv fn hx_sorted(mut values:Vec<f64>) -> Vec<f64> {
     values.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}

@@ -4,7 +4,7 @@ namespace garnet
 // Every line cuts a horizontal disk and a finite cylinder interval.
 @derive(Copy)
 priv struct XdPlane {
-    g:XdSetup,origin:XYZ,u:XYZ,v:XYZ,x:f64,dx:f64,r:f64,dr:f64
+    priv g:XdSetup,priv origin:XYZ,priv u:XYZ,priv v:XYZ,priv x:f64,priv dx:f64,priv r:f64,priv dr:f64
 }
 priv fn xd_length(s:XdPlane,t:f64) -> f64 {
     let h=pm_width(s.r+s.dr*t,s.x+s.dx*t)

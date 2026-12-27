@@ -2,17 +2,17 @@ namespace garnet
 
 @derive(std.Json)
 priv struct RbFace {
-    positions:Vec<Vec<f64>>, normals:Vec<Vec<f64>>, triangles:Vec<Vec<u64>>
+    priv positions:Vec<Vec<f64>>, priv normals:Vec<Vec<f64>>, priv triangles:Vec<Vec<u64>>
 }
 
 @derive(std.Json)
 priv struct RbDisplay {
-    faces:Vec<RbFace> = [],
-    edges:Vec<Vec<Vec<f64>>> = [],
-    edge_faces:Vec<Vec<u64>> = [],
-    edge_turns:Vec<Vec<f64>> = [],
-    edge_split:Vec<bool> = [],
-    seams:Vec<Vec<Vec<f64>>> = []
+    priv faces:Vec<RbFace> = [],
+    priv edges:Vec<Vec<Vec<f64>>> = [],
+    priv edge_faces:Vec<Vec<u64>> = [],
+    priv edge_turns:Vec<Vec<f64>> = [],
+    priv edge_split:Vec<bool> = [],
+    priv seams:Vec<Vec<Vec<f64>>> = []
 }
 
 priv fn rb_radial(f:Placement,angle:f64) -> XYZ {

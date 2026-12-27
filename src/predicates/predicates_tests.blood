@@ -1,0 +1,34 @@
+namespace garnet
+
+test "orientation sign and domain" {
+    assert orient(-500000, -500000, 500000, -500000, 500000, 500000)? == 1000000000000
+    assert (try orient(0, 0, 0, 0, 0, 500001)) is .Err
+}
+
+test "orientation polynomial, antisymmetry and intermediate bounds" {
+    let ax = variable(2)
+    let ay = variable(3)
+    let bx = variable(5)
+    let by = variable(7)
+    let cx = variable(11)
+    let cy = variable(13)
+    let abc = determinant(ax, ay, bx, by, cx, cy, subtract_symbols, multiply_symbols)
+    let acb = determinant(ax, ay, cx, cy, bx, by, subtract_symbols, multiply_symbols)
+    assert abc.bound <= 2000000000000
+    assert acb.bound <= 2000000000000
+
+    // Independent shoelace formula for twice the signed triangle area.
+    let expected: Vec<i64> = Vec.filled(170, 0)
+    expected[2 * 7] = 1
+    expected[5 * 13] = 1
+    expected[11 * 3] = 1
+    expected[3 * 5] = -1
+    expected[7 * 11] = -1
+    expected[13 * 2] = -1
+    let forward = coefficients(abc)
+    let reverse = coefficients(acb)
+    for i in 0..expected.len() {
+        assert forward[i] == expected[i]
+        assert reverse[i] == -forward[i]
+    }
+}

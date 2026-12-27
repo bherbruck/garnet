@@ -3,8 +3,8 @@ namespace garnet
 // Complementary blends use the tool's exact offset sections. On an
 // opening where the tool and stock both end, the newly exposed stock
 // face replaces the removed area of the tool's cap, with opposite sign.
-pub struct PocketBlend {f:Placement,b:Brick,tool:ChainBlend,volume:f64,area:f64}
-pub struct NotchBlend {f:Placement,b:Brick,cut:CornerBlend,volume:f64,area:f64}
+pub struct PocketBlend {pub f:Placement,pub b:Brick,pub tool:ChainBlend,pub volume:f64,pub area:f64}
+pub struct NotchBlend {pub f:Placement,pub b:Brick,pub cut:CornerBlend,pub volume:f64,pub area:f64}
 
 priv fn gd_outer(s:RectBody) -> Brick fails {RectError} {
     if s.cells.len()<2 {fail .Unsupported}

@@ -60,7 +60,7 @@ pub fn thicken_catenoid(r:f64,span:f64,d:f64) -> str fails {Error} {
 }
 
 
-priv struct ChSection {points:Vec<V>,weights:Vec<f64>}
+priv struct ChSection {priv points:Vec<V>,priv weights:Vec<f64>}
 
 // The control polygon (-r,r/2),(0,-r/2),(r,r/2) generates
 // (ru,r*u²/2), -1<=u<=1. For u=A/B=2t/(1-t²) and C=1+t²,
@@ -90,7 +90,7 @@ priv fn offset_quadratic(curve:ChSection,d:f64) -> ChSection fails {Error} {
     .{points:move p,weights:move wt}
 }
 
-priv struct StripSkin {rims:Vec<u64>,starts:Vec<u64>,ends:Vec<u64>,lines:Vec<u64>}
+priv struct StripSkin {priv rims:Vec<u64>,priv starts:Vec<u64>,priv ends:Vec<u64>,priv lines:Vec<u64>}
 
 priv fn trough_skin(mut w:Writer,mut faces:Vec<u64>,s:ChSection,h:f64,upper:bool) -> StripSkin fails {Error} {
     let net=""

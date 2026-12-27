@@ -5,11 +5,11 @@ namespace garnet
 // the change of occupied region is exposed. The tangent limit shares
 // one vertex between the outer wire and its circular hole.
 @derive(Copy)
-priv struct XfSetup { f:Placement,lo:XYZ,hi:XYZ,r:f64,h:f64 }
+priv struct XfSetup { priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv r:f64,priv h:f64 }
 @derive(Copy)
-priv struct XfEdge { a:u64,b:u64,group:u64 }
-priv struct XfShape { points:Vec<XYZ>=[],edges:Vec<XfEdge>=[],tangent:bool }
-priv struct XfLevel { vertices:Vec<u64>,edges:Vec<u64>,z:f64 }
+priv struct XfEdge { priv a:u64,priv b:u64,priv group:u64 }
+priv struct XfShape { priv points:Vec<XYZ>=[],priv edges:Vec<XfEdge>=[],priv tangent:bool }
+priv struct XfLevel { priv vertices:Vec<u64>,priv edges:Vec<u64>,priv z:f64 }
 
 priv fn xf_setup(box:PrimitivePatch,bar:PrimitivePatch) -> XfSetup fails {RectError} {
     if box.kind!=0 || bar.kind!=2 {fail .Unsupported}
@@ -220,16 +220,4 @@ priv fn xf_union(box:PrimitivePatch,bar:PrimitivePatch) -> str fails {RectError}
     let id=bxw_solid(mut w,faces,0)
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
-}
-
-test "cylindrical boss crossed by a stock side and its tangent limit" {
-    let f=rb_origin_frame()
-    let stock=WireSolid.Rect(rect_box(f,.{x:10.0,y:10.0,z:6.0})?)
-    for x in [8.0f64,8.2,10.0,11.8] {
-        let g=f
-        g.origin=.{x,y:5.0,z:-1.0}
-        let bar=WireSolid.Round(round_make("cylinder",g,2.0,8.0)?)
-        let step=pair_step(crossed(stock,bar,"union")?)?
-        assert step.contains("CYLINDRICAL_SURFACE") && inspect_advanced(step)?.solids==1
-    }
 }

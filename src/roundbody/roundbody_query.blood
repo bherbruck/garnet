@@ -4,7 +4,7 @@ namespace garnet
 // that keeping the azimuth gives a nearest point in three dimensions.
 @derive(Copy)
 priv struct RbFoot {
-    rho:f64, z:f64, nr:f64, nz:f64, k1:f64, k2:f64, crease:bool, inside:bool
+    priv rho:f64, priv z:f64, priv nr:f64, priv nz:f64, priv k1:f64, priv k2:f64, priv crease:bool, priv inside:bool
 }
 
 priv fn rb_foot(s:RoundBody,r:f64,z:f64) -> RbFoot {

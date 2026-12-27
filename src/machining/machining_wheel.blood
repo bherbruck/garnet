@@ -3,10 +3,10 @@ namespace garnet.machining
 // A ring cutter is perpendicular to the planar path normal. The
 // moving orthonormal frame has tangent t, normal y and fixed vertical.
 pub struct Wheel {pub path:Vec<P>,pub low:P,pub high:P,pub major:f64,pub tube:f64,pub hub:f64}
-priv struct Cycle {path:Carriage,major:f64,tube:f64,hub:f64,axes:Vec<Axes>}
+priv struct Cycle {priv path:Carriage,priv major:f64,priv tube:f64,priv hub:f64,priv axes:Vec<Axes>}
 
 @derive(Copy)
-priv struct Gauge {gap:f64,derivative:f64}
+priv struct Gauge {priv gap:f64,priv derivative:f64}
 
 priv fn wheel_distance(s:Cycle,f:Axes,p:P) -> Gauge {
     let d=minus(p,f.o)

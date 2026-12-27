@@ -7,7 +7,7 @@ pub struct Raster {
     pub pitch:f64,pub advance:f64,pub start:f64,pub heights:Vec<Vec<f64>>
 }
 @derive(Copy)
-priv struct Hit {z:f64,metric:f64}
+priv struct Hit {priv z:f64,priv metric:f64}
 
 priv fn track(s:Raster,j:u64,x:f64,y:f64) -> Hit {
     let d=y-s.pitch*j.to_f64()

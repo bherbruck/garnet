@@ -1,0 +1,11 @@
+namespace garnet
+
+test "sphere lens latitude zipper keeps the poles and shares every seam edge" {
+    let f=rb_origin_frame()
+    let a=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
+    f.origin.x=3.0
+    let b=WireSolid.Round(round_make("sphere",f,3.0,0.0)?)
+    let q=crossed(a,b,"intersection")?
+    let mesh=std.json.decode<RbMesh>(xl_lens(q,0.02)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

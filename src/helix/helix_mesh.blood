@@ -5,7 +5,7 @@ namespace garnet
 // thread flanks has a unique unwrapped azimuth. This makes the retained
 // thread segment a curvilinear brick with two spiral-bounded end caps.
 @derive(Copy)
-priv struct HxFlanks {ri:f64,ro:f64,slope1:f64,slope2:f64,h1:f64,h2:f64,phi:f64,rise:f64,total:f64}
+priv struct HxFlanks {priv ri:f64,priv ro:f64,priv slope1:f64,priv slope2:f64,priv h1:f64,priv h2:f64,priv phi:f64,priv rise:f64,priv total:f64}
 priv fn hx_flanks(n:HxNode) -> HxFlanks fails {RectError} {
     let a:Vec<HxSpan>=[]
     for e in n.path {if e.a.x!=e.b.x {a.push(e)}}

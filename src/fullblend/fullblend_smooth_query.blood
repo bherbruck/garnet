@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct SmoothPick {gap:f64,n:XYZ,k:f64,crease:bool=false}
+priv struct SmoothPick {priv gap:f64,priv n:XYZ,priv k:f64,priv crease:bool=false}
 
 priv fn sm_sample(t:BlendJet,q:XYZ) -> SmoothPick {
     let s=rx_len(t.v)
@@ -86,20 +86,3 @@ priv fn sm_transform(s:SmoothBlend,map:Placement,k:f64) -> BlendBody fails {Rect
     for g in s.path {path.push(.{a:rx_scale(g.a,k),b:rx_scale(g.b,k),c:rx_scale(g.c,k),w:g.w})}
     .Extended(.Smooth(sm_body(f,s.h*k,move path)?))
 }
-
-test "curvature-controlled sections meet flat faces and carry the requested center radius" {
-    let g=BlendArc{a:pr_xy(3.0,0.0),c:rx_zero(),b:pr_xy(0.0,3.0),w:0.0}
-    g.w=sm_g2(g,2.4)?
-    for t in [0.0f64,1.0] {
-        let j=sm_jet(g,t)
-        assert std.f64.abs(sm_sample(j,j.p).k)<1e-10
-    }
-    let mid=sm_jet(g,0.5)
-    assert std.f64.abs(std.f64.abs(sm_sample(mid,mid.p).k)-1.0/2.4)<1e-10
-    g.w=std.f64.sqrt(0.5)
-    for t in [0.0f64,0.3,0.5,0.75,1.0] {
-        let j=sm_jet(g,t)
-        assert std.f64.abs(std.f64.abs(sm_sample(j,j.p).k)-1.0/3.0)<1e-10
-    }
-}
-

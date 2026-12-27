@@ -4,7 +4,7 @@ namespace garnet
 // vanishing first and second derivatives gives a C2, range-preserving
 // interpolation between knots, including nonuniform height intervals.
 @derive(Copy)
-priv struct SwKnot {h:f64,disk:XYZ}
+priv struct SwKnot {priv h:f64,priv disk:XYZ}
 
 priv fn sw_disk(stations:[SwKnot],z:f64) -> SwJet {
     for i in 1..stations.len() {

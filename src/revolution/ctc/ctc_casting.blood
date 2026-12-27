@@ -6,11 +6,11 @@ namespace garnet.revolution
 // diagonal transition between the wide and narrow portions of the box.
 
 priv struct DieCorner {
-    a:V,b:V,c:V,d:V,f:V,g:V
+    priv a:V,priv b:V,priv c:V,priv d:V,priv f:V,priv g:V
 }
 
 priv struct DieWall {
-    upper:Vec<V>=[],floor:Vec<V>=[]
+    priv upper:Vec<V>=[],priv floor:Vec<V>=[]
 }
 
 priv fn die_xy(a:V,b:V,ka:f64,kb:f64,z:f64) -> V {

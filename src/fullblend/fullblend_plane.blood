@@ -3,8 +3,8 @@ namespace garnet
 // If every Bernstein control lies on the same plane, construct the
 // blend on the two exact planes, cutting each end at its oblique face.
 pub struct PlaneTrim {
-    deck:HeightBlock,n:XYZ,m:XYZ,axis:XYZ,c:XYZ,w:XYZ,r:f64,
-    round:bool,area:f64,volume:f64
+    pub deck:HeightBlock,pub n:XYZ,pub m:XYZ,pub axis:XYZ,pub c:XYZ,pub w:XYZ,pub r:f64,
+    pub round:bool,pub area:f64,pub volume:f64
 }
 
 priv fn fh_plane(s:HeightBlock,edge:XYZ,r:f64,round:bool) -> BlendBody fails {RectError} {

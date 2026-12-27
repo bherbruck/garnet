@@ -3,7 +3,7 @@ namespace garnet.revolution
 /// Height graph on a square. Control points of the projected patch are
 /// uniformly spaced so the two parameters are affine in model x and y.
 priv struct Graph {
-    origin:f64, side:f64, n:u64, z:Vec<f64>,
+    priv origin:f64, priv side:f64, priv n:u64, priv z:Vec<f64>,
 }
 
 priv fn graph_net(g:Graph) -> Vec<V> {
@@ -49,7 +49,7 @@ priv fn terms(a:[f64],w:[f64],n:u64) -> Vec<Vec<f64>> {
     out
 }
 
-priv struct Lifted { curve:u64, start:V }
+priv struct Lifted { priv curve:u64, priv start:V }
 
 /// Compose an affine-parameter height graph with a rational quadratic
 /// circle span. For degree d in x and y the denominator is W^(2d).

@@ -1,6 +1,6 @@
 namespace garnet
 
-priv struct ChMom { a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0 }
+priv struct ChMom { priv a:f64=0.0,priv x:f64=0.0,priv y:f64=0.0,priv xx:f64=0.0,priv xy:f64=0.0,priv yy:f64=0.0 }
 
 priv fn ch_gauss(k:u64) -> XYZ {
     let x=[0.09501250983763744f64,0.2816035507792589,0.4580167776572274,0.6178762444026438,

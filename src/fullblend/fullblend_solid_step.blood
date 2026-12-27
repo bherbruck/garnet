@@ -28,11 +28,3 @@ priv fn cap_transfer(c:CapBlend) -> str fails {RectError} {
     let frame=blend_frame(c.shaft.f)
     garnet.revolution.cap_step(frame,c.shaft.path,c.shaft.h,c.low,c.high) ?? fail .Failed
 }
-
-test "STEP transfer of a rolling box shares meridians with octant faces" {
-    let s=FullBlend {f:rb_origin_frame(),core:fb_ones(4.0),r:1.0,round:true}
-    let file=full_step(s)?
-    assert file.contains("SPHERICAL_SURFACE") && file.contains("CYLINDRICAL_SURFACE")
-    let _=inspect_advanced(file)?
-}
-

@@ -6,7 +6,7 @@ namespace garnet.revolution
 // it onto a flat to follow a smooth contact, or follow a corner until
 // a different branch of the envelope trims the contact.
 @derive(Copy)
-priv struct GearSpan { kind:u64,a:f64,b:f64,n:u64=1 }
+priv struct GearSpan { priv kind:u64,priv a:f64,priv b:f64,priv n:u64=1 }
 
 priv fn ge_point(kind:u64,t:f64) -> V {
     if kind==3 {return sp_point(40.0,t,0.0)}

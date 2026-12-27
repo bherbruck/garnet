@@ -10,7 +10,7 @@ pub struct SlideTool {
 }
 
 @derive(Copy)
-priv struct SlideEdge { a:V,b:V,r:f64=0.0,s:f64=0.0 }
+priv struct SlideEdge { priv a:V,priv b:V,priv r:f64=0.0,priv s:f64=0.0 }
 
 priv fn sd_point(edge:SlideEdge,t:f64) -> V {
     if edge.r==0.0 {return addv(mul(edge.a,1.0-t),mul(edge.b,t))}

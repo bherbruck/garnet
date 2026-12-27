@@ -128,7 +128,7 @@ pub fn header() -> str {
     s
 }
 
-priv struct Plane { o:V, z:V, x:V }
+priv struct Plane { priv o:V, priv z:V, priv x:V }
 priv fn Plane.position(f:Plane, r:f64, z:f64) -> V {
     addv(f.o,addv(mul(f.z,z),mul(f.x,r)))
 }
@@ -142,7 +142,7 @@ priv fn Plane.turned(f:Plane, angle:f64) -> Plane {
 }
 
 @derive(Copy)
-priv struct Skin { id:u64, same:bool }
+priv struct Skin { priv id:u64, priv same:bool }
 
 pub fn Writer.skin(mut w:Writer, f:Plane, a:Node, b:Node, pole:Plane) -> Skin {
     if a.arc != 0 {

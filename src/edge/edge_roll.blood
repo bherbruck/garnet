@@ -2,7 +2,7 @@ namespace garnet
 
 // Edge treatments with contact on curved or interrupted stock.
 priv enum XgShape { Mouth(XgMouth), Foot(XgFoot), Wall(XgWall), Oval(XgOval), Sunk(XnBody), Tangent(XhBody), Deck(XhBody), Vane(XvBody), Eave(XeBody) }
-pub struct XgBody { shape:XgShape,volume:f64,area:f64 }
+pub struct XgBody { pub shape:XgShape,pub volume:f64,pub area:f64 }
 
 priv fn xg_edit(s:WireSolid,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
     if !(r>0.0 && std.f64.is_finite(r)) {fail .Invalid}

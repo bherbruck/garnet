@@ -1,6 +1,6 @@
 namespace garnet
 
-priv struct ApThread { body:SweptBody,lo:f64,hi:f64 }
+priv struct ApThread { priv body:SweptBody,priv lo:f64,priv hi:f64 }
 
 // A screw clipped by two planes wholly inside its complete turns. At
 // every axial station its angular span is the local profile thickness

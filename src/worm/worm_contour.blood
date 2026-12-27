@@ -5,8 +5,8 @@ namespace garnet
 // saddle decision there. Shared lattice-edge keys weld their vertices.
 // Unlike a diagonal split, this treats the axial directions alike.
 priv struct XqContour {
-    nx:u64,plane:u64,origin:garnet.field.V,h:f64,
-    ids:Map<u64,u64>,mesh:garnet.field.Mesh
+    priv nx:u64,priv plane:u64,priv origin:garnet.field.V,priv h:f64,
+    priv ids:Map<u64,u64>,priv mesh:garnet.field.Mesh
 }
 priv fn xq_edge(i:u64,j:u64) -> u64 {
     let a=std.num.min(i,j)

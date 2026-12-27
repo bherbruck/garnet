@@ -1,0 +1,22 @@
+namespace garnet
+
+test "ring cut conserves volume and first moments across an inclined plane" {
+    let torus=patch(.Round(round_make("torus",rb_origin_frame(),6.0,2.0)?))?
+    let n=rb_unit(.{x:1.0,y:3.0,z:0.5})?
+    let a=ch_ring_half_mass(torus,.{n,d:1.5})
+    let b=ch_ring_half_mass(torus,.{n:rx_scale(n,-1.0),d:-1.5})
+    assert std.f64.abs(a.m.v+b.m.v-torus.volume)<1e-8
+    assert std.f64.abs(a.a+b.a-torus.area)<1e-8
+    assert rx_len(rx_add(a.m.first,b.m.first))<1e-7
+    assert std.f64.abs(a.b-b.b)<1e-7
+}
+
+test "ring cut axial bisection and exterior tangency" {
+    let frame=rb_origin_frame()
+    let torus=patch(.Round(round_make("torus",frame,6.0,2.0)?))?
+    let half=ch_ring_half_mass(torus,.{n:frame.z,d:0.0})
+    let touch=ch_ring_half_mass(torus,.{n:frame.x,d:8.0})
+    assert std.f64.abs(half.m.v-0.5*torus.volume)<1e-8
+    assert std.f64.abs(half.b-48.0*std.f64.PI)<1e-8
+    assert touch.m.v==0.0
+}

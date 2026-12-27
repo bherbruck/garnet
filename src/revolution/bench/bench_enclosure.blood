@@ -4,9 +4,9 @@ namespace garnet.revolution
 // and Aetheris metric enclosure design references distributed with BRep
 // Bench. Rebuild from panel dimensions, not a stored exchange model.
 priv struct Enclosure {
-    metric:bool,t:f64,r:f64,x0:f64=-241.3,x1:f64,inset:f64,
-    front:f64,back:f64,side0:f64,side1:f64,base:f64,axis:f64,
-    elbow:f64,deck:f64=76.2,post:f64,
+    priv metric:bool,priv t:f64,priv r:f64,priv x0:f64=-241.3,priv x1:f64,priv inset:f64,
+    priv front:f64,priv back:f64,priv side0:f64,priv side1:f64,priv base:f64,priv axis:f64,
+    priv elbow:f64,priv deck:f64=76.2,priv post:f64,
 }
 
 priv fn ec_dims(m:bool) -> Enclosure {

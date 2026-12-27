@@ -2,14 +2,14 @@ namespace garnet.revolution
 
 @derive(Copy, std.Json)
 priv struct LensSettings {
-    radius:f64 = 5.511, other:f64 = 3.317, x:f64 = 4.231, y:f64 = 3.467, z:f64 = 2.653,
+    priv radius:f64 = 5.511, priv other:f64 = 3.317, priv x:f64 = 4.231, priv y:f64 = 3.467, priv z:f64 = 2.653,
 }
 @derive(Copy, std.Json)
-priv struct RoundSettings { radius:f64 = 5.0, height:f64 = 10.0, round:f64 = 1.0 }
+priv struct RoundSettings { priv radius:f64 = 5.0, priv height:f64 = 10.0, priv round:f64 = 1.0 }
 @derive(Copy, std.Json)
-priv struct CapSettings { radius:f64 = 10.0, thickness:f64 = 2.0, half_angle:f64 = 53.13010235415598 }
+priv struct CapSettings { priv radius:f64 = 10.0, priv thickness:f64 = 2.0, priv half_angle:f64 = 53.13010235415598 }
 @derive(Copy, std.Json)
-priv struct ShellSettings { radius:f64 = 5.0, thickness:f64 = 1.0, height:f64 = 8.0 }
+priv struct ShellSettings { priv radius:f64 = 5.0, priv thickness:f64 = 1.0, priv height:f64 = 8.0 }
 
 priv fn d(r:f64, low:f64, high:f64) -> Drum { .{r,low,high} }
 priv fn two_balls(params:str) -> Body fails { Error } {
@@ -35,8 +35,8 @@ priv fn shell_settings(params:str) -> str fails { Error } {
 
 @derive(Copy, std.Json)
 priv struct BevelSettings {
-    radius:f64 = 5.0, half_angle:f64 = 36.86989764584402,
-    distance:f64 = 2.0, angle:f64 = 45.0,
+    priv radius:f64 = 5.0, priv half_angle:f64 = 36.86989764584402,
+    priv distance:f64 = 2.0, priv angle:f64 = 45.0,
 }
 priv fn sector_bevel(params:str) -> Body fails { Error } {
     let a = std.json.decode<BevelSettings>(params) catch { _ => fail Error {reason:"invalid bevel parameters"} }

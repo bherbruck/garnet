@@ -7,29 +7,29 @@ namespace garnet
 // azimuth varies. Events occur when two endpoints exchange order or an
 // entire generator lies in a cutting plane.
 @derive(Copy)
-priv struct XcPlane { n:XYZ,d:f64 }
+priv struct XcPlane { priv n:XYZ,priv d:f64 }
 
 priv struct XcSetup {
-    f:Placement,r:f64,h:f64,s:f64,eps:f64,bound:f64,planes:Vec<XcPlane>
+    priv f:Placement,priv r:f64,priv h:f64,priv s:f64,priv eps:f64,priv bound:f64,priv planes:Vec<XcPlane>
 }
 
 @derive(Copy)
 priv struct XcEdge {
-    a:XYZ,b:XYZ,left:u64,right:u64,
+    priv a:XYZ,priv b:XYZ,priv left:u64,priv right:u64,
     // Quadratic homogeneous interior control point. Weight 0 denotes
     // a straight line. A positive weight denotes a conic.
-    mid:XYZ=.{x:0.0,y:0.0,z:0.0},w:f64=0.0
+    priv mid:XYZ=.{x:0.0,y:0.0,z:0.0},priv w:f64=0.0
 }
 
 @derive(Copy)
 priv struct XcStrip {
-    lo:u64,hi:u64,id:u64,
-    a:XYZ,b:XYZ,c:XYZ,d:XYZ,
-    u:f64,v:f64
+    priv lo:u64,priv hi:u64,priv id:u64,
+    priv a:XYZ,priv b:XYZ,priv c:XYZ,priv d:XYZ,
+    priv u:f64,priv v:f64
 }
 
 priv struct XcBoundary {
-    edges:Vec<XcEdge>=[],strips:Vec<XcStrip>=[]
+    priv edges:Vec<XcEdge>=[],priv strips:Vec<XcStrip>=[]
 }
 
 priv fn xc_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
@@ -312,15 +312,4 @@ priv fn xc_shape(f:XcSetup,common:bool) -> XcBoundary fails {RectError} {
         xc_seam(mut out,f,cuts[j],start[i],start[i+1],start[j],start[j+1])?
     }
     out
-}
-
-test "a plane through the apex bisects all coaxial frustum moments" {
-    let f=rb_origin_frame()
-    let c=WireSolid.Round(round_cone(f,6.0,3.0,4.0)?)
-    f.origin=.{x:0.0,y:-12.0,z:-12.0}
-    let box=WireSolid.Rect(rect_box(f,.{x:12.0,y:24.0,z:24.0})?)
-    let common=crossed(c,box,"intersection")?
-    assert std.f64.abs(common.volume-common.a.volume*0.5)<1e-8
-    assert std.f64.abs(common.area-common.a.area*0.5-36.0)<1e-8
-    assert std.f64.abs(pair_section_area(common,rx_zero(),f.x)?-36.0)<1e-8
 }

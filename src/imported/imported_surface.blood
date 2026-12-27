@@ -1,6 +1,6 @@
 namespace garnet
 
-priv struct ImSurface {u:ImBasis,v:ImBasis,grid:Vec<ImH>}
+priv struct ImSurface {priv u:ImBasis,priv v:ImBasis,priv grid:Vec<ImH>}
 
 priv fn im_surface(file:Map<u64,StepEntity>,g:StepEntity) -> ImSurface fails {RectError} {
     let implicit=g.kind=="BEZIER_SURFACE" || g.kind=="UNIFORM_SURFACE" || g.kind=="QUASI_UNIFORM_SURFACE"

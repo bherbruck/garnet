@@ -1,10 +1,10 @@
 namespace garnet.vessel
 
 @derive(Copy)
-priv struct Ends {a:u64,b:u64}
-priv struct Ring {edges:Vec<u64>,samples:Vec<V>,normal:V}
-priv struct Patch {sheet:u64,positive:bool,bounds:Vec<u64>}
-priv struct Hull {vertices:Vec<V>,ends:Vec<Ends>,rings:Vec<Ring>,patches:Vec<Patch>}
+priv struct Ends {priv a:u64,priv b:u64}
+priv struct Ring {priv edges:Vec<u64>,priv samples:Vec<V>,priv normal:V}
+priv struct Patch {priv sheet:u64,priv positive:bool,priv bounds:Vec<u64>}
+priv struct Hull {priv vertices:Vec<V>,priv ends:Vec<Ends>,priv rings:Vec<Ring>,priv patches:Vec<Patch>}
 
 priv fn vertex(mut cloud:Vec<V>,p:V) -> u64 {
     for i in 0..cloud.len() {

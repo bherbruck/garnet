@@ -7,7 +7,7 @@ namespace garnet.revolution
 pub struct ScrewRail {pub radius:f64,pub pitch:f64,pub turns:f64,pub ball:f64}
 
 @derive(Copy)
-priv struct HelixSweep {big:f64,k:f64,speed:f64,r:f64,extent:f64,lag:f64=0.0,bound:f64=0.0}
+priv struct HelixSweep {priv big:f64,priv k:f64,priv speed:f64,priv r:f64,priv extent:f64,priv lag:f64=0.0,priv bound:f64=0.0}
 
 priv fn screw_center(h:HelixSweep,t:f64) -> V {
     V{x:h.big*std.f64.cos(t),y:h.big*std.f64.sin(t),z:h.k*t}
@@ -84,7 +84,7 @@ priv fn solve_screw_rail(spec:ScrewRail) -> HelixSweep fails {Error} {
 }
 
 @derive(Copy)
-priv struct SectionNet {a:V,b:V,c:V,weight:f64}
+priv struct SectionNet {priv a:V,priv b:V,priv c:V,priv weight:f64}
 
 priv fn screw_row(h:HelixSweep,sign:f64,u:f64,cap:bool) -> SectionNet {
     let t=if sign<0.0 {u} else {h.extent-u}

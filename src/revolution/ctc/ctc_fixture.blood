@@ -3,10 +3,10 @@ namespace garnet.revolution
 // NIST Combined Test Case 04. Signed corner radii in the layout
 // distinguish interior from exterior tangent circles.
 priv struct CtcBand {
-    low:f64,high:f64,foot:f64=0.0,head:f64=0.0,
-    outer:bool=true,style:u64=0,
+    priv low:f64,priv high:f64,priv foot:f64=0.0,priv head:f64=0.0,
+    priv outer:bool=true,priv style:u64=0,
 }
-priv struct CtcEnds {lo:Vec<V>=[],hi:Vec<V>=[]}
+priv struct CtcEnds {priv lo:Vec<V>=[],priv hi:Vec<V>=[]}
 
 priv fn tangent_wall(a:V,b:V) -> V fails {Error} {
     let d=z_at(vminus(b,a),0.0)

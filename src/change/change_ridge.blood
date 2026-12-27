@@ -4,7 +4,7 @@ namespace garnet
 // ellipse. A smaller rolling ball touches both cylinders from the inside
 // until their tangent planes agree. A zero centre radius gives a sphere.
 priv struct ChRidge {
-    f:Placement,lo:XYZ,size:XYZ,room:bool,r:f64,d:f64=0.0,volume:f64,area:f64
+    priv f:Placement,priv lo:XYZ,priv size:XYZ,priv room:bool,priv r:f64,priv d:f64=0.0,priv volume:f64,priv area:f64
 }
 
 priv fn ch_ridge_base(s:RectBody,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {

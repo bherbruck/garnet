@@ -3,14 +3,14 @@ namespace garnet
 // Closed transverse intersections. Use a radial plane as continuation
 // coordinate. Intersect signed parallel surfaces for a rolling sphere,
 // or intersect a normal disk of specified radius for a straight bevel.
-priv struct AjFrame {a:PrimitivePatch,b:PrimitivePatch,f:Placement,sign:f64,host:Option<AjHost> = .None}
+priv struct AjFrame {priv a:PrimitivePatch,priv b:PrimitivePatch,priv f:Placement,priv sign:f64,priv host:Option<AjHost> = .None}
 @derive(Copy)
-priv struct AjBlend {r:f64=0.0,d:f64=0.0,round:bool=false}
+priv struct AjBlend {priv r:f64=0.0,priv d:f64=0.0,priv round:bool=false}
 @derive(Copy)
-priv struct AjMark {p:XYZ,a:XYZ,b:XYZ,na:XYZ,nb:XYZ}
+priv struct AjMark {priv p:XYZ,priv a:XYZ,priv b:XYZ,priv na:XYZ,priv nb:XYZ}
 @derive(Copy)
-priv struct AjDist {d:f64,n:XYZ}
-priv struct AjBody {s:AjFrame,mark:Vec<AjMark>,blend:AjBlend}
+priv struct AjDist {priv d:f64,priv n:XYZ}
+priv struct AjBody {priv s:AjFrame,priv mark:Vec<AjMark>,priv blend:AjBlend}
 
 priv fn aj_dist(a:PrimitivePatch,p:XYZ) -> AjDist fails {RectError} {
     let v=rx_sub(p,a.f.origin)
@@ -177,7 +177,7 @@ priv fn aj_arc(c:AjMark,g:AjBlend,sign:f64,v:f64) -> SwJet {
     .{p:rx_add(q,c.p),t:tangent}
 }
 @derive(Copy)
-priv struct AjMeasure {area:f64,vol:f64}
+priv struct AjMeasure {priv area:f64,priv vol:f64}
 priv fn aj_totals(s:AjFrame,seeds:[XYZ],which:u64,g:AjBlend) -> AjMeasure fails {RectError} {
     let x=im_nodes()
     let w=im_weights()
@@ -394,7 +394,7 @@ priv fn aj_pair(s:WireSolid) -> PairBody fails {RectError} {
 // Parametric side patch for a straight extrusion or full revolution.
 // The profile parameter is solved from orthogonality to the tangent.
 // Finite-height and closing faces are used for membership separately.
-priv struct AjHost {edge:SwEdge,trace:Vec<XYZ>,profile:Vec<Vec<SwEdge>>,section:SwProfile}
+priv struct AjHost {priv edge:SwEdge,priv trace:Vec<XYZ>,priv profile:Vec<Vec<SwEdge>>,priv section:SwProfile}
 priv fn aj_station(e:SwEdge,t:f64) -> SwJet fails {RectError} {
     if e.spline is .Some(a) {return swlt_at(a,t)}
     sw_jet(e,0,t)?

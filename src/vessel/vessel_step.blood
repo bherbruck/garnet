@@ -1,6 +1,6 @@
 namespace garnet.vessel
 
-priv struct Writer {data:str,id:u64=24}
+priv struct Writer {priv data:str,priv id:u64=24}
 priv fn put(mut w:Writer,text:str) -> u64 {
     w.id+=1
     w.data.push("#${w.id}=$text;\n")
@@ -26,7 +26,7 @@ priv fn place(mut w:Writer,o:V,z:V,x:V) -> u64 {
     let c=dir(mut w,x)
     put(mut w,"AXIS2_PLACEMENT_3D('',#$a,#$b,#$c)")
 }
-priv struct Knots {m:str,t:str}
+priv struct Knots {priv m:str,priv t:str}
 priv fn knots(b:Basis) -> Knots {
     let m="("
     let t="("

@@ -123,27 +123,3 @@ pub fn read_step(source:str) -> RectBody fails { RectError } {
     let z = transfer_axis(s,2)
     transfer_cells(s,x,y,z,transfer_mm(x),transfer_mm(y),transfer_mm(z))?
 }
-
-test "STEP bridge retains the material cells of a pierced block in millimetres" {
-    let code = "box -3000 -3000 0 3000 3000 4000\nbox -1000 -1000 -1 1000 1000 4001\ncut"
-    let part = read_step(build(parse(code)?)?.step()?)?
-    assert part.volume() == 128.0 && part.area() == 192.0
-    assert part.topology().euler == 0
-    let tool = bench_brick(bench_xyz(-1.0,-1.0,0.0),bench_xyz(1.0,1.0,4.0))?
-    assert rect_boolean(part,.Common,tool)?.volume() == 0.0
-    assert rect_boolean(part,.Union,tool)?.volume() == 144.0
-    assert (try read_step("not a STEP file")) is .Err(.Invalid)
-}
-
-test "placed STEP preserves off-grid dimensions and refuses nonrectilinear walls" {
-    let a = bench_brick(bench_xyz(-1.0001,2.0,3.0),bench_xyz(4.0003,5.0,6.0))?
-    let text = a.step()?
-    let b = read_step(text)?
-    assert b.volume() == a.volume() && b.area() == a.area()
-    assert b.step()? == text
-    assert (try read_step(text.replace(".MILLI.",".CENTI."))) is .Err(.Unsupported)
-    let frame = Placement { x:bench_xyz(1.0,0.5,0.0), ..bench_frame() }
-    let slanted = a.transformed(frame)?
-    assert (try read_step(slanted.step()?)) is .Err(.Unsupported)
-}
-

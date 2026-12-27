@@ -3,7 +3,7 @@ namespace garnet
 // A constructive part keeps analytic membership for every cutter and
 // addition. New measures are computed only for supported contact types.
 priv enum ApAtom { Thread(ApThread), Solid(PrimitivePatch), Profile(AdSource) }
-priv struct ApTerm { shape:ApAtom, add:bool }
+priv struct ApTerm { priv shape:ApAtom, priv add:bool }
 pub struct AdPart { priv terms:Vec<ApTerm>, priv volume:f64, priv area:f64 }
 
 priv fn ap_term(mut part:AdPart,shape:ApAtom,add:bool,dv:f64,da:f64) fails {RectError} {

@@ -52,7 +52,7 @@ priv fn hx_cap(file:Map<u64,StepEntity>,face:u64) -> Placement fails {RectError}
     let plane=require_entity(file,cap.refs[1],"PLANE",1) ?? fail .Unsupported
     ar_frame(file,plane.refs[0])?
 }
-priv struct HxPart {f:Placement,n:HxNode}
+priv struct HxPart {priv f:Placement,priv n:HxNode}
 
 // Recover the pitch and accumulated angle from the physical end planes
 // and the successive radial directions at the spline breakpoints. No

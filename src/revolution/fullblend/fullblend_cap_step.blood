@@ -4,7 +4,7 @@ namespace garnet.revolution
 // d is distance inward from the side profile. The same vertices and
 // edge curves are used by both faces sharing an interface.
 priv struct RollRow {
-    z:f64, d:f64, pts:Vec<V>=[], ids:Vec<u64>=[], rims:Vec<u64>=[]
+    priv z:f64, priv d:f64, priv pts:Vec<V>=[], priv ids:Vec<u64>=[], priv rims:Vec<u64>=[]
 }
 
 priv fn roll_normal(a:Node,b:Node) -> V fails {Error} {

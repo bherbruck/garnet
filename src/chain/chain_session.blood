@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct CqLink {a:u64,b:u64,op:Op}
+priv struct CqLink {priv a:u64,priv b:u64,priv op:Op}
 
 priv fn cq_origin(s:WireSession,id:u64,depth:u64) -> Vec<ChainTerm> fails {RectError} {
     if depth>=64 {fail .Unsupported}

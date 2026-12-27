@@ -4,11 +4,11 @@ namespace garnet
 // contours at transverse crossings, once for the entire solid, so that
 // walls and caps on either side of an event share the same edge trims.
 @derive(Copy)
-priv struct AzEdge {a:XYZ,b:XYZ,c:XYZ,r:f64,theta:f64,span:f64}
+priv struct AzEdge {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv r:f64,priv theta:f64,priv span:f64}
 @derive(Copy)
-priv struct AzCut {lo:f64,hi:f64,cap:bool=false}
+priv struct AzCut {priv lo:f64,priv hi:f64,priv cap:bool=false}
 @derive(Copy)
-priv struct AzUse {edge:u64,forward:bool}
+priv struct AzUse {priv edge:u64,priv forward:bool}
 
 priv fn az_circle_split(mut angles:Vec<f64>,a:AzLeaf,b:AzLeaf) {
     let o=az_center(a)

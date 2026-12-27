@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(std.Json)
-priv struct XaDrill { connected:f64=1.0,step:f64=0.01 }
+priv struct XaDrill { priv connected:f64=1.0,priv step:f64=0.01 }
 
 priv fn xa_circle(mut w:BxWriter,p:Placement,r:f64) -> Vec<u64> {
     let curve=bxw_circle(mut w,p.origin,p.z,p.x,r)
@@ -65,10 +65,4 @@ priv fn xa_bores(params:str) -> str fails {RectError} {
     let solid=bxw_solid(mut w,faces,0)
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
-}
-
-test "ball cutter throat changes the genus without a hidden spherical cap" {
-    let join=inspect_advanced(xa_bores("")?)?
-    let apart=inspect_advanced(xa_bores(r#"{"connected":0,"step":0.1}"#)?)?
-    assert join.euler==0 && apart.euler==2
 }

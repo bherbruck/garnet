@@ -4,12 +4,12 @@ namespace garnet
 // intersection c. Positive weight is a rational quadratic. Negative
 // weight denotes the order-two section at complement -weight.
 @derive(Copy)
-priv struct BlendArc {a:XYZ,b:XYZ,c:XYZ,w:f64}
-pub struct SmoothBlend {f:Placement,h:f64,path:Vec<BlendArc>,m:PrMoments,area:f64}
+priv struct BlendArc {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv w:f64}
+pub struct SmoothBlend {pub f:Placement,pub h:f64,pub path:Vec<BlendArc>,pub m:PrMoments,pub area:f64}
 @derive(Copy)
-priv struct BlendJet {p:XYZ,v:XYZ,a:XYZ}
+priv struct BlendJet {priv p:XYZ,priv v:XYZ,priv a:XYZ}
 @derive(Copy)
-priv struct BlendCoef {p:f64,v:f64,a:f64}
+priv struct BlendCoef {priv p:f64,priv v:f64,priv a:f64}
 
 priv fn sm_alpha(t:f64,w:f64) -> BlendCoef {
     let u=1.0-t

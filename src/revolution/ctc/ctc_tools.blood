@@ -3,7 +3,7 @@ namespace garnet.revolution
 // Native feature construction tools for the NIST Combined Test Cases.
 // All points below are generated in model units. A cap collects the
 // boundary loops left by the stock operations before it is sewn.
-priv struct CtcCap {z:f64,up:bool,holes:Vec<u64>=[]}
+priv struct CtcCap {priv z:f64,priv up:bool,priv holes:Vec<u64>=[]}
 
 priv fn ctc_hole(mut s:PatchShell,mut w:Writer,mut cap:CtcCap,points:[V]) fails {Error} {
     let path:Vec<V>=[]

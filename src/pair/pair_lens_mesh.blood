@@ -4,7 +4,7 @@ namespace garnet
 // a latitude-longitude grid with fixed ring counts. Generate the two
 // arrays directly to avoid allocating one dynamic vector per triangle.
 @derive(Copy)
-priv struct XlRing { first:u64,count:u64,rho:f64,z:f64 }
+priv struct XlRing { priv first:u64,priv count:u64,priv rho:f64,priv z:f64 }
 
 priv fn xl_strip(mut out:str,a:XlRing,b:XlRing,mut emitted:u64) {
     let i=0u64
@@ -86,14 +86,4 @@ priv fn xl_lens(s:PairBody,tol:f64) -> str fails {RectError} {
     if emitted!=2*total-4 {fail .Failed}
     out.push("]}")
     out
-}
-
-test "sphere lens latitude zipper keeps the poles and shares every seam edge" {
-    let f=rb_origin_frame()
-    let a=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
-    f.origin.x=3.0
-    let b=WireSolid.Round(round_make("sphere",f,3.0,0.0)?)
-    let q=crossed(a,b,"intersection")?
-    let mesh=std.json.decode<RbMesh>(xl_lens(q,0.02)?)?
-    assert mesh.triangles.len()==2*mesh.positions.len()-4
 }

@@ -3,8 +3,8 @@ namespace garnet
 // An intersection of two spline prisms with a rectangular support.
 // The stock surface is the z datum of a pocket lip or a boss foot.
 pub struct WallBlend {
-    f:Placement,stock:Brick,lens:FcLens,high:f64,low:f64,boss:bool,
-    da:f64,db:f64,rise:f64,round:bool,volume:f64,area:f64
+    pub f:Placement,pub stock:Brick,pub lens:FcLens,pub high:f64,pub low:f64,pub boss:bool,
+    pub da:f64,pub db:f64,pub rise:f64,pub round:bool,pub volume:f64,pub area:f64
 }
 
 priv fn fc_stock(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {

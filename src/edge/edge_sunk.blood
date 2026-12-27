@@ -6,8 +6,8 @@ namespace garnet
 // at every height, even when its footprint on the floor is elliptic.
 @derive(Copy)
 priv struct XnBody {
-    f:Placement,hole:bool,s:f64,c:f64,half:f64,height:f64,front:f64,back:f64,
-    floor:f64,width:f64,radius:f64=0.0,gap:f64=0.0,cap:f64=0.0,r:f64=0.0
+    priv f:Placement,priv hole:bool,priv s:f64,priv c:f64,priv half:f64,priv height:f64,priv front:f64,priv back:f64,
+    priv floor:f64,priv width:f64,priv radius:f64=0.0,priv gap:f64=0.0,priv cap:f64=0.0,priv r:f64=0.0
 }
 
 priv fn xn_segment(r:f64,d:f64) -> f64 {

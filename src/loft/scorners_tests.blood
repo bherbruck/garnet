@@ -1,0 +1,32 @@
+namespace garnet.loft
+
+test "rounded S has matching oriented unit tangents and exact radius conics" {
+    for r in 2..4 {
+        let radius = r.to_f64()
+        let profile = rounded_s(80.0, 20.0, 50.0, radius)?
+        assert profile.len() == 8
+        for i in 0..8 {
+            let prev = profile[i].points
+            let next = profile[(i + 1) % 8].points
+            let u = prev[prev.len() - 2]
+            let p = prev[prev.len() - 1]
+            let v = next[1]
+            assert p.x == next[0].x && p.y == next[0].y
+            let ax = p.x - u.x
+            let ay = p.y - u.y
+            let bx = v.x - p.x
+            let by = v.y - p.y
+            let dot = ax * bx + ay * by
+            assert dot > 0.0 && std.f64.abs(ax * by - ay * bx) < 1e-11 * dot
+            if prev.len() != 3 { continue }
+            let wall = if i == 1 || i == 5 { p } else { prev[0] }
+            let cx = if wall.x > 0.0 { wall.x - radius } else { wall.x + radius }
+            let d = 2.0 * (1.0 + u.w)
+            let mx = (prev[0].x + 2.0 * u.w * u.x + p.x) / d - cx
+            let my = (prev[0].y + 2.0 * u.w * u.y + p.y) / d - wall.y
+            assert std.f64.abs(mx * mx + my * my - radius * radius) < 1e-11
+        }
+    }
+    assert (try rounded_s(80.0, 20.0, 50.0, 0.0)) is .Err
+    assert (try rounded_s(80.0, 20.0, 50.0, 10.0)) is .Err
+}

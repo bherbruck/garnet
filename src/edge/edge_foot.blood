@@ -7,7 +7,7 @@ namespace garnet
 // external (+1) offset of the cylinder.
 @derive(Copy)
 priv struct XgFoot {
-    pair:PairBody,f:Placement,n:XYZ,r:f64,bore:f64,sign:f64,side:f64,sine:f64,cosine:f64
+    priv pair:PairBody,priv f:Placement,priv n:XYZ,priv r:f64,priv bore:f64,priv sign:f64,priv side:f64,priv sine:f64,priv cosine:f64
 }
 
 priv fn xg_foot_support(pair:PairBody,edge:XYZ,r:f64) -> XgFoot fails {RectError} {

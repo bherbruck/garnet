@@ -4,10 +4,10 @@ namespace garnet
 // merges one common cap, and every through cut removes a disk or a
 // keyed section from both ends. No approximate skin clipping is needed.
 priv struct SwStamp {
-    f:Placement,h:f64,turn:f64=0.0,edges:Vec<Vec<SwEdge>>,p:SwProfile,r:f64=0.0
+    priv f:Placement,priv h:f64,priv turn:f64=0.0,priv edges:Vec<Vec<SwEdge>>,priv p:SwProfile,priv r:f64=0.0
 }
 priv struct SwColumn {
-    base:SwStamp,hub:Option<SwStamp> = .None,bores:Vec<SwStamp>=[]
+    priv base:SwStamp,priv hub:Option<SwStamp> = .None,priv bores:Vec<SwStamp>=[]
 }
 priv fn swd_linear(line:str) -> WireSolid fails {RectError} {
     let q=std.json.decode<PipeRequest>(line) ?? fail .Invalid

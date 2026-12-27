@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct PolyMass { v:f64, area:f64, center:XYZ }
+priv struct PolyMass { priv v:f64, priv area:f64, priv center:XYZ }
 
 priv fn pp_mass(s:PolySolid) -> PolyMass {
     let o=if s.vertices.is_empty() {rx_zero()} else {s.vertices[0]}

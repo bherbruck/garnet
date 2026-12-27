@@ -1,8 +1,8 @@
 namespace garnet
 
-priv struct ChRing {body:PairBody,mass:Moments}
+priv struct ChRing {priv body:PairBody,priv mass:Moments}
 @derive(Copy)
-priv struct ChOperands {t:PrimitivePatch,c:PrimitivePatch,reverse:bool}
+priv struct ChOperands {priv t:PrimitivePatch,priv c:PrimitivePatch,priv reverse:bool}
 
 priv fn ch_as_ring(s:WireSolid) -> PrimitivePatch fails {RectError} {
     if s is .Round(a) && a.kind==3 {return patch(s)?}

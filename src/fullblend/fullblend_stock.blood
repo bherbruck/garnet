@@ -26,7 +26,7 @@ pub fn rc_stock(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} 
 }
 
 @derive(Copy)
-priv struct FpLine {p:XYZ,u:XYZ,n:XYZ,d:f64}
+priv struct FpLine {priv p:XYZ,priv u:XYZ,priv n:XYZ,priv d:f64}
 
 priv fn fp_planes(path:[SkEdge],mask:[bool]) -> Vec<FpLine> fails {RectError} {
     let planes:Vec<FpLine>=[]

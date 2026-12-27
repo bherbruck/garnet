@@ -5,7 +5,7 @@ namespace garnet
 // The Green integral of inside pieces and the circular closing arcs
 // gives removed volume. Integrate both removed and new wall areas.
 @derive(Copy)
-priv struct PvBall {center:XYZ,r:f64,size:XYZ}
+priv struct PvBall {priv center:XYZ,priv r:f64,priv size:XYZ}
 
 priv fn pv_foot(s:PivotBlend,z:f64) -> Vec<SkEdge> {
     let cs=std.num.clamp(1.0-z/s.r,0.0,1.0)

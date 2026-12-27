@@ -4,11 +4,11 @@ namespace garnet
 // rounds are cylinders. The second centreline runs successively on
 // both cylinders, one cylinder and a plane, and finally on two planes.
 priv struct ChOblique {
-    f:Placement,lo:XYZ,size:XYZ,slope:f64,r:f64,d:f64=0.0,
-    angle:f64,a:f64,volume:f64=0.0,area:f64=0.0
+    priv f:Placement,priv lo:XYZ,priv size:XYZ,priv slope:f64,priv r:f64,priv d:f64=0.0,
+    priv angle:f64,priv a:f64,priv volume:f64=0.0,priv area:f64=0.0
 }
 @derive(Copy)
-priv struct ChContacts {c:XYZ,v:XYZ,l:XYZ,m:XYZ,dl:XYZ,dm:XYZ}
+priv struct ChContacts {priv c:XYZ,priv v:XYZ,priv l:XYZ,priv m:XYZ,priv dl:XYZ,priv dm:XYZ}
 
 priv fn ch_oblique_path(s:ChOblique,t:f64) -> ChContacts {
     let sn=std.f64.sin(t)

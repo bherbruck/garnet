@@ -5,8 +5,8 @@ namespace garnet
 // the projected profile. Each rail has monotone x, with homogeneous
 // controls to include conic, arc and ordinary polynomial spans.
 @derive(Copy)
-priv struct SwRail {curve:SwCubic,lo:f64,hi:f64}
-priv struct SwStock {rails:Vec<SwRail>=[],y:XYZ,z:XYZ,low:f64,high:f64}
+priv struct SwRail {priv curve:SwCubic,priv lo:f64,priv hi:f64}
+priv struct SwStock {priv rails:Vec<SwRail>=[],priv y:XYZ,priv z:XYZ,priv low:f64,priv high:f64}
 priv fn swx_position(c:SwCubic,t:f64) -> XYZ {
     let p=swc_at(c,t).p
     .{x:p.x/p.z,y:p.y/p.z,z:0.0}
@@ -129,11 +129,11 @@ priv fn swx_stock(solid:WireSolid,f:Placement) -> SwStock fails {RectError} {
 }
 
 @derive(Copy)
-priv struct SwSupport {n:XYZ,base:f64,index:u64}
+priv struct SwSupport {priv n:XYZ,priv base:f64,priv index:u64}
 // Index 0 is the constant zero rail.
 priv fn swx_offset(v:SwSupport,y:[f64]) -> f64 {v.base+y[v.index]}
 @derive(Copy)
-priv struct SwCorner {a:u64,b:u64}
+priv struct SwCorner {priv a:u64,priv b:u64}
 priv fn swx_point(s:[SwSupport],k:SwCorner,y:[f64]) -> XYZ {
     let a=s[k.a]
     let b=s[k.b]

@@ -28,7 +28,7 @@ priv fn rb_ball_bar(r:f64,bar:f64,z:f64) -> f64 {
 }
 
 @derive(Copy,std.Json)
-priv struct RbContact { gap:f64, volume:f64 }
+priv struct RbContact { priv gap:f64, priv volume:f64 }
 
 priv fn rb_ball_meets(ball:RoundBody,b:RoundBody,volume:bool) -> RbContact fails { RectError } {
     let d=rx_sub(ball.frame.origin,b.frame.origin)
@@ -58,7 +58,7 @@ priv fn rb_ball_meets(ball:RoundBody,b:RoundBody,volume:bool) -> RbContact fails
 }
 
 @derive(Copy)
-priv struct RbAxes { lo:f64, hi:f64, d:f64 }
+priv struct RbAxes { priv lo:f64, priv hi:f64, priv d:f64 }
 
 priv fn rb_parallel(a:RoundBody,b:RoundBody) -> RbAxes fails { RectError } {
     if rx_len(rx_cross(a.frame.z,b.frame.z))>1e-13 {fail .Unsupported}

@@ -5,7 +5,7 @@ namespace garnet
 // in +X and +Y and measure draft inward from the broad end.
 @derive(Copy)
 pub struct ElbowBlend {
-    f:Placement, end:XYZ, leg:XYZ, slope:f64, rho:f64=0.0, r:f64=0.0
+    pub f:Placement, pub end:XYZ, pub leg:XYZ, pub slope:f64, pub rho:f64=0.0, pub r:f64=0.0
 }
 
 priv fn flr_ring(s:ElbowBlend,z:f64) -> Vec<XYZ> {
@@ -93,7 +93,7 @@ priv fn flr_from(body:PolySolid) -> ElbowBlend fails {RectError} {
 }
 
 @derive(Copy)
-priv struct FlrAxis {o:XYZ,d:XYZ,u:XYZ,v:XYZ,angle:f64,sec:f64}
+priv struct FlrAxis {priv o:XYZ,priv d:XYZ,priv u:XYZ,priv v:XYZ,priv angle:f64,priv sec:f64}
 
 priv fn flr_axis(s:ElbowBlend) -> FlrAxis fails {RectError} {
     let m=s.slope

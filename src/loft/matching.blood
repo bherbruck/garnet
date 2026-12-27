@@ -6,7 +6,7 @@ pub struct Pairs {
 }
 
 @derive(Copy)
-priv struct PairH { x: f64, y: f64, w: f64 }
+priv struct PairH { priv x: f64, priv y: f64, priv w: f64 }
 
 priv fn check_section(spans: [Span]) fails { LoftError } {
     if spans.is_empty() || spans.len() > 64 {
@@ -90,31 +90,4 @@ pub fn pair_sections(a: [Span], b: [Span]) -> Pairs fails { LoftError } {
     check_section(a)?
     check_section(b)?
     Pairs { lower: partition_spans(a, b.len())?, upper: partition_spans(b, a.len())? }
-}
-
-test "split a weighted quadratic and retain the shared endpoint" {
-    let curve = Span { points: [.{ x: 0.0, y: 0.0 }, .{ x: 2.0, y: 2.0, w: 2.0 }, .{ x: 4.0, y: 0.0 }] }
-    let line = Span { points: [.{ x: 1.0, y: 1.0 }, .{ x: 2.0, y: 1.0 }] }
-    let pair = pair_sections([curve], [line.clone(), line])?
-    assert pair.lower.len() == 2 && pair.upper.len() == 2
-    let mid = pair.lower[0].points[2]
-    assert mid.x == 2.0 && mid.y == 4.0 / 3.0 && mid.w == 1.5
-    assert mid.y == pair.lower[1].points[0].y
-    assert pair.lower[0].points[0].x == 0.0 && pair.lower[1].points[2].x == 4.0
-    assert pair.upper[0].points.len() == 2
-}
-
-test "common partition preserves coincident knots and the original seam" {
-    let span = Span { points: [.{ x: 0.0, y: 1.0 }, .{ x: 6.0, y: 2.0 }] }
-    let two = [span.clone(), span.clone()]
-    let three = [span.clone(), span.clone(), span.clone()]
-    let pair = pair_sections(two, three)?
-    assert pair.lower.len() == 4 && pair.upper.len() == 4
-    assert pair.lower[0].points[1].x == 4.0
-    assert pair.upper[1].points[1].x == 3.0
-    let same = pair_sections(two, two)?
-    assert same.upper.len() == 2 && same.lower[1].points[1].x == 6.0
-    let split = pair_sections([span], three)?
-    assert split.lower[1].points[1].x == 4.0
-    assert split.lower[2].points[0].x == 4.0
 }

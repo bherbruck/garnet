@@ -79,7 +79,7 @@ priv fn ar_root(file:Map<u64,StepEntity>) -> u64 {
 }
 
 @derive(Copy)
-priv struct ArLink { a:u64,b:u64 }
+priv struct ArLink { priv a:u64,priv b:u64 }
 
 // Ordered graph isomorphism, rooted at the shape representation. The
 // bijection checks shared vertices/edges as well as every analytic support,
@@ -290,61 +290,3 @@ priv fn ar_construct(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) 
     if (try read_strips(file)) is .Ok(bands) {return .Round(bands)}
     .Change(ch_read_turn(file)?)
 }
-
-test "analytic STEP reads spherical patches and rejects a displaced pole" {
-    let f=bench_frame()
-    let sphere=round_make("sphere",f,5.0,0.0)?
-    let source=round_step(sphere)?
-    let renamed=source.replace("Garnet","new name").replace("#16=","#98765=").replace("#16,","#98765,")
-    let .Round(ball)=read_analytic_step(renamed)? else {assert false; return}
-    assert ball.kind==1 && ball.r==5.0
-    let changed=source.replace("(0.,0.,-5.0)","(0.,0.,-5.5)")
-    assert changed!=source
-    assert (try read_analytic_step(changed)) is .Err(_)
-    f.origin=.{x:3.0,y:2.0,z:1.0}
-    let b=round_make("sphere",f,4.0,0.0)?
-    for cmd in ["union","intersection","difference"] {
-        let pair=crossed(.Round(sphere),.Round(b),cmd)?
-        let .Pair(got)=read_analytic_step(pair_step(pair)?)? else {assert false; return}
-        assert got.op==pair.op && std.f64.abs(got.volume-pair.volume)<1e-10
-    }
-}
-
-test "analytic STEP reads cylinders, tapers and tori" {
-    let f=bench_frame()
-    for shape in [round_make("cylinder",f,3.0,7.0)?,round_cone(f,3.0,2.0,5.0)?,
-                  round_cone(f,0.0,2.0,5.0)?,round_make("torus",f,6.0,1.0)?] {
-        let .Round(got)=read_analytic_step(round_step(shape)?)? else {assert false; return}
-        assert got.kind==shape.kind && got.h==shape.h && got.r==shape.r && got.top==shape.top
-    }
-}
-
-test "analytic STEP distinguishes enclosed voids and disjoint material" {
-    let f=bench_frame()
-    let a=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
-    for distance in [0.0f64,1.5,10.0] {
-        f.origin.x=distance
-        let b=WireSolid.Round(round_make("sphere",f,2.0,0.0)?)
-        let op=if distance>6.0 {"union"} else {"difference"}
-        let pair=crossed(a,b,op)?
-        let .Pair(got)=read_analytic_step(pair_step(pair)?)? else {assert false; return}
-        assert got.op==pair.op && std.f64.abs(got.volume-pair.volume)<1e-10
-    }
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

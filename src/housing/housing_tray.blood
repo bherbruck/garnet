@@ -3,8 +3,8 @@ namespace garnet
 // Open pocket with additive bosses on the floor, blind holes and side
 // ports. Retain the original curved wall trims for subsequent selections.
 pub struct HrTray {
-    tray:ChTray,posts:Vec<PrimitivePatch>=[],holes:Vec<PrimitivePatch>=[],
-    ports:Vec<PrimitivePatch>=[],mass:Moments,area:f64
+    pub tray:ChTray,pub posts:Vec<PrimitivePatch>=[],pub holes:Vec<PrimitivePatch>=[],
+    pub ports:Vec<PrimitivePatch>=[],pub mass:Moments,pub area:f64
 }
 
 priv fn hr_tray(a:WireSolid) -> HrTray fails {RectError} {

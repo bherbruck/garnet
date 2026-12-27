@@ -1,7 +1,7 @@
 namespace garnet
 
 // Active tensor-product basis on one knot span, plus its first derivative.
-priv struct ImValues {first:u64,b:[f64;13],d:[f64;13]}
+priv struct ImValues {priv first:u64,priv b:[f64;13],priv d:[f64;13]}
 priv fn im_values(b:ImBasis,x:f64) -> ImValues fails {RectError} {
     let p=b.degree
     let knots=b.knots.view_of()
@@ -28,7 +28,7 @@ priv fn im_values(b:ImBasis,x:f64) -> ImValues fails {RectError} {
     out
 }
 
-priv struct ImJet {p:XYZ,u:XYZ,v:XYZ}
+priv struct ImJet {priv p:XYZ,priv u:XYZ,priv v:XYZ}
 priv fn im_jet(s:ImSurface,u:f64,v:f64) -> ImJet fails {RectError} {
     let x=im_values(s.u,u)?
     let y=im_values(s.v,v)?
@@ -58,9 +58,9 @@ priv fn im_jet(s:ImSurface,u:f64,v:f64) -> ImJet fails {RectError} {
 }
 
 @derive(Copy)
-priv struct ImUv {u:f64,v:f64}
+priv struct ImUv {priv u:f64,priv v:f64}
 @derive(Copy)
-priv struct ImSeed {uv:ImUv,p:XYZ}
+priv struct ImSeed {priv uv:ImUv,priv p:XYZ}
 
 priv fn im_uv_differential(j:ImJet,d:XYZ) -> ImUv fails {RectError} {
     let normal=rx_cross(j.u,j.v)

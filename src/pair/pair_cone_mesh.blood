@@ -4,8 +4,8 @@ namespace garnet
 // planar cuts. Triangulate it at common angles. Exact edge samples are
 // reused, in the opposite order, by fans on the convex planar faces.
 priv struct XcTri {
-    mesh:RbMesh=.{positions:[],triangles:[]},
-    points:Vec<XYZ>=[],ids:Vec<u64>=[],centers:Vec<u64>=[]
+    priv mesh:RbMesh=.{positions:[],triangles:[]},
+    priv points:Vec<XYZ>=[],priv ids:Vec<u64>=[],priv centers:Vec<u64>=[]
 }
 priv fn xc_node(mut m:XcTri,f:XcSetup,p:XYZ,weld:bool) -> u64 {
     let n=m.mesh.positions.len()

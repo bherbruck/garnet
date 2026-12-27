@@ -10,9 +10,9 @@ pub struct BallRegion {
 }
 
 @derive(Copy)
-priv struct ScCircle { f:Placement, r:f64 }
+priv struct ScCircle { priv f:Placement, priv r:f64 }
 @derive(Copy)
-priv struct ScArc { c:ScCircle, a:f64, b:f64, start:u64, end:u64, positive:u64, negative:u64 }
+priv struct ScArc { priv c:ScCircle, priv a:f64, priv b:f64, priv start:u64, priv end:u64, priv positive:u64, priv negative:u64 }
 
 priv fn sc_chain(s:WireSolid) -> bool {
     if s is .Cluster(_) {return true}
@@ -419,19 +419,3 @@ priv fn sc_ray(g:BallRegion,p:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
     }
     move out
 }
-
-
-test "spherical arc flux agrees with independent solid lens moments" {
-    let f=rb_origin_frame()
-    let a=patch(.Round(round_make("sphere",f,3.0,0.0)?))?
-    f.origin=XYZ{x:1.0,y:2.0,z:1.0}
-    let b=patch(.Round(round_make("sphere",f,2.0,0.0)?))?
-    let m=moments(a.f.origin)
-    lens_moments(mut m,a,b,1.0)
-    let q=sc_region([a,b],1,.Common,false)?
-    assert std.f64.abs(m.v-q.mass.v)<1e-9
-    assert rx_len(rx_sub(m.first,q.mass.first))<1e-9
-    for i in 0..9 {assert std.f64.abs(m.second[i]-q.mass.second[i])<1e-9}
-    assert sc_query(q,"check",[],0.0)?=="[]"
-}
-

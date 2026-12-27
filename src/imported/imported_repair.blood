@@ -3,7 +3,7 @@ namespace garnet
 // STEP may supply an approximating space curve in addition to the two
 // defining surfaces of an edge. Keep the original entity graph intact,
 // and store any corrected integration contour once for both edge uses.
-priv struct ImRepair {samples:Vec<ImSample>,deviation:f64}
+priv struct ImRepair {priv samples:Vec<ImSample>,priv deviation:f64}
 priv fn im_trace(file:Map<u64,StepEntity>,edge:EdgeUse,s:ImFace,repairs:Map<u64,ImRepair>,
                  mut out:ImIntegral) fails {RectError} {
     if repairs.get_view(edge.edge) is .Some(trim) {

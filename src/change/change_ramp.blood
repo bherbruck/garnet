@@ -1,12 +1,12 @@
 namespace garnet
 
 @derive(Copy)
-priv struct ChRailSpan {index:u64,knot:u64,lo:f64,hi:f64}
+priv struct ChRailSpan {priv index:u64,priv knot:u64,priv lo:f64,priv hi:f64}
 @derive(Copy)
-priv struct ChRailNode {span:u64,u:f64,base:XYZ,center:XYZ}
+priv struct ChRailNode {priv span:u64,priv u:f64,priv base:XYZ,priv center:XYZ}
 priv struct ChRamp {
-    f:Placement,lo:XYZ,hi:XYZ,slope:f64,intercept:f64,q:f64,sign:f64,d:f64=0.0,
-    top:f64,path:Vec<SwEdge>,spans:Vec<ChRailSpan>,samples:Vec<ChRailNode>=[],volume:f64,area:f64
+    priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv slope:f64,priv intercept:f64,priv q:f64,priv sign:f64,priv d:f64=0.0,
+    priv top:f64,priv path:Vec<SwEdge>,priv spans:Vec<ChRailSpan>,priv samples:Vec<ChRailNode>=[],priv volume:f64,priv area:f64
 }
 
 priv fn ch_ramp_spans(path:[SwEdge]) -> Vec<ChRailSpan> fails {RectError} {

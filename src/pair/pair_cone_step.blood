@@ -2,9 +2,9 @@ namespace garnet
 
 // Exact rational quadratic trims. Circular cap edges retain their native
 // CIRCLE representation. Both participating faces use one EDGE_CURVE.
-priv struct XcVertices { p:Vec<XYZ>=[],ids:Vec<u64>=[] }
+priv struct XcVertices { priv p:Vec<XYZ>=[],priv ids:Vec<u64>=[] }
 @derive(Copy)
-priv struct XcLink { a:u64,b:u64,edge:u64 }
+priv struct XcLink { priv a:u64,priv b:u64,priv edge:u64 }
 
 priv fn xc_vertex(mut w:BxWriter,mut v:XcVertices,f:XcSetup,p:XYZ) -> u64 {
     for i in 0..v.p.len() {

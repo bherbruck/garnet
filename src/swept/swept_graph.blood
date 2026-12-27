@@ -4,14 +4,14 @@ namespace garnet
 // Every longitudinal edge must have two incident walls. A horizontal
 // edge has either two walls or one wall and one cap.
 @derive(Copy)
-priv struct SwChain {a:u64,b:u64,curve:SwCubic,top:bool,joint:bool=false}
+priv struct SwChain {priv a:u64,priv b:u64,priv curve:SwCubic,priv top:bool,priv joint:bool=false}
 @derive(Copy)
-priv struct SwLine {a:u64,b:u64,twice:bool=false}
+priv struct SwLine {priv a:u64,priv b:u64,priv twice:bool=false}
 @derive(Copy)
-priv struct SwFace {low:u64,high:u64,left:u64,right:u64}
+priv struct SwFace {priv low:u64,priv high:u64,priv left:u64,priv right:u64}
 priv struct SwGraph {
-    points:Vec<XYZ>=[],arcs:Vec<SwChain>=[],lines:Vec<SwLine>=[],
-    walls:Vec<SwFace>=[],caps:Vec<Vec<u64>>=[],cap_sense:Vec<bool>=[],parents:Vec<u64>=[]
+    priv points:Vec<XYZ>=[],priv arcs:Vec<SwChain>=[],priv lines:Vec<SwLine>=[],
+    priv walls:Vec<SwFace>=[],priv caps:Vec<Vec<u64>>=[],priv cap_sense:Vec<bool>=[],priv parents:Vec<u64>=[]
 }
 priv fn swc_vertex(mut g:SwGraph,p:XYZ,z:f64) -> u64 {
     let q=XYZ{x:p.x,y:p.y,z}

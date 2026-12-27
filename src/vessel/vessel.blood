@@ -1,8 +1,8 @@
 namespace garnet.vessel
 
 priv struct Rail {
-    a:V,b:V,kind:u64,o:V=V{},x:V=V{},z:V=V{},r:f64=0.0,h:f64=0.0,
-    curve:Option<Trace> = .None,direct:Association,reverse:Association
+    priv a:V,priv b:V,priv kind:u64,priv o:V=V{},priv x:V=V{},priv z:V=V{},priv r:f64=0.0,priv h:f64=0.0,
+    priv curve:Option<Trace> = .None,priv direct:Association,priv reverse:Association
 }
 
 priv fn read_rail(mut row:GaugeRow,mut sheets:Vec<Sheet>) -> Rail fails {SurveyError} {
@@ -35,7 +35,7 @@ priv fn read_rail(mut row:GaugeRow,mut sheets:Vec<Sheet>) -> Rail fails {SurveyE
     .{a,b,kind,o,x,z,r,h,curve:move curve,direct,reverse}
 }
 
-priv struct Network {sheets:Vec<Sheet>,rails:Vec<Rail>}
+priv struct Network {priv sheets:Vec<Sheet>,priv rails:Vec<Rail>}
 
 priv fn reconstruct(catalogue:str,curves:str) -> Network fails {SurveyError} {
     let sheets:Vec<Sheet>=[]

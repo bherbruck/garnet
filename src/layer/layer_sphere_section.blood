@@ -1,6 +1,6 @@
 namespace garnet
 
-priv struct LgCut { n:XYZ, origin:XYZ, x:XYZ, y:XYZ, radius:f64, dist:f64, eps:f64 }
+priv struct LgCut { priv n:XYZ, priv origin:XYZ, priv x:XYZ, priv y:XYZ, priv radius:f64, priv dist:f64, priv eps:f64 }
 
 // On a clipped planar face intersect its straight edges and each retained
 // circle with the section plane. Midpoint classification in signed-square

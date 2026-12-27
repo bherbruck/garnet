@@ -1,8 +1,8 @@
 namespace garnet
 
 priv struct SwClip {
-    shape:Brick, op:str, reverse:bool,
-    mass:Moments, area:f64
+    priv shape:Brick, priv op:str, priv reverse:bool,
+    priv mass:Moments, priv area:f64
 }
 priv fn sw_clip_query(body:SweptBody,c:SwClip,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
     match cmd {

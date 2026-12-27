@@ -1,0 +1,26 @@
+namespace garnet
+
+test "a tee fillet adds material around the post and removes the inner lip of a bore" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:-12.0,y:0.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",g,6.0,24.0)?)
+    let stem=WireSolid.Round(round_make("cylinder",f,3.0,14.0)?)
+    let bore=WireSolid.Round(round_make("cylinder",Placement{origin:.{x:0.0,y:0.0,z:-14.0},..f},3.0,28.0)?)
+    let seam:Vec<XYZ>=[.{x:3.0,y:0.0,z:6.0}]
+    let post=crossed(a,stem,"union")?
+    let cut=crossed(a,bore,"difference")?
+    let ball=pair_blend(post,"fillet",seam,[1.0])?
+    let lip=pair_blend(cut,"fillet",seam,[1.0])?
+    assert ball.volume>post.volume && ball.area<post.area
+    assert lip.volume<cut.volume && lip.area<cut.area
+    assert xj_distance(xj_body(ball)?,seam[0],0.0)<0.0
+    assert xj_distance(xj_body(lip)?,seam[0],0.0)>0.0
+    assert inspect_advanced(pair_step(ball)?)?.euler==2
+    let bevel=pair_blend(post,"chamfer_two",seam,[1.0,0.5])?
+    let q=xj_rule(xj_body(bevel)?,0.7)
+    assert std.f64.abs(rx_len(rx_sub(q.a,q.p))-1.0)<1e-12
+    assert std.f64.abs(rx_len(rx_sub(q.b,q.p))-0.5)<1e-12
+    assert std.f64.abs(std.f64.hypot(q.a.y,q.a.z)-6.0)<1e-12
+    assert std.f64.abs(std.f64.hypot(q.b.x,q.b.y)-3.0)<1e-12
+    assert std.f64.abs(rx_dot(rx_sub(q.a,q.b),q.tangent))<1e-12
+}

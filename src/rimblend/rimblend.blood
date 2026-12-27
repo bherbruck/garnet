@@ -73,7 +73,7 @@ priv fn rim_profile(s:RimBlend) -> Vec<garnet.revolution.Node> {
 }
 
 @derive(Copy)
-priv struct RimSample {r:f64,z:f64,nr:f64,nz:f64,speed:f64}
+priv struct RimSample {priv r:f64,priv z:f64,priv nr:f64,priv nz:f64,priv speed:f64}
 
 priv fn rim_eval(a:garnet.revolution.Node,b:garnet.revolution.Node,t:f64) -> RimSample {
     if a.arc==0 {

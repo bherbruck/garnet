@@ -102,7 +102,7 @@ priv fn px_round_box(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails
 }
 
 @derive(Copy)
-priv struct PxPlane { n:XYZ, limit:f64 }
+priv struct PxPlane { priv n:XYZ, priv limit:f64 }
 
 // Start with a planar section of the cylinder's bounding prism. All further
 // cuts except the curved wall are linear inequalities. Project the surviving

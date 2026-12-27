@@ -10,8 +10,8 @@ namespace garnet.revolution
 /// of contact covers the base. That is tested before construction.
 @derive(Copy)
 priv struct ConeTurn {
-    apex:f64,base:f64,tilt:f64,beta:f64,half:f64,
-    s:f64,c:f64,sb:f64,cb:f64,
+    priv apex:f64,priv base:f64,priv tilt:f64,priv beta:f64,priv half:f64,
+    priv s:f64,priv c:f64,priv sb:f64,priv cb:f64,
 }
 
 priv fn spun_radial(h:ConeTurn,m:f64) -> f64 {

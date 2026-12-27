@@ -12,11 +12,11 @@ namespace garnet
 // of D stay positive there. Clipped and tangent drills need other charts.
 @derive(Copy)
 priv struct XdSetup {
-    cone:PrimitivePatch,drill:PrimitivePatch,
-    f:Placement,c:f64,s:f64,d:f64,z0:f64,shift:f64,k:f64,m:f64,r:f64
+    priv cone:PrimitivePatch,priv drill:PrimitivePatch,
+    priv f:Placement,priv c:f64,priv s:f64,priv d:f64,priv z0:f64,priv shift:f64,priv k:f64,priv m:f64,priv r:f64
 }
 @derive(Copy)
-priv struct XdChord {mid:f64,half:f64,root:f64}
+priv struct XdChord {priv mid:f64,priv half:f64,priv root:f64}
 
 priv fn xd_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
     (a.kind==4 && b.kind==2) || (b.kind==4 && a.kind==2)

@@ -20,7 +20,7 @@ pub enum TopologyError {
 }
 
 @derive(Copy, Eq, Hash)
-priv struct HalfEdge { source: u64, target: u64 }
+priv struct HalfEdge { priv source: u64, priv target: u64 }
 
 priv fn Quad.corner(q: Quad, i: u64) -> u64 {
     match i % 4 {
@@ -127,41 +127,4 @@ pub fn audit(vertex_count: u64, faces: [Quad]) -> Topology fails { TopologyError
         shells: count_shells(twins),
         euler: vertex_count.to_i64() - faces.len().to_i64(),
     }
-}
-
-test "boundary audit rejects open edges, repeated corners and invalid indices" {
-    let q = Quad { a: 0, b: 1, c: 2, d: 3 }
-    let patch: Vec<Quad> = [q]
-    assert (try audit(4, patch)) is .Err(.OpenEdge { .. })
-    assert (try audit(3, patch)) is .Err(.InvalidIndex { .. })
-    patch.push(q)
-    assert (try audit(4, patch)) is .Err(.DuplicateDirection { .. })
-    patch[0] = Quad { c: 0, ..q }
-    assert (try audit(4, patch)) is .Err(.RepeatedVertex { .. })
-}
-
-test "boundary audit distinguishes disjoint shells from a single-vertex pinch" {
-    let mesh: Vec<Quad> = []
-    assert audit(0, mesh)? == Topology { edges: 0, shells: 0, euler: 0 }
-    assert (try audit(std.u64.MAX, mesh)) is .Err(.IsolatedVertex)
-    for s in 0..2 {
-        let k = s * 8
-        mesh.push(.{ a: k, b: k + 3, c: k + 2, d: k + 1 })
-        mesh.push(.{ a: k + 4, b: k + 5, c: k + 6, d: k + 7 })
-        for i in 0..4 {
-            let a = k + i
-            let b = k + (i + 1) % 4
-            mesh.push(.{ a, b, c: b + 4, d: a + 4 })
-        }
-    }
-    assert audit(16, mesh)? == Topology { edges: 24, shells: 2, euler: 4 }
-    assert (try audit(17, mesh)) is .Err(.IsolatedVertex)
-    // Weld only vertex 15 to vertex 0. Every edge still has two sides.
-    for q in mut mesh {
-        if q.a == 15 { q.a = 0 }
-        if q.b == 15 { q.b = 0 }
-        if q.c == 15 { q.c = 0 }
-        if q.d == 15 { q.d = 0 }
-    }
-    assert (try audit(15, mesh)) is .Err(.SplitFan { vertex: 0 })
 }

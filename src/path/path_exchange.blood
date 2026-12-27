@@ -17,7 +17,7 @@ priv fn pt_axis(mut w:SwcFile,f:Placement) -> u64 {
     w.put("AXIS2_PLACEMENT_3D('',#$p,#$z,#$x)")
 }
 
-priv struct PtKnots {multiplicities:str,values:str}
+priv struct PtKnots {priv multiplicities:str,priv values:str}
 
 priv fn pt_knots(count:u64) -> PtKnots {
     let multiplicities="(9"

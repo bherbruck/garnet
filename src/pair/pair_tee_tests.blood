@@ -1,0 +1,14 @@
+namespace garnet
+
+test "the rolling circle is tangent to both tee walls at every section" {
+    for i in 0..31 {
+        let p=xj_round(6.0,3.0,1.0,i.to_f64()*0.2)?
+        assert std.f64.abs(std.f64.hypot(p.a.y,p.a.z)-6.0)<1e-12
+        assert std.f64.abs(std.f64.hypot(p.b.x,p.b.y)-3.0)<1e-12
+        assert std.f64.abs(rx_len(rx_sub(p.a,p.center))-1.0)<1e-12
+        assert std.f64.abs(rx_len(rx_sub(p.b,p.center))-1.0)<1e-12
+    }
+    let text=xj_tee(6.0,3.0,1.0,20.0,15.0)?
+    assert text.contains("RATIONAL_B_SPLINE_SURFACE")
+    assert inspect_advanced(text)?.euler==2
+}

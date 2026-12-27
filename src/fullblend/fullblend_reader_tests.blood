@@ -1,0 +1,13 @@
+namespace garnet
+
+test "a recovered rolling box has identical area and volume" {
+    let s=FullBlend {f:rb_origin_frame(),core:fb_ones(4.0),r:1.0,round:true}
+    let text=full_step(s)?
+    let file=parse_step(text)?
+    let uses:Vec<EdgeUse>=[]
+    let _=inspect_records(file,mut uses,true)?
+    let .Extended(.Caps(body))=read_extended(file,uses)? else {assert false;return}
+    let mass=pr_cap_mass(body)
+    assert std.f64.abs(mass[0]-fb_mass(s).vol)<1e-8
+    assert std.f64.abs(mass[1]-fb_mass(s).area)<1e-8
+}

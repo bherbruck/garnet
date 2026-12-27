@@ -60,7 +60,7 @@ pub fn full_blend(s:RectBody,cmd:str,edges:[XYZ],value:f64) -> FullBlend fails {
 }
 
 @derive(Copy)
-priv struct FbMass {vol:f64,area:f64,mom:XYZ}
+priv struct FbMass {priv vol:f64,priv area:f64,priv mom:XYZ}
 
 // Split by which coordinates are outside the inset box. Each region is
 // an interval product times an n-ball or cross polytope. Summing signs

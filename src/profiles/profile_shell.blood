@@ -4,10 +4,10 @@ namespace garnet
 // one line or signed arc. Side walls may be omitted at a joined interface
 // only when the adjacent patch supplies both reverse rim edges.
 @derive(Copy)
-priv struct PgNode { p:XYZ,c:XYZ,arc:i64 }
+priv struct PgNode { priv p:XYZ,priv c:XYZ,priv arc:i64 }
 priv struct PgShell {
-    w:BxWriter, f:Placement, pts:Vec<XYZ>, nodes:Vec<u64>,
-    links:Map<HalfEdge,u64>, faces:Vec<u64>
+    priv w:BxWriter, priv f:Placement, priv pts:Vec<XYZ>, priv nodes:Vec<u64>,
+    priv links:Map<HalfEdge,u64>, priv faces:Vec<u64>
 }
 
 priv fn pg_new(f:Placement) -> PgShell {

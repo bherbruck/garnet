@@ -4,16 +4,16 @@ namespace garnet
 // combination of disks and boxes. A boss may partially fill the bore
 // before a second cut, and a shaft need not share its centre.
 @derive(Copy)
-priv struct AzLeaf { lo:XYZ, hi:XYZ, r:f64=0.0, corner:f64=0.0 }
+priv struct AzLeaf { priv lo:XYZ, priv hi:XYZ, priv r:f64=0.0, priv corner:f64=0.0 }
 
 @derive(Copy)
 priv struct AzStock {
-    f:Placement, outer:AzLeaf, hole:AzLeaf,
-    boss:Option<AzLeaf> = .None, tool:Option<AzLeaf> = .None,
-    op:Op=.Union, flip:bool=false
+    priv f:Placement, priv outer:AzLeaf, priv hole:AzLeaf,
+    priv boss:Option<AzLeaf> = .None, priv tool:Option<AzLeaf> = .None,
+    priv op:Op=.Union, priv flip:bool=false
 }
 
-pub struct AzColumn {src:AzStock,mass:Moments,area:f64}
+pub struct AzColumn {pub src:AzStock,pub mass:Moments,pub area:f64}
 
 priv fn az_disk(x:f64,y:f64,lo:f64,hi:f64,r:f64) -> AzLeaf {
     .{lo:XYZ{x,y,z:lo},hi:XYZ{x,y,z:hi},r}

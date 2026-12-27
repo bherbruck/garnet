@@ -2,9 +2,9 @@ namespace garnet
 
 @derive(Copy)
 priv struct LyMom {
-    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,yy:f64=0.0,xy:f64=0.0
+    priv a:f64=0.0,priv x:f64=0.0,priv y:f64=0.0,priv xx:f64=0.0,priv yy:f64=0.0,priv xy:f64=0.0
 }
-priv struct LyMass { v:f64, area:f64, center:XYZ, inertia:Vec<Vec<f64>> }
+priv struct LyMass { priv v:f64, priv area:f64, priv center:XYZ, priv inertia:Vec<Vec<f64>> }
 
 priv fn ly_arc(a:XYZ,b:XYZ,r:f64,eps:f64) -> bool {
     std.f64.abs(a.z-b.z)<=eps && std.f64.abs(std.f64.hypot(a.x,a.y)-r)<=eps &&

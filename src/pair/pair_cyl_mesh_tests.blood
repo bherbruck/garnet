@@ -1,0 +1,26 @@
+namespace garnet
+
+test "parallel cylinder lens and half cylinder meshes share both rims" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=round_make("cylinder",f,5.0,9.0)?
+    f.origin=.{x:4.0,y:0.0,z:2.0}
+    let b=round_make("cylinder",f,4.0,9.0)?
+    let lens=crossed(.Round(a),.Round(b),"intersection")?
+    f.origin=.{x:0.0,y:-6.0,z:1.0}
+    let box=rect_box(f,.{x:6.0,y:12.0,z:6.0})?
+    let half=crossed(.Rect(box),.Round(a),"intersection")?
+    for body in [lens,half] {
+        let m=std.json.decode<RbMesh>(pair_cyl_mesh(body,0.01)?)?
+        assert m.triangles.len()==2*m.positions.len()-4
+        let v=0.0
+        for t in m.triangles {
+            let p:Vec<XYZ>=[]
+            for i in t {
+                let q=m.positions[i]
+                p.push(.{x:q[0],y:q[1],z:q[2]})
+            }
+            v+=rx_dot(p[0],rx_cross(p[1],p[2]))/6.0
+        }
+        assert v>body.volume*0.99 && v<=body.volume
+    }
+}

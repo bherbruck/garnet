@@ -4,7 +4,7 @@ namespace garnet.machining
 // distance to the tool path. Integrate along the normal rays of the
 // cubic, stopping each ray at its first equidistant competitor.
 priv struct Reach {
-    a:P,b:P,c:P,d:f64,e:f64
+    priv a:P,priv b:P,priv c:P,priv d:f64,priv e:f64
 }
 
 priv fn support(q:Reach,w:f64) -> f64 {

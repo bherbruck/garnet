@@ -157,35 +157,3 @@ pub fn audit_iso(mesh: Mesh) -> MeshReport fails { AuditError } {
 
 // Exhaust all 2^4 face winding assignments of a unit tetrahedron. Its
 // oriented boundary has exactly two coherent assignments, one positive.
-test "tetrahedron winding certificate and translation invariance" {
-    let faces: Vec<Tri> = [
-        .{ a: 0, b: 2, c: 1 }, .{ a: 0, b: 1, c: 3 },
-        .{ a: 0, b: 3, c: 2 }, .{ a: 1, b: 2, c: 3 },
-    ]
-    for offset in [0.0f64, 1000000000000.0] {
-        let points: Vec<V> = [
-            .{ x: offset, y: offset, z: offset },
-            .{ x: offset + 1.0, y: offset, z: offset },
-            .{ x: offset, y: offset + 1.0, z: offset },
-            .{ x: offset, y: offset, z: offset + 1.0 },
-        ]
-        let mesh = Mesh { points: move points, triangles: faces.clone() }
-        for mask in 0..16 {
-            for i in 0..4 {
-                let t = faces[i]
-                mesh.triangles[i] = if ((mask >> i) & 1) == 0 { t } else { Tri { a: t.a, b: t.c, c: t.b } }
-            }
-            if mask == 0 {
-                let report = audit_iso(mesh)?
-                assert report.shells == 1 && report.euler == 2
-                assert report.volume == 1.0 / 6.0
-                assert report.area == (3.0 + std.f64.sqrt(3.0)) / 2.0
-            } else if mask == 15 {
-                assert (try audit_iso(mesh)) is .Err(.NonPositiveVolume)
-            } else {
-                assert (try audit_iso(mesh)) is .Err(.DuplicateEdge { .. })
-            }
-        }
-    }
-}
-

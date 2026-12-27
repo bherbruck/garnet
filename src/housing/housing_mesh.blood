@@ -2,7 +2,7 @@ namespace garnet
 
 // Paired trims share indices at every side/cap join. The planar
 // triangulator accepts a doubled connector as a zero-width cut.
-priv struct HrSkin {mesh:RbMesh,local:Vec<XYZ>,f:Placement}
+priv struct HrSkin {priv mesh:RbMesh,priv local:Vec<XYZ>,priv f:Placement}
 priv fn ht_loop(mut skin:HrSkin,points:[XYZ],z:f64) -> Vec<u64> {
     let ids:Vec<u64>=[]
     for p in points {

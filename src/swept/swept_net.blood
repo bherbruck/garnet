@@ -1,12 +1,12 @@
 namespace garnet
 
 @derive(Copy)
-priv struct SwRibbon {left:u64,right:u64}
-priv struct SwPanel {tracks:Vec<Vec<XYZ>>,sides:Vec<SwRibbon>}
-priv struct SwNet {panels:Vec<SwPanel>,mass:Moments,area:f64}
+priv struct SwRibbon {priv left:u64,priv right:u64}
+priv struct SwPanel {priv tracks:Vec<Vec<XYZ>>,priv sides:Vec<SwRibbon>}
+priv struct SwNet {priv panels:Vec<SwPanel>,priv mass:Moments,priv area:f64}
 
 @derive(Copy)
-priv struct SwBreak {r:SwCorner,t:f64}
+priv struct SwBreak {priv r:SwCorner,priv t:f64}
 priv fn swx_index(mut ids:Vec<SwCorner>,c:SwCorner) -> u64 {
     for i in 0..ids.len() {
         let d=ids[i]
@@ -107,7 +107,7 @@ priv fn swx_tangent(c:SwCubic,u:f64) -> bool {
     std.f64.abs(j.t.x*j.p.z-j.t.z*j.p.x)<1e-10
 }
 priv struct SwDomain {
-    lanes:Vec<SwRail>, faces:Vec<SwSupport>, ids:Vec<SwCorner>, sides:Vec<SwRibbon>, nodes:Vec<f64>, inv:Vec<Vec<f64>>
+    priv lanes:Vec<SwRail>, priv faces:Vec<SwSupport>, priv ids:Vec<SwCorner>, priv sides:Vec<SwRibbon>, priv nodes:Vec<f64>, priv inv:Vec<Vec<f64>>
 }
 priv fn swx_fit(d:SwDomain,lo:f64,hi:f64,depth:u64,mut out:Vec<SwPanel>) fails {RectError} {
     if out.len()>=2048 || depth==0 {fail .Unsupported}

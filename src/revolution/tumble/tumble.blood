@@ -1,9 +1,9 @@
 namespace garnet.revolution
 
 priv struct TmFold {
-    sign:f64,center:f64,lo:f64,hi:f64,base:f64,
-    early:Vec<V>,late:Vec<V>,end:Vec<V>,trim:Vec<V>,
-    main:u64,cap:u64,across:u64,
+    priv sign:f64,priv center:f64,priv lo:f64,priv hi:f64,priv base:f64,
+    priv early:Vec<V>,priv late:Vec<V>,priv end:Vec<V>,priv trim:Vec<V>,
+    priv main:u64,priv cap:u64,priv across:u64,
 }
 
 // Track the two sheets back to their common cusp, then continue the

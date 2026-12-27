@@ -1,0 +1,10 @@
+namespace garnet
+
+test "prism with a through pocket at a submicron offset" {
+    let frame = Placement { origin:.{x:1.0,y:2.0,z:3.0},x:.{x:0.0,y:1.0,z:0.0},
+                            y:.{x:0.0,y:0.0,z:1.0},z:.{x:1.0,y:0.0,z:0.0} }
+    let profile = [plate_loop(0.0,0.0,6.0,4.0),plate_loop(3.0000001,1.0,1.0000001,3.0)]
+    let shape = rect_extrude(frame,profile,2.5)?
+    assert std.f64.abs(shape.volume()-50.0) < 1.0e-10
+    assert std.f64.abs(shape.area()-110.0) < 1.0e-10
+}

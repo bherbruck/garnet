@@ -2,8 +2,8 @@ namespace garnet
 
 @derive(Copy)
 priv struct PrMoments {
-    v:f64=0.0, x:f64=0.0, y:f64=0.0, z:f64=0.0, xx:f64=0.0, xy:f64=0.0,
-    yy:f64=0.0, xz:f64=0.0, yz:f64=0.0, zz:f64=0.0
+    priv v:f64=0.0, priv x:f64=0.0, priv y:f64=0.0, priv z:f64=0.0, priv xx:f64=0.0, priv xy:f64=0.0,
+    priv yy:f64=0.0, priv xz:f64=0.0, priv yz:f64=0.0, priv zz:f64=0.0
 }
 
 priv fn pr_mass_reply(f:Placement,m:PrMoments,cmd:str) -> str fails {RectError} {

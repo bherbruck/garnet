@@ -3,7 +3,7 @@ namespace garnet.revolution
 // Contact sections of a cutter rotated about z. Each smooth piece is
 // evaluated in its natural parameter. Tangencies and edges of the tool
 // separate polynomial spans instead of being averaged across.
-priv struct TrNode { p:V,kind:str="",t0:f64=0.0,t1:f64=0.0,n:u64=1 }
+priv struct TrNode { priv p:V,priv kind:str="",priv t0:f64=0.0,priv t1:f64=0.0,priv n:u64=1 }
 
 priv fn tr_line(r:f64,z:f64) -> TrNode {TrNode{p:V{x:r,z}}}
 

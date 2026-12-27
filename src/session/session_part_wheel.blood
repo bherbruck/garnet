@@ -24,7 +24,7 @@ priv fn ap_outer(s:SweptBody,r:f64) -> AdBand fails {RectError} {
 }
 
 @derive(Copy)
-priv struct ApDisk {area:f64=0.0,wall:f64=0.0,angle:f64=0.0,winding:f64=0.0}
+priv struct ApDisk {priv area:f64=0.0,priv wall:f64=0.0,priv angle:f64=0.0,priv winding:f64=0.0}
 
 // Green's identity on a polygon clipped by a concentric disk. A segment
 // outside the disk contributes its radial projection onto the circle.

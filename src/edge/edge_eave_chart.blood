@@ -1,9 +1,9 @@
 namespace garnet
 
 @derive(Copy)
-priv struct XePath {c:XYZ,d:XYZ,dd:XYZ,m:XYZ,dm:XYZ}
+priv struct XePath {priv c:XYZ,priv d:XYZ,priv dd:XYZ,priv m:XYZ,priv dm:XYZ}
 @derive(Copy)
-priv struct XeJet {p:XYZ,y:XYZ,u:XYZ}
+priv struct XeJet {priv p:XYZ,priv y:XYZ,priv u:XYZ}
 @derive(Copy,Eq)
 priv enum XeFace { Blend, Wall, Flat, Rim }
 

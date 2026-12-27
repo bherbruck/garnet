@@ -37,4 +37,3 @@ test "simultaneous fixed-axis rotations have an orthonormal inverse" {
     assert f.o.x==1.0 && f.o.y==0.5 && f.o.z==2.0
     assert len(sub(inv(f,sub(forward(f,point),f.o)),point))<1e-12
 }
-

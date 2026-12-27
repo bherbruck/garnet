@@ -3,7 +3,7 @@ namespace garnet.revolution
 // A circular generating wire undergoing two rigid rotations.
 // The swept torus is the tube of radius r about that moving wire.
 priv struct TmMotion {
-    k:f64,axis:V,origin:V,r:f64,stop:f64,
+    priv k:f64,priv axis:V,priv origin:V,priv r:f64,priv stop:f64,
 }
 
 priv fn tm_motion(k:f64,alpha:f64,latitude:f64,height:f64,r:f64,roll:f64) -> TmMotion {

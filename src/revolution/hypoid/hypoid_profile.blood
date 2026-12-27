@@ -1,6 +1,6 @@
 namespace garnet.revolution
 
-priv struct HpArc { f:str,a:f64,b:f64,spans:u64=1 }
+priv struct HpArc { priv f:str,priv a:f64,priv b:f64,priv spans:u64=1 }
 
 priv fn hp_segment(mut list:Vec<HpArc>,f:str,a:f64,b:f64,spans:u64=1) {
     list.push(HpArc{f:f.clone(),a,b,spans})

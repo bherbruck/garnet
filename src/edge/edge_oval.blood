@@ -5,7 +5,7 @@ namespace garnet
 // therefore uses just its area and first moment. The sign of its
 // displacement changes for a hole, but its skin changes identically.
 @derive(Copy)
-priv struct XgOval {f:Placement,box:Brick,oval:DeOval,top:f64,hole:bool,r:f64,round:bool}
+priv struct XgOval {priv f:Placement,priv box:Brick,priv oval:DeOval,priv top:f64,priv hole:bool,priv r:f64,priv round:bool}
 
 priv fn xg_oval(s:SweptBody,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
     let .Some(clip)=s.clip else {fail .Unsupported}

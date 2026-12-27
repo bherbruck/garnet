@@ -4,7 +4,7 @@ namespace garnet
 // Integrate the actual deck height and metric over curved triangle
 // fans, and integrate the vertical distances along their outer edges.
 pub struct DeckBlend {
-    deck:HeightBlock,post:CurvePrism,boss:bool,area:f64,m:Moments
+    pub deck:HeightBlock,pub post:CurvePrism,pub boss:bool,pub area:f64,pub m:Moments
 }
 
 priv fn fh_blend(q:HeightJoin,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {

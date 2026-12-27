@@ -104,22 +104,3 @@ priv fn xd_step(s:PairBody) -> str fails {RectError} {
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
 }
-
-test "cross drilled frustum shares both spline loops for all three solid operations" {
-    let f=rb_origin_frame()
-    let g=Placement{origin:.{x:-9.0,y:0.15,z:4.0},x:f.y,y:f.z,z:f.x}
-    let a=WireSolid.Round(round_cone(f,4.0,1.0,8.0)?)
-    let b=WireSolid.Round(round_make("cylinder",g,1.0,18.0)?)
-    let full=crossed(a,b,"union")?
-    let core=crossed(a,b,"intersection")?
-    let cut=crossed(a,b,"difference")?
-    assert std.f64.abs(cut.volume+core.volume-full.a.volume)<1e-10
-    assert std.f64.abs(full.area+core.area-full.a.area-full.b.area)<1e-10
-    assert inspect_advanced(pair_step(full)?)?.euler==2
-    let .Pair(readback)=read_analytic_step(pair_step(full)?)? else {assert false;return}
-    assert std.f64.abs(readback.volume-full.volume)<1e-10
-    assert inspect_advanced(pair_step(core)?)?.euler==2
-    assert inspect_advanced(pair_step(cut)?)?.euler==0
-    let mesh=std.json.decode<RbMesh>(pair_mesh(core,0.01)?)?
-    assert mesh.triangles.len()==2*mesh.positions.len()-4
-}

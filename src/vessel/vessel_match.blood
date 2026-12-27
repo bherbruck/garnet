@@ -3,9 +3,9 @@ namespace garnet.vessel
 // Surface types. The untrimmed sheet catalogue is independent of the
 // curve network. No support indices occur in the measured profiles.
 priv struct Sheet {
-    kind:u64,o:V=V{},z:V=V{},x:V=V{},a:f64=0.0,b:f64=0.0,
-    u:Basis=Basis{},v:Basis=Basis{},control:Vec<H>=[],rational:bool=false,
-    low:V=V{x:1e100,y:1e100,z:1e100},high:V=V{x:-1e100,y:-1e100,z:-1e100}
+    priv kind:u64,priv o:V=V{},priv z:V=V{},priv x:V=V{},priv a:f64=0.0,priv b:f64=0.0,
+    priv u:Basis=Basis{},priv v:Basis=Basis{},priv control:Vec<H>=[],priv rational:bool=false,
+    priv low:V=V{x:1e100,y:1e100,z:1e100},priv high:V=V{x:-1e100,y:-1e100,z:-1e100}
 }
 priv fn planar(v:V,z:V) -> V {sub(v,scale(z,dot(z,v)))}
 priv fn include_point(mut s:Sheet,p:V) {
@@ -65,7 +65,7 @@ priv fn support_point(s:Sheet,u:f64,v:f64) -> V {
 }
 
 @derive(Copy)
-priv struct Probe {tag:u64,p:V,n:V}
+priv struct Probe {priv tag:u64,priv p:V,priv n:V}
 priv fn read_probe(mut row:GaugeRow) -> Probe fails {SurveyError} {
     let tag=count(mut row)?
     let p=triple(mut row)?
@@ -73,7 +73,7 @@ priv fn read_probe(mut row:GaugeRow) -> Probe fails {SurveyError} {
     .{tag,p,n}
 }
 @derive(Copy)
-priv struct Fit {residual:f64=1e40,positive:bool=true}
+priv struct Fit {priv residual:f64=1e40,priv positive:bool=true}
 priv fn score(p:V,n:V,g:Probe) -> Fit {
     let delta=len(sub(p,g.p))
     let a=dot(g.n,n)
@@ -153,7 +153,7 @@ priv fn distance_to(s:Sheet,g:Probe) -> Fit {
 }
 
 @derive(Copy)
-priv struct Association {sheet:u64,positive:bool}
+priv struct Association {priv sheet:u64,priv positive:bool}
 
 priv fn associate(mut surfaces:Vec<Sheet>,g:Probe) -> Association fails {SurveyError} {
     if g.tag==0 {

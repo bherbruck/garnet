@@ -1,7 +1,7 @@
 namespace garnet
 
 // An extrusion bounded laterally by a conic branch and its chord.
-priv struct ImConic { f:Placement,h:f64,a:f64,b:f64,low:f64,high:f64,slope:f64,intercept:f64 }
+priv struct ImConic { priv f:Placement,priv h:f64,priv a:f64,priv b:f64,priv low:f64,priv high:f64,priv slope:f64,priv intercept:f64 }
 
 priv fn ic_x(a:f64,b:f64,y:f64) -> f64 {
     if b==0.0 {y*y/(4.0*a)} else {a*std.f64.hypot(1.0,y/b)}

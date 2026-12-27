@@ -7,11 +7,11 @@ pub struct Carriage {
     pub path:Vec<P>,pub depth:f64,pub lean:f64,pub radius:f64,pub corner:f64,pub length:f64,
     pub low:P,pub high:P
 }
-priv struct Axes {o:P,t:P,y:P,k:f64}
+priv struct Axes {priv o:P,priv t:P,priv y:P,priv k:f64}
 @derive(Copy)
-priv struct Tool {r:f64,b:f64,c:f64,stop:f64}
+priv struct Tool {priv r:f64,priv b:f64,priv c:f64,priv stop:f64}
 @derive(Copy)
-priv struct Sample {p:P,n:P}
+priv struct Sample {priv p:P,priv n:P}
 
 priv fn mix(a:P,b:P,t:f64) -> P {plus(a,times(minus(b,a),t))}
 priv fn frame(s:Carriage,u:f64) -> Axes {

@@ -4,10 +4,10 @@ namespace garnet
 // the seams at which the cross section changes. A second use must be opposite
 // to the first. Flooding by shared edges distinguishes disconnected solids.
 @derive(Copy)
-priv struct AzLink {a:u64,b:u64,mid:XYZ,id:u64,face:u64,sense:bool,used:bool=false}
+priv struct AzLink {priv a:u64,priv b:u64,priv mid:XYZ,priv id:u64,priv face:u64,priv sense:bool,priv used:bool=false}
 priv struct AzWriter {
-    w:BxWriter, points:Vec<XYZ>=[],vertices:Vec<u64>=[],edges:Vec<AzLink>=[],
-    faces:Vec<u64>=[],groups:Vec<u64>=[]
+    priv w:BxWriter, priv points:Vec<XYZ>=[],priv vertices:Vec<u64>=[],priv edges:Vec<AzLink>=[],
+    priv faces:Vec<u64>=[],priv groups:Vec<u64>=[]
 }
 
 priv fn az_node(mut w:AzWriter,p:XYZ) -> u64 {
@@ -71,7 +71,7 @@ priv fn az_wall(mut w:AzWriter,e:AzEdge,lo:f64,hi:f64,forward:bool) fails {RectE
     w.faces.push(face)
 }
 
-priv struct AzLoop {chain:Vec<AzUse>,area:f64}
+priv struct AzLoop {priv chain:Vec<AzUse>,priv area:f64}
 
 priv fn az_loops(edges:[AzEdge],uses:[AzUse]) -> Vec<AzLoop> fails {RectError} {
     let seen=Vec.filled<bool>(uses.len(),false)

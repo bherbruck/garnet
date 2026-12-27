@@ -4,7 +4,7 @@ namespace garnet.revolution
 // cutter reaches a radial interval swept round the spindle plus the
 // leading half section at the stop. A ring reaches the same interval
 // when its hole has passed completely over the entry plane.
-priv struct SwSpan { a:V,b:V,c:V=V{},radius:f64=0.0 }
+priv struct SwSpan { priv a:V,priv b:V,priv c:V=V{},priv radius:f64=0.0 }
 
 priv fn sw_segment(r0:f64,h0:f64,r1:f64,h1:f64) -> SwSpan {
     SwSpan{a:V{x:r0,z:h0},b:V{x:r1,z:h1}}

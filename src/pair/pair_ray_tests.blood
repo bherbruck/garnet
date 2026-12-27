@@ -1,0 +1,57 @@
+namespace garnet
+
+test "pair ray trims hidden spherical faces and keeps distances in mm" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=rx_scale(f.x,3.0)
+    let a=WireSolid.Round(round_make("sphere",f,2.0,0.0)?)
+    let b=WireSolid.Round(round_make("sphere",g,2.0,0.0)?)
+    let p=rx_scale(f.x,-1000000.0)
+    let d=rx_scale(f.x,1e200)
+    let joined=crossed(a,b,"union")?
+    let u=pair_ray(joined,p,d)?
+    assert u.len()==2 && u[0]==999998.0 && u[1]==1000005.0
+    let i=pair_ray(crossed(a,b,"intersection")?,p,d)?
+    assert i.len()==2 && i[0]==1000001.0 && i[1]==1000002.0
+    let c=pair_ray(crossed(a,b,"difference")?,f.origin,f.x)?
+    assert c.len()==1 && c[0]==1.0
+    assert pair_ray(joined,p,f.y)?.is_empty()
+    let start=pair_ray(joined,rx_scale(f.x,-2.0),.{x:-1.0,y:5.0,z:0.0})?
+    assert start.len()==1 && start[0]==0.0
+    assert (try pair_ray(joined,p,rx_zero())) is .Err(.Invalid)
+}
+
+test "pair ray trims both coplanar caps of a through hole" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:5.0,y:5.0,z:0.0}
+    let stock=WireSolid.Rect(rect_box(f,.{x:10.0,y:10.0,z:8.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,8.0)?)
+    let cut=crossed(stock,tool,"difference")?
+    let side=pair_ray(cut,.{x:-5.0,y:5.0,z:3.0},rx_scale(f.x,0.125))?
+    assert side.len()==4 && side[0]==5.0 && side[1]==8.0 && side[2]==12.0 && side[3]==15.0
+    assert pair_ray(cut,.{x:5.0,y:5.0,z:-5.0},f.z)?.is_empty()
+    let cap=pair_ray(cut,.{x:1.0,y:5.0,z:8.0},f.z)?
+    assert cap.len()==1 && cap[0]==0.0
+    let tube=bx_slice(cut.a,cut.b)?
+    let wall=ss_bore_foot(tube,.{x:7.3,y:5.0,z:4.0})
+    assert !wall.ambiguous && wall.point.x==7.0
+    assert ss_pair_curvature(cut,wall.point) is .Some(_)
+    assert ss_bore_foot(tube,.{x:8.5,y:5.0,z:4.0}).ambiguous
+    assert ss_pair_curvature(cut,.{x:7.0,y:5.0,z:8.0}) is .None
+}
+
+test "pair ray clips perpendicular cylinders in their individual frames" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-5.0},x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:rx_scale(f.x,-5.0),x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",f,2.0,10.0)?)
+    let b=WireSolid.Round(round_make("cylinder",g,2.0,10.0)?)
+    let p=rx_scale(f.z,-8.0)
+    let cut=pair_ray(crossed(a,b,"difference")?,p,f.z)?
+    assert cut.len()==4 && cut[0]==3.0 && cut[1]==6.0 && cut[2]==10.0 && cut[3]==13.0
+    let core=pair_ray(crossed(a,b,"intersection")?,p,f.z)?
+    assert core.len()==2 && core[0]==6.0 && core[1]==10.0
+}

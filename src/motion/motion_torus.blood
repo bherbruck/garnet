@@ -8,8 +8,8 @@ pub struct RingMotion {
     pub major:f64,pub tube:f64,pub speed:f64,pub roll:f64,pub limit:f64
 }
 @derive(Copy)
-priv struct RmPose {center:XYZ,n:XYZ}
-priv struct RmTrack {motion:RingMotion,knots:Vec<RmPose>,dt:f64,bound:f64,lo:XYZ,hi:XYZ}
+priv struct RmPose {priv center:XYZ,priv n:XYZ}
+priv struct RmTrack {priv motion:RingMotion,priv knots:Vec<RmPose>,priv dt:f64,priv bound:f64,priv lo:XYZ,priv hi:XYZ}
 
 priv fn rm_rotate(p:XYZ,u:XYZ,c:f64,s:f64) -> XYZ {
     rx_add(rx_add(rx_scale(p,c),rx_scale(rx_cross(u,p),s)),rx_scale(u,(1.0-c)*rx_dot(u,p)))

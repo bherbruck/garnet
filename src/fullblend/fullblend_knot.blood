@@ -4,13 +4,13 @@ namespace garnet
 // per polynomial span so C1 joins do not get smoothed across the knot.
 // All parameter derivatives below are in physical length units.
 pub struct KnotBlend {
-    s:HeightBlock,f:Placement,w:f64,h:f64,d:f64,sign:f64,r:f64,
-    round:bool,volume:f64,area:f64,wall:f64=0.0
+    pub s:HeightBlock,pub f:Placement,pub w:f64,pub h:f64,pub d:f64,pub sign:f64,pub r:f64,
+    pub round:bool,pub volume:f64,pub area:f64,pub wall:f64=0.0
 }
 @derive(Copy)
-priv struct FkStation {wall:XYZ,top:XYZ,center:XYZ,side:XYZ,angle:f64}
+priv struct FkStation {priv wall:XYZ,priv top:XYZ,priv center:XYZ,priv side:XYZ,priv angle:f64}
 @derive(Copy)
-priv struct FkJet {p:XYZ,dt:XYZ}
+priv struct FkJet {priv p:XYZ,priv dt:XYZ}
 
 priv fn fk_top(s:KnotBlend,x:f64,y:f64) -> SlabJet {
     let v=if s.sign>0.0 {y/s.h} else {(s.d-y)/s.h}

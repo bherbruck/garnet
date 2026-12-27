@@ -5,9 +5,9 @@ namespace garnet
 // The supporting convex post can lean independently at every side.
 @derive(Copy)
 priv struct XeBody {
-    f:Placement,span:f64,depth:f64,length:f64,rim:f64,wall:PolyPlane,
-    back:PolyPlane,lo:PolyPlane,hi:PolyPlane,base:PolyPlane,top:PolyPlane,
-    r:f64=0.0,round:bool=true
+    priv f:Placement,priv span:f64,priv depth:f64,priv length:f64,priv rim:f64,priv wall:PolyPlane,
+    priv back:PolyPlane,priv lo:PolyPlane,priv hi:PolyPlane,priv base:PolyPlane,priv top:PolyPlane,
+    priv r:f64=0.0,priv round:bool=true
 }
 priv fn xe_roof(g:XeBody,p:XYZ) -> f64 {
     let x=std.num.max(p.x,-g.span-p.x)

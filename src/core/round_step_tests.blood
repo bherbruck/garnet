@@ -1,0 +1,21 @@
+namespace garnet
+
+test "STEP from crossed axial cones closes at a shared circle" {
+    let f=rb_origin_frame()
+    let a=round_make("cylinder",f,5.0,10.0)?
+    let b=round_cone(f,1.0,9.0,10.0)?
+    let .Some(u)=round_boolean(a,b,"union")? else {assert false;return}
+    let data=round_step(u)?
+    assert data.contains("CONICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
+    let .Some(c)=round_boolean(a,b,"difference")? else {assert false;return}
+    assert round_step(c)?.contains("CONICAL_SURFACE")
+}
+
+test "STEP exports sealed cavities and separated caps with distinct shell uses" {
+    let a=round_make("cylinder",rb_origin_frame(),5.0,10.0)?
+    let cavity=RoundBody {kind:5,mode:3,r2:2.0,top2:1.0,lo2:2.0,hi2:8.0,..a}
+    assert round_step(cavity)?.contains("BREP_WITH_VOIDS")
+    let split=RoundBody {r2:6.0,top2:8.0,..cavity}
+    let solid=round_step(split)?
+    assert solid.contains("MANIFOLD_SOLID_BREP") && !solid.contains("BREP_WITH_VOIDS")
+}

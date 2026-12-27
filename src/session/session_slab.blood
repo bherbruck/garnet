@@ -10,11 +10,11 @@ pub struct HeightBlock {
 
 @derive(std.Json)
 priv struct SlabInput {
-    knots_u:Vec<f64>, knots_v:Vec<f64>, heights:Vec<Vec<f64>>
+    priv knots_u:Vec<f64>, priv knots_v:Vec<f64>, priv heights:Vec<Vec<f64>>
 }
 
 @derive(Copy)
-priv struct SlabJet { z:f64, du:f64, dv:f64 }
+priv struct SlabJet { priv z:f64, priv du:f64, priv dv:f64 }
 
 priv fn slab_verify(k:[f64]) fails {RectError} {
     if k.len()<8 {fail .Invalid}
@@ -218,13 +218,3 @@ pub fn slab_query(s:HeightBlock,cmd:str,points:[XYZ]) -> str fails {RectError} {
     }
     ss_moment_result(s.moments,cmd)?
 }
-
-test "bicubic slab integrates a nonconstant Bezier height exactly for volume" {
-    let text=r#"{"knots_u":[0,0,0,0,1,1,1,1],"knots_v":[0,0,0,0,1,1,1,1],"heights":[[5,5,5,5],[5,7,7,5],[5,7,7,5],[5,5,5,5]]}"#
-    let dims=[10.0f64,10.0]
-    let block=slab_block(bench_frame(),dims,text)?
-    assert std.f64.abs(block.moments.v-550.0)<1e-10
-    let p=slab_at(block,0.5,0.5)
-    assert p.z==6.125 && p.du==0.0 && p.dv==0.0
-}
-

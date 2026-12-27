@@ -4,9 +4,9 @@ namespace garnet.revolution
 // edge pairs two of those translated edges and contributes a cylinder.
 // Each vertex gets the spherical polygon of the incident unit normals.
 @derive(Copy)
-priv struct OffsetEdge {a:u64,b:u64,i:u64,j:u64,id:u64,n:V}
+priv struct OffsetEdge {priv a:u64,priv b:u64,priv i:u64,priv j:u64,priv id:u64,priv n:V}
 @derive(Copy)
-priv struct FanEdge {vertex:u64,i:u64,j:u64,id:u64,n:V}
+priv struct FanEdge {priv vertex:u64,priv i:u64,priv j:u64,priv id:u64,priv n:V}
 
 priv fn growth_pair(mut w:Writer,mut faces:Vec<u64>,mut arcs:Vec<FanEdge>,points:[V],d:f64,
     a:OffsetEdge,b:OffsetEdge) fails {Error} {

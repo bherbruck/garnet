@@ -5,8 +5,8 @@ namespace garnet
 // lower end of the shared generator, x directed out along the neck.
 @derive(Copy)
 pub struct NeckBlend {
-    f:Placement, pad:Brick, low:f64, high:f64, length:f64, width:f64,
-    height:f64, extra:f64, convex:bool, r:f64=0.0
+    pub f:Placement, pub pad:Brick, pub low:f64, pub high:f64, pub length:f64, pub width:f64,
+    pub height:f64, pub extra:f64, pub convex:bool, pub r:f64=0.0
 }
 
 priv fn nw_ring(s:SweptBody,f:Placement) -> Vec<SkEdge> fails {RectError} {

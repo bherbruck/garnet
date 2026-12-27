@@ -4,7 +4,7 @@ namespace garnet
 // of axisymmetric strips. Radius is affine on each height interval.
 // The strip endpoints are the four cap heights and a possible crossing.
 @derive(Copy)
-pub struct RbBand { lo:f64=0.0, hi:f64=0.0, i:f64=0.0, j:f64=0.0, a:f64=0.0, b:f64=0.0 }
+pub struct RbBand { pub lo:f64=0.0, pub hi:f64=0.0, pub i:f64=0.0, pub j:f64=0.0, pub a:f64=0.0, pub b:f64=0.0 }
 
 priv fn rb_scaled(b:RbBand,r:f64,h:f64) -> RbBand {
     .{lo:b.lo*h,hi:b.hi*h,i:b.i*r,j:b.j*r,a:b.a*r,b:b.b*r}

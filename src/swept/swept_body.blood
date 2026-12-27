@@ -15,19 +15,19 @@ priv struct SwLeg {pub line:f64=0.0, pub arc:Option<SwTurn> = .None}
 priv struct SwPath {pub path:Vec<SwLeg>}
 
 pub struct SweptBody {
-    helix:Option<HxBody> = .None,
-    tangent_bore:Option<XhBody> = .None,
-    interrupted:Option<SwInterrupted> = .None,
-    turned:Option<AjTurn> = .None,
-    joint:Option<AjBody> = .None,
-    lips:Vec<SwLip>=[],
-    column:Option<SwColumn> = .None,
-    sector:Option<SwSector> = .None,
-    pipe:Option<PathPipe> = .None,
-    zone:Option<SpinShape> = .None,
-    frame:Placement, mode:str, height:f64, angle:f64, rise:f64, scale:f64,
-    net:Option<SwNet> = .None,patches:Option<SwWalls> = .None,stations:Vec<SwKnot>=[],clip:Option<SwClip> = .None,
-    section:SwProfile, profile:Vec<Vec<SwEdge>>, path:Vec<SwLeg>=[], volume:f64,area:f64
+    pub helix:Option<HxBody> = .None,
+    pub tangent_bore:Option<XhBody> = .None,
+    pub interrupted:Option<SwInterrupted> = .None,
+    pub turned:Option<AjTurn> = .None,
+    pub joint:Option<AjBody> = .None,
+    pub lips:Vec<SwLip>=[],
+    pub column:Option<SwColumn> = .None,
+    pub sector:Option<SwSector> = .None,
+    pub pipe:Option<PathPipe> = .None,
+    pub zone:Option<SpinShape> = .None,
+    pub frame:Placement, pub mode:str, pub height:f64, pub angle:f64, pub rise:f64, pub scale:f64,
+    pub net:Option<SwNet> = .None,pub patches:Option<SwWalls> = .None,pub stations:Vec<SwKnot>=[],pub clip:Option<SwClip> = .None,
+    pub section:SwProfile, pub profile:Vec<Vec<SwEdge>>, pub path:Vec<SwLeg>=[], pub volume:f64,pub area:f64
 }
 priv fn sw_axis(f:WireFrame) -> Placement fails {RectError} {
     rb_frame(.{origin:wire_vector(f.origin)?,x:wire_vector(f.x)?,y:wire_vector(f.y)?,z:wire_vector(f.z)?})?

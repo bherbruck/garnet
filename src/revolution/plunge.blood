@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// horizontal normals on the tool trace the two offsets of its projected
 /// spine. The visible lower part of the torus closes these vertical walls.
 @derive(Copy)
-priv struct PlungeHead {p:V,axis:V,u:V,big:f64,r:f64,top:f64}
+priv struct PlungeHead {priv p:V,priv axis:V,priv u:V,priv big:f64,priv r:f64,priv top:f64}
 
 priv fn head_u(h:PlungeHead,q:V) -> V {
     addv(mul(h.u,q.x),V{y:q.y})

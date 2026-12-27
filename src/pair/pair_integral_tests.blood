@@ -1,0 +1,25 @@
+namespace garnet
+
+test "offset transverse cylinder moments, sections and shared spline trims" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-8.0},x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:.{x:-8.0,y:1.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",f,2.0,16.0)?)
+    let b=WireSolid.Round(round_make("cylinder",g,4.0,16.0)?)
+    let common=crossed(a,b,"intersection")?
+    let swap=crossed(b,a,"intersection")?
+    assert std.f64.abs(common.volume-swap.volume)<1e-10
+    assert std.f64.abs(common.area-swap.area)<1e-10
+    let section=pair_section_area(common,rx_zero(),f.y)?
+    assert std.f64.abs(section-8.0*std.f64.sqrt(15.0))<1e-10
+    let p=patch(a)?
+    let q=patch(b)?
+    let dv=(x_integral(x_setup(PrimitivePatch{r:p.r+1e-5,..p},q)).v-
+            x_integral(x_setup(PrimitivePatch{r:p.r-1e-5,..p},q)).v)/2e-5
+    assert std.f64.abs(dv-overlap_bars(p,q)?.a)<1e-7
+    let union=crossed(a,b,"union")?
+    let info=inspect_advanced(pair_step(union)?)?
+    assert info.shells==1 && info.euler==2
+    let mesh=std.json.decode<RbMesh>(pair_mesh(common,0.01)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

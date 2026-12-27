@@ -1,0 +1,22 @@
+namespace garnet
+
+test "STEP meridians preserve the four intervals of crossed stocks and separated shells" {
+    let f=rb_origin_frame()
+    let a=round_cone(f,1.0,9.0,8.0)?
+    for offset in [1.0f64,10.0] {
+        let g=f
+        g.origin=rx_scale(f.z,offset)
+        let b=round_make("cylinder",g,5.0,6.0)?
+        let s=rb_composite(a,b,1)?
+        let source=round_step(s)?
+        let file=parse_step(source)?
+        let t=read_strips(file)?
+        let size:u64=if offset==1.0 {4} else {2}
+        assert rb_bands(t).len()==size
+        assert std.f64.abs(rb_mass(t).vol-rb_mass(s).vol)<1e-10
+        assert std.f64.abs(rb_mass(t).area-rb_mass(s).area)<1e-10
+        assert round_query(t,"betti",[])?==round_query(s,"betti",[])?
+        let broken=source.replace("CONICAL_SURFACE","CYLINDRICAL_SURFACE")
+        assert broken!=source && (try read_strips(parse_step(broken)?)) is .Err(_)
+    }
+}

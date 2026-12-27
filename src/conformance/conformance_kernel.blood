@@ -270,7 +270,7 @@ priv fn session_extrude(frame:Placement,profile:[Vec<SketchEdge>],height:f64,lin
     }
 }
 
-priv struct SessionSplit {positive:WireSolid,negative:WireSolid}
+priv struct SessionSplit {priv positive:WireSolid,priv negative:WireSolid}
 
 priv fn session_poly_split(s:PolySolid,origin:XYZ,normal:XYZ) -> SessionSplit fails {RectError} {
     let halves=poly_split(s,origin,normal)?

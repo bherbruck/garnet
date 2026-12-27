@@ -64,7 +64,7 @@ priv fn validate_plate(p:Plate) fails {Error} {
 }
 
 @derive(Copy)
-priv struct Station { p:V, center:V=V{}, radius:f64=0.0, reverse:bool=false }
+priv struct Station { priv p:V, priv center:V=V{}, priv radius:f64=0.0, priv reverse:bool=false }
 priv fn post(x:f64,y:f64) -> Station { .{p:.{x,y}} }
 priv fn bend(x:f64,y:f64,dx:f64,dy:f64,r:f64) -> Station {
     .{p:.{x:x+dx*r,y:y+dy*r},center:.{x,y},radius:r}
@@ -97,4 +97,4 @@ priv fn tool_profile(s:Slot) -> Vec<Station> {
     [post(x-d,y+r),bend(x+d,y,0.0,1.0,r),post(x+d,y-r),bend(x-d,y,0.0,-1.0,r)]
 }
 
-priv struct Skins { walls:Vec<u64>=[], bottom:Vec<u64>=[], top:Vec<u64>=[] }
+priv struct Skins { priv walls:Vec<u64>=[], priv bottom:Vec<u64>=[], priv top:Vec<u64>=[] }

@@ -3,9 +3,9 @@ namespace garnet
 // Each station's end segments are partitioned at all incident endpoints.
 // A rail turning back at a horizontal tangent creates two incident faces
 // at one vertex on a longer edge. Explicit splits avoid T-junctions.
-priv struct SwStation {x:f64,ids:Vec<u64>=[]}
-priv struct SwBand {left:Vec<u64>,right:Vec<u64>,low:Vec<Vec<u64>>,high:Vec<Vec<u64>>}
-priv struct SwSeams {points:Vec<XYZ>=[],bands:Vec<SwBand>=[]}
+priv struct SwStation {priv x:f64,priv ids:Vec<u64>=[]}
+priv struct SwBand {priv left:Vec<u64>,priv right:Vec<u64>,priv low:Vec<Vec<u64>>,priv high:Vec<Vec<u64>>}
+priv struct SwSeams {priv points:Vec<XYZ>=[],priv bands:Vec<SwBand>=[]}
 priv fn swx_vertex(mut q:SwSeams,mut s:SwStation,p:XYZ) -> u64 {
     for i in s.ids {if rx_len(rx_sub(p,q.points[i]))<=2e-8 {return i}}
     let i=q.points.len()

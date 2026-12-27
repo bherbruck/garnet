@@ -5,14 +5,14 @@ namespace garnet
 // rectangle clipped by four cap planes. No tessellation enters the integral.
 @derive(Copy)
 priv struct XStation {
-    sine:f64, cosine:f64, gap:f64, ar:f64, br:f64,
-    alo:f64, ahi:f64, blo:f64, bhi:f64, lo:f64, hi:f64, bounded:bool
+    priv sine:f64, priv cosine:f64, priv gap:f64, priv ar:f64, priv br:f64,
+    priv alo:f64, priv ahi:f64, priv blo:f64, priv bhi:f64, priv lo:f64, priv hi:f64, priv bounded:bool
 }
 
 priv struct XIntegral {
-    v:f64=0.0, a:f64=0.0, b:f64=0.0,
-    x:f64=0.0,y:f64=0.0,z:f64=0.0,xx:f64=0.0,yy:f64=0.0,zz:f64=0.0,
-    xy:f64=0.0,xz:f64=0.0,yz:f64=0.0
+    priv v:f64=0.0, priv a:f64=0.0, priv b:f64=0.0,
+    priv x:f64=0.0,priv y:f64=0.0,priv z:f64=0.0,priv xx:f64=0.0,priv yy:f64=0.0,priv zz:f64=0.0,
+    priv xy:f64=0.0,priv xz:f64=0.0,priv yz:f64=0.0
 }
 priv fn x_add(mut q:XIntegral,r:XIntegral,h:f64) {
     q.v+=h*r.v
@@ -225,26 +225,3 @@ priv fn x_bar_mass(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
 // Perpendicular cylinders with offset axes: at each common-normal station
 // the common section is rectangular. Its volume derivative with respect to
 // either radius equals the exposed area of that operand inside the other.
-test "offset transverse cylinder moments, sections and shared spline trims" {
-    let f=Placement{origin:.{x:0.0,y:0.0,z:-8.0},x:.{x:1.0,y:0.0,z:0.0},
-                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
-    let g=Placement{origin:.{x:-8.0,y:1.0,z:0.0},x:f.y,y:f.z,z:f.x}
-    let a=WireSolid.Round(round_make("cylinder",f,2.0,16.0)?)
-    let b=WireSolid.Round(round_make("cylinder",g,4.0,16.0)?)
-    let common=crossed(a,b,"intersection")?
-    let swap=crossed(b,a,"intersection")?
-    assert std.f64.abs(common.volume-swap.volume)<1e-10
-    assert std.f64.abs(common.area-swap.area)<1e-10
-    let section=pair_section_area(common,rx_zero(),f.y)?
-    assert std.f64.abs(section-8.0*std.f64.sqrt(15.0))<1e-10
-    let p=patch(a)?
-    let q=patch(b)?
-    let dv=(x_integral(x_setup(PrimitivePatch{r:p.r+1e-5,..p},q)).v-
-            x_integral(x_setup(PrimitivePatch{r:p.r-1e-5,..p},q)).v)/2e-5
-    assert std.f64.abs(dv-overlap_bars(p,q)?.a)<1e-7
-    let union=crossed(a,b,"union")?
-    let info=inspect_advanced(pair_step(union)?)?
-    assert info.shells==1 && info.euler==2
-    let mesh=std.json.decode<RbMesh>(pair_mesh(common,0.01)?)?
-    assert mesh.triangles.len()==2*mesh.positions.len()-4
-}

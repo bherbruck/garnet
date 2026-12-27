@@ -99,12 +99,3 @@ pub fn parse_step(text: str) -> Map<u64, StepEntity> fails { StepError } {
     }
     entities
 }
-
-test "Part 21 scanner skips comments and protects quoted text" {
-    let file = parse_step("DATA; /* #42; */ #42 = EDGE_LOOP('a''#1; ',\n (#3, #5)); ENDSEC;")?
-    let e = file.get(42)?
-    assert e.kind == "EDGE_LOOP" && e.refs.len() == 2
-    assert e.refs[0] == 3 && e.refs[1] == 5
-    assert e.args == "('a''#1; ',(#3,#5))"
-    assert (try parse_step("DATA; #1=A(); #1=B(); ENDSEC;")) is .Err
-}

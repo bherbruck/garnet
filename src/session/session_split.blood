@@ -3,13 +3,13 @@ namespace garnet
 /// Intersection of a primitive of revolution and the closed positive
 /// halfspace of a plane. Keep the curved boundary implicit, including caps.
 pub struct RoundSlice {
-    source:RoundBody, origin:XYZ, normal:XYZ, area:f64, m:Moments
+    pub source:RoundBody, pub origin:XYZ, pub normal:XYZ, pub area:f64, pub m:Moments
 }
 
 @derive(Copy)
 priv struct CutDisk {
-    area:f64=0.0, first:f64=0.0, xx:f64=0.0, yy:f64=0.0,
-    arc:f64=0.0, chord:f64=0.0,
+    priv area:f64=0.0, priv first:f64=0.0, priv xx:f64=0.0, priv yy:f64=0.0,
+    priv arc:f64=0.0, priv chord:f64=0.0,
 }
 
 // Disk x²+y² <= r² clipped to x >= t. Integrate by the polar substitution
@@ -182,13 +182,3 @@ pub fn slice_query(s:RoundSlice,cmd:str,points:[XYZ]) -> str fails {RectError} {
     }
     ss_moment_result(s.m,cmd)?
 }
-
-test "rotational split gives exact hemisphere formulas to roundoff" {
-    let f=bench_frame()
-    let ball=round_make("sphere",f,2.0,0.0)?
-    let side=ss_slice(ball,f.origin,f.x)?
-    assert std.f64.abs(side.m.v-16.0*std.f64.PI/3.0)<1e-9
-    assert std.f64.abs(side.area-12.0*std.f64.PI)<1e-9
-    assert std.f64.abs(side.m.first.x/side.m.v-0.75)<1e-9
-}
-

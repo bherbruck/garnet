@@ -94,23 +94,6 @@ pub fn read_facets(text: str) -> Facets fails { ReadError } {
     Facets { vertices, faces }
 }
 
-test "read back a quad exactly and reject unsupported edits" {
-    let p: Vec<Point> = [
-        .{ x: -1, y: 3, z: 0 }, .{ x: 500000, y: 3, z: 0 },
-        .{ x: 500000, y: 499, z: 0 }, .{ x: -1, y: 499, z: 0 },
-    ]
-    let q: Vec<Quad> = [.{ a: 0, b: 1, c: 2, d: 3 }]
-    let text = step_text(p, q)
-    let copy = read_facets(text.replace("\n", "\r\n"))?
-    assert copy.vertices[0] == p[0]
-    assert copy.vertices[1] == p[1]
-    assert copy.faces[0].d == 3
-    assert (try read_facets(text.replace(".MILLI.", ".CENTI."))) is .Err
-    assert (try read_facets(text.replace("-0.001", "-0.0011"))) is .Err
-    assert (try read_facets(text.replace("#25,", "#0,"))) is .Err
-    assert (try read_facets(text.replace(".T.", ".F."))) is .Err
-}
-
 /// Read a trusted Garnet export or transfer a supported single advanced B-rep.
 pub fn from_step(source: str) -> Solid fails { ModelError, TopologyError, StepError, ReadError } {
     if !source.contains("FACETED_BREP(") { return import_advanced(source)? }

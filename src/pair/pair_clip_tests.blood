@@ -1,0 +1,16 @@
+namespace garnet
+
+test "oblique cylinders end at the common trimmed cap" {
+    let x=XYZ{x:1.0,y:0.0,z:0.0}
+    let b=XYZ{x:0.8,y:0.6,z:0.0}
+    let p=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(x,-4.0),x)?,2.5,8.0)?)
+    let q=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(b,-3.0),b)?,1.7,6.0)?)
+    let either=crossed(p,q,"union")?
+    let both=crossed(q,p,"intersection")?
+    let sum=either.a.volume+either.b.volume
+    assert std.f64.abs(either.volume+both.volume-sum)<1e-9
+    let text=pair_step(either)?
+    assert text.contains("ELLIPSE") && text.contains("B_SPLINE_CURVE_WITH_KNOTS")
+    let mesh=std.json.decode<RbMesh>(pair_mesh(both,0.02)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

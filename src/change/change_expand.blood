@@ -74,7 +74,7 @@ priv fn ch_parallel_constant(p:[garnet.revolution.Node]) -> f64 fails {RectError
 }
 
 @derive(Copy)
-priv struct ChArea {vol:f64,area:f64}
+priv struct ChArea {priv vol:f64,priv area:f64}
 
 priv fn ch_expanded(s:ChTray,d:f64) -> ChArea fails {RectError} {
     let pi=std.f64.PI

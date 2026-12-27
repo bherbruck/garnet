@@ -1,7 +1,7 @@
 namespace garnet.revolution
 
 priv struct HpStrip {
-    s:f64,arcs:Vec<HpArc>,lo:f64,hi:f64,
+    priv s:f64,priv arcs:Vec<HpArc>,priv lo:f64,priv hi:f64,
 }
 
 priv fn hp_strip(h:HpTool,i:u64,s:f64) -> HpStrip fails {Error} {

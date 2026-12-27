@@ -4,7 +4,7 @@ namespace garnet
 // to the top pole or rim. Each span is a rational quadratic. The two
 // endpoint weights are one. All coordinates are local to the turn.
 @derive(Copy)
-priv struct SpinArc {p:XYZ,q:XYZ,r:XYZ,w:f64}
+priv struct SpinArc {priv p:XYZ,priv q:XYZ,priv r:XYZ,priv w:f64}
 
 priv fn spin_bezier(e:SpinArc,t:f64) -> XYZ {
     let u=1.0-t

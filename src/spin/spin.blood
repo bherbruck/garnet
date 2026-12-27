@@ -1,9 +1,9 @@
 namespace garnet
 
-priv struct SpinBand {f:Placement,curve:Vec<SpinArc>,mass:Moments,area:f64}
+priv struct SpinBand {priv f:Placement,priv curve:Vec<SpinArc>,priv mass:Moments,priv area:f64}
 pub struct SpinShape {
-    bands:Vec<SpinBand>,stock:Option<Brick> = .None,
-    port:i64=0,inward:bool=false
+    pub bands:Vec<SpinBand>,pub stock:Option<Brick> = .None,
+    pub port:i64=0,pub inward:bool=false
 }
 
 priv fn spin_is(s:WireSolid) -> bool {

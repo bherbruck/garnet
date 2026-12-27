@@ -1,0 +1,13 @@
+namespace garnet
+
+test "chamfer across an open slot trims both the lid and the tunnel" {
+    let f=rb_origin_frame()
+    let plate=XgStock{f,size:.{x:12.0,y:8.0,z:6.0},center:pr_xy(6.0,3.0),half:pr_xy(1.0,1.0),circle:false}
+    let part=xg_mouth(plate,pr_xy(3.0,0.0),3.0,false)?
+    // Removing the entire wedge double-counts a triangular section
+    // of height and width one over the two-unit-wide opening.
+    assert std.f64.abs(part.volume-((96.0-4.0)*6.0-12.0*4.5+1.0))<1e-11
+    let .Mouth(m)=part.shape else {assert false;return}
+    assert xg_mouth_distance(m,.{x:6.0,y:3.0,z:1.0})>0.0
+    assert xg_mouth_distance(m,.{x:4.0,y:1.0,z:2.0})==0.0
+}

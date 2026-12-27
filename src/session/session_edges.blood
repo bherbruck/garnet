@@ -3,8 +3,8 @@ namespace garnet
 /// A plate with independently selected lower and upper edge treatments.
 /// Radius is positive for circular fillets, negative for planar chamfers.
 @derive(Copy)
-priv struct HoleEdge { base:BoreDisk, bottom:f64=0.0, top:f64=0.0 }
-pub struct RimPlate { b:BoreBasis, holes:Vec<HoleEdge>, m:Moments, area:f64 }
+priv struct HoleEdge { priv base:BoreDisk, priv bottom:f64=0.0, priv top:f64=0.0 }
+pub struct RimPlate { pub b:BoreBasis, pub holes:Vec<HoleEdge>, pub m:Moments, pub area:f64 }
 
 priv fn ss_mass_of_turn(mut m:Moments,f:Placement,s:RbMass,sign:f64) {
     let v=sign*s.vol

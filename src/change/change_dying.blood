@@ -3,8 +3,8 @@ namespace garnet
 // A pair of equal perpendicular barrels. In the local chart x is along
 // their common diameter, y and z measure distance out of their flats.
 priv struct ChCross {
-    f:Placement,lo:XYZ,hi:XYZ,r:f64,cut:bool,both:bool,
-    d:f64=0.0,end:f64=0.0,table:Vec<f64>=[],volume:f64=0.0,area:f64=0.0
+    priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv r:f64,priv cut:bool,priv both:bool,
+    priv d:f64=0.0,priv end:f64=0.0,priv table:Vec<f64>=[],priv volume:f64=0.0,priv area:f64=0.0
 }
 
 priv fn ch_half_bar(a:RoundBody,b:RectBody) -> WireSolid fails {RectError} {
@@ -135,7 +135,7 @@ priv fn ch_cross_join(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectE
 // The radial direction in each normal plane is the unit interpolation
 // of the two contact normals. This stays well conditioned at the cusp.
 @derive(Copy)
-priv struct ChStrip {vol:f64=0.0,area:f64=0.0}
+priv struct ChStrip {priv vol:f64=0.0,priv area:f64=0.0}
 
 priv fn ch_strip_rate(a:f64,r:f64,dr:f64,theta:f64,sign:f64) -> ChStrip {
     let sn=std.f64.sin(theta)

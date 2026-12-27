@@ -4,12 +4,12 @@ namespace garnet.revolution
 // 180 elliptical base profile. All pads open out with a three-degree
 // normal draft and roll onto the drafted wall with a 10 mm blend.
 priv struct DieBearing {
-    center:V,axis:V,across:V,wall:V,
-    gap:f64,rx:f64,ry:f64,
-    side:bool,
+    priv center:V,priv axis:V,priv across:V,priv wall:V,
+    priv gap:f64,priv rx:f64,priv ry:f64,
+    priv side:bool,
 }
 
-priv struct DiePorts {outer:Vec<u64>=[],inner:Vec<u64>=[]}
+priv struct DiePorts {priv outer:Vec<u64>=[],priv inner:Vec<u64>=[]}
 
 priv fn die_face(mut s:PatchShell,mut w:Writer,pts:[V],n:V,holes:[u64]) fails {Error} {
     let x=if std.f64.abs(n.z)>0.8 {V{x:1.0}} else {unit(cross(n,V{z:1.0}))?}
@@ -105,7 +105,7 @@ priv fn bearing_inside(mut s:PatchShell,mut w:Writer,pad:DieBearing) -> u64 fail
     die_bound(mut s,mut w,inner,n)?
 }
 
-priv struct BearingJet {p:V,q:V,r:V,c:V,n:V,m:V}
+priv struct BearingJet {priv p:V,priv q:V,priv r:V,priv c:V,priv n:V,priv m:V}
 
 priv fn bearing_jet(b:DieBearing,t:f64) -> BearingJet fails {Error} {
     let z=V{z:1.0}

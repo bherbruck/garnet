@@ -3,7 +3,7 @@ namespace garnet
 // A rectangular post entering a hemisphere. The four base corners
 // must lie strictly inside the ball; the top is beyond its pole.
 @derive(Copy)
-priv struct XpPost { f:Placement,lo:XYZ,hi:XYZ,r:f64 }
+priv struct XpPost { priv f:Placement,priv lo:XYZ,priv hi:XYZ,priv r:f64 }
 
 priv fn xp_post(a:PrimitivePatch,b:PrimitivePatch) -> Option<XpPost> {
     if !((a.kind==0 && b.kind==1) || (a.kind==1 && b.kind==0)) {return .None}
@@ -181,15 +181,4 @@ priv fn xp_step(f:XpPost,common:bool) -> str fails {RectError} {
     let id=bxw_solid(mut w,faces,0)
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
-}
-
-test "post trimmed to a spherical crown has a circular arc on each side" {
-    let f=rb_origin_frame()
-    let ball=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
-    f.origin=.{x:-1.0,y:-1.0,z:2.0}
-    let box=WireSolid.Rect(rect_box(f,.{x:2.0,y:2.0,z:5.0})?)
-    let q=crossed(ball,box,"intersection")?
-    assert q.volume<12.0 && q.volume>11.0
-    let step=pair_step(crossed(box,ball,"union")?)?
-    assert step.contains("SPHERICAL_SURFACE") && inspect_advanced(step)?.euler==2
 }

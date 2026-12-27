@@ -1,0 +1,26 @@
+namespace garnet
+
+test "parallel cylinder STEP includes trimmed arcs, planar shoulders and cylinder walls" {
+    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=WireSolid.Round(round_make("cylinder",f,5.0,8.0)?)
+    f.origin=.{x:2.4,y:3.2,z:2.0}
+    let b=WireSolid.Round(round_make("cylinder",f,4.0,9.0)?)
+    for cmd in ["union","intersection","difference"] {
+        let s=crossed(a,b,cmd)?
+        let output=bar_pair_step(s)?
+        assert output.contains("CYLINDRICAL_SURFACE") && output.contains("CIRCLE") && output.contains("PLANE")
+        let _=inspect_advanced(output)?
+    }
+}
+
+test "eccentric through bore and shoulder preserve an annular cap" {
+    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=WireSolid.Round(round_make("cylinder",f,8.0,8.0)?)
+    f.origin=.{x:2.0,y:1.0,z:-2.0}
+    let b=WireSolid.Round(round_make("cylinder",f,4.0,13.0)?)
+    for cmd in ["union","difference"] {
+        let output=bar_pair_step(crossed(a,b,cmd)?)?
+        assert output.contains("FACE_BOUND") && output.contains("CYLINDRICAL_SURFACE")
+        let _=inspect_advanced(output)?
+    }
+}

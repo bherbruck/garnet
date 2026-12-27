@@ -1,0 +1,6 @@
+namespace garnet
+
+test "STEP decimal conversion" {
+    assert grid_number(step_number("1.E-3", 22)? * 1000000.0, 22)? == 1000
+    assert grid_number(-12.000000001, 22)? == -12
+}

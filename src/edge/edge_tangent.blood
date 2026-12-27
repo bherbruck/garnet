@@ -5,11 +5,11 @@ namespace garnet
 // so splitting the angular integration there maintains smooth charts.
 @derive(Copy)
 priv struct XhBody {
-    f:Placement,axis:Placement,length:f64,width:f64,height:f64,corner:f64,
-    radius:f64,h:f64,r:f64,base_v:f64,base_a:f64,base_x:f64=0.0
+    priv f:Placement,priv axis:Placement,priv length:f64,priv width:f64,priv height:f64,priv corner:f64,
+    priv radius:f64,priv h:f64,priv r:f64,priv base_v:f64,priv base_a:f64,priv base_x:f64=0.0
 }
 @derive(Copy)
-priv struct XhJet {c:XYZ,d:XYZ,dd:XYZ,n:XYZ,e:XYZ,t:f64,flat:bool}
+priv struct XhJet {priv c:XYZ,priv d:XYZ,priv dd:XYZ,priv n:XYZ,priv e:XYZ,priv t:f64,priv flat:bool}
 
 priv fn xh_jet(g:XhBody,t:f64) -> XhJet fails {RectError} {
     let e=rx_add(rx_scale(g.axis.x,std.f64.cos(t)),rx_scale(g.axis.y,std.f64.sin(t)))

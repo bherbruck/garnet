@@ -4,9 +4,9 @@ namespace garnet.vessel
 pub struct SurveyError {pub reason:str}
 
 @derive(Copy)
-priv struct V {x:f64=0.0,y:f64=0.0,z:f64=0.0}
+priv struct V {priv x:f64=0.0,priv y:f64=0.0,priv z:f64=0.0}
 @derive(Copy)
-priv struct H {p:V,w:f64=1.0}
+priv struct H {priv p:V,priv w:f64=1.0}
 
 priv fn add(a:V,b:V) -> V {.{x:a.x+b.x,y:a.y+b.y,z:a.z+b.z}}
 priv fn sub(a:V,b:V) -> V {.{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}}
@@ -18,7 +18,7 @@ priv fn unit(a:V) -> V {scale(a,1.0/len(a))}
 priv fn point(a:H) -> V {scale(a.p,1.0/a.w)}
 priv fn blend(a:H,b:H,t:f64) -> H {.{p:add(a.p,scale(b.p,t)),w:a.w+b.w*t}}
 
-priv struct GaugeRow {values:Vec<f64>,at:u64=0}
+priv struct GaugeRow {priv values:Vec<f64>,priv at:u64=0}
 priv fn survey(row:str) -> GaugeRow fails {SurveyError} {
     let values:Vec<f64>=[]
     for token in row.split(" ") {
@@ -45,8 +45,8 @@ priv fn triple(mut row:GaugeRow) -> V fails {SurveyError} {
     .{x,y,z}
 }
 
-priv struct Basis {d:u64=0,n:u64=0,t:Vec<f64>=[],nodes:Vec<f64>=[]}
-priv struct Weights {first:u64,w:Vec<f64>}
+priv struct Basis {priv d:u64=0,priv n:u64=0,priv t:Vec<f64>=[],priv nodes:Vec<f64>=[]}
+priv struct Weights {priv first:u64,priv w:Vec<f64>}
 priv fn basis(mut row:GaugeRow) -> Basis fails {SurveyError} {
     let d=count(mut row)?
     let n=count(mut row)?
@@ -131,7 +131,7 @@ priv fn interpolate(b:Basis,mut grid:Vec<H>,stride:u64,rows:u64) fails {SurveyEr
     }
 }
 
-priv struct Trace {axis:Basis,control:Vec<H>}
+priv struct Trace {priv axis:Basis,priv control:Vec<H>}
 priv fn fit_curve(mut row:GaugeRow) -> Trace fails {SurveyError} {
     let axis=basis(mut row)?
     let control:Vec<H>=[]

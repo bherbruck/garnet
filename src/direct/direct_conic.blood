@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct DeOval {c:XYZ,a:f64,b:f64}
+priv struct DeOval {priv c:XYZ,priv a:f64,priv b:f64}
 
 // If P,T,Q are conic controls, T is the intersection of the endpoint
 // tangents. M=(P+Q)/2 and T are conjugate radial multiples w and 1/w.

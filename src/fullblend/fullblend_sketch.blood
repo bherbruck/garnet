@@ -1,8 +1,8 @@
 namespace garnet
 
 @derive(Copy)
-priv struct SkEdge {a:XYZ,b:XYZ,c:XYZ,sense:f64}
-pub struct CurvePrism {f:Placement,h:f64,path:Vec<SkEdge>,m:PrMoments,area:f64}
+priv struct SkEdge {priv a:XYZ,priv b:XYZ,priv c:XYZ,priv sense:f64}
+pub struct CurvePrism {pub f:Placement,pub h:f64,pub path:Vec<SkEdge>,pub m:PrMoments,pub area:f64}
 
 priv fn sk_line(a:XYZ,b:XYZ) -> SkEdge {.{a,b,c:rx_zero(),sense:0.0}}
 priv fn sk_turn(v:XYZ) -> XYZ {pr_xy(-v.y,v.x)}

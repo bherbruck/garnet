@@ -2,7 +2,7 @@ namespace garnet.vessel
 
 // Half-open vertical scan conversion. Each column receives signed
 // crossing events. Prefix sums then give the winding of every sample.
-priv struct Raster {o:V,h:f64,nx:u64,ny:u64,nz:u64,values:Vec<f64>}
+priv struct Raster {priv o:V,priv h:f64,priv nx:u64,priv ny:u64,priv nz:u64,priv values:Vec<f64>}
 priv fn new_raster(lo:V,hi:V,h:f64) -> Raster fails {SurveyError} {
     if !(h>0.0 && len(sub(hi,lo))<2000.0*h) {fail SurveyError{reason:"Unsupported grid"}}
     let nx=9+((hi.x-lo.x)/h).to_u64()

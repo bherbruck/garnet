@@ -4,13 +4,13 @@ namespace garnet
 // a ridge and a valley. Label each open interval by the four incident
 // volume quadrants. A selected run stops at the first label change.
 @derive(Copy)
-priv struct SwLabel {count:u64,x:f64,y:f64}
+priv struct SwLabel {priv count:u64,priv x:f64,priv y:f64}
 @derive(Copy)
 priv struct SwRun {
-    p:XYZ,t:XYZ,u:XYZ,v:XYZ,r:f64,length:f64,cut:bool,
-    first:bool,last:bool,range:Brick
+    priv p:XYZ,priv t:XYZ,priv u:XYZ,priv v:XYZ,priv r:f64,priv length:f64,priv cut:bool,
+    priv first:bool,priv last:bool,priv range:Brick
 }
-priv struct SwInterrupted {base:RectBody,runs:Vec<SwRun>}
+priv struct SwInterrupted {priv base:RectBody,priv runs:Vec<SwRun>}
 priv fn sri_in(s:RectBody,q:XYZ) -> bool {
     for b in s.cells {
         if q.x>=b.lo.x && q.y>=b.lo.y && q.z>=b.lo.z && q.x<=b.hi.x && q.y<=b.hi.y && q.z<=b.hi.z {return true}

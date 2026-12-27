@@ -76,22 +76,3 @@ priv fn placed_compound(points:[XYZ],faces:[Vec<u64>],groups:[Vec<u64>]) -> str 
     text.push("),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     text
 }
-
-test "placed STEP separates disconnected shells and rejects inward cavity walls" {
-    let f=Placement {origin:rx_zero(),x:.{x:-1.0,y:0.0,z:0.0},
-                     y:.{x:0.25,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
-    let first=Brick {lo:rx_zero(),hi:.{x:4.0,y:4.0,z:4.0}}
-    let other=Brick {lo:.{x:5.0,y:1.0,z:2.0},hi:.{x:6.0,y:2.0,z:3.0}}
-    let stock=from_bricks(f,[first,other])?
-    let groups=rect_shells(stock)?
-    assert groups.len()==2
-    assert groups[0].len()+groups[1].len()==stock.quads().len()
-    let text=stock.step()?
-    assert text.contains("FACETED_BREP_SHAPE_REPRESENTATION")
-    assert text==stock.step()?
-    let cavity=from_bricks(f,[Brick {lo:.{x:1.0,y:1.0,z:1.0},hi:.{x:2.0,y:2.0,z:2.0}}])?
-    let hollow=rect_boolean(stock,.Cut,cavity)?
-    assert hollow.topology().shells==3
-    assert (try hollow.step()) is .Err(.Unsupported)
-}
-

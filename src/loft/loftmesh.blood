@@ -223,26 +223,3 @@ pub fn loft_mesh(a: [P], b: [P], neck: f64, height: f64,
     close_cap(mut mesh, b, top, true)?
     mesh
 }
-
-test "loft caps retain collinear boundary samples on a concave prism" {
-    let ring: Vec<P> = [
-        P { x: 0.0, y: 0.0 }, P { x: 1.0, y: 0.0 }, P { x: 2.0, y: 0.0 },
-        P { x: 2.0, y: 1.0 }, P { x: 1.0, y: 1.0 }, P { x: 1.0, y: 2.0 },
-        P { x: 0.0, y: 2.0 }, P { x: 0.0, y: 1.0 },
-    ]
-    let mesh = loft_mesh(ring, ring, 1.0, 3.0, 2.0, 0.25)?
-    let report = garnet.field.audit_iso(mesh)?
-    assert report.shells == 1 && report.euler == 2
-    assert std.f64.abs(report.volume - 18.0) < 1e-10
-    assert std.f64.abs(report.area - 54.0) < 1e-10
-    assert mesh.points.len() == 15 * ring.len()
-}
-
-test "loft rejects a correspondence collapsing through the center" {
-    let ring: Vec<P> = [
-        P { x: 0.0, y: 0.0 }, P { x: 2.0, y: 0.0 },
-        P { x: 2.0, y: 1.0 }, P { x: 0.0, y: 1.0 },
-    ]
-    let rotated: Vec<P> = [ring[2], ring[3], ring[0], ring[1]]
-    assert (try validate_rings(ring, rotated)) is .Err
-}

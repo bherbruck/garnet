@@ -4,7 +4,7 @@ namespace garnet
 // cap truncates the parallel body, so its upright arcs are oblique cuts
 // of cylinders. Selected caps constrain the allowed ball centres.
 priv struct ChSwell {
-    f:Placement,x:f64,y:f64,h:f64,slope:f64,r:f64,low:bool=false,high:bool=false,tilt:f64=0.0
+    priv f:Placement,priv x:f64,priv y:f64,priv h:f64,priv slope:f64,priv r:f64,priv low:bool=false,priv high:bool=false,priv tilt:f64=0.0
 }
 
 priv fn ch_swell_base(body:PolySolid,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {

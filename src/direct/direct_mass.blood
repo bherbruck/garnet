@@ -5,8 +5,8 @@ namespace garnet
 // order terms supply the extra radial factor of the polar Jacobian.
 @derive(Copy)
 priv struct DeIntegrals {
-    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0,
-    xxx:f64=0.0,xxy:f64=0.0,xyy:f64=0.0
+    priv a:f64=0.0,priv x:f64=0.0,priv y:f64=0.0,priv xx:f64=0.0,priv xy:f64=0.0,priv yy:f64=0.0,
+    priv xxx:f64=0.0,priv xxy:f64=0.0,priv xyy:f64=0.0
 }
 priv fn de_interval(mut m:DeIntegrals,e:SwEdge,i:u64,u:f64,v:f64,n:u64) fails {RectError} {
     let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]

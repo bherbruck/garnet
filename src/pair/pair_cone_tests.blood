@@ -1,0 +1,12 @@
+namespace garnet
+
+test "a plane through the apex bisects all coaxial frustum moments" {
+    let f=rb_origin_frame()
+    let c=WireSolid.Round(round_cone(f,6.0,3.0,4.0)?)
+    f.origin=.{x:0.0,y:-12.0,z:-12.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:12.0,y:24.0,z:24.0})?)
+    let common=crossed(c,box,"intersection")?
+    assert std.f64.abs(common.volume-common.a.volume*0.5)<1e-8
+    assert std.f64.abs(common.area-common.a.area*0.5-36.0)<1e-8
+    assert std.f64.abs(pair_section_area(common,rx_zero(),f.x)?-36.0)<1e-8
+}

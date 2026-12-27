@@ -1,0 +1,21 @@
+namespace garnet.field
+
+test "a bevel datum drives a reused profile after changing its parent" {
+    let h = History { features:[
+        .{id:"base", op:"base", length:60.0, width:40.0, height:30.0},
+        .{id:"pin", op:"join", kind:"circle", length:5.0, height:20.0},
+        .{id:"bevel", op:"finish", kind:"chamfer", anchor:"base", chamfer:10.0},
+        .{id:"copy", op:"join", profile:"pin", anchor:"base", face:"chamfer", height:10.0}
+    ] }
+    let p = resolve(h)?
+    assert p.features[2].center.x == 25.0
+    assert p.features[2].center.z == 10.0
+    assert p.features[2].length == 5.0
+    h.features[0].length = 70.0
+    h.features[1].length = 6.0
+    let q = resolve(h)?
+    assert q.features[2].center.x == 30.0 && q.features[2].length == 6.0
+    assert std.f64.abs(dot(q.features[2].x,q.features[2].z)) < 1e-12
+    h.features[3].anchor = "missing"
+    assert (try resolve(h)) is .Err
+}

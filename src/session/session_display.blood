@@ -3,7 +3,7 @@ namespace garnet
 // The two caps and all adjacent walls share the same sampled traces.
 // A tangent meeting is an edge with zero turn. Lines drawn merely to
 // unfold a periodic cylinder are kept in the separate seam collection.
-priv struct SdSpan {points:Vec<XYZ>, normals:Vec<XYZ>, line:bool}
+priv struct SdSpan {priv points:Vec<XYZ>, priv normals:Vec<XYZ>, priv line:bool}
 
 priv fn sd_face() -> RbFace {RbFace{positions:[],normals:[],triangles:[]}}
 priv fn sd_edge(mut out:RbDisplay,move path:Vec<Vec<f64>>,a:u64,b:u64,turn:f64,split:bool) {

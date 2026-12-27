@@ -4,8 +4,8 @@ namespace garnet
 /// Adjacent corner treatments trim a common straight edge from opposite
 /// ends. At full consumption only the tangent arcs remain.
 pub struct Prism {
-    f:Placement, h:f64, polygon:Vec<XYZ>, path:Vec<garnet.revolution.Node>,
-    area:f64, perimeter:f64, center:XYZ, inertia:Vec<Vec<f64>>, treatments:Vec<f64>
+    pub f:Placement, pub h:f64, pub polygon:Vec<XYZ>, pub path:Vec<garnet.revolution.Node>,
+    pub area:f64, pub perimeter:f64, pub center:XYZ, pub inertia:Vec<Vec<f64>>, pub treatments:Vec<f64>
 }
 pub enum BlendBody { Prism(Prism), Full(FullBlend), Rim(RimBlend), Extended(ExtendedBlend) }
 

@@ -5,9 +5,9 @@ namespace garnet
 // The lower shoulder is independent of the upper trims provided that
 // the crown's lowest contact clears the hub.
 priv struct ChCrown {
-    f:Placement,l:f64,b:f64,c:f64,r:f64,hub:f64,h:f64,
-    wall:f64=0.0,a:f64=0.0,d:f64=0.0,sequential:bool=false,
-    deck:Vec<garnet.revolution.Node>=[],vol:f64=0.0,area:f64=0.0
+    priv f:Placement,priv l:f64,priv b:f64,priv c:f64,priv r:f64,priv hub:f64,priv h:f64,
+    priv wall:f64=0.0,priv a:f64=0.0,priv d:f64=0.0,priv sequential:bool=false,
+    priv deck:Vec<garnet.revolution.Node>=[],priv vol:f64=0.0,priv area:f64=0.0
 }
 
 priv fn ch_crown_join(t:SweptBody,h:RoundBody) -> WireSolid fails {RectError} {

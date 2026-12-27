@@ -126,7 +126,7 @@ priv fn sheet_bend(mut s:PatchShell,mut w:Writer,a:V,b:V,u:V,v:V,r:f64,t:f64) fa
 
 /// Incremental, formed-state sheet construction. Add tangent panels and
 /// bends in the same world frame, then seal their paired trim edges.
-pub struct FoldedSheet { s:PatchShell,w:Writer }
+pub struct FoldedSheet { pub s:PatchShell,pub w:Writer }
 
 pub fn FoldedSheet.new() -> FoldedSheet {
     FoldedSheet{s:PatchShell{},w:raised(false)}

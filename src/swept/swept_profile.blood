@@ -16,7 +16,7 @@ priv struct SwEdge {
     pub spline:Option<SwSpline> = .None
 }
 @derive(Copy)
-priv struct SwJet {p:XYZ,t:XYZ}
+priv struct SwJet {priv p:XYZ,priv t:XYZ}
 priv fn sw_xy(q:[f64]) -> XYZ fails {RectError} {
     if q.len()!=2 {fail .Invalid}
     .{x:q[0],y:q[1],z:0.0}
@@ -80,10 +80,10 @@ priv fn sw_jet(e:SwEdge,span:u64,u:f64) -> SwJet fails {RectError} {
 }
 
 priv struct SwProfile {
-    loops:Vec<Vec<XYZ>>=[], area:f64=0.0, perimeter:f64=0.0,
-    mx:f64=0.0,my:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0,
-    torsion:f64=0.0,radial:f64=0.0,helix:f64=0.0,taper:f64=0.0,
-    low:XYZ,high:XYZ
+    priv loops:Vec<Vec<XYZ>>=[], priv area:f64=0.0, priv perimeter:f64=0.0,
+    priv mx:f64=0.0,priv my:f64=0.0,priv xx:f64=0.0,priv xy:f64=0.0,priv yy:f64=0.0,
+    priv torsion:f64=0.0,priv radial:f64=0.0,priv helix:f64=0.0,priv taper:f64=0.0,
+    priv low:XYZ,priv high:XYZ
 }
 // Integrate p cross p' around the section, sweeping radial segments
 // from the origin. A moment of total degree n has divisor n+2.
@@ -212,7 +212,7 @@ priv fn sw_profile(src:[Vec<SwEdge>],rise:f64,slope:f64) -> SwProfile fails {Rec
 // x-intervals can intersect, so this visits the same potential pairs
 // as the quadratic small-ring test without changing winding semantics.
 @derive(Copy)
-priv struct SwInterval {k:u64,lo:f64,hi:f64}
+priv struct SwInterval {priv k:u64,priv lo:f64,priv hi:f64}
 priv fn sw_large_ring(ring:[XYZ]) fails {RectError} {
     let n=ring.len()
     let spans:Vec<SwInterval>=[]

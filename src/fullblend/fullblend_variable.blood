@@ -4,8 +4,8 @@ namespace garnet
 // of section centres. Its generators form an oblique cone. Slicing
 // perpendicular to the original edge preserves both lines of contact.
 pub struct VariableBlend {
-    prism:Prism, index:u64, start:f64, end:f64, c:XYZ, u:XYZ, v:XYZ,
-    m:PrMoments, area:f64
+    pub prism:Prism, pub index:u64, pub start:f64, pub end:f64, pub c:XYZ, pub u:XYZ, pub v:XYZ,
+    pub m:PrMoments, pub area:f64
 }
 
 priv fn var_build(p:Prism,i:u64,r:f64,t:f64) -> VariableBlend fails {RectError} {

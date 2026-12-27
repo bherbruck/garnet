@@ -1,0 +1,17 @@
+namespace garnet
+
+test "editing a body after STEP transfer agrees with evaluating the original tree" {
+    let stock = "box -100 -100 -100 100 100 100"
+    let tool = "box -40 -20 -101 40 20 101"
+    let a = build(parse(stock)?)?
+    let b = build(parse(tool)?)?
+    let decoded = from_step(a.step()?)?
+    let cut = boolean(decoded, .Cut, b)?
+    let expected = build(parse("$stock\n$tool\ncut")?)?
+    assert cut.step()? == expected.step()?
+    assert cut.topology().euler == 0
+    let none = boolean(decoded, .Xor, a)?
+    assert none.points().is_empty()
+    assert boolean(none, .Union, cut)?.measures() == expected.measures()
+    assert boolean(none, .Common, none)?.points().is_empty()
+}

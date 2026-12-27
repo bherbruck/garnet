@@ -5,12 +5,12 @@ namespace garnet
 // Chebyshev-Lobatto stations and checked at interleaved stations. The
 // meridian is exact: a straight line, or a rational quadratic quarter.
 @derive(Copy)
-priv struct OffPoint {a:XYZ,b:XYZ}
+priv struct OffPoint {priv a:XYZ,priv b:XYZ}
 @derive(Copy)
-priv struct OffJet {p:OffPoint,t:OffPoint}
+priv struct OffJet {priv p:OffPoint,priv t:OffPoint}
 pub struct OffsetBlend {
-    f:Placement,h:f64,side:f64,round:bool,ctrl:Vec<OffPoint>,samples:Vec<XYZ>,
-    area:f64,m:PrMoments
+    pub f:Placement,pub h:f64,pub side:f64,pub round:bool,pub ctrl:Vec<OffPoint>,pub samples:Vec<XYZ>,
+    pub area:f64,pub m:PrMoments
 }
 
 priv fn oc_scale(v:OffPoint,k:f64) -> OffPoint {.{a:rx_scale(v.a,k),b:rx_scale(v.b,k)}}

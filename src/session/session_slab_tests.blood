@@ -1,0 +1,10 @@
+namespace garnet
+
+test "bicubic slab integrates a nonconstant Bezier height exactly for volume" {
+    let text=r#"{"knots_u":[0,0,0,0,1,1,1,1],"knots_v":[0,0,0,0,1,1,1,1],"heights":[[5,5,5,5],[5,7,7,5],[5,7,7,5],[5,5,5,5]]}"#
+    let dims=[10.0f64,10.0]
+    let block=slab_block(bench_frame(),dims,text)?
+    assert std.f64.abs(block.moments.v-550.0)<1e-10
+    let p=slab_at(block,0.5,0.5)
+    assert p.z==6.125 && p.du==0.0 && p.dv==0.0
+}

@@ -4,7 +4,7 @@ namespace garnet
 // line. A turn's axis edge is preserved but is not a selectable face.
 @derive(Copy)
 priv struct DirectSpan {
-    a:XYZ,b:XYZ,center:XYZ,radius:f64,sweep:f64
+    priv a:XYZ,priv b:XYZ,priv center:XYZ,priv radius:f64,priv sweep:f64
 }
 priv fn de_xy(x:f64,y:f64) -> XYZ {.{x,y,z:0.0}}
 priv fn de_span(e:SwEdge) -> DirectSpan fails {RectError} {

@@ -6,8 +6,8 @@ namespace garnet
 // on each such interval. Only one outer quadrature dimension remains.
 @derive(Copy)
 priv struct CqChart {
-    index:u64, kind:u64, origin:XYZ, u:XYZ, v:XYZ, normal:XYZ,
-    radius:f64, length:f64
+    priv index:u64, priv kind:u64, priv origin:XYZ, priv u:XYZ, priv v:XYZ, priv normal:XYZ,
+    priv radius:f64, priv length:f64
 }
 
 priv fn cq_orient(nodes:[ChainTerm],k:u64,p:XYZ,n:XYZ) -> f64 {

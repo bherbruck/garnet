@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// intervals. The crossing lies in lo..hi. Using a sine-squared parameter
 /// removes the square-root singularity at both ends of each trim.
 @derive(Copy)
-priv struct RadialPair { lower:f64,lo:f64,hi:f64,upper:f64 }
+priv struct RadialPair { priv lower:f64,priv lo:f64,priv hi:f64,priv upper:f64 }
 
 priv fn wing_start(t:RadialPair,x:f64,z:f64,sx:f64) -> V {
     V{x:x+sx*std.f64.sqrt((t.hi-t.lo)*(t.lo-t.lower)),y:t.lo,z}

@@ -4,7 +4,7 @@ namespace garnet
 // the last one is suppressed. A cut exposes tool boundary inside stock.
 // A union exposes exactly the tool boundary outside stock.
 @derive(Copy)
-priv struct DeAttachment {base:RoundBody,tool:PrimitivePatch,join:bool}
+priv struct DeAttachment {priv base:RoundBody,priv tool:PrimitivePatch,priv join:bool}
 
 priv fn de_attachment(base:RoundBody,tool:PrimitivePatch,join:bool) -> DeAttachment fails {RectError} {
     if base.inner!=0.0 || base.mode!=0 {fail .Unsupported}

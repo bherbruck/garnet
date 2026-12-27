@@ -5,8 +5,8 @@ namespace garnet
 // offsets of the original profile. At a corner tighter than the local
 // offset the circular span vanishes and the two line traces intersect.
 priv struct ChMill {
-    f:Placement,x:f64,y:f64,h:f64,t:f64,radii:Vec<f64>,active:Vec<bool>,
-    stock:Option<Brick> = .None,d:f64=0.0
+    priv f:Placement,priv x:f64,priv y:f64,priv h:f64,priv t:f64,priv radii:Vec<f64>,priv active:Vec<bool>,
+    priv stock:Option<Brick> = .None,priv d:f64=0.0
 }
 
 priv fn ch_mill_corner(mut s:ChMill,c:RoundBody) fails {RectError} {

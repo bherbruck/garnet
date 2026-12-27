@@ -84,7 +84,7 @@ priv fn hel_top(r:f64,split:f64) -> f64 {
 }
 
 @derive(Copy)
-priv struct HelStation {r:f64,apex:f64,b:f64}
+priv struct HelStation {priv r:f64,priv apex:f64,priv b:f64}
 priv fn hel_station(r:f64,split:f64) -> HelStation {
     .{r,apex:hel_apex(r),b:hel_top(r,split)}
 }

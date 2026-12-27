@@ -4,11 +4,11 @@ namespace garnet
 // with a second implicit solid. Use the same interpolant on both sides
 // of a shared facet. Original and cut edges have canonical integer IDs.
 @derive(Copy)
-priv struct PtNode {p:XYZ,d:f64,i:u64,j:u64}
+priv struct PtNode {priv p:XYZ,priv d:f64,priv i:u64,priv j:u64}
 
 priv struct PtSkin {
-    a:f64=0.0,b:f64=0.0,m:Moments,emit:bool,
-    ids:Map<HalfEdge,u64> = Map.new(),mesh:RbMesh
+    priv a:f64=0.0,priv b:f64=0.0,priv m:Moments,priv emit:bool,
+    priv ids:Map<HalfEdge,u64> = Map.new(),priv mesh:RbMesh
 }
 
 priv fn pt_cross(a:PtNode,b:PtNode) -> PtNode {
@@ -96,7 +96,7 @@ priv fn pt_tet(mut out:PtSkin,a:PtNode,b:PtNode,c:PtNode,d:PtNode) {
 }
 
 @derive(Copy)
-priv struct PtTri {a:u64,b:u64,c:u64}
+priv struct PtTri {priv a:u64,priv b:u64,priv c:u64}
 
 priv fn pt_prism(mut out:PtSkin,low:[PtNode],high:[PtNode],tri:PtTri) {
     // Sort the base IDs. Every wall diagonal then runs from the low

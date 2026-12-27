@@ -187,29 +187,3 @@ pub fn outline(p: Profile) -> Vec<Span> fails { LoftError } {
     }
     out
 }
-
-test "circle profile pairs with the bottom box edge" {
-    let p = std.json.decode<Profile>(r#"{"kind":"circle","radius":3.0}"#)?
-    let path = outline(p)?
-    assert path.len() == 4
-    let mid = evaluate(path[0], 0.5)
-    assert std.f64.abs(mid.x) < 1e-12 && std.f64.abs(mid.y + 3.0) < 1e-12
-}
-
-test "clockwise triangle reverses before seam rotation and translation" {
-    let p = std.json.decode<Profile>(r#"{"kind":"custom","seam":1,"dx":5,"spans":[{"points":[{"x":0,"y":0},{"x":0,"y":2}]},{"points":[{"x":0,"y":2},{"x":2,"y":0}]},{"points":[{"x":2,"y":0},{"x":0,"y":0}]}]}"#)?
-    let path = outline(p)?
-    assert profile_area(path) == 4.0
-    assert path[0].points[0].x == 7.0 && path[0].points[0].y == 0.0
-}
-
-test "profile closure and winding" {
-    for kind in ["box", "ellipse", "circle", "spline", "rounded"] {
-        let r = if kind == "rounded" { 1.0 } else { 0.0 }
-        let path = outline(.{ kind: kind.clone(), length: 6.0, width: 4.0, radius: r, amplitude: 4.0 })?
-        assert profile_area(path) > 0.0
-        if kind == "rounded" { assert path.len() == 8 } else { assert path.len() == 4 }
-    }
-    assert (try outline(.{ kind: "custom", spans: [Span { points: [uv(0.0, 0.0), uv(3.0, 1.0)] }] })) is .Err
-    assert (try outline(.{ kind: "box", length: 8.0, width: 2.0, seam: 4 })) is .Err
-}

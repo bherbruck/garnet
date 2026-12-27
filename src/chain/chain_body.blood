@@ -3,8 +3,8 @@ namespace garnet
 // Sequential regularized Boolean expressions. Each next tool is a
 // complete analytic primitive. A reversed cut keeps tool minus history.
 @derive(Copy)
-priv struct ChainTerm {p:PrimitivePatch,op:Op,reverse:bool=false}
-pub struct ChainBody {nodes:Vec<ChainTerm>,volume:f64=0.0,area:f64=0.0,mass:Moments}
+priv struct ChainTerm {priv p:PrimitivePatch,priv op:Op,priv reverse:bool=false}
+pub struct ChainBody {pub nodes:Vec<ChainTerm>,pub volume:f64=0.0,pub area:f64=0.0,pub mass:Moments}
 
 priv fn cq_eval(a:f64,b:f64,c:ChainTerm) -> f64 {
     if c.op==.Union {return std.num.min(a,b)}
@@ -65,7 +65,7 @@ priv fn cq_sign(nodes:[ChainTerm],k:u64,p:XYZ) -> f64 {
     sign
 }
 
-priv struct CqSum {mass:Moments,area:f64=0.0}
+priv struct CqSum {priv mass:Moments,priv area:f64=0.0}
 priv fn cq_gauss(i:u64) -> f64 {
     i.to_f64()+if i%2==0 {0.4226497308103742} else {0.5773502691896258}
 }

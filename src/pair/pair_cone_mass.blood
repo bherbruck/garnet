@@ -124,7 +124,7 @@ priv fn xc_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectErro
 // the stock and the two end planes, intersected with a conic interior.
 // Integrate its chord length normal to the projected cone axis.
 @derive(Copy)
-priv struct XcScan { axis:XYZ,across:XYZ,base:XYZ }
+priv struct XcScan { priv axis:XYZ,priv across:XYZ,priv base:XYZ }
 
 priv fn xc_chord(f:XcSetup,line:XcScan,t:f64) -> f64 {
     let p=rx_add(line.base,rx_scale(line.axis,t))

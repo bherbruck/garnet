@@ -2,9 +2,9 @@ namespace garnet
 
 @derive(Copy)
 priv struct ChMouth {
-    axis:Placement,curve:BlendArc,lo:f64,hi:f64,r:f64,side:u64
+    priv axis:Placement,priv curve:BlendArc,priv lo:f64,priv hi:f64,priv r:f64,priv side:u64
 }
-priv struct ChPocket {cut:XpPost,rounds:Vec<ChMouth>,volume:f64,area:f64}
+priv struct ChPocket {priv cut:XpPost,priv rounds:Vec<ChMouth>,priv volume:f64,priv area:f64}
 
 // Orient x into the opening. A plane x=x0 intersects a concentric
 // sphere in a circle in (y,z), so rotating one section about x gives

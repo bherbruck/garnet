@@ -5,8 +5,8 @@ namespace garnet
 // construction handles both senses of bend and a chain that ends at
 // a wall whose own rim is not rounded.
 pub struct ChainBlend {
-    f:Placement,h:f64,path:Vec<SkEdge>,chosen:Vec<bool>,high:bool,
-    round:bool,r:f64,volume:f64,area:f64,clipped:bool=false
+    pub f:Placement,pub h:f64,pub path:Vec<SkEdge>,pub chosen:Vec<bool>,pub high:bool,
+    pub round:bool,pub r:f64,pub volume:f64,pub area:f64,pub clipped:bool=false
 }
 
 priv fn gd_meet(a:SkEdge,b:SkEdge,da:f64,db:f64) -> XYZ fails {RectError} {
@@ -67,7 +67,7 @@ priv fn gd_slice(path:[SkEdge],chosen:[bool],d:f64) -> Vec<SkEdge> fails {RectEr
 }
 
 @derive(Copy)
-priv struct GdSection {area:f64,run:f64,rest:f64}
+priv struct GdSection {priv area:f64,priv run:f64,priv rest:f64}
 priv fn gd_section(path:[SkEdge],chosen:[bool]) -> GdSection {
     let area=0.0
     let run=0.0

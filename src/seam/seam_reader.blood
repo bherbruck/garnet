@@ -4,7 +4,7 @@ namespace garnet
 // each corner by minimizing the sum of squared in-plane errors. Relative
 // coordinates keep this solve well conditioned far from the origin.
 @derive(Copy)
-priv struct SewPoint {p:XYZ,n:XYZ}
+priv struct SewPoint {priv p:XYZ,priv n:XYZ}
 
 priv fn sew_corner(samples:[SewPoint],tol:f64) -> XYZ fails {RectError} {
     if samples.len()<3 {fail .Invalid}
@@ -45,7 +45,7 @@ priv fn sew_reverse(mut ring:Vec<u64>) {
 // Require exactly two uses per edge and solve orientation constraints
 // before using the sign of the enclosed volume to select the exterior.
 @derive(Copy)
-priv struct SewSide {index:u64,flip:bool}
+priv struct SewSide {priv index:u64,priv flip:bool}
 
 priv fn sew_orient(mut body:PolySolid) fails {RectError} {
     let first:Map<HalfEdge,SewSide>=Map.new()

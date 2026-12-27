@@ -2,13 +2,13 @@ namespace garnet
 
 /// Boundary in world millimetres. Horizontal arcs belong to the one coaxial
 /// circular support. Straight walls of the other operand are vertical.
-pub struct LayerBody { frame:Placement, solid:PolySolid, radius:f64, ball:bool=false }
+pub struct LayerBody { pub frame:Placement, pub solid:PolySolid, pub radius:f64, pub ball:bool=false }
 
 @derive(Copy)
-priv struct LayLine { n:XYZ, d:f64 }
+priv struct LayLine { priv n:XYZ, priv d:f64 }
 @derive(Copy)
-priv struct LayBand { distance:f64, line:LayLine }
-priv struct LayTile { ring:Vec<u64>, filled:Vec<bool> }
+priv struct LayBand { priv distance:f64, priv line:LayLine }
+priv struct LayTile { priv ring:Vec<u64>, priv filled:Vec<bool> }
 
 priv fn ly_origin() -> LayLine { .{n:rx_zero(),d:0.0} }
 

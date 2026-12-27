@@ -100,36 +100,11 @@ priv fn bar_other(s:PairBody, d:f64, low:f64, high:f64) -> str fails {RectError}
     else {garnet.revolution.bar_nested(f,low,high,0.0,a.h,false)}
 }
 
-test "parallel cylinder STEP includes trimmed arcs, planar shoulders and cylinder walls" {
-    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
-    let a=WireSolid.Round(round_make("cylinder",f,5.0,8.0)?)
-    f.origin=.{x:2.4,y:3.2,z:2.0}
-    let b=WireSolid.Round(round_make("cylinder",f,4.0,9.0)?)
-    for cmd in ["union","intersection","difference"] {
-        let s=crossed(a,b,cmd)?
-        let output=bar_pair_step(s)?
-        assert output.contains("CYLINDRICAL_SURFACE") && output.contains("CIRCLE") && output.contains("PLANE")
-        let _=inspect_advanced(output)?
-    }
-}
-
-test "eccentric through bore and shoulder preserve an annular cap" {
-    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
-    let a=WireSolid.Round(round_make("cylinder",f,8.0,8.0)?)
-    f.origin=.{x:2.0,y:1.0,z:-2.0}
-    let b=WireSolid.Round(round_make("cylinder",f,4.0,13.0)?)
-    for cmd in ["union","difference"] {
-        let output=bar_pair_step(crossed(a,b,cmd)?)?
-        assert output.contains("FACE_BOUND") && output.contains("CYLINDRICAL_SURFACE")
-        let _=inspect_advanced(output)?
-    }
-}
-
 namespace garnet.revolution
 
 // Blood 0.0.24 resolves receiver methods locally to their source file.
 // Share the AP214 header, references and real formatting with revolution.
-priv struct BarFile { data:str, id:u64 }
+priv struct BarFile { priv data:str, priv id:u64 }
 priv fn BarFile.record(mut w:BarFile, entity:str) -> u64 {
     w.id += 1
     w.data.push("#${w.id}=$entity;\n")
@@ -191,7 +166,7 @@ priv fn bar_has(section:u64, arc:u64) -> bool {
 }
 priv fn bar_forward(section:u64,arc:u64) -> bool { section!=6 && !(section==2 && arc==3) }
 
-priv struct BarRing { p:u64, q:u64, a:V, b:V, arcs:Vec<u64> }
+priv struct BarRing { priv p:u64, priv q:u64, priv a:V, priv b:V, priv arcs:Vec<u64> }
 
 // Construct arc edges only once per height. A shared arc continues on
 // the next wall. The symmetric difference bounds the planar end face.
@@ -315,4 +290,3 @@ pub fn bar_nested(f:BarSection, low:f64, high:f64, a:f64, b:f64, bore:bool) -> s
     }
     bar_solid(move w,faces)
 }
-

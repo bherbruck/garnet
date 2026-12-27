@@ -41,7 +41,7 @@ priv fn im_subtype(s:str,key:str) -> Vec<str> fails {RectError} {
     fail .Invalid
 }
 
-priv struct ImBasis {degree:u64,knots:Vec<f64>,count:u64}
+priv struct ImBasis {priv degree:u64,priv knots:Vec<f64>,priv count:u64}
 priv fn im_basis(d:str,mult:str,values:str,count:u64) -> ImBasis fails {RectError} {
     let degree=std.num.parse_u64(d) ?? fail .Invalid
     if degree==0 || degree>12 || degree>=count || count>8192 {fail .Unsupported}
@@ -70,7 +70,7 @@ priv fn im_basis(d:str,mult:str,values:str,count:u64) -> ImBasis fails {RectErro
 }
 
 @derive(Copy)
-priv struct ImH {p:XYZ,w:f64}
+priv struct ImH {priv p:XYZ,priv w:f64}
 priv fn im_h(a:ImH,b:ImH,t:f64) -> ImH {
     .{p:rx_add(a.p,rx_scale(rx_sub(b.p,a.p),t)),w:a.w+(b.w-a.w)*t}
 }
@@ -81,7 +81,7 @@ priv fn im_control(file:Map<u64,StepEntity>,id:u64,weight:f64) -> ImH fails {Rec
     .{p:rx_scale(p,weight),w:weight}
 }
 
-priv struct ImCurve {b:ImBasis,points:Vec<ImH>}
+priv struct ImCurve {priv b:ImBasis,priv points:Vec<ImH>}
 priv fn im_curve(file:Map<u64,StepEntity>,e:StepEntity) -> ImCurve fails {RectError} {
     let simple=e.kind=="B_SPLINE_CURVE_WITH_KNOTS"
     let data=if simple {im_list(e.args)?} else {im_subtype(e.args,"B_SPLINE_CURVE(")?}

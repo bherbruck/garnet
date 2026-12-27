@@ -182,21 +182,3 @@ pub fn ConvexBody.chamfer(s: ConvexBody, a: XYZ, b: XYZ, distance: f64) -> Conve
     if shared != 2 { fail .Unsupported }
     s.clip(rx_add(u,v),hi+far-distance*sine)?
 }
-
-test "convex hull drops interior points and recognizes coplanar face samples" {
-    let points: Vec<XYZ> = []
-    for i in 0..3 {
-        for j in 0..3 {
-            for k in 0..3 {
-                points.push(XYZ { x:i.to_f64(), y:j.to_f64(), z:k.to_f64() })
-            }
-        }
-    }
-    let cube = convex_hull(points)?
-    assert cube.vertices.len() == 8
-    assert cube.facets.len() == 6
-    let wedge = cube.clip(.{x:1.0,y:1.0,z:0.0},2.0)?
-    assert wedge.vertices.len() == 6
-    assert wedge.facets.len() == 5
-}
-

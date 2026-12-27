@@ -125,15 +125,3 @@ priv fn partition(code: [Instruction]) -> Grid fails { ModelError } {
     }
     Grid { xs: move x, ys: move y, zs: move z, nx, ny, nz, filled: move filled, volume }
 }
-
-test "all boolean operations agree with membership in two element sets" {
-    // The four input pairs occur at the four positions of the truth table.
-    for i in 0..4 {
-        let a = i >= 2
-        let b = i % 2 == 1
-        assert combine(.Union, a, b) == (i != 0)
-        assert combine(.Common, a, b) == (i == 3)
-        assert combine(.Cut, a, b) == (i == 2)
-        assert combine(.Xor, a, b) == (i == 1 || i == 2)
-    }
-}

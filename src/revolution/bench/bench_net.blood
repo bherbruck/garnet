@@ -16,7 +16,7 @@ priv fn Oval.at(o:Oval,u:f64,v:f64) -> V {
     V{x:o.x+o.a*u*c-o.b*v*s,y:o.y+o.a*u*s+o.b*v*c,z:o.z}
 }
 
-priv struct Basis { degree:u64, mult:str, knots:str, closed:bool = false }
+priv struct Basis { priv degree:u64, priv mult:str, priv knots:str, priv closed:bool = false }
 priv fn bezier_basis(n:u64) -> Basis {
     Basis{degree:n-1,mult:"($n,$n)",knots:"(0.,1.)"}
 }

@@ -6,7 +6,7 @@ namespace garnet
 // Thus G'' changes sign only at one known cylindrical radius. Its hits
 // split G' into monotone pieces, whose roots split G in turn.
 @derive(Copy)
-priv struct RimRay { q:XYZ,d:XYZ,major:f64,minor:f64 }
+priv struct RimRay { priv q:XYZ,priv d:XYZ,priv major:f64,priv minor:f64 }
 
 priv fn rim_g(s:RimRay,t:f64,derivative:bool,side:f64) -> f64 {
     let p=rx_add(s.q,rx_scale(s.d,t))

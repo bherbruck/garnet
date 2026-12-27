@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct XbCurve { f:XbAxis,i:u64 }
+priv struct XbCurve { priv f:XbAxis,priv i:u64 }
 
 priv fn xb_point(c:XbCurve,sign:f64,t:f64) -> XSample {
     let f=c.f
@@ -139,15 +139,4 @@ priv fn xb_step(f:XbAxis,join:bool) -> str fails {RectError} {
     let solid=bxw_solid(mut w,faces,0)
     w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
     w.text
-}
-
-test "eccentric ball bore shares quartic seams on both analytic surfaces" {
-    let f=rb_origin_frame()
-    let ball=WireSolid.Round(round_make("sphere",f,8.0,0.0)?)
-    f.origin=.{x:2.0,y:0.0,z:-9.0}
-    let rod=WireSolid.Round(round_make("cylinder",f,3.0,18.0)?)
-    let cut=crossed(ball,rod,"difference")?
-    let data=pair_step(cut)?
-    assert data.contains("SPHERICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
-    assert inspect_advanced(data)?.euler==0
 }

@@ -5,8 +5,8 @@ namespace garnet.revolution
 // lateral w. The contact lines are solved in that frame before
 // rotating the section into the blank.
 priv struct HpTool {
-    base:f64,tip:f64,half:f64,slope:f64,rate:f64,offset:f64,
-    g:V,d:V,w:V,
+    priv base:f64,priv tip:f64,priv half:f64,priv slope:f64,priv rate:f64,priv offset:f64,
+    priv g:V,priv d:V,priv w:V,
 }
 
 priv fn hp_tool() -> HpTool {
@@ -111,7 +111,7 @@ priv fn hp_end_edge(h:HpTool,f:str,a:f64) -> V {
 }
 
 @derive(Copy)
-priv struct HpPose { point:V,t:f64 }
+priv struct HpPose { priv point:V,priv t:f64 }
 
 priv fn hp_contact(h:HpTool,f:str,s:f64,a:f64) -> HpPose {
     if !hp_cap(f) {return HpPose{point:hp_line(h,f,s,a),t:a}}

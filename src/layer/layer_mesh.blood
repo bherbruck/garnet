@@ -31,7 +31,7 @@ priv fn ly_ears(mut out:PolySolid,mut ids:Vec<u64>,sign:XYZ) fails {RectError} {
 }
 
 @derive(Copy)
-priv struct LyRange { base:u64, segments:u64 }
+priv struct LyRange { priv base:u64, priv segments:u64 }
 
 priv fn ly_nodes(mut out:PolySolid,mut samples:Map<HalfEdge,LyRange>,a:u64,b:u64,r:f64,tol:f64) -> Vec<u64> fails {RectError} {
     let lo=std.num.min(a,b)

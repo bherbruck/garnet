@@ -2,14 +2,14 @@ namespace garnet
 
 @derive(Copy, std.Json)
 priv struct DraftNumbers {
-    length: f64 = 20.0, width: f64 = 12.0, height: f64 = 10.0,
-    neutral: f64 = 0.0, slope: f64 = 85.0, count: f64 = 4.0
+    priv length: f64 = 20.0, priv width: f64 = 12.0, priv height: f64 = 10.0,
+    priv neutral: f64 = 0.0, priv slope: f64 = 85.0, priv count: f64 = 4.0
 }
 
 @derive(Copy, std.Json)
 priv struct SlideNumbers {
-    length: f64 = 10.0, width: f64 = 6.0, height: f64 = 4.0,
-    lean: f64 = 72.35936908636698, turn: f64 = 32.005383208083494, distance: f64 = 9.899494936611665
+    priv length: f64 = 10.0, priv width: f64 = 6.0, priv height: f64 = 4.0,
+    priv lean: f64 = 72.35936908636698, priv turn: f64 = 32.005383208083494, priv distance: f64 = 9.899494936611665
 }
 
 priv fn radians_bench(a: f64) -> f64 { a*0.017453292519943295 }

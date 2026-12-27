@@ -6,7 +6,7 @@ pub struct Projection {
     pub hidden:Vec<Vec<Vec<f64>>> = [],
 }
 @derive(Copy)
-priv struct ViewPlane { u:XYZ, v:XYZ, toward:XYZ, tol:f64 }
+priv struct ViewPlane { priv u:XYZ, priv v:XYZ, priv toward:XYZ, priv tol:f64 }
 
 priv fn vp_point(f:ViewPlane,p:XYZ) -> Vec<f64> { [rx_dot(p,f.u),rx_dot(p,f.v)] }
 

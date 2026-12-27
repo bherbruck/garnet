@@ -7,15 +7,15 @@ pub struct BoredPlate {
 }
 
 @derive(Copy)
-priv struct BoreDisk { x:f64, y:f64, r:f64 }
+priv struct BoreDisk { priv x:f64, priv y:f64, priv r:f64 }
 @derive(Copy)
-priv struct BoreSpan { lo:f64, hi:f64 }
+priv struct BoreSpan { priv lo:f64, priv hi:f64 }
 @derive(Copy)
-priv struct BoreBasis { f:Placement,w:f64,d:f64,h:f64 }
+priv struct BoreBasis { priv f:Placement,priv w:f64,priv d:f64,priv h:f64 }
 @derive(Copy)
 priv struct BoreMom {
-    area:f64=0.0, boundary:f64=0.0, x:f64=0.0, y:f64=0.0,
-    xx:f64=0.0, xy:f64=0.0, yy:f64=0.0,
+    priv area:f64=0.0, priv boundary:f64=0.0, priv x:f64=0.0, priv y:f64=0.0,
+    priv xx:f64=0.0, priv xy:f64=0.0, priv yy:f64=0.0,
 }
 
 priv fn bore_basis(stock:PrimitivePatch,first:PrimitivePatch,cut:bool) -> BoreBasis fails {RectError} {

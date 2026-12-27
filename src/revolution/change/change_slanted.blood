@@ -9,7 +9,7 @@ namespace garnet.revolution
 // root. Multiplying by the square of the angular NURBS denominator gives
 // a tensor net of bidegree (4,2), with positive weights throughout.
 @derive(Copy)
-priv struct Slanted {r:f64,slope:f64,d:f64,normal:V}
+priv struct Slanted {priv r:f64,priv slope:f64,priv d:f64,priv normal:V}
 
 priv fn canal_support(mut w:Writer,s:Slanted,left:V,right:V) -> u64 {
     let rays=[left,addv(left,right),right]

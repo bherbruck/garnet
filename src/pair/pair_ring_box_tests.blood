@@ -1,0 +1,15 @@
+namespace garnet
+
+test "bisecting a ring yields an annulus or a pair of disks" {
+    let f=rb_origin_frame()
+    let t=WireSolid.Round(round_make("torus",f,4.0,1.0)?)
+    for axial in [true,false] {
+        let g=f
+        g.origin=if axial {XYZ{x:-6.0,y:-6.0,z:0.0}} else {XYZ{x:0.0,y:-6.0,z:-6.0}}
+        let b=WireSolid.Rect(rect_box(g,.{x:12.0,y:12.0,z:12.0})?)
+        let common=crossed(b,t,"intersection")?
+        assert std.f64.abs(common.volume-4.0*std.f64.PI*std.f64.PI)<1e-10
+        let step=pair_step(crossed(t,b,"union")?)?
+        assert step.contains("TOROIDAL_SURFACE") && inspect_advanced(step)?.solids==1
+    }
+}

@@ -3,7 +3,7 @@ namespace garnet
 // An isolated eave stops flush at the side cuts of the smaller box.
 // The outer toroidal section degenerates to a cylinder along a straight
 // edge. Continue it to the ends of the slab, trimmed by its underside.
-priv struct ChLone {e:ChEave,width:f64,left:f64,right:f64,extra:f64,end:Vec<garnet.revolution.Node>=[]}
+priv struct ChLone {priv e:ChEave,priv width:f64,priv left:f64,priv right:f64,priv extra:f64,priv end:Vec<garnet.revolution.Node>=[]}
 
 priv fn ch_lone_make(s:RectBody,edge:XYZ) -> ChLone fails {RectError} {
     if s.cells.len()<2 || s.cells.len()>18 {fail .Unsupported}

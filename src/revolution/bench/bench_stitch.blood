@@ -4,9 +4,9 @@ namespace garnet.revolution
 /// A curve must be registered before using it. Unspecified spans are
 /// straight segments. The second use must oppose the first.
 priv struct PatchShell {
-    points:Vec<V>=[], vertices:Vec<u64>=[],
-    starts:Vec<u64>=[], ends:Vec<u64>=[], edges:Vec<u64>=[],
-    senses:Vec<i64>=[], faces:Vec<u64>=[],
+    priv points:Vec<V>=[], priv vertices:Vec<u64>=[],
+    priv starts:Vec<u64>=[], priv ends:Vec<u64>=[], priv edges:Vec<u64>=[],
+    priv senses:Vec<i64>=[], priv faces:Vec<u64>=[],
 }
 
 priv fn shell_point(mut s:PatchShell,mut w:Writer,p:V) -> u64 {

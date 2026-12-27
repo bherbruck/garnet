@@ -3,7 +3,7 @@ namespace garnet
 // Lens bounded by two quadratic Bézier arcs and their translated copies.
 // Endpoints alone cannot pair the arcs. Compare all three controls on
 // each cap, each side and each edge before sharing that boundary.
-priv struct SewLens { f:Placement,l:f64,h:f64,lo:f64,hi:f64 }
+priv struct SewLens { priv f:Placement,priv l:f64,priv h:f64,priv lo:f64,priv hi:f64 }
 priv fn sew_location(s:SewLens,p:XYZ) -> str {
     let d=pr_local(s.f,p)
     let t=d.x/s.l

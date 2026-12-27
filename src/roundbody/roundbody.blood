@@ -8,7 +8,7 @@ pub struct RoundBody {
     pub frame:Placement, pub kind:u64, pub r:f64, pub top:f64, pub h:f64, pub inner:f64 = 0.0,
     pub lo2:f64=0.0, pub hi2:f64=0.0, pub r2:f64=0.0, pub top2:f64=0.0, pub mode:u64=0,
     // A transferred meridian has explicit intervals, no operation history.
-    band0:RbBand=.{},band1:RbBand=.{},band2:RbBand=.{},band3:RbBand=.{}
+    pub band0:RbBand=.{},pub band1:RbBand=.{},pub band2:RbBand=.{},pub band3:RbBand=.{}
 }
 
 priv fn rb_unit(a:XYZ) -> XYZ fails { RectError } {
@@ -53,7 +53,7 @@ priv fn rb_world(f:Placement,p:XYZ) -> XYZ {
 }
 
 @derive(Copy)
-priv struct RbMass { vol:f64, area:f64, z:f64, axial:f64, transverse:f64 }
+priv struct RbMass { priv vol:f64, priv area:f64, priv z:f64, priv axial:f64, priv transverse:f64 }
 
 // The second moments below are normalized by mass. A frustum has
 // cross-section radius linear in z, yielding integrals of degree <= 4.

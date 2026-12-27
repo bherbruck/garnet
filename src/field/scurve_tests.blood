@@ -1,0 +1,28 @@
+namespace garnet.field
+
+test "S profile signed domain and central inversion" {
+    for i in 0..=16 {
+        let x = i.to_f64() - 8.0
+        for j in 0..=10 {
+            let y = j.to_f64() - 5.0
+            let d = s_distance(x, y, 12.0, 3.0, 8.0)
+            let back = s_distance(-x, -y, 12.0, 3.0, 8.0)
+            assert std.f64.abs(d - back) < 1e-10
+            let t = (x + 6.0) / 12.0
+            let center = 24.0 * t * (1.0 - t) * (1.0 - 2.0 * t)
+            let inside = t > 0.0 && t < 1.0 && std.f64.abs(y - center) < 1.5
+            if inside { assert d <= 0.0 } else { assert d >= 0.0 }
+        }
+    }
+}
+
+test "S distance handles several stationary points and straight boundaries" {
+    // At this amplitude the upper quintic has four real roots in [-1,1].
+    // Reference from a separate companion matrix solve.
+    let d = s_distance(1.0, 0.0, 6.0, 3.0, 24.0)
+    assert std.f64.abs(d - 0.7375725161102322) < 1e-12
+    assert s_distance(0.0, 0.0, 12.0, 4.0, 0.0) == -2.0
+    assert s_distance(9.0, 6.0, 12.0, 4.0, 0.0) == 5.0
+    assert s_distance(-6.0, 1.5, 12.0, 3.0, 8.0) == 0.0
+    assert s_distance(0.0, 1.5, 12.0, 3.0, 8.0) == 0.0
+}

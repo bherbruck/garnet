@@ -1,7 +1,7 @@
 namespace garnet
 
 @derive(Copy)
-priv struct TpTrack { a:f64,b:f64,mid:f64 }
+priv struct TpTrack { priv a:f64,priv b:f64,priv mid:f64 }
 // The stored event is a rounded sum (axis + radius). Subtracting the
 // axis again can move it one ulp inside the disk. Snap only a coordinate
 // already coalesced by the section event tolerance, before taking a root.

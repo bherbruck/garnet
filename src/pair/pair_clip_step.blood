@@ -4,11 +4,11 @@ namespace garnet
 // edges are trimmed quartics. Wall-cap intersections are exact circle
 // or ellipse arcs; every remaining transition lies on a straight line.
 priv struct XvGraph {
-    points:Vec<XYZ>=[],ids:Vec<u64>=[],
-    from:Vec<u64>=[],to:Vec<u64>=[],edges:Vec<u64>=[],balance:Vec<i64>=[]
+    priv points:Vec<XYZ>=[],priv ids:Vec<u64>=[],
+    priv from:Vec<u64>=[],priv to:Vec<u64>=[],priv edges:Vec<u64>=[],priv balance:Vec<i64>=[]
 }
 @derive(Copy)
-priv struct XvPatch { e:XvSegment,a:u64,b:u64,c:u64,d:u64,lo:f64,hi:f64 }
+priv struct XvPatch { priv e:XvSegment,priv a:u64,priv b:u64,priv c:u64,priv d:u64,priv lo:f64,priv hi:f64 }
 
 priv fn xv_vertex(mut w:BxWriter,mut g:XvGraph,x:XSeam,v:XYZ) -> u64 {
     let eps=1e-11*(x.f.ar+x.f.br)

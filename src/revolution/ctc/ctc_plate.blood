@@ -28,7 +28,7 @@ priv fn waist_intersection(mut s:PatchShell,mut w:Writer,sx:f64,sy:f64,p:V,q:V) 
 
 /// Return the two pieces of perimeter needed by the web. Their points
 /// run from the waist toward the end of the plate.
-priv struct LugSide {upper:Vec<V>,lower:Vec<V>}
+priv struct LugSide {priv upper:Vec<V>,priv lower:Vec<V>}
 
 priv fn ctc_lug(mut s:PatchShell,mut w:Writer,mut cap:CtcCap,sx:f64,sy:f64) -> LugSide fails {Error} {
     let x=V{x:1.0}

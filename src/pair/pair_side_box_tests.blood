@@ -1,0 +1,13 @@
+namespace garnet
+
+test "cylindrical boss crossed by a stock side and its tangent limit" {
+    let f=rb_origin_frame()
+    let stock=WireSolid.Rect(rect_box(f,.{x:10.0,y:10.0,z:6.0})?)
+    for x in [8.0f64,8.2,10.0,11.8] {
+        let g=f
+        g.origin=.{x,y:5.0,z:-1.0}
+        let bar=WireSolid.Round(round_make("cylinder",g,2.0,8.0)?)
+        let step=pair_step(crossed(stock,bar,"union")?)?
+        assert step.contains("CYLINDRICAL_SURFACE") && inspect_advanced(step)?.solids==1
+    }
+}

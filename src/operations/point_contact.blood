@@ -3,7 +3,7 @@ namespace garnet
 // Two strictly convex loops may touch at a single vertex. Extrusion keeps
 // two oriented shells and two separate half-edge fans there. No material
 // is added to close a fictitious gap between them.
-pub struct ContactPrisms {a:Prism,b:Prism,seam:XYZ}
+pub struct ContactPrisms {pub a:Prism,pub b:Prism,pub seam:XYZ}
 
 priv fn pc_split(f:Placement,profile:[Vec<SketchEdge>],h:f64) -> ContactPrisms fails {RectError} {
     if profile.len()!=1 || h<=0.0 {fail .Unsupported}

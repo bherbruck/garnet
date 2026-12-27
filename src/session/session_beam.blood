@@ -4,8 +4,8 @@ namespace garnet
 // The tool can also be a slot swept parallel to those faces. Only admit
 // disjoint cuts whose full footprint fits between the same two supports.
 @derive(Copy)
-priv struct AdDrill {a:XYZ,b:XYZ,n:XYZ,r:f64,h:f64}
-pub struct AdBeam {source:AdSource,drills:Vec<AdDrill>,mass:Moments,area:f64}
+priv struct AdDrill {priv a:XYZ,priv b:XYZ,priv n:XYZ,priv r:f64,priv h:f64}
+pub struct AdBeam {pub source:AdSource,pub drills:Vec<AdDrill>,pub mass:Moments,pub area:f64}
 
 priv fn ad_cyl(p:PrimitivePatch) -> AdDrill fails {RectError} {
     if p.kind!=2 {fail .Unsupported}

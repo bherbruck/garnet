@@ -87,13 +87,6 @@ priv fn step_text(vertices: [Point], faces: [Quad]) -> str {
     s
 }
 
-test "STEP decimal formatting never rounds to the other side of zero" {
-    assert step_mm(-1) == "-0.001"
-    assert step_mm(-5019) == "-5.019"
-    assert step_mm(123456) == "123.456"
-    assert step_mm(0) == "0.000"
-}
-
 // Finite proof over all 6 * 4 signed axis pairs. Compare the compact
 // normal code to an independent determinant on unit basis vectors.
 priv fn step_basis(code: u64) -> Point {
@@ -106,22 +99,3 @@ priv fn step_basis(code: u64) -> Point {
         _ => .{ x: 0, y: 0, z: -1 }
     }
 }
-
-test "STEP plane placement agrees with every orthogonal winding" {
-    let origin = Point { x: 0, y: 0, z: 0 }
-    for u in 0..6 {
-        let a = step_basis(u)
-        assert step_direction(origin, a) == u
-        for v in 0..6 {
-            if u % 3 == v % 3 { continue }
-            let b = step_basis(v)
-            let code = step_normal(u, v)
-            assert code < 6
-            let n = step_basis(code)
-            assert n.x == a.y * b.z - a.z * b.y
-            assert n.y == a.z * b.x - a.x * b.z
-            assert n.z == a.x * b.y - a.y * b.x
-        }
-    }
-}
-

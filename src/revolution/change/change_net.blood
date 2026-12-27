@@ -2,7 +2,7 @@ namespace garnet.revolution
 
 // One rational tensor-product face closed along u, with collapsed
 // v-boundaries. The first and last rows are the same seam.
-priv struct ClosedQuadNet {p:Vec<Vec<V>>=[],weights:Vec<Vec<f64>>=[]}
+priv struct ClosedQuadNet {priv p:Vec<Vec<V>>=[],priv weights:Vec<Vec<f64>>=[]}
 
 priv fn biquadratic_shell(scale:f64) -> ClosedQuadNet {
     let u=[V{x:1.0},V{x:1.0,y:1.0},V{y:1.0},V{x:-1.0,y:1.0},V{x:-1.0},

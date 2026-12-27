@@ -150,43 +150,6 @@ pub fn sign(kind: Predicate, values: [f64]) -> i64 fails { InputError } {
     polarity(total)
 }
 
-test "orientation survives a product below binary64 range" {
-    let tiny = std.f64.from_bits(1)
-    assert sign(.Orient2d, [0.0, 0.0, tiny, 0.0, 0.0, tiny])? == 1
-    assert sign(.Orient2d, [1.0, 3.0, 4.0, 12.0, 5.0, 15.0])? == 0
-    assert (try sign(.Orient3d, [])) is .Err(.WrongArity)
-    assert (try sign(.Orient2d, [std.f64.NAN, 0.0, 1.0, 0.0, 0.0, 1.0])) is .Err(.NonFinite)
-}
-
-test "circle boundary and sphere center" {
-    assert sign(.Incircle, [1.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0, -1.0])? == 0
-    assert sign(.Insphere, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0,
-        -1.0, 0.0, 0.0, 0.0, 0.0, 0.0])? == 1
-}
-
 // This envelope covers every product in the four expansions. The largest
 // term is a product of five maximum finite magnitudes. Normalized base-2^26
 // digits are monotone in count as the magnitude increases.
-test "product width and signed accumulator envelope" {
-    let limit = unpack(std.f64.from_bits(9218868437227405311))?
-    assert limit.mantissa == (1u64 << 53) - 1
-    assert limit.shift == 2045
-    let term = Product { digits: [0u64; 11], count: 1, shift: 0, negative: false }
-    term.digits[0] = 1
-    for k in 1..=5 {
-        term = times(term, limit, false)
-        assert term.shift == k * 2045
-        assert term.count == (k * 53 + 25) / 26
-        assert term.shift / 26 + term.count <= 405
-        for i in 0..term.count { assert term.digits[i] <= MASK }
-    }
-
-    // All 5! permutations, each with at most 3 choices in the lift.
-    // The normalization carry stays bounded by twice the term count
-    // times 2^25: divide the worst bin plus that carry by 2^26.
-    let terms: i64 = 5 * 4 * 3 * 2 * 3
-    let bound = terms * MASK.to_i64() * (1i64 << 25)
-    let carry = 2 * terms * (1i64 << 25)
-    assert (bound + carry + BASE - 1) / BASE <= carry
-    assert bound + carry + BASE < std.i64.MAX
-}

@@ -5,9 +5,9 @@ namespace garnet
 // In this frame the wall lies at x0, the post on its positive side.
 @derive(Copy)
 priv struct FootBand {
-    f:Placement,curve:BlendArc,lo:f64,hi:f64,index:u64,r:f64
+    priv f:Placement,priv curve:BlendArc,priv lo:f64,priv hi:f64,priv index:u64,priv r:f64
 }
-pub struct PostBlend {post:XpPost,bands:Vec<FootBand>,volume:f64,area:f64}
+pub struct PostBlend {pub post:XpPost,pub bands:Vec<FootBand>,pub volume:f64,pub area:f64}
 
 priv fn pf_frame(post:XpPost,i:u64) -> Placement {
     let x=if i%2==0 {post.f.x} else {post.f.y}

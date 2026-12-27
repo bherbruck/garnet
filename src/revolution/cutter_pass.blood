@@ -4,7 +4,7 @@ namespace garnet.revolution
 /// Each boundary interval is a line or arc at constant signed normal
 /// distance from the rail. Corner rolls are cylinders and tori.
 @derive(Copy)
-priv struct MachiningSpan {a:V,b:V,u:V,v:V,center:Option<V>=.None}
+priv struct MachiningSpan {priv a:V,priv b:V,priv u:V,priv v:V,priv center:Option<V>=.None}
 
 priv fn carriage_run(a:V,b:V,u:V) -> MachiningSpan {
     MachiningSpan{a,b,u,v:u}

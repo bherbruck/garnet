@@ -2,12 +2,12 @@ namespace garnet
 
 @derive(std.Json)
 priv struct RbMesh {
-    positions:Vec<Vec<f64>>,
-    triangles:Vec<Vec<u64>>
+    priv positions:Vec<Vec<f64>>,
+    priv triangles:Vec<Vec<u64>>
 }
 
 @derive(Copy)
-priv struct RbRing { base:u64, pole:bool }
+priv struct RbRing { priv base:u64, priv pole:bool }
 
 priv fn rb_ring(mut mesh:RbMesh,f:Placement,n:u64,r:f64,z:f64) -> RbRing {
     let base=mesh.positions.len()
