@@ -134,9 +134,9 @@ def bundle(manifest, exe=None, catalog_path=None):
 def assemble(template, icon, data, library='[]'):
     folder = Path(__file__).resolve().parent/"parts"
     surface = folder/"surface"
-    code = (folder/"mesh_modes.js").read_text(encoding="utf8")+"\n"+(surface/"live.js").read_text(encoding="utf8")+"\n"+(surface/"display.js").read_text(encoding="utf8")
-    code += "\n"+(folder/"library.js").read_text(encoding="utf8")
-    code += "\n"+(folder/"edit.js").read_text(encoding="utf8")
+    modules = [surface/"density.js", folder/"mesh_modes.js", surface/"live.js",
+               surface/"display.js", folder/"library.js", folder/"edit.js"]
+    code = "\n".join(path.read_text(encoding="utf8") for path in modules)
     shade = template[template.index("      float key=max("):template.index("      color=vec4(rgb,1.);")]
     normals = (surface/"normals.glsl").read_text(encoding="utf8")
     code = code.replace("@@NORMALS@@", normals)

@@ -40,7 +40,9 @@ def check(page):
     for level in [1.25, 1.75, 2.6, 3.5, 5, 8, 12]:
         page.evaluate('value=>{zoom=value}', level)
         live = capture(page)
+        page.evaluate('surfaceView.refine()')
         page.wait_for_selector('#surfaceState[data-ready=true]')
+        assert page.locator('#surfaceState').get_attribute('data-refined') == 'true'
         reference = capture(page)
         # Leave a narrow guard band for subpixel placement and the chord
         # error of the interactive mesh. Larger streaks are false edges.

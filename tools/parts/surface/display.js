@@ -45,11 +45,25 @@ function surfaceWorker(){
   };
 }
 const surfaceView=(()=>{
-  let pool=[],serial=0,timer=0,key='',ready='',failed=false,job=null,shader=null,latest=null;
+  // Ordinary drawing never submits a surface job. R requests a single
+  // inspection of this projection. Leaving it cancels the outstanding work.
+  let pool=[],serial=0,key='',ready='',failed=false,job=null,shader=null,latest=null;
   const hud=$('surfaceState');
-  function state(text){hud.textContent=text;hud.hidden=!text;hud.dataset.ready=String(!!ready&&ready===key)}
+  function state(text,busy=false){
+    if(hud.textContent!==text)hud.textContent=text;
+    hud.disabled=failed||busy;
+    hud.dataset.ready=String(!busy);
+    hud.dataset.refined=String(!!ready&&ready===key);
+  }
+  function prepared(){
+    hud.hidden=parts.length>32||parts.some(p=>!meshes[p.mesh].surface);
+    if(!key&&!failed){
+      if(liveView.pending())state(parts.some(p=>liveView.get(p))?'Refine view':'Building…',true);
+      else state('Refine view');
+    }
+  }
   function disable(e){
-    failed=true;pool.forEach(w=>w.terminate());pool=[];job=null;clearTimeout(timer);
+    failed=true;pool.forEach(w=>w.terminate());pool=[];job=null;key=ready='';latest=null;
     state('Mesh preview');console.warn('Surface renderer unavailable',e);
   }
   function start(){
@@ -76,7 +90,7 @@ const surfaceView=(()=>{
             try{
               if(!shader)shader=makeSurfaceShader();
               shader.upload(result);
-              ready=key;state('Surface');
+              ready=key;state('Exit refinement');
               draw();
             }catch(e){disable(e)}
           }
@@ -102,7 +116,7 @@ const surfaceView=(()=>{
     worker.postMessage({...q,items,y0,y1});
   }
   function submit(){
-    if(!latest||job||timer||failed)return;
+    if(!latest||job||failed)return;
     try{
       if(!pool.length)start();
       const q=latest;latest=null;
@@ -113,32 +127,45 @@ const surfaceView=(()=>{
       pool.forEach(send);
     }catch(e){disable(e)}
   }
-  function show(rot,pixels,w,h){
-    if(failed)return null;
-    const next=[index,preview,revision,mode===3,w,h,scale,zoom,dx,dy,...angle,...origin,explosion,...hidden].join('|');
-    if(key!==next){
-      key=next;serial++;latest=null;clearTimeout(timer);timer=0;
-      const items=[];
-      if(parts.length>32||parts.some(p=>!meshes[p.mesh].surface)){state('Mesh preview');return null}
-      const center=add(origin,add(mul(rot[0],-dx/(scale*zoom)),mul(rot[1],dy/(scale*zoom))));
-      for(let index=0;index<parts.length;index++){
-        if(hidden.has(index))continue;
-        const p=parts[index],mesh=p.mesh,m=meshes[mesh],local=sub(center,mul(p.explode||[0,0,0],explosion));
-        const c=sub(mul(add(m.lo,m.hi),.5),local),half=mul(sub(m.hi,m.lo),.5);
-        const [x,y,z]=rot.map(r=>dot(c,r));
-        const padding=liveView.padding(p);
-        const [a,b,d]=rot.map(r=>dot(add(half,padding),r.map(Math.abs))+2);
-        const box=[Math.floor(w/2+(x-a)*pixels),Math.floor(h/2-(y+b)*pixels),
-                   Math.ceil(w/2+(x+a)*pixels),Math.ceil(h/2-(y-b)*pixels),z+d,z-d];
-        if(box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h)items.push({mesh,index,center:local,box,edit:[...(p.edits||[])]});
-      }
-      const full={w,h,wire:mode===3,k:pixels,rot:rot.flat(),items,id:serial};
-      state('Live');
-      timer=setTimeout(()=>{timer=0;latest=full;submit()},65);
-    }
-    return ready===next?shader:null;
+  function projection(){
+    return [index,preview,revision,mode===3,canvas.width,canvas.height,
+      scale,zoom,dx,dy,...angle,...origin,explosion,...hidden].join('|');
   }
-  return {show};
+  function cancel(){
+    if(!key)return;
+    serial++;key=ready='';latest=null;
+    prepared();
+  }
+  function show(){
+    if(!key)return null;
+    if(key!==projection())cancel();
+    return ready?shader:null;
+  }
+  function refine(){
+    if(!parts.length||failed||hud.hidden)return;
+    if(key){cancel();draw();return}
+    if(liveView.pending())return;
+    const rot=basis(angle),w=canvas.width,h=canvas.height,pixels=scale*zoom*w/canvas.clientWidth;
+    key=projection();
+    const items=[];
+    const center=add(origin,add(mul(rot[0],-dx/(scale*zoom)),mul(rot[1],dy/(scale*zoom))));
+    for(let index=0;index<parts.length;index++){
+      if(hidden.has(index))continue;
+      const p=parts[index],mesh=p.mesh,m=meshes[mesh],local=sub(center,mul(p.explode||[0,0,0],explosion));
+      const c=sub(mul(add(m.lo,m.hi),.5),local),half=mul(sub(m.hi,m.lo),.5);
+      const [x,y,z]=rot.map(r=>dot(c,r));
+      const padding=liveView.padding(p);
+      const [a,b,d]=rot.map(r=>dot(add(half,padding),r.map(Math.abs))+2);
+      const box=[Math.floor(w/2+(x-a)*pixels),Math.floor(h/2-(y+b)*pixels),
+                 Math.ceil(w/2+(x+a)*pixels),Math.ceil(h/2-(y-b)*pixels),z+d,z-d];
+      if(box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h)items.push({mesh,index,center:local,box,edit:[...(p.edits||[])]});
+    }
+    latest={w,h,wire:mode===3,k:pixels,rot:rot.flat(),items,id:++serial};
+    state('Refining…',true);
+    submit();
+  }
+  hud.onclick=refine;
+  return {show,refine,prepared,cancel};
 })();
 function makeSurfaceShader(){
   const pass=gl.createProgram();

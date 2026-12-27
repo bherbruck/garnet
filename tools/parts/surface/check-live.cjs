@@ -1,8 +1,9 @@
-// node check-live.cjs path/to/view.wasm path/to/library.json [divisions]
+// node check-live.cjs path/to/view.wasm path/to/library.json [divisions or auto]
 const {readFileSync} = require("node:fs");
 const {inflateSync} = require("node:zlib");
 const [binary, library, resolution] = process.argv.slice(2);
-const divisions = Number(resolution || 116);
+const density = require("./density.js");
+const divisions = !resolution || resolution==="auto" ? "auto" : Number(resolution);
 const wasm = new WebAssembly.Module(readFileSync(binary));
 const w = new WebAssembly.Instance(wasm, {env: {angleOf: Math.atan2}}).exports;
 const entries = JSON.parse(readFileSync(library));
@@ -18,7 +19,7 @@ function setup(entry) {
 
 function run(bounds, tile, count, compare) {
     w.partition(tile, count);
-    const n = w.mesh(...bounds, divisions);
+    const n = w.mesh(...bounds, divisions==="auto"?density(bounds.slice(0,3),bounds.slice(3)):divisions);
     const m = w.vertexCount();
     if (n < 0 || n % 3 || !n && count === 1) throw Error("invalid count " + n);
     const v = new Float32Array(w.memory.buffer, w.vertices(), m * 6);

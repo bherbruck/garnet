@@ -5,7 +5,7 @@
 // Reuses the ray caster's scratch planes. Consume or copy the returned arrays
 // before the next mesh, begin, peel or draw call. No persistent allocations.
 #define LIVE_API(name) API __attribute__((export_name(#name)))
-#define LIVE_CELLS 155000
+#define LIVE_CELLS 196608
 #define LIVE_INDICES (LIVE_CELLS*9)
 #define LIVE_MARK 0x80000000u
 
@@ -342,7 +342,7 @@ static void liveDiagonals(void) {
 
 LIVE_API(mesh) int mesh(float x0,float y0,float z0,float x1,float y1,float z1,int divisions) {
     lnc=lnv=lni=lfail=0;
-    if(!root||divisions<4||divisions>128||x1<=x0||y1<=y0||z1<=z0)return 0;
+    if(!root||divisions<4||divisions>240||x1<=x0||y1<=y0||z1<=z0)return 0;
     P size={x1-x0,y1-y0,z1-z0};
     ls=max(size.x,max(size.y,size.z))/divisions;
     if(!(ls>0&&ls<1.e15f))return 0;

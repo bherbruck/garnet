@@ -37,7 +37,7 @@ const liveView=(()=>{
         const worker=new Worker(url);
         worker.postMessage({init});
         worker.onmessage=complete;
-        worker.onerror=e=>{disabled=true;job=null;console.warn(e.message)};
+        worker.onerror=e=>{disabled=true;job=null;surfaceView.prepared();console.warn(e.message)};
         pool.push(worker);
       }
     }finally{URL.revokeObjectURL(url)}
@@ -77,6 +77,7 @@ const liveView=(()=>{
       }
       gl.bindVertexArray(null);
       live.edits=edits;live.cell=cell;
+      prepareNormals(live,meshes[p.mesh]);
       stats.builds++;stats.compute=Math.max(...tiles.map(t=>t.ms));stats.latency=performance.now()-start;
       if(cache.size>Math.max(10,parts.length)){
         for(const [k,v] of cache)if(!parts.includes(k)){
@@ -90,17 +91,24 @@ const liveView=(()=>{
     const m=meshes[p.mesh];
     return p.edits?.size||m.procedural||(parts.length===1&&m.sampled&&m.surface);
   }
+  function dirty(p){
+    const edits=p.edits||null;
+    return needs(p)&&cache.get(p)?.edits!==edits&&p.failed!==edits;
+  }
+  function pending(){return !disabled&&parts.some(dirty)}
+  // Called only by model/feature changes and by completion of queued work.
   function ensure(){
+    surfaceView.prepared();
     if(disabled||job)return;
     for(const p of parts){
-      if(!needs(p))continue;
+      if(!dirty(p))continue;
       const m=meshes[p.mesh],edits=p.edits||null;
-      if(cache.get(p)?.edits===edits||p.failed===edits||!m.surface)continue;
+      if(!m.surface)continue;
       if(!pool.length)begin();
       const raw=m.raw??=new Float32Array(Uint8Array.from(atob(m.surface.data),c=>c.charCodeAt(0)).buffer);
       job={p,edits,tiles:[],remaining:pool.length,start:performance.now()};
       const extra=padding(p),lo=sub(m.lo,extra),hi=add(m.hi,extra);
-      const res=p.changes?.size ? 96 : 116;
+      const res=p.changes?.size ? 96 : p.libraryId!=null ? libraryDensity(lo,hi) : 116;
       job.cell=Math.max(...sub(hi,lo))/res;
       for(const [tile,worker] of pool.entries())worker.postMessage({
         tile,tiles:pool.length,raw,count:m.surface.count,lo,hi,edits:[...(edits||[])],res
@@ -133,33 +141,31 @@ const liveView=(()=>{
       gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.triangles*3);
     }
   }
+  function prepareNormals(live,m){
+    live.analytic=false;
+    if(m.surface.count>96||m.raw.length>36*m.surface.count+4*1900)return;
+    const rows=Math.ceil(m.raw.length/1024);
+    const data=new Float32Array(rows*1024);
+    data.set(m.raw);
+    for(const [k,v] of live.edits||[])data[k]=v;
+    for(let i=0;i<m.surface.count;i++)if(data[36*i+12]>4)return;
+    live.analytic=true;
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D,live.texture??=gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,rows,0,gl.RGBA,gl.FLOAT,data);
+    gl.activeTexture(gl.TEXTURE0);
+  }
   function normals(g,m,p,skip=false){
-    const live=get(p);
-    let count=0;
-    if(!skip&&live&&m.surface.count<=96&&m.raw.length<=36*m.surface.count+4*1900){
-      if(!live.texture||live.revision!==live.edits){
-        const rows=Math.ceil(m.raw.length/1024);
-        const data=new Float32Array(rows*1024);
-        data.set(m.raw);
-        for(const [k,v] of live.edits||[])data[k]=v;
-        live.analytic=true;
-        for(let i=0;i<m.surface.count;i++)if(data[36*i+12]>4)live.analytic=false;
-        live.revision=live.edits;
-        gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D,live.texture??=gl.createTexture());
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,256,rows,0,gl.RGBA,gl.FLOAT,data);
-      }
-      if(live.analytic){
-        count=m.surface.count;
-        gl.activeTexture(gl.TEXTURE3);
-        gl.bindTexture(gl.TEXTURE_2D,live.texture);
-        gl.uniform1i(g.tools,3);
-      }
+    const live=!skip&&get(p);
+    if(live?.analytic){
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D,live.texture);
+      gl.uniform1i(g.tools,3);
       gl.activeTexture(gl.TEXTURE0);
     }
-    gl.uniform1i(g.toolCount,count);
+    gl.uniform1i(g.toolCount,live?.analytic?m.surface.count:0);
   }
-  return {ensure,paint,get,stats,padding,normals};
+  return {ensure,pending,paint,get,stats,padding,normals};
 })();

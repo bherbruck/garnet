@@ -30,7 +30,7 @@ function updateProgram(p){
     }
   }
   for(const [k,v] of shifts)p.edits.set(k,v);
-  revision++;
+  revision++;surfaceView.cancel();
   $('stepFile').hidden=!p.step||!!p.changes.size;
   $('save').textContent=p.changes.size?'Download edited history':'Download history JSON';
   $('resetSizes').disabled=!p.changes.size;
@@ -168,12 +168,13 @@ function showCombination(ops,refit){
   meshes[virtualSlot]=updated;
   parts=[{name:'Combination',mesh:virtualSlot,color:ops[0].p.color}];
   selected=-1;hidden=new Set();explosion=0;exploded=false;
-  revision++;
+  revision++;surfaceView.cancel();
   $('parameters').hidden=$('steps').hidden=$('original').hidden=true;
   $('comboActions').hidden=false;
   $('opList').textContent=ops.map((o,i)=>(i?o.mode==='cut'?'− ':'+ ':'')+o.label).join('  ');
   $('facts').textContent=ops.length+' bodies · Boolean preview';
   $('problem').textContent='';
+  liveView.ensure();
   if(refit)fit();
   else {extent=Math.max(extent,len(sub(updated.hi,updated.lo))*1.2);draw()}
 }
@@ -182,7 +183,7 @@ function abandonCombination(){
   ({prior:parts,selected,hidden}=composition);composition=null;
   $('comboActions').hidden=true;$('original').hidden=false;
   $('opList').textContent='';$('problem').textContent='';
-  revision++;
+  revision++;surfaceView.cancel();
 }
 function offerCombination(p){
   if(composition)return;
@@ -218,7 +219,7 @@ $('donor').onchange=$('boolean').onchange=suggest;
 $('applyPart').onclick=()=>applyCombination(false);
 $('updatePart').onclick=()=>applyCombination(true);
 $('downloadCombination').onclick=()=>saveDocument('Garnet-combination',recipe());
-$('closeCombo').onclick=()=>{abandonCombination();refresh();historyPanel();fit()};
+$('closeCombo').onclick=()=>{abandonCombination();liveView.ensure();refresh();historyPanel();fit()};
 $('undoPart').onclick=()=>{
   if(composition.ops.length<=2)return $('closeCombo').click();
   showCombination(composition.ops.slice(0,-1),true);
