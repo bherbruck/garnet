@@ -1,6 +1,6 @@
 # Native protocol entry point
 
-The kernel identifies itself as Garnet 0.2.0. Garnet is the repository name. The native CLI speaks the [B-rep conformance protocol](https://github.com/springcraft-ai/brep-conformance/blob/de0905e7dd0e8b45256702013d571794457d4fcd/doc/api.md) on standard input and output.
+The kernel identifies itself as Garnet 0.3.0. The native CLI speaks the [B-rep conformance protocol](https://github.com/springcraft-ai/brep-conformance/blob/de0905e7dd0e8b45256702013d571794457d4fcd/doc/api.md) on standard input and output.
 
 ~~~sh
 bash tools/build-linux.sh

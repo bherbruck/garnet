@@ -1,5 +1,7 @@
 # Garnet kernel results
 
+The archived 0.2 measurements below use normalized Garnet labels. Their original timings, outcomes and executable hashes are retained.
+
 [Search the BRep Bench cases](scoreboard.html) · [Open the Springcraft report](springcraft.html) · [Run native commands](native-session.md)
 
 [Graded and ungraded cases](coverage-gaps.md) · [Editable feature histories](feature-history.md)

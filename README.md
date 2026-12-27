@@ -4,7 +4,7 @@
 <h1 align="center">Garnet</h1>
 <p align="center">A solid modeling kernel written in <a href="https://blood-lang.org/">Blood</a></p>
 
-Build solids from profiles, select faces and edges, replay feature histories, and export STEP or triangle meshes. The package, command line, and benchmark reports retain the name **Garnet 0.2.0** to keep existing programs and recorded results reproducible.
+Build solids from profiles, select faces and edges, replay feature histories, and export STEP or triangle meshes.
 
 [Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
 
