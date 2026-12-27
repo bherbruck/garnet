@@ -35,7 +35,7 @@ function updateProgram(p){
   $('save').textContent=p.changes.size?'Download edited history':'Download history JSON';
   $('resetSizes').disabled=!p.changes.size;
   $('editState').textContent=p.changes.size?'Preview · '+p.changes.size+' edited. Rebuild the JSON for validation.':'';
-  facts();draw();
+  facts();liveView.ensure();scheduleDraw();
 }
 function parameters(p){
   const fields=p&&preview<0&&meshes[p.mesh].surface?.controls;
@@ -75,18 +75,41 @@ function parameters(p){
 // Each operand keeps its own frame, history and local cutters. A separate
 // bytecode record on its first primitive combines the completed body.
 const choices=[],virtualSlot=meshes.length;
+meshes.push(null);
 let composition=null;
 function canUse(p){
   if(!p?.history||!meshes[p.mesh].surface)return false;
   return !!documentOf(p).features;
 }
+function donorIndex(){
+  return $('donor').selectedIndex<0?-1:Number($('donor').value);
+}
+function filterDonors(preferred=donorIndex()){
+  const menu=$('donor');
+  const terms=searchTerms($('donorSearch').value);
+  const fragment=document.createDocumentFragment();
+  let found=false;
+  choices.forEach((choice,i)=>{
+    if(!terms.every(q=>choice.search.includes(q)))return;
+    const option=new Option(choice.label,i);
+    if(i===preferred){option.selected=true;found=true}
+    fragment.append(option);
+  });
+  menu.replaceChildren(fragment);
+  const missing=menu.options.length===0;
+  if(missing)menu.add(new Option('No matching bodies',''));
+  menu.disabled=$('applyPart').disabled=$('updatePart').disabled=missing;
+  if(!missing&&!found)menu.selectedIndex=0;
+}
 function buildChoices(){
+  // Index metadata only. Library payloads are decoded on first use.
   for(const item of items)for(const p of item.parts){
-    if(!canUse(p))continue;
+    if(p.libraryId==null&&!canUse(p))continue;
     const label=item.name+(item.parts.length===1?'':' · '+p.name);
-    $('donor').add(new Option(label,choices.length));
-    choices.push({p,label});
+    choices.push({p,label,search:normalizeText(label+' '+designFamily(item))});
   }
+  $('donorSearch').oninput=()=>{filterDonors();suggest()};
+  filterDonors();
 }
 function selectionBase(){
   return parts.length===1?parts[0]:parts[selected];
@@ -109,19 +132,21 @@ function mergeProgram(ops){
     for(let a=v.count*36;a<f.length;a++)points.push(f[a]);
     if(count>256||points.length>108000)throw Error('This selection exceeds the live preview budget.');
     if(!j||op.mode==='join'){
-      lo=mesh.lo.map((x,k)=>Math.min(lo[k]??Infinity,x+op.at[k]));
-      hi=mesh.hi.map((x,k)=>Math.max(hi[k]??-Infinity,x+op.at[k]));
+      const pad=liveView.padding(op.p);
+      lo=mesh.lo.map((x,k)=>Math.min(lo[k]??Infinity,x+op.at[k]-pad[k]));
+      hi=mesh.hi.map((x,k)=>Math.max(hi[k]??-Infinity,x+op.at[k]+pad[k]));
     }
   }
   const bytes=new Uint8Array(new Float32Array(records.concat(points)).buffer);
   let text='';
   for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
-  return {lo,hi,count:0,triangles:0,surface:{count,data:btoa(text)}};
+  return {lo,hi,procedural:true,count:0,triangles:0,surface:{count,data:btoa(text)}};
 }
 const axes=['tx','ty','tz'];
 function suggest(){
+  if($('donor').disabled||donorIndex()<0)return;
   const base=composition?.ops.at(-1)?.p||selectionBase();
-  const m=meshes[composition?virtualSlot:base.mesh],n=meshes[choices[+$('donor').value].p.mesh];
+  const m=meshes[composition?virtualSlot:base.mesh],n=meshes[choices[donorIndex()].p.mesh];
   const delta=m.lo.map((x,k)=>(x+m.hi[k]-n.lo[k]-n.hi[k])/2);
   if($('boolean').value==='join')delta[2]=m.hi[2]-n.lo[2]-Math.min(4,(n.hi[2]-n.lo[2])*.25);
   axes.forEach((id,i)=>$(id).value=Number(delta[i].toFixed(2)));
@@ -163,33 +188,42 @@ function offerCombination(p){
   if(composition)return;
   $('composer').hidden=preview>=0||!canUse(p);
   if($('composer').hidden)return;
-  if(choices[+$('donor').value]?.p===p)$('donor').selectedIndex=(+$('donor').value+1)%choices.length;
+  if(choices[donorIndex()]?.p===p&&$('donor').options.length>1)$('donor').selectedIndex=($('donor').selectedIndex+1)%$('donor').options.length;
   suggest();
 }
 function operand(){
-  const donor=choices[+$('donor').value];
+  const donor=choices[donorIndex()];
   const at=axes.map(k=>$(k).valueAsNumber),amount=$('seamSize').valueAsNumber;
   if(!at.every(v=>Number.isFinite(v)&&Math.abs(v)<=1000)||!(amount>=0&&amount<=25))throw Error('Use offsets within ±1000 mm and a finish between 0 and 25 mm.');
   return {...donor,mode:$('boolean').value,at,blend:$('joint').value==='blend'?amount:0,bevel:$('joint').value==='bevel'?amount:0};
 }
-function combine(replace){
+let combining=false;
+async function combine(replace){
+  if(combining||$('donor').disabled)return;
+  const ticket=request,prior=composition?.ops,p=selectionBase();
+  const op=operand();
+  const ops=composition?[...composition.ops]:[{p,label:item.name,at:[0,0,0],mode:'base',blend:0,bevel:0}];
+  if(replace&&ops.length>1)ops.pop();
+  combining=true;
   try{
-    const p=selectionBase();
-    const ops=composition?[...composition.ops]:[{p,label:item.name,at:[0,0,0],mode:'base',blend:0,bevel:0}];
-    if(replace&&ops.length>1)ops.pop();
-    ops.push(operand());showCombination(ops,!replace);
-  }catch(e){$('problem').textContent=e.message}
+    if(op.p.libraryId!=null)await hydratePart(op.p);
+    if(ticket!==request||prior!==composition?.ops||selectionBase()!==p)return;
+    ops.push(op);showCombination(ops,!replace);
+  }finally{combining=false}
+}
+function applyCombination(replace){
+  combine(replace).catch(e=>{$('problem').textContent=e.message});
 }
 $('donor').onchange=$('boolean').onchange=suggest;
-$('applyPart').onclick=()=>combine(false);
-$('updatePart').onclick=()=>combine(true);
+$('applyPart').onclick=()=>applyCombination(false);
+$('updatePart').onclick=()=>applyCombination(true);
 $('downloadCombination').onclick=()=>saveDocument('Garnet-combination',recipe());
 $('closeCombo').onclick=()=>{abandonCombination();refresh();historyPanel();fit()};
 $('undoPart').onclick=()=>{
   if(composition.ops.length<=2)return $('closeCombo').click();
   showCombination(composition.ops.slice(0,-1),true);
   const o=composition.ops.at(-1);
-  $('donor').value=choices.findIndex(c=>c.p===o.p);
+  $('donorSearch').value='';filterDonors(choices.findIndex(c=>c.p===o.p));
   $('boolean').value=o.mode;
   axes.forEach((id,k)=>$(id).value=o.at[k]);
   $('joint').value=o.bevel?'bevel':'blend';$('seamSize').value=o.bevel||o.blend;

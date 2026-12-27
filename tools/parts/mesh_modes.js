@@ -66,13 +66,11 @@ function meshModes(list,rotation,center,depth,pixels,w,h,amount,mode,surface){
       if(hidden.has(i))return;
       const m=meshes[p.mesh],d=mul(p.explode||[0,0,0],amount);
       const c=parseInt(p.color.slice(1),16);
-      gl.uniform1f(geometry.sampled,m.sampled?.5:1);
+      gl.uniform1f(geometry.sampled,m.sampled&&!liveView.get(p) ? .5 : 1);
       gl.uniform4f(geometry.base,(c>>16)/255,((c>>8)&255)/255,(c&255)/255,(i%255+1)/255);
-      gl.uniform3fv(geometry.span,sub(m.hi,m.lo));
-      gl.uniform3fv(geometry.offset,add(sub(m.lo,center),d));
       gl.uniform1f(geometry.selection,selected<0?0:i===selected?1:-1);
-      gl.bindVertexArray(m.vao);
-      gl.drawArrays(gl.TRIANGLES,0,m.triangles*3);
+      liveView.normals(geometry,m,p);
+      liveView.paint(m,p,geometry.span,geometry.offset,center,d);
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     if(!layer)gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -123,14 +121,15 @@ function makeMeshInk(){
     uniform vec4 base;
     uniform mat3 camera;
     uniform vec2 pan;
-    out vec3 N;
+    out vec3 N,world;
     void main(){
-      N=camera*norm;
+      N=camera*norm;world=pos;
       vec3 p=camera*(pos*span+offset);
       // Stable ordering for mating faces shared by different parts.
       gl_Position=vec4(p*scale+vec3(pan,base.a*.00042),1.);
     }`,`
     in vec3 N;
+    @@NORMALS@@
     uniform highp sampler2D previous;
     uniform bool peel,shade;
     uniform vec4 base;
@@ -139,7 +138,7 @@ function makeMeshInk(){
     layout(location=1) out vec4 color;
     void main(){
       if(peel && gl_FragCoord.z<=texelFetch(previous,ivec2(gl_FragCoord.xy),0).r+2.e-5)discard;
-      vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);
+      vec3 n=surfaceNormal(normalize(N)*(gl_FrontFacing?1.:-1.));
       surface=vec4(n*.5+.5,base.a);
       color=vec4(0.,0.,0.,sampled);
       if(!shade)return;

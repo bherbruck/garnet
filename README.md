@@ -25,7 +25,7 @@ For a reproducible Linux build with the pinned Blood SDK, run `bash tools/build-
 
 ## Explore models
 
-[Parts studio](https://bherbruck.github.io/garnet/parts.html) includes 17 designs. Play a chamfer-supported loft, explode a vise or lamp, or download the bearing mount as STEP. [Rebuild the parts](docs/parts.md) from editable histories with the development branch.
+[Parts studio](https://bherbruck.github.io/garnet/parts.html) includes 17 examples and 1,000 editable variants across 40 families. Search the catalog, resize a fillet, join two bodies, or download the bearing mount as STEP. [Rebuild the parts](docs/parts.md) from editable histories with the development branch.
 
 Open `gallery/studio.html` locally in a WebGL 2 browser for the self-contained examples. For the editor and history browser, start the local server with Python 3.11 or later.
 

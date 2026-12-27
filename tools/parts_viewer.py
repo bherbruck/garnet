@@ -75,7 +75,7 @@ def vector(values, length):
     return result
 
 
-def bundle(manifest, exe=None):
+def bundle(manifest, exe=None, catalog_path=None):
     library = json.loads(manifest.read_text(encoding="utf8"))
     meshes, items, seen = [], [], {}
 
@@ -119,22 +119,31 @@ def bundle(manifest, exe=None):
         items.append(dict(name=obj.get("name") or f"Model {i+1}",
                           description=obj.get("description") or "", parts=parts, steps=steps,
                           camera=vector(obj.get("camera", [-53, 28]), 2)))
+    if catalog_path:
+        from parts.thumbs import thumbnail_item
+        for item in items:
+            item["thumb"] = thumbnail_item(item, meshes)
     if not items:
         raise ValueError("No items")
     template = Path(__file__).with_name("parts_viewer.html").read_text(encoding="utf8")
     icon = (Path(__file__).resolve().parents[1] / "docs/garnet.png").read_bytes()
     data = json.dumps(dict(items=items, meshes=meshes), separators=(",", ":"), allow_nan=False)
-    return assemble(template, icon, data)
+    return assemble(template, icon, data, catalog_path.read_text(encoding='utf8') if catalog_path else '[]')
 
 
-def assemble(template, icon, data):
+def assemble(template, icon, data, library='[]'):
     folder = Path(__file__).resolve().parent/"parts"
     surface = folder/"surface"
-    code = (folder/"mesh_modes.js").read_text(encoding="utf8")+"\n"+(surface/"display.js").read_text(encoding="utf8")
+    code = (folder/"mesh_modes.js").read_text(encoding="utf8")+"\n"+(surface/"live.js").read_text(encoding="utf8")+"\n"+(surface/"display.js").read_text(encoding="utf8")
+    code += "\n"+(folder/"library.js").read_text(encoding="utf8")
     code += "\n"+(folder/"edit.js").read_text(encoding="utf8")
     shade = template[template.index("      float key=max("):template.index("      color=vec4(rgb,1.);")]
+    normals = (surface/"normals.glsl").read_text(encoding="utf8")
+    code = code.replace("@@NORMALS@@", normals)
+    template = template.replace("@@NORMALS@@", normals)
     code = code.replace("@@SHADE@@", shade).replace("@@WASM@@", base64.b64encode((surface/"view.wasm").read_bytes()).decode())
     template = template.replace("@@LIBRARIES@@", code)
+    template = template.replace("@@LIBRARY@@", library.replace("<", "\\u003c"))
     return template.replace("@@ICON@@", base64.b64encode(icon).decode("ascii")).replace(
         "@@DATA@@", data.replace("<", "\\u003c"))
 
@@ -144,8 +153,9 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--exe", type=Path, help="Native Garnet for resolving field histories")
+    parser.add_argument("--library", type=Path, help="Catalog from tools/parts/library.py")
     args = parser.parse_args()
-    html = bundle(args.manifest, args.exe)
+    html = bundle(args.manifest, args.exe, args.library)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(html, encoding="utf8")
     print(f"Bundled {args.out.name} ({len(html.encode('utf8')):,} bytes)")

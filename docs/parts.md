@@ -2,9 +2,15 @@
 
 [Open Parts studio](https://bherbruck.github.io/garnet/parts.html) in a WebGL 2 browser with DecompressionStream. Drag to orbit, Shift-drag to pan and scroll to zoom. Choose a stage to see a saved rebuild or press play. In an assembly, click a body to select it, hide neighbouring parts or use **Explode assembly**. The single-file viewer works offline. The default **Shaded with edges** mode highlights creases and silhouettes. **Edges only** removes hidden lines. **Wireframe** includes occluded outlines. W cycles the modes. The initial frame uses an indexed preview mesh. Once the camera settles, WebAssembly workers evaluate Garnet's resolved tools per pixel. Curved profiles use sampled chords. Hidden lines use up to four depth layers, so deep stacks may hide some edges.
 
+Choose **Browse 1,017** to search the 17 original examples and 40 additional families with 25 geometric variants each. Try the [six-spoke wheel](https://bherbruck.github.io/garnet/parts.html#design/44), [return pipe](https://bherbruck.github.io/garnet/parts.html#design/415) or [vented fairing](https://bherbruck.github.io/garnet/parts.html#design/1017). The address identifies the original configuration. Download the history to preserve a modified configuration.
+
 Use **Fillets & chamfers** to choose an existing finish and change its size. Select a body to reveal controls on supported assemblies. A change updates the final preview and its downloadable history. The saved stages and STEP files represent the original model. An edited mount must be rebuilt to regenerate STEP. Changes live in the current tab. Download the JSON to keep them.
 
 **Combine bodies** lets you place a second field body at a world offset, join or subtract it, and set the joint fillet or bevel. Apply additional operations or update the last one. Download the combined history and run `bin/garnet-linux-x86_64 --combine-parts combination.json result.obj`. Native rebuilds check the mesh. A rendered preview alone cannot guarantee contact, valid radii or a connected result. The browser accepts up to 256 primitives and 27,000 contour samples. Combining the analytic mount and vise histories is unsupported.
+
+During edits, a WebAssembly worker group builds a dual contour preview of the changed solid. Neighbouring tiles share a two-cell overlap and assign each triangle to one tile. The view retains the latest complete geometry while the next edit runs. Orbit and zoom reuse GPU buffers. For supported constructions the fragment shader evaluates the field gradient at each raster sample for lighting and edge detection. Complex programs use vertex normals. The shaded and edge modes use the drawing buffer at its current resolution throughout an edit.
+
+The Live indicator marks this interactive approximation. After motion stops, the Surface indicator appears when the current view has been recomputed by ray casting. Fine detail may still change at this point. Edge detection uses normal and depth changes, so it can omit tangent boundaries or include small geometric discontinuities. These are display edges, not selectable topological curves.
 
 The view program is in [tools/parts/surface](../tools/parts/surface). Rebuild its freestanding WebAssembly module with `bash tools/parts/surface/build.sh` using Clang and wasm-ld or rust-lld. The geometry kernel and native history resolver are Blood.
 
@@ -33,6 +39,18 @@ python3 tools/parts/rook.py --exe "$G" --out /tmp/sweep --seed 0 --stress 128
 ~~~
 
 Open `/tmp/parts/parts.html`. Its history downloads use three formats. Documents with `features` use `--mesh` or `--refine`. The bearing mount has named `nodes` for `tools/feature_tree.py`. Vise bodies use arrays of native session requests. Replay those as one JSON object per line through `--conformance`. The Python generators place components and check their fits. Garnet constructs the solids.
+
+## Build the full library
+
+Use Linux or WSL with a C compiler, Python, NumPy and Pillow with WebP support. The first command resolves and meshes every variant, writes 1,000 editable histories and renders thumbnails. The last command is an optional preview check using Node.js.
+
+~~~sh
+python3 -B tools/parts/library.py --exe "$G" --out /tmp/library --jobs 8
+python3 -B tools/parts_viewer.py /tmp/parts/manifest.json --exe "$G" --library /tmp/library/library.json --out /tmp/parts/parts.html
+node tools/parts/surface/check-live.cjs tools/parts/surface/view.wasm /tmp/library/library.json 116
+~~~
+
+The [native checks](library-checks.csv) list the requested pitch, measured area and volume, expected genus, shell count, Euler characteristic and hashes for each configuration. Design 18 in the viewer is file 0001 in the generated library. The other files follow in order. All 1,000 configurations yielded distinct native meshes and resolved surface programs. The WebAssembly check verifies finite vertices, unit normals and valid indices on every default preview. It also compares the complete triangle records for one model per family in single-worker and eight-worker modes. These checks apply to the supplied configurations at the indicated resolution. An arbitrary edit can remove a wall or change connectivity.
 
 ## Sketch and combine
 

@@ -20,6 +20,7 @@ def main():
     cli.add_argument("--exe", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--seed", type=int, default=42)
+    cli.add_argument("--library", type=Path, help="Catalog from tools/parts/library.py")
     args = cli.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -40,7 +41,8 @@ def main():
     manifest.write_text(json.dumps(dict(seed=args.seed, items=items), indent=2)+"\n", encoding="utf8")
     run("audit.py", manifest, "--out", out/"audit.json", "--interference")
     run("passages.py", out)
-    run("../parts_viewer.py", manifest, "--exe", args.exe.resolve(), "--out", out/"parts.html")
+    run("../parts_viewer.py", manifest, "--exe", args.exe.resolve(), "--out", out/"parts.html",
+        *(["--library", args.library] if args.library else []))
 
 
 if __name__ == "__main__":

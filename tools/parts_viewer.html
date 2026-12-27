@@ -77,11 +77,70 @@ input[type=number]{border:1px solid var(--line);padding:9px 6px;border-radius:7p
 #composer .row button{flex:1;padding:9px}#composer #applyPart,#downloadCombination{width:100%;background:var(--ink);color:white}
 #composer #problem{color:var(--ruby);display:block}#opList{overflow-wrap:anywhere}
 #surfaceState{background:#fffC;border-radius:4px;padding:3px 6px;top:68px}
+/* The catalog pages keep the same focus and layout as dimensions change. */
+#browse{color:var(--ruby);background:var(--pink);border-color:#ebcdd7;white-space:nowrap}
+#browse:hover{border-color:var(--ruby)}
+#number{font:12px var(--mono);min-width:76px;text-align:center;white-space:nowrap}
+#browseDialog{--gap:22px;box-sizing:border-box;inset:0;margin:auto;padding:0;width:min(1070px,94vw);
+  height:min(835px,92dvh);max-width:none;max-height:none;border:0;border-radius:19px;color:var(--ink);
+  box-shadow:0 24px 80px #0b132844;overflow:hidden}
+#browseDialog[open]{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto}
+#browseDialog::backdrop{background:#18223670;backdrop-filter:blur(4px)}
+#browseDialog h2{font-size:24px;letter-spacing:-.7px}
+#browseTitle{margin:18px var(--gap) 12px}
+#browseClose{border:0;padding:8px}
+#browseToolbar{display:flex;gap:12px;margin:0 var(--gap);align-items:stretch}
+#browseToolbar label{display:flex;align-items:center;gap:8px;flex:1;min-width:0;position:relative}
+#browseToolbar svg{position:absolute;left:12px;pointer-events:none;stroke:var(--muted)}
+#browseSearch,#composer #donorSearch{border:1px solid #d9dae0;border-radius:9px;background:#fcfcfd;min-width:0;
+  color:inherit;padding:11px 12px;font-size:14px;font-family:inherit}
+#browseSearch{width:100%;padding-left:39px;font-size:14px}
+#browseFamily{max-width:44%;min-width:0;box-shadow:none}
+#browseStatus{padding:10px var(--gap) 12px;min-height:40px;color:var(--muted);font-size:12px}
+#browseGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;overflow:auto;grid-auto-rows:max-content;
+  padding:2px var(--gap) var(--gap);overscroll-behavior:contain;align-content:start}
+#browseGrid .design{display:grid;grid-template-rows:max-content max-content auto;align-items:start;justify-content:stretch;
+  padding:0 0 13px;text-align:left;gap:0;min-width:0;border-radius:13px;overflow:hidden}
+.design picture{display:grid;position:relative;background:radial-gradient(ellipse at 50% 37%,#fcfcfe,#eceef3);width:100%;
+  aspect-ratio:1.78;margin-bottom:10px;overflow:hidden}
+.design img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+.design small,.design b{padding:0 12px;overflow-wrap:anywhere}
+.design small{font-weight:500;font-size:12px;color:var(--muted)}
+.design b{font-size:14px;font-weight:650;line-height:1.33;margin-top:3px}
+.design i{position:absolute;left:7px;top:7px;z-index:1;background:#ffffffe6;border-radius:5px;
+  font:11px var(--mono);color:#5c6371;padding:3px 6px}
+#browseGrid .design:hover,#browseGrid .design[aria-current]{border-color:var(--ruby);box-shadow:0 0 0 1px var(--ruby)}
+#browseGrid .design[aria-current] i{background:var(--ruby);color:white}
+#browseGrid .design:hover{background:var(--pink)}
+#browseEnd{border-top:1px solid var(--line);padding:12px var(--gap);gap:10px}
+#browsePage{padding-block:8px;box-shadow:none}
+#browseEmpty{grid-column:1/-1;padding:8vh 8px;text-align:center;color:var(--muted)}
+#browseEmpty b{font-size:18px;color:var(--ink);display:block;margin-bottom:6px}
+#composer #donorSearch{margin-top:12px;font-size:13px;padding:9px}
+#composer #donor{margin-top:6px}
+#shelf img{flex-shrink:0}
+@media(max-width:920px){#browseGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){
+  header span{display:none}
+  #browseDialog{--gap:14px;width:96vw;height:96dvh;border-radius:14px}
+  #browseToolbar{flex-direction:column;gap:8px}#browseFamily{max-width:100%}
+  #browseGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #browseEnd{gap:6px}#browseEnd button,#browseEnd select{padding:9px}
+  #browseTitle{margin-top:12px;margin-bottom:8px}
+  #browseDialog h2{font-size:20px}
+  .design picture{aspect-ratio:1.4}.design b{font-size:13px}
+  .design b,.design small{padding-inline:9px}
+}
+@media(max-width:500px){header{padding:0 9px;gap:6px}header .row{gap:5px}
+  #number{font-size:11px;min-width:0}#browse{padding:9px;font-size:12px;gap:5px}
+  header .icon{padding:7px}header b{font-size:18px;letter-spacing:-.45px}}
+@media(max-width:410px){header b{display:none}#browseEnd .icon{padding:6px}}
+@media(max-width:340px){header img{display:none}#browseEnd{padding-inline:7px}}
 </style>
 </head>
 <body>
 <header><img src="data:image/png;base64,@@ICON@@" alt=""><b>Garnet</b><span>Parts studio</span>
-<div class="row right"><button class="icon" id="prev" data-icon="left" title="Previous model"></button><strong id="number"></strong><button class="icon" id="next" data-icon="right" title="Next model"></button></div>
+<div class="row right"><button id="browse" aria-haspopup="dialog" aria-controls="browseDialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><bdi id="browseLabel">Browse</bdi></button><button class="icon" id="prev" data-icon="left" title="Previous model"></button><strong id="number"></strong><button class="icon" id="next" data-icon="right" title="Next model"></button></div>
 </header>
 <main>
 <div id="stage">
@@ -108,6 +167,7 @@ input[type=number]{border:1px solid var(--line);padding:9px 6px;border-radius:7p
 <small id="editState"></small></section>
 <section id="composer" hidden><details><summary>Combine bodies</summary>
 <div id="opList"></div>
+<input id="donorSearch" type="search" placeholder="Search bodies by family or name" aria-label="Search available bodies" autocomplete="off">
 <select id="donor" aria-label="Body to combine"></select>
 <div class="row"><select id="boolean" aria-label="Operation"><option value="join">Join</option><option value="cut">Cut</option></select>
 <select id="joint" aria-label="Finish at joint"><option value="blend">Fillet</option><option value="bevel">Chamfer</option></select>
@@ -127,6 +187,23 @@ input[type=number]{border:1px solid var(--line);padding:9px 6px;border-radius:7p
 </aside>
 </main>
 <nav aria-label="Model library"><div id="shelf"></div></nav>
+<dialog id="browseDialog" aria-labelledby="catalogHeading">
+<div class="row" id="browseTitle"><h2 id="catalogHeading">Design library</h2>
+<button id="browseClose" class="icon right" aria-label="Close library" title="Close library">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="browseToolbar">
+<label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg>
+<input id="browseSearch" type="search" autocomplete="off" placeholder="Search names, features or design numbers" aria-label="Search designs" autofocus></label>
+<select id="browseFamily" aria-label="Filter by family"><option value="">All families</option></select>
+</div>
+<div class="row" id="browseStatus"><div id="matchCount" role="status"></div>
+<button id="browseReset" class="text right" hidden>Clear filters</button></div>
+<div id="browseGrid" aria-label="Matching designs"></div>
+<div class="row" id="browseEnd"><button class="icon" id="browsePrev" data-icon="left" title="Previous page"></button>
+<select id="browsePage" aria-label="Go to page"></select>
+<button class="icon" id="browseNext" data-icon="right" title="Next page"></button>
+<button id="browseCurrent" class="text right">Show current</button></div>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -164,15 +241,17 @@ function startGL(){
     uniform vec3 scale;
     uniform vec2 pan;
     centroid out vec3 N;
+    out vec3 world;
 
     void main(){
-      N=camera*norm;
+      N=camera*norm;world=pos;
       vec3 p=camera*(pos*span+offset);
 
       gl_Position=vec4(p*scale+vec3(pan,0.),1.);
     }`);
   shader(gl.FRAGMENT_SHADER,`
     centroid in vec3 N;
+    @@NORMALS@@
 
     uniform vec3 base;
     uniform bool pick;
@@ -180,7 +259,7 @@ function startGL(){
     out vec4 color;
     void main(){
       if(pick){color=vec4(base,1.);return;}
-      vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);
+      vec3 n=surfaceNormal(normalize(N)*(gl_FrontFacing?1.:-1.));
       float key=max(0.,dot(n,normalize(vec3(-.45,.74,.64))));
       float soft=0.5+0.5*n.y;
       float rim=pow(max(0.,1.-abs(n.z)),3.);
@@ -264,7 +343,11 @@ async function upload(m){
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.UNSIGNED_SHORT,true,12,0);
   gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.SHORT,true,12,6);
 }
-const loadPart=p=>{const m=meshes[p.mesh];return m.pending??=upload(m)};
+function loadPart(p){
+  const m=meshes[p.mesh];
+  if(p.libraryId!=null)return hydratePart(p);
+  if(!m.procedural)return m.pending??=upload(m);
+}
 let index=0,item,parts=[],hidden=new Set(),selected=-1,preview=-1,mode=0,revision=0,request=0,explosion=0,exploded=false;
 let angle,origin,extent,scale,zoom=1,dx=0,dy=0;
 function box(parts,amount=0){
@@ -295,10 +378,8 @@ function fit(){
 function render(list,rotation,center,depth,pixels,w,h,amount,thumb=false,pick=false){
   const rot=basis(rotation);
   if(!thumb){
+    liveView.ensure();
     const surface=surfaceView.show(rot,pixels,w,h);
-    if(!surface&&(composition||list.some(p=>meshes[p.mesh].procedural))){
-      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);return rot;
-    }
     if(mode&&!pick)return meshModes(list,rotation,center,depth,pixels,w,h,amount,mode,surface);
     if(surface){surface.paint(pick,false);return rot}
   }
@@ -314,12 +395,15 @@ function render(list,rotation,center,depth,pixels,w,h,amount,thumb=false,pick=fa
     const m=meshes[p.mesh],d=mul(p.explode||[0,0,0],amount);
     const c=pick?i+1:parseInt(p.color.slice(1),16);
     gl.uniform3f(loc('base'),(c>>16)/255,((c>>8)&255)/255,(c&255)/255);
-    gl.uniform3fv(loc('span'),sub(m.hi,m.lo));
-    gl.uniform3fv(loc('offset'),add(sub(m.lo,center),d));
     gl.uniform1f(loc('selected'),thumb||selected<0?0:i===selected?1:-1);
-    gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.triangles*3);
+    liveView.normals({tools:loc('tools'),toolCount:loc('toolCount')},m,p,thumb||pick);
+    liveView.paint(m,p,loc('span'),loc('offset'),center,d,thumb);
   });
   return rot;
+}
+let drawFrame=0;
+function scheduleDraw(){
+  if(!drawFrame)drawFrame=requestAnimationFrame(()=>{drawFrame=0;draw()});
 }
 function draw(pick=false){
   if(!parts.length)return;
@@ -354,6 +438,7 @@ function select(i){
   refresh();draw();
 }
 function saveHistory(p,step=false){
+  if(!step&&p.libraryId!=null)return saveDocument(p.name+(p.changes?.size?"-edited":""),currentDocument(p));
   if(!step&&p.changes?.size)return saveDocument(p.name+'-edited',currentDocument(p));
   const data=Uint8Array.from(atob(step?p.step:p.history),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([data],{type:step?'model/step':'application/json'}));
@@ -451,11 +536,10 @@ async function openModel(i,step=-1,playback=false){
     cancelAnimationFrame(anim);
     parts=list;item=next;index=i;selected=-1;hidden.clear();explosion=0;exploded=false;preview=step;
     $('number').textContent=(index+1)+' / '+items.length;
-    $('type').textContent=item.parts.length===1?'Single body':'Assembly';
+    $('type').textContent=item.family||(item.parts.length===1?'Single body':'Assembly');
     $('name').textContent=item.name;$('desc').textContent=item.description;$('desc').hidden=!item.description;
     document.title=item.name+' · Garnet';
-    [...$('shelf').children].forEach((b,j)=>b.classList.toggle('active',i===j));
-    $('shelf').children[i].scrollIntoView({block:'nearest',inline:'nearest'});
+    markDesign(i);
     refresh();historyPanel();
     if(fresh){
       $('angle').selectedIndex=0;angle=[...item.camera];
@@ -466,7 +550,7 @@ async function openModel(i,step=-1,playback=false){
       extent=Math.max(extent,len(sub(origin,bounds.center))+len(bounds.size));draw();
     }
     clearTimeout(openModel.timer);$('toast').hidden=true;
-  }catch(e){if(id===request){clearTimeout(openModel.timer);pause();error(e)}}
+  }catch(e){if(id===request){requestedDesign=index;clearTimeout(openModel.timer);pause();error(e)}}
 }
 function explode(){
   if(parts.length<=1)return;
@@ -487,7 +571,7 @@ function explode(){
 }
 function zoomAt(f,x=0,y=0){
   const old=zoom;zoom=Math.max(.05,Math.min(100,old*f));
-  dx=x+(dx-x)*zoom/old;dy=y+(dy-y)*zoom/old;draw();
+  dx=x+(dx-x)*zoom/old;dy=y+(dy-y)*zoom/old;scheduleDraw();
 }
 $('angle').onchange=()=>{if(!item)return;angle=[...([item.camera,[-90,0],[-90,90],[0,0]][$('angle').selectedIndex])];draw()};
 $('fit').onclick=fit;$('plus').onclick=()=>zoomAt(1.25);$('minus').onclick=()=>zoomAt(.8);
@@ -495,12 +579,13 @@ styleButtons.forEach((id,i)=>$(id).onclick=()=>switchMode(i));
 $('explode').onclick=explode;
 $('all').onclick=()=>{hidden.clear();selected=-1;refresh();draw()};
 $('final').onclick=()=>openModel(index);
-$('next').onclick=()=>openModel((index+1)%items.length);
-$('prev').onclick=()=>openModel((index+items.length-1)%items.length);
+$('next').onclick=()=>requestDesign((requestedDesign+1)%items.length);
+$('prev').onclick=()=>requestDesign((requestedDesign+items.length-1)%items.length);
 document.addEventListener('keydown',e=>{
-  if(composition&&e.key.toLowerCase()==='e')return;
+  if(browseDialog.open||composition&&e.key.toLowerCase()==='e')return;
   if(!item||e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey)return;
   switch(e.key.toLowerCase()){
+    case '/':e.preventDefault();openLibrary();break;
     case 'f':fit();break;case 'w':switchMode((mode+1)%4);break;case 'e':explode();break;
     case 'escape':if(!composition)$('all').click();break;
     case '+':case '=':zoomAt(1.25);break;case '-':zoomAt(.8);break;
@@ -537,7 +622,7 @@ canvas.onpointermove=e=>{
     angle[1]=Math.max(-90,Math.min(90,angle[1]+change[1]*.38));
     $('angle').selectedIndex=4;
   }
-  draw();
+  scheduleDraw();
 };
 canvas.onpointercancel=e=>{pointers.delete(e.pointerId);clickAt=null};
 canvas.onpointerup=e=>{
@@ -562,31 +647,18 @@ async function boot(){
   startGL();resize();new ResizeObserver(resize).observe(canvas);switchMode(1);
   $('prev').disabled=$('next').disabled=items.length<2;
   document.querySelector('nav').hidden=items.length<2;
-  const images=items.map((scene,i)=>{
-    const b=button($('shelf'),()=>openModel(i));
-    const img=new Image(),name=document.createElement('span'),number=document.createElement('small');
-    img.alt='';name.textContent=scene.name;number.textContent=String(i+1).padStart(2,'0');
-    name.prepend(number);b.append(img,name);
-    const bounds=box(scene.parts);
-    scene.parts.forEach((p,j)=>{
-      if(p.explode)return;
-      const d=sub(box([p]).center,bounds.center);
-      const l=len(d),r=len(bounds.size);
-      p.explode=l>1e-5*r?mul(d,.36*r/l):[0,0,(j-(scene.parts.length-1)/2)*r*.35];
-    });
-    return img;
-  });
-  const requested=items.findIndex(m=>m.name.toLowerCase().split(' ')[0]===location.hash.slice(1));
-  await openModel(Math.max(0,requested));
+  prepareLibrary();
+  await requestDesign(requestedIndex());
   const thumb=document.createElement('canvas'),ctx=thumb.getContext('2d');
-  for(let i=0;i<items.length;i++){
-    await new Promise(resolve=>setTimeout(resolve,35));
+  for(let i=0;i<originalCount;i++){
     const scene=items[i];
+    if(scene.thumb||scene.parts.some(p=>meshes[p.mesh].procedural))continue;
+    await new Promise(resolve=>setTimeout(resolve,35));
     for(const p of scene.parts)await loadPart(p);
     const b=box(scene.parts),n=Math.min(canvas.width,canvas.height,192);
     thumb.width=thumb.height=n;
     render(scene.parts,scene.camera,b.center,len(b.size),fitRatio(b.size,basis(scene.camera),n,n),n,n,0,true);
-    ctx.drawImage(canvas,0,canvas.height-n,n,n,0,0,n,n);images[i].src=thumb.toDataURL();draw();
+    ctx.drawImage(canvas,0,canvas.height-n,n,n,0,0,n,n);thumbnailReady(i,thumb.toDataURL());draw();
   }
 }
 @@LIBRARIES@@

@@ -6,7 +6,7 @@ function surfaceWorker(){
   onmessage=({data:q})=>{
     try{
       if(q.init){
-        api=new WebAssembly.Instance(new WebAssembly.Module(q.init),{env:{angleOf:Math.atan2}}).exports;
+        api=new WebAssembly.Instance(q.init,{env:{angleOf:Math.atan2}}).exports;
         return;
       }
       const {w,h,k,y0,y1,items,rot}=q;
@@ -45,7 +45,7 @@ function surfaceWorker(){
   };
 }
 const surfaceView=(()=>{
-  let previewKey='',lastOwner='',pool=[],serial=0,timer=0,key='',ready='',failed=false,job=null,shader=null,latest=null;
+  let pool=[],serial=0,timer=0,key='',ready='',failed=false,job=null,shader=null,latest=null;
   const hud=$('surfaceState');
   function state(text){hud.textContent=text;hud.hidden=!text;hud.dataset.ready=String(!!ready&&ready===key)}
   function disable(e){
@@ -53,30 +53,30 @@ const surfaceView=(()=>{
     state('Mesh preview');console.warn('Surface renderer unavailable',e);
   }
   function start(){
-    const code=Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0));
+    const code=new WebAssembly.Module(wasmBytes);
     const url=URL.createObjectURL(new Blob(['('+surfaceWorker.toString()+')()'],{type:'text/javascript'}));
     try{
-      const count=Math.min(6,Math.max(1,(navigator.hardwareConcurrency||4)-1));
+      const count=Math.min(10,Math.max(1,(navigator.hardwareConcurrency||4)-2));
       for(let j=0;j<count;j++){
         const worker=new Worker(url);
         worker.postMessage({init:code});worker.seen=new Set();
         worker.onmessage=({data:q})=>{
           if(q.error){disable(q.error);return}
           if(!job||q.id!==job.id)return;
-          if(q.id===serial||(job.fast&&job.owner===lastOwner)){
+          if(q.id===serial){
             q.frames.forEach(({pixels,depth},j)=>{
               job.frames[j].pixels.set(new Uint8Array(pixels),q.y0*job.w*4);
               job.frames[j].depth.set(new Float32Array(depth),q.y0*job.w);
             });
           }
+          if(job.id===serial)send(worker);
           if(--job.remaining)return;
           const result=job;job=null;
-          if(result.id===serial||(result.fast&&result.owner===lastOwner)){
+          if(result.id===serial){
             try{
               if(!shader)shader=makeSurfaceShader();
-              shader.upload(result);previewKey=result.owner;
-              if(!result.fast){ready=key;state('Surface')}
-              else ready='';
+              shader.upload(result);
+              ready=key;state('Surface');
               draw();
             }catch(e){disable(e)}
           }
@@ -87,31 +87,35 @@ const surfaceView=(()=>{
       }
     }finally{URL.revokeObjectURL(url)}
   }
+  // Issue short strips dynamically. A detailed silhouette can be far
+  // more expensive than a flat patch. An obsolete job drains at most
+  // one strip per worker before allowing a newer revision to start.
+  function send(worker){
+    if(job.y>=job.h)return;
+    const q=job.source,y0=job.y,y1=job.y=Math.min(job.h,y0+32);
+    const items=q.items.map(p=>{
+      if((worker.seen.has(p.mesh)&&p.mesh!==virtualSlot)||p.box[1]>=y1||p.box[3]<=y0)return p;
+      worker.seen.add(p.mesh);
+      return {...p,plan:meshes[p.mesh].surface};
+    });
+    job.remaining++;
+    worker.postMessage({...q,items,y0,y1});
+  }
   function submit(){
     if(!latest||job||timer||failed)return;
     try{
       if(!pool.length)start();
       const q=latest;latest=null;
       const {w,h}=q;
-      const n=Math.min(h,pool.length);
-      job={w,h,fast:q.fast,owner:q.owner,k:q.k,id:q.id,remaining:n,frames:Array.from({length:q.wire?4:1},()=>({pixels:new Uint8Array(w*h*4),depth:new Float32Array(w*h)}))};
-      for(let i=0;i<n;i++){
-        const worker=pool[i];
-        const y0=Math.floor(h*i/n),y1=Math.floor(h*(i+1)/n);
-        const items=q.items.map(p=>{
-          if((worker.seen.has(p.mesh)&&p.mesh!==virtualSlot)||p.box[1]>=y1||p.box[3]<=y0)return p;
-          worker.seen.add(p.mesh);
-          return {...p,plan:meshes[p.mesh].surface};
-        });
-        worker.postMessage({...q,items,y0,y1});
-      }
+      job={w,h,id:q.id,y:0,source:q,remaining:0,frames:Array.from({length:q.wire?4:1},()=>({
+        pixels:new Uint8Array(w*h*4),depth:new Float32Array(w*h)
+      }))};
+      pool.forEach(send);
     }catch(e){disable(e)}
   }
   function show(rot,pixels,w,h){
     if(failed)return null;
-    const direct=!!composition||parts.some(p=>p.edits?.size||meshes[p.mesh].procedural);
-    lastOwner=[request,mode===3,!!composition].join('|');
-    const next=[request,revision,mode===3,w,h,scale,zoom,dx,dy,...angle,...origin,explosion,...hidden].join('|');
+    const next=[index,preview,revision,mode===3,w,h,scale,zoom,dx,dy,...angle,...origin,explosion,...hidden].join('|');
     if(key!==next){
       key=next;serial++;latest=null;clearTimeout(timer);timer=0;
       const items=[];
@@ -122,22 +126,17 @@ const surfaceView=(()=>{
         const p=parts[index],mesh=p.mesh,m=meshes[mesh],local=sub(center,mul(p.explode||[0,0,0],explosion));
         const c=sub(mul(add(m.lo,m.hi),.5),local),half=mul(sub(m.hi,m.lo),.5);
         const [x,y,z]=rot.map(r=>dot(c,r));
-        const [a,b,d]=rot.map(r=>dot(half,r.map(Math.abs))+2);
+        const padding=liveView.padding(p);
+        const [a,b,d]=rot.map(r=>dot(add(half,padding),r.map(Math.abs))+2);
         const box=[Math.floor(w/2+(x-a)*pixels),Math.floor(h/2-(y+b)*pixels),
                    Math.ceil(w/2+(x+a)*pixels),Math.ceil(h/2-(y-b)*pixels),z+d,z-d];
         if(box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h)items.push({mesh,index,center:local,box,edit:[...(p.edits||[])]});
       }
-      const full={w,h,wire:mode===3,k:pixels,rot:rot.flat(),items,id:serial,owner:lastOwner};
-      if(direct){
-        const ratio=Math.min(1,Math.sqrt((mode===3?40000:100000)/(w*h)));
-        latest={...full,fast:true,w:Math.max(1,Math.round(w*ratio)),h:Math.max(1,Math.round(h*ratio)),
-          k:pixels*ratio,items:items.map(item=>({...item,box:item.box.map((v,i)=>i>3?v:i<2?Math.floor(v*ratio):Math.ceil(v*ratio))}))};
-        submit();
-      }
-      state('Refining');
-      timer=setTimeout(()=>{timer=0;latest=full;submit()},direct?160:100);
+      const full={w,h,wire:mode===3,k:pixels,rot:rot.flat(),items,id:serial};
+      state('Live');
+      timer=setTimeout(()=>{timer=0;latest=full;submit()},65);
     }
-    return ready===next||(direct&&previewKey===lastOwner)?shader:null;
+    return ready===next?shader:null;
   }
   return {show};
 })();

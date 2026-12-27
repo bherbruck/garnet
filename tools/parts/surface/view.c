@@ -266,3 +266,6 @@ API void draw(int which,int x0,int y0,int x1,int y1,float near,float far){
         cast(nodes,root,center,near,far,0);
     }
 }
+#ifdef __wasm__
+#include "live.h"
+#endif
