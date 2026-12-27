@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Garnet social preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;width:1280px;height:640px;position:relative;color:#fff6ef;text-align:center;font:30px "Liberation Sans",sans-serif;background:#100d13}
+body:before,body:after{content:"";position:absolute;inset:0;z-index:-1}
+body:before{background:radial-gradient(ellipse 60% 90% at 50% -9%,#74152b 0%,#390f21 43%,#1e101b 72%,#100d13)}
+body:after{background-image:radial-gradient(#e9ada936 1.3px,transparent 1.5px);background-position:center;background-size:26px 26px;mask-image:linear-gradient(90deg,#000,transparent 42%,transparent 58%,#000)}
+img{position:absolute;left:50%;top:0;transform:translateX(-50%);width:292px;filter:drop-shadow(0 18px 22px #09060bac)}
+h1{position:absolute;inset:263px 0 auto;margin:0;font:normal 120px/1 "Liberation Serif",serif;letter-spacing:-3px}
+p{position:absolute;inset:395px 0 auto;margin:0;font-size:32px;letter-spacing:.3px}
+footer{position:absolute;inset:480px 96px auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:32px;color:#ebafa9}
+footer:before,footer:after{content:"";height:1px;background:#7a454e}
+small{font:600 19px/1.2 "Liberation Sans",sans-serif;letter-spacing:3px;text-transform:uppercase}
+section{position:absolute;inset:531px 0 auto;display:flex;align-items:center;justify-content:center;gap:35px;font-size:27px;color:#e7d5d8}
+b{color:#fff6ef;font-size:31px;margin-right:6px}
+i{font-style:normal;color:#da4058}
+</style>
+<img src="../docs/garnet.png" alt="Red Garnet crystal">
+<h1>Garnet</h1>
+<p>A solid modeling kernel written in Blood</p>
+<footer><small>0.3.0 · Local benchmark passes</small></footer>
+<section><span><b>688 / 688</b> BRep Bench (graded)</span><i>◆</i><span><b>5,281 / 5,281</b> Springcraft (dev)</span></section>
+</html>
