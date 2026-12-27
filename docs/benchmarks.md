@@ -1,8 +1,10 @@
 # Garnet kernel results
 
-The archived 0.2 measurements below use normalized Garnet labels. Their original timings, outcomes and executable hashes are retained.
+[Search the public results](https://bherbruck.github.io/garnet/) · [BRep Bench draft #424](https://github.com/bmander/brep-bench/pull/424) · [Springcraft registry PR #248](https://github.com/springcraft-ai/brep-conformance/pull/248)
 
-[Search the BRep Bench cases](scoreboard.html) · [Open the Springcraft report](springcraft.html) · [Run native commands](native-session.md)
+Garnet 0.3.0 at [4a28d52](https://github.com/bherbruck/garnet/tree/4a28d523ad9b32fcde9552d6af6f8e925ee1b776) produced the current BRep Bench, Springcraft, selected Springrep, predicate and G2 corner results. The two registry builds and local build produced the same executable. The [BRep Bench runner](https://github.com/bherbruck/brep-bench/tree/d25c3dd2dab977acd055f4475f90d3b2a5208bf6/kernels/garnet) and [Springcraft registry](https://github.com/bherbruck/brep-conformance/blob/bd938a67a691fa6be0fa526832f9d107db97f024/kernels.json) pin that revision. Supporting 0.2 studies, including timed comparisons, STEP reader coverage, replay and companion results, retain their earlier measurements with normalized Garnet labels.
+
+[Local history browser](http://127.0.0.1:8743/bench) · [Open the Springcraft report](springcraft.html) · [Run native commands](native-session.md)
 
 [Graded and ungraded cases](coverage-gaps.md) · [Editable feature histories](feature-history.md)
 
@@ -16,7 +18,7 @@ The native executable passed **688 of 688 settled BRep Bench models**, with 17 o
 
 The [clause audit](check-counts.json) records 85,488 successful release checks, no failed checks and 52 checks that did not run. The optional query path could not perform 32 Q11 and 20 Q13 blend checks. No previously passing case lost a successful clause count or an accuracy tier.
 
-The Linux executable was assessed locally in WSL. Public tests only. The measurements predate any submission and independent adapter review.
+The Linux executable was assessed locally in WSL. Public tests only. The upstream submissions are pending independent review.
 
 | Suite | Pass | Other outcomes |
 |---|---:|---|

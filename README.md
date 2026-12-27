@@ -6,7 +6,7 @@
 
 Build solids from profiles, select faces and edges, replay feature histories, and export STEP or triangle meshes.
 
-[Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
+[Browse benchmark results](https://bherbruck.github.io/garnet/) · [Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
 
 ## Build
 
@@ -38,13 +38,14 @@ Open [the garnet](http://127.0.0.1:8743/gallery#examples/garnet), [the S profile
 
 ## Local benchmark results
 
-These are self-reported measurements on pinned public suites. The projects have not certified these results. Passing a measured recipe does not establish general support for an operation.
+Garnet 0.3.0 ran both suites locally. See the [Springcraft registry submission](https://github.com/springcraft-ai/brep-conformance/pull/248) and the [BRep Bench draft](https://github.com/bmander/brep-bench/pull/424). The projects have not certified these results. Passing a measured recipe does not establish general support for an operation.
 
 | Suite | Reported outcome | Scope |
 | --- | --- | --- |
 | [BRep Bench](docs/native-bench.md) | 688 of 688 graded cases passed | 285 graded passes used flagged workarounds. Of the 17 additional ungraded builds, four also carry flags. |
 | [BRep Bench probes](docs/native-cases.json) | 587 of 587 passed | Additional public inputs |
 | [Springcraft B-rep conformance 3.1.1](docs/check-counts.json) | 5,217 of 5,217 cases passed | 4,955 at the finest tier, 249 required refusals, 13 permitted refusals. 52 optional checks did not run. |
+| [Springcraft development](https://bherbruck.github.io/garnet/springcraft-development.html) | 5,281 of 5,281 cases passed | 5,019 at the finest tier, 262 expected refusals and 52 optional checks skipped. Overlaps 3.1.1. |
 | [Springrep assertions](docs/spring-checks.json) | 27 of 27 passed | Selected assertions from 14 test functions only |
 
 The kernel uses specialized constructions in some domains. See the [workaround descriptions](benchmarks/workarounds.toml), [independent discrepancies](docs/chain-integrals.md), [G2 corner limitations](docs/g2-convexity.md), and [STEP coverage](docs/readbench.md). The [native session](docs/native-session.md) ([adapter notes](docs/adapter.md)) implements the conformance protocol directly. The [benchmark runner](tools/bench.py) uses a separate combined dispatch for BRep Bench.

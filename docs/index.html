@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garnet | Kernel benchmarks</title>
+<meta name="description" content="Explore Garnet solid modeling results, case by case. See the geometry checks, alternative constructions and limits.">
+<meta property="og:title" content="Garnet | Kernel benchmarks">
+<meta property="og:description" content="A solid modeling kernel in Blood. Browse the measurements, recipes and limitations.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bherbruck.github.io/garnet/">
+<meta property="og:image" content="https://bherbruck.github.io/garnet/og-image.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="garnet.png">
+<link rel="stylesheet" href="results.css">
+<script src="results.js" defer></script>
+</head>
+<body>
+<header><nav><b>Garnet <small>0.3.0</small></b><a href="#cases">Cases</a><a href="#reports">Reports</a><a href="https://github.com/bherbruck/garnet">GitHub ↗</a></nav></header>
+<main>
+<section class="hero"><img src="garnet.png" alt="A faceted red Garnet crystal modeled in Blood" width="118" height="118">
+<h1>Garnet benchmarks</h1><p>Local results for the solid modeling kernel written in Blood.<br>Both submissions are awaiting independent review.</p></section>
+<div class="scores">
+<article><h2>BRep Bench</h2><strong>688 <em>/ 688</em></strong><p>Graded cases passed. 285 used alternative constructions. Another 17 models were built without a grade.</p><a href="https://github.com/bmander/brep-bench/pull/424">Draft submission #424 ↗</a></article>
+<article><h2>Springcraft <small>Development</small></h2><strong>5,281 <em>/ 5,281</em></strong><p>Cases passed, including 249 required and 13 permitted refusals. 52 optional checks did not run.</p><a href="https://github.com/springcraft-ai/brep-conformance/pull/248">Registry submission #248 ↗</a></article>
+<article><h2>Springcraft <small>3.1.1</small></h2><strong>5,217 <em>/ 5,217</em></strong><p>Release cases passed. 4,955 reached the finest tier. This suite overlaps the development run.</p><a href="springcraft.html">Explore the release report ↗</a></article>
+</div>
+<section id="cases">
+<h2>Case explorer</h2>
+<div class="controls"><label>Suite<select id="suite"><option value="brep">BRep Bench</option><option value="spring">Springcraft development</option></select></label>
+<label>Search<input id="search" type="search" placeholder="Case name, ID or operation"></label>
+<label>Show<select id="filter"></select></label></div>
+<p id="status" aria-live="polite">Loading local run data…</p>
+<div id="rows"></div>
+<div class="pager"><button id="prev" disabled>← Previous</button><span id="page"></span><button id="next" disabled>Next →</button></div>
+</section>
+<section id="reports"><h2>Reports and limits</h2>
+<p>Grades cover the checks that ran on the stated inputs. They do not establish general feature support or parity with other kernels.</p>
+<div class="reports">
+<div><h3>Geometry</h3>
+<a href="native-cases.json">705 models and 587 probes</a>
+<a href="springcraft-development.html">87,040 development checks</a>
+<a href="spring-checks.json">27 selected Springrep assertions</a>
+<a href="verify-corner.json">20 G2 setback audits</a>
+<a href="predbench.json">1,014,712 predicate queries</a></div>
+<div><h3>Additional studies</h3>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/readbench.md">STEP, NIST and CADFS coverage</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/feature-history.md">4,809 replayed histories</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/speed.md">Timings and volume discrepancies</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/companion-bench.md">Open Cascade companion</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/matrix.md">64 ordered profile pairs</a></div>
+<div><h3>Reproduction</h3>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/benchmarks.md">Commands and revisions</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/benchmarks/workarounds.toml">All 289 workaround flags</a>
+<a href="https://github.com/bherbruck/garnet/blob/main/docs/operation-limits.md">Modeling limitations</a>
+<a href="springcraft.json.gz" download>Release data ↓</a>
+<a href="springcraft-development.json.gz" download>Development data ↓</a></div></div>
+</section>
+</main><footer>Garnet · <a href="https://github.com/bherbruck/garnet/blob/main/NOTICE">Credits and licenses</a></footer>
+</body></html>

@@ -1,6 +1,6 @@
 # Running Garnet on brep-bench
 
-This is a local assessment against [brep-bench at b4b2c7d](https://github.com/bmander/brep-bench/tree/b4b2c7ddeac51a93896a29ec6d9980aa25549e94). The runner and all solid construction and export code are written in Blood. Python stages the upstream harness, which grades the files with its own readers and Rust mass measurer. The runner takes the case identifier and public or probe inputs from the harness. No expected measures or previous scores are inputs to the solids. Benchy uses a [reference survey](boat-survey.md) of measured supports and oriented curves.
+This is a local assessment against [brep-bench at 6a6c5db](https://github.com/bmander/brep-bench/tree/6a6c5dbec842233cdc60a0985877b069cf244a6b). The runner and all solid construction and export code are written in Blood. Python stages the upstream harness, which grades the files with its own readers and Rust mass measurer. The runner takes the case identifier and public or probe inputs from the harness. No expected measures or previous scores are inputs to the solids. Benchy uses a [reference survey](boat-survey.md) of measured supports and oriented curves.
 
 ## Local run
 
@@ -26,7 +26,7 @@ Use Linux or WSL with Git, Python 3.11+, Cargo with Rust 2024 edition support, a
 
 ```sh
 git clone https://github.com/bmander/brep-bench.git ../brep-bench
-git -C ../brep-bench checkout b4b2c7ddeac51a93896a29ec6d9980aa25549e94
+git -C ../brep-bench checkout 6a6c5dbec842233cdc60a0985877b069cf244a6b
 blood build garnet.main -o /tmp/garnet-bench
 python3 tools/bench.py ../brep-bench --binary /tmp/garnet-bench --out /tmp/garnet-run
 ```

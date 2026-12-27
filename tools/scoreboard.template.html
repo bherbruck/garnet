@@ -22,7 +22,7 @@ td:first-child{width:52%}td:nth-child(2){width:24%}tr:hover{background:#f0f7f5}s
 <select id="filter" aria-label="Native outcome"><option value="all">All outcomes</option><option value="pass">Native passes</option><option value="gap">Native gaps</option><option value="only">Only native passed</option><option value="other">Only companion passed</option><option value="work">Flagged workarounds</option></select></div>
 <div id="summary" aria-live="polite"></div>
 <table><thead><tr><th>Case</th><th>Blood</th><th>Companion</th></tr></thead><tbody id="rows"></tbody></table>
-<footer>Local runs on brep-bench b4b2c7d · Dimensions in millimetres · No private probes or leaderboard submission</footer></main>
+<footer>Local runs on brep-bench 6a6c5db · Dimensions in millimetres · No private probes or leaderboard submission</footer></main>
 <script>
 const rows=__ROWS__, el=id=>document.getElementById(id);
 const put=(p,t,s,c)=>{let v=document.createElement(t);v.textContent=s;if(c)v.className=c;p.append(v);return v};
@@ -45,7 +45,7 @@ function draw(){
   let x=left[0]==='pass',y=right[0]==='pass';
   if(!({all:true,pass:x,gap:!x,only:x&&!y,other:y&&!x,work:flag})[f])continue;
   a+=x;b+=y;total++;let tr=put(frag,'tr',''),td=put(tr,'td','');
-  let link=put(td,'a',id);link.href='https://github.com/bmander/brep-bench/blob/b4b2c7ddeac51a93896a29ec6d9980aa25549e94/cases/'+id+'.md';
+  let link=put(td,'a',id);link.href='https://github.com/bmander/brep-bench/blob/6a6c5dbec842233cdc60a0985877b069cf244a6b/cases/'+id+'.md';
   if(!name&&location.protocol.startsWith('http')&&x){const model=put(td,'a','View 3D');model.style.cssText="margin-left:12px;font-size:12px;white-space:nowrap";model.href="/gallery#"+id}
   if(name)put(td,'small',name);if(!settled)put(td,'small','Unsettled reference');
   cell(tr,left,flag);cell(tr,right,false);

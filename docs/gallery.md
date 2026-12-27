@@ -6,7 +6,7 @@ The source release ships with a small starter gallery. For a full local catalog,
 
 ~~~sh
 git clone https://github.com/bmander/brep-bench.git ../brep-bench
-git -C ../brep-bench checkout b4b2c7ddeac51a93896a29ec6d9980aa25549e94
+git -C ../brep-bench checkout 6a6c5dbec842233cdc60a0985877b069cf244a6b
 python3 tools/cache_models.py export gallery --upstream ../brep-bench
 python3 tools/cache_models.py mesh gallery
 python3 tools/preview_thumbs.py gallery
