@@ -1,0 +1,165 @@
+namespace garnet.revolution
+
+// A straight-sided bevel tooth offset from the gear axis. In the
+// cutter frame x is cone distance s, y is pitch height u and z is
+// lateral w. The contact lines are solved in that frame before
+// rotating the section into the blank.
+priv struct HpTool {
+    base:f64,tip:f64,half:f64,slope:f64,rate:f64,offset:f64,
+    g:V,d:V,w:V,
+}
+
+priv fn hp_tool() -> HpTool {
+    let pi=std.f64.PI
+    let q=std.f64.sqrt(5.0)
+    let base=15.0*q
+    let phi=std.f64.asin(24.0/(75.0-5.0*q))
+    let g=rotate_flat(V{x:2.0/q,z:1.0/q},phi)
+    let d=rotate_flat(V{x:-1.0/q,z:2.0/q},phi)
+    let w=rotate_flat(V{y:1.0},phi)
+    HpTool{base,tip:2.5/base,half:pi/(2.0*base),slope:std.f64.tan(pi/9.0),rate:7.0/15.0,offset:12.0,g,d,w}
+}
+
+priv fn hp_xyz(x:f64,y:f64,z:f64) -> V {V{x,y,z}}
+
+priv fn hp_roll(p:V,t:f64) -> V {
+    let c=std.f64.cos(t)
+    let s=std.f64.sin(t)
+    hp_xyz(p.x,c*p.y-s*p.z,s*p.y+c*p.z)
+}
+
+priv fn hp_origin(h:HpTool) -> V {V{y:h.offset}}
+
+priv fn hp_tooth(h:HpTool,p:V) -> V {
+    addv(addv(mul(h.g,p.x),mul(h.d,p.y)),mul(h.w,p.z))
+}
+
+priv fn hp_section(h:HpTool,p:V) -> V {
+    hp_xyz(inner3(h.g,p),inner3(h.d,p),inner3(h.w,p))
+}
+
+priv fn hp_pin(h:HpTool,p:V,t:f64) -> V {
+    let b=hp_origin(h)
+    addv(b,hp_roll(vminus(hp_tooth(h,p),b),t))
+}
+
+priv fn hp_pose(h:HpTool,p:V,t:f64) -> V {
+    rotate_flat(hp_pin(h,p,t),h.rate*t)
+}
+
+priv fn hp_velocity(h:HpTool,p:V,t:f64) -> V {
+    let a=hp_pin(h,p,t)
+    hp_section(h,hp_roll(hp_xyz(-h.rate*a.y,h.rate*a.x-a.z,a.y-h.offset),-t))
+}
+
+// A lateral plane has equation half*s - slope*u - sign*w = 0.
+// At the tip the plane equation is tip*s - u = 0.
+priv fn hp_plane(h:HpTool,p:V,f:str) -> f64 {
+    if f=="U" {return h.tip*p.x-p.y}
+    if f=="D" {return h.tip*p.x+p.y}
+    h.half*p.x-h.slope*p.y+if f=="L" {p.z} else {-p.z}
+}
+
+priv fn hp_cone(p:V) -> f64 {(2.0*hypot(p.x,p.y)+p.z)/std.f64.sqrt(5.0)}
+priv fn hp_level(p:V) -> f64 {(2.0*p.z-hypot(p.x,p.y))/std.f64.sqrt(5.0)}
+
+priv fn hp_blank(s:f64,u:f64,a:f64) -> V {
+    let q=std.f64.sqrt(5.0)
+    sp_point((2.0*s-u)/q,a,(s+2.0*u)/q)
+}
+
+// Every longitudinal edge and every instantaneous zero-normal-velocity
+// locus on a flank is a line p+s*q. Intersect it with the cone of fixed
+// blank station S, whose equation is 2*rho + z = sqrt(5)*S.
+priv fn hp_line(h:HpTool,f:str,s:f64,t:f64) -> V {
+    let sign=if f.starts_with("L") {-1.0} else {1.0}
+    let p=V{}
+    let q=V{}
+    if f=="LU" || f=="RU" || f=="LD" || f=="RD" {
+        let y=if f.ends_with("U") {h.tip} else {-h.tip}
+        q=hp_xyz(1.0,y,sign*(h.half-h.slope*y))
+    } else {
+        let l=if f=="U" {hp_xyz(1.0,h.tip,0.0)} else {hp_xyz(1.0,0.0,sign*h.half)}
+        let m=if f=="U" {V{z:1.0}} else {hp_xyz(0.0,1.0,-sign*h.slope)}
+        let a=hp_plane(h,hp_velocity(h,V{},t),f)
+        let b=hp_plane(h,hp_velocity(h,l,t),f)-a
+        let c=hp_plane(h,hp_velocity(h,m,t),f)-a
+        p=mul(m,-a/c)
+        q=vminus(l,mul(m,b/c))
+    }
+    let a=hp_pin(h,p,t)
+    let b=hp_roll(hp_tooth(h,q),t)
+    let z=std.f64.sqrt(5.0)*s-a.z
+    let aa=4.0*(b.x*b.x+b.y*b.y)-b.z*b.z
+    let bb=4.0*(a.x*b.x+a.y*b.y)+z*b.z
+    let cc=4.0*(a.x*a.x+a.y*a.y)-z*z
+    let d=(-bb+std.f64.sqrt(bb*bb-aa*cc))/aa
+    addv(p,mul(q,d))
+}
+
+priv fn hp_cap(f:str) -> bool {f.ends_with("n") || f.ends_with("f")}
+
+priv fn hp_stop(h:HpTool,f:str) -> f64 {
+    h.base+if f.ends_with("n") {-12.0} else {2.0}
+}
+
+priv fn hp_end_edge(h:HpTool,f:str,a:f64) -> V {
+    let s=hp_stop(h,f)
+    let u=h.tip*s*if f.starts_with("D") {-1.0} else {a}
+    let z=if f.starts_with("L") {-1.0} else if f.starts_with("R") {1.0} else {a}
+    hp_xyz(s,u,z*(h.half*s-h.slope*u))
+}
+
+@derive(Copy)
+priv struct HpPose { point:V,t:f64 }
+
+priv fn hp_contact(h:HpTool,f:str,s:f64,a:f64) -> HpPose {
+    if !hp_cap(f) {return HpPose{point:hp_line(h,f,s,a),t:a}}
+    let q=hp_end_edge(h,f,a)
+    let t=(q.x-s)/5.5
+    for i in 0..9 {
+        let p=hp_pin(h,q,t)
+        let dz=p.y-h.offset
+        let dr= -p.y*p.z/hypot(p.x,p.y)
+        let r=2.0*hypot(p.x,p.y)+p.z-s*std.f64.sqrt(5.0)
+        if std.f64.abs(r)<1.0e-13 {break}
+        t-=r/(2.0*dr+dz)
+    }
+    HpPose{point:q,t}
+}
+
+priv fn hp_track(h:HpTool,f:str,s:f64,a:f64) -> V {
+    let k=hp_contact(h,f,s,a)
+    hp_pose(h,k.point,k.t)
+}
+
+priv fn hp_bottom(h:HpTool,f:str,s:f64,a:f64) -> f64 {
+    hp_level(hp_track(h,f,s,a))+2.0*s/h.base
+}
+
+priv fn hp_touch(h:HpTool,f:str,s:f64,a:f64,plane:str) -> f64 {
+    let k=hp_contact(h,f,s,a)
+    hp_plane(h,hp_velocity(h,k.point,k.t),plane)
+}
+
+priv fn hp_scalar(x:f64,f:(f64)->f64) -> f64 fails {Error} {
+    let a=x
+    let e=1.0e-6
+    for i in 0..18 {
+        let y=f(a)
+        if std.f64.abs(y)<1.0e-12 {return a}
+        let m=f(a+e)-f(a-e)
+        if !(std.f64.abs(m)>1.0e-15) {fail Error{reason:"singular pinion characteristic"}}
+        a-=2.0*e*y/m
+    }
+    fail Error{reason:"lost pinion characteristic"}
+}
+
+priv fn hp_tangent(h:HpTool,f:str,s:f64,guess:f64,plane:str) -> f64 fails {Error} {
+    hp_scalar(guess) { x => hp_touch(h,f,s,x,plane) }?
+}
+
+priv fn hp_open(h:HpTool,f:str,s:f64,guess:f64) -> f64 fails {Error} {
+    hp_scalar(guess) { x => hp_bottom(h,f,s,x) }?
+}
+

@@ -1,0 +1,42 @@
+namespace garnet
+
+priv fn oc_step(s:OffsetBlend) -> str fails {RectError} {
+    let a:Vec<garnet.revolution.V>=[]
+    let b:Vec<garnet.revolution.V>=[]
+    for x in s.ctrl {a.push(rs_vec(x.a));b.push(rs_vec(x.b))}
+    garnet.revolution.oc_shell(blend_frame(s.f),a,b,s.h,s.side,s.round) ?? fail .Failed
+}
+
+priv fn oc_read(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> BlendBody fails {RectError} {
+    if uses.len()!=6 {fail .Unsupported}
+    let floor=require_entity(file,uses[0].surface,"PLANE",1) ?? fail .Unsupported
+    let .Some(surface)=file.get_view(uses[1].surface) else {fail .Unsupported}
+    let f=ar_frame(file,floor.refs[0])?
+    let net=im_surface(file,surface)?
+    let m=net.v.count
+    if net.u.degree!=9 || (net.u.count-1)%9!=0 || net.u.count>2305 || (m!=3 && m!=5) {fail .Unsupported}
+    let round=m==5
+    let h=pr_local(f,net.grid[m-1].p).z
+    let side=h-pr_local(f,net.grid[m/2].p).z
+    let ctrl:Vec<OffPoint>=[]
+    for i in 0..net.u.count {
+        let a=pr_local(f,net.grid[m*i].p)
+        let b=pr_local(f,net.grid[m*i+m-1].p)
+        ctrl.push(.{a:pr_xy(a.x,a.y),b:pr_xy(b.x,b.y)})
+    }
+    let result=oc_make(f,h,side,round,move ctrl)?
+    if !ar_matches(file,oc_step(result)?) {fail .Unsupported}
+    .Extended(.Offset(move result))
+}
+
+priv fn oc_bench(round:bool) -> str fails {RectError} {
+    let ctrl:Vec<Vec<f64>>=[[-10.0,-5.0],[0.0,-7.0],[10.0,-5.0],[12.0,4.0],
+        [4.0,7.0],[0.0,3.0],[-4.0,7.0],[-12.0,4.0],[-10.0,-5.0],[0.0,-7.0],[10.0,-5.0]]
+    let knots:Vec<f64>=[]
+    for k in 0..15 {knots.push(k.to_f64())}
+    let spline=SwSpline {ctrl:move ctrl,knots:move knots,degree:3}
+    let profile=[SwEdge {spline:.Some(move spline)}]
+    let fit=oc_profile(profile,1.0)?
+    let body=oc_make(rb_origin_frame(),6.0,1.0,round,move fit)?
+    oc_step(body)?
+}

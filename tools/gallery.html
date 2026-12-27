@@ -1,0 +1,1124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 32'%3E%3Cpath fill='%23df5d2d' d='M1 8L15 0l14 8-7 4-7-4-7 4v16l-7-4z'/%3E%3Cpath fill='%2318373f' d='M10 14l5-3 5 3-5 3v5l14-8v7l-19 11z'/%3E%3C/svg%3E">
+<title>Model gallery · Garnet</title>
+<style>
+:root{color-scheme:light;--ink:#172f39;--mute:#566d76;--line:#dce4e6;--green:#006d5a;--mint:#e4f3ed;--mono:'Cascadia Mono',Consolas,monospace;--pad:clamp(20px,4vw,72px);font:14px/1.45 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:#fafbfb;scrollbar-gutter:stable}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,dl,dd,ul{margin:0}button,a,input,select{color:inherit;font:inherit}a{text-decoration:none}button,select{cursor:pointer}button{border:0;background:none;padding:0}button:disabled{opacity:.4;cursor:default}svg{flex:none;vertical-align:middle}button,a,input,select{touch-action:manipulation}
+:focus-visible{outline:3px solid #db7228;outline-offset:3px}
+[hidden]{display:none!important}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.wrap{width:100%;max-width:1880px;padding-inline:var(--pad);margin:auto}
+.flex,.btn,nav,.brand,nav a,.tab,.find,.section-title,.pager,.meta{display:flex;align-items:center}
+header{background:white;border-bottom:1px solid var(--line)}
+header .wrap{height:68px;gap:18px}
+.brand{gap:10px;font-size:20px;font-weight:720;letter-spacing:-.7px}
+.brand svg{width:27px;height:30px}
+.line{height:20px;width:1px;background:var(--line)}
+.lab{color:var(--mute);font-size:14px}
+nav{margin-left:auto;gap:30px;height:100%}
+nav a{height:100%;gap:8px;color:var(--mute);font-weight:550;position:relative}
+nav a[aria-current],nav a:hover{color:var(--green)}
+nav a[aria-current]:after{content:'';position:absolute;inset:auto 0 -1px;height:3px;background:var(--green)}
+.intro{margin:34px auto 28px;justify-content:space-between;align-items:end;gap:16px}
+h1{font-size:clamp(32px,3.2vw,48px);line-height:1.12;letter-spacing:-.054em;font-weight:650}
+.intro p{margin-top:9px;color:var(--mute);font-size:15px}
+.tabs{padding:4px;gap:3px;background:#eaf0f0;border-radius:11px;width:max-content;white-space:nowrap}
+.tab{gap:8px;padding:8px 15px;color:var(--mute);border-radius:8px;font-weight:600}
+.tab[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #0e374718;color:var(--green)}
+.tab span{font:12px var(--mono);color:var(--mute)}
+.tab[aria-pressed=true] span{color:var(--green)}
+.tab:hover{color:var(--green)}
+.layout{display:grid;grid-template-columns:clamp(180px,15vw,230px) minmax(0,1fr);gap:clamp(18px,2.3vw,42px);padding-bottom:60px}
+aside.categories{position:sticky;top:18px;align-self:start;max-height:calc(100dvh - 36px);display:flex;flex-direction:column}
+.section-title,.label,dt,.eyebrow{font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+.section-title{justify-content:space-between;min-height:44px}
+.section-title button{color:var(--green);font-size:12px;font-weight:550;text-transform:none;letter-spacing:0}
+#groups{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#cbd9d9 transparent;padding-right:6px;margin-right:-6px;display:grid;gap:2px}
+.group-link{width:100%;text-align:left;padding:8px 12px;color:var(--mute);justify-content:space-between;border-radius:7px}
+.group-link span{font:12px var(--mono);color:#647981}
+.group-link:hover,.btn:hover:not(:disabled){background:#f0f4f4;color:#15443f}
+.group-link[aria-pressed=true]{background:var(--mint);font-weight:650;color:var(--green)}
+.group-link[aria-pressed=true] span{color:inherit}
+.toolbar{position:sticky;top:0;background:#fafbfbf5;z-index:3;gap:10px;flex-wrap:wrap;padding:10px 0;margin-top:-10px;backdrop-filter:blur(12px)}
+.find,.select,.btn{position:relative;border:1px solid #ccd8db;border-radius:8px;background:white;min-height:43px}
+.find{flex:1;gap:10px;min-width:160px;padding:0 13px;color:var(--mute)}
+.find:focus-within{border-color:var(--green);box-shadow:0 0 0 3px #0b725a16}
+.find input{background:none;color:var(--ink);flex:1;min-width:0;border:none;outline:none;height:40px}
+input::placeholder{color:#6c7d84}
+kbd{font:12px var(--mono);border:1px solid #dce4e5;border-radius:4px;min-width:21px;line-height:20px;text-align:center;background:#f8fafa}
+.select{display:inline-flex;align-items:center}
+select{border:none;border-radius:inherit;padding:0 34px 0 13px;min-height:41px;max-width:100%;background:none;appearance:none}
+.select svg{position:absolute;right:10px;pointer-events:none;width:16px;height:16px}
+.mobile-filter{display:none}
+.btn{padding:0 14px;justify-content:center;gap:8px;font-weight:600;font-size:13px}
+.btn.primary{background:var(--green);color:white;border-color:var(--green)}
+.btn.primary:hover{color:#fff;background:#075448}
+.summary{color:var(--mute);font-size:13px;justify-content:space-between;gap:10px;margin:7px 0 14px}
+#count{font-weight:600;color:var(--ink)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:18px}
+.tile{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative;display:flex;flex-direction:column;transition:.18s border-color,.18s box-shadow;min-width:0}
+.tile:hover,.tile:focus-visible{border-color:#90b5b2;box-shadow:0 6px 18px #1832390c}
+.thumb{position:relative;aspect-ratio:1.48;overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 48% 38%,#f8fbfc 0,#edf2f4 80%,#eaf0f2)}
+.thumb img{width:92%;height:92%;object-fit:contain;position:absolute;filter:drop-shadow(0 6px 4px #142f3d18);transition:.25s transform,.25s opacity;opacity:0}
+.thumb img.loaded{opacity:1}
+.tile:hover img{transform:scale(1.06)}
+.thumb .expand{position:absolute;top:10px;right:10px;width:29px;height:29px;border:1px solid #d6e0e1;background:#fffffff2;border-radius:7px;display:grid;place-items:center;opacity:0;transition:.18s}
+.tile:is(:hover,:focus-visible) .expand{opacity:1}
+.thumb .expand svg{width:15px}
+.thumb .ghost{font-size:12px;color:#677c86}
+.thumb .index{position:absolute;top:11px;left:12px;color:#647983;font:11px var(--mono)}
+.tile-body{padding:14px 15px 16px;border-top:1px solid #e8eeee;flex:1}
+.meta{gap:8px;color:#526b77;font-size:12px}
+.meta .badge{margin-left:auto}
+.badge{display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:12px;color:var(--green)}
+.badge:before{content:'';height:7px;width:7px;border-radius:100%;background:#179879}
+.built{color:#905214}.built:before{background:#d78a29}
+.tile h3{margin-top:6px;line-height:1.35;letter-spacing:-.025em;font-weight:620;font-size:16px;overflow-wrap:anywhere}
+#empty{text-align:center;padding:60px 18px;border:1px dashed #c3d3d4;border-radius:14px;background:#fff}
+#empty h2{font-size:19px;letter-spacing:-.025em}
+#empty p{margin:8px 0 20px;color:var(--mute)}
+#empty button{margin:auto}
+#top{position:fixed;bottom:20px;right:var(--pad);background:white;box-shadow:0 2px 12px #18323912;z-index:2}
+.note{color:var(--mute);font-size:13px}
+.note a,.text-link{color:var(--green);font-weight:600}
+main .note{margin-top:26px}
+html:has(dialog[open]){overflow:hidden}
+dialog{color:var(--ink);padding:0;width:min(1580px,96vw);height:min(1030px,94dvh);max-width:none;max-height:none;border-radius:16px;border:none;box-shadow:0 14px 90px #0418214a;background:white;overflow:hidden}
+dialog::backdrop{background:rgba(11,30,39,.52);backdrop-filter:blur(4px)}
+dialog[open]{display:grid;grid-template-rows:62px minmax(0,1fr)}
+.dbar{padding:0 18px;border-bottom:1px solid var(--line);justify-content:space-between;gap:14px}
+.dbar .crumb{gap:10px;min-width:0}
+.crumb .text-link{display:flex;gap:8px;align-items:center;white-space:nowrap}
+#crumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--mute)}
+.pager{gap:8px}
+.pager .btn,.viewbar .btn,.viewbar .select,.viewbar select{min-height:35px}
+.square{width:36px;padding:0}
+#counter{font:12px var(--mono);text-align:center;min-width:65px}
+#close{margin-left:8px;background:#f0f4f5;border:0}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,25vw,382px);min-height:0}
+#stage{min-height:0;min-width:0;position:relative;overflow:hidden;background:radial-gradient(circle,#93b1b948 .85px,transparent 1px) center/23px 23px,radial-gradient(ellipse at 48% 44%,#f6fafa,#e4ecef)}
+canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{outline-offset:-3px}
+.viewbar{gap:8px;position:absolute;top:16px;left:16px;right:16px;justify-content:space-between;font-size:13px}
+.viewbar .flex{gap:6px}
+.viewbar select{padding-left:9px;padding-right:27px}
+.viewbar .select svg{right:7px}
+#axis{position:absolute;bottom:10px;left:12px;width:98px;height:98px;pointer-events:none}
+#scale{position:absolute;bottom:22px;right:22px;text-align:center;font:12px var(--mono);pointer-events:none;white-space:nowrap}
+#scale:not(:empty):after{content:'';display:block;height:5px;margin-top:5px;border:solid currentColor;border-width:0 1px 2px}
+#busy{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:12px;font-size:13px;color:#415b65;text-align:center;padding:20px;background:#eff4f5dd}
+#busy img{max-width:70%;max-height:40vh;object-fit:contain}
+#busy.loading:before{content:'';width:26px;height:26px;border-radius:50%;border:3px solid #b4c9c9;border-top-color:var(--green);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.panel{overflow:auto;min-width:0;padding:25px clamp(19px,2vw,30px);border-left:1px solid var(--line)}
+.panel h2{font-size:clamp(22px,2vw,29px);letter-spacing:-.04em;line-height:1.15;margin:12px 0;overflow-wrap:anywhere}
+#caseid{font:12px/1.55 var(--mono);color:var(--mute);overflow-wrap:anywhere}
+#qualifier{margin:12px 0 0;color:var(--mute);font-size:13px;line-height:1.42}
+#qualifier summary{color:var(--green);cursor:pointer;font-weight:600}
+#qualifier p{margin:7px 0 3px}
+#qualifier small{font:11px var(--mono);overflow-wrap:anywhere}
+.panel .meta{gap:10px}
+.panel .meta .badge{margin:0;background:var(--mint);padding:3px 8px;border-radius:6px}
+.panel .meta .built{background:#fff3df}
+.actions{gap:8px;margin:20px 0 24px;flex-wrap:wrap}
+.actions a{flex:1;white-space:nowrap}
+.panel .label{border-top:1px solid var(--line);padding:18px 0 11px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:11px 10px;margin-bottom:20px}
+dt{font:inherit;letter-spacing:0;text-transform:none;color:var(--mute)}
+dd{font:13px/1.6 var(--mono);text-align:right;overflow-wrap:anywhere}
+.panel .note{margin:12px 0}
+.panel .help{border-top:1px solid var(--line);padding-top:14px;line-height:1.7}
+.touch{display:none}
+@media(pointer:coarse){.mouse,kbd{display:none}.touch{display:inline}}
+@media(max-width:1140px){#grid{grid-template-columns:repeat(auto-fill,minmax(min(196px,100%),1fr));gap:14px}.layout{grid-template-columns:170px minmax(0,1fr)}}
+@media(max-width:935px){
+ aside.categories,.lab,.line{display:none}.layout{display:block}.mobile-filter{display:inline-flex}.intro{align-items:center}
+ nav{gap:20px}#grid{grid-template-columns:repeat(3,minmax(0,1fr))}.viewbar{top:10px;left:10px;right:10px}
+ .viewbar .flex{gap:4px} .viewbar .select{font-size:12px}
+}
+@media(max-width:800px){
+ dialog{width:100vw;height:100dvh;border-radius:0;grid-template-rows:55px minmax(0,1fr)}
+ dialog[open]{grid-template-rows:55px minmax(0,1fr)}
+ .workspace{grid-template-columns:1fr;grid-template-rows:minmax(220px,58%) minmax(0,1fr)}
+ .panel{border-left:none;border-top:1px solid var(--line);padding:16px 20px}
+ .intro{align-items:start;flex-direction:column;margin-top:26px;margin-bottom:18px}
+ .toolbar{gap:7px}.toolbar .find{flex-basis:100%}.toolbar .select{flex:auto;min-width:0}.toolbar select{width:100%}
+ .dbar{padding:0 12px}.panel h2{margin:8px 0}.actions{margin:12px 0 16px}
+ #axis{width:76px;height:76px;left:6px;bottom:5px}
+}
+@media(max-width:645px){
+ :root{--pad:15px}.brand{font-size:18px;gap:6px}.brand svg{width:23px}
+ header .wrap{height:57px;gap:8px}nav{gap:16px}nav a{font-size:13px}nav svg,.long{display:none}
+ #grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border-radius:9px}.tile-body{padding:11px}
+ .tile h3{font-size:14px}.meta,.badge{font-size:11px}.meta{gap:3px}.thumb{aspect-ratio:1.18}
+ .tab{padding:7px 10px;font-size:13px;gap:6px}.intro p{font-size:14px}
+ .toolbar .select{font-size:13px;flex:1}.toolbar .mobile-filter{flex:1.35}.toolbar select{padding-left:8px;padding-right:22px}.toolbar .select svg{right:6px}
+ .find input{font-size:16px}.summary{font-size:12px}#crumb,.sep{display:none}
+ .pager{gap:5px}.viewbar .square{width:32px}#scale{right:14px}
+ #close{margin-left:2px}.dbar .crumb{gap:0}
+}
+@media(max-width:400px){.viewbar #minus,.viewbar #plus{display:none}.thumb .index{display:none}.tab{padding-inline:8px}.toolbar .select{font-size:12px}.tile-body{padding:9px}.brand{font-size:16px}nav{gap:10px}nav a{font-size:12px}}
+@media(max-height:580px) and (orientation:landscape){.workspace{grid-template-columns:minmax(0,1fr) 265px;grid-template-rows:minmax(0,1fr)}.viewbar #minus,.viewbar #plus{display:none}.panel{padding:14px}#axis{width:65px;height:65px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#meshBadge{position:absolute;bottom:17px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 11px;border-radius:7px;background:#ffffffed;border:1px solid #cedcde;box-shadow:0 2px 5px #14344008;pointer-events:none;font-size:12px;font-weight:550;white-space:nowrap}
+#meshBadge:before{content:'';width:7px;height:7px;border-radius:50%;background:#118165}
+#meshBadge.approx:before{background:#be741c}
+#meshBadge.refining:before{background:transparent;border:2px solid #b5cfca;border-top-color:#075848;animation:spin .7s linear infinite}
+#zoom{border-left:1px solid var(--line);padding-left:8px;font:12px var(--mono);color:var(--mute)}
+#refining{position:absolute;bottom:54px;left:50%;transform:translateX(-50%);background:#ffffffed;font-size:12px;padding:4px 9px;border-radius:6px;white-space:nowrap;pointer-events:none}
+#refining:empty{display:none}
+#lodDesc{font-weight:600;color:var(--green);font-size:13px;margin-bottom:10px}
+#glb{display:inline-flex;gap:6px;align-items:center;color:var(--green);font-size:13px;font-weight:600;margin-bottom:12px}
+#glb:hover{text-decoration:underline}
+@media(max-width:700px){#meshBadge{font-size:11px;bottom:12px;gap:5px;padding:5px 7px}#zoom{font-size:11px;padding-left:5px}#refining{bottom:45px}#axis{width:67px;height:67px}#scale{font-size:10px;right:10px;bottom:14px}}
+@media(max-width:340px){#zoom{display:none}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-grid" viewBox="0 0 24 24"><path d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"/></symbol><symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20V12M10 20V6M16 20V15M22 20V3"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.65 6.4M3 6v6h6M12 7v5l3 2"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M16 16l5 5"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M10 5l-7 7 7 7M3 12h18"/></symbol><symbol id="i-fit" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M5 10l7-7 7 7M12 3v18"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-3 3a5 5 0 0 0 7 7l2-2"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M10 14 4 20M4 14v6h6M14 10l6-6M14 4h6v6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10"/></symbol></svg>
+<header><div class="wrap flex"><a class="brand" href="/gallery"><svg viewBox="0 0 30 32" aria-hidden="true"><path fill="#df5d2d" d="M1 8L15 0l14 8-7 4-7-4-7 4v16l-7-4z"/><path fill="#18373f" d="M10 14l5-3 5 3-5 3v5l14-8v7l-19 11z"/></svg>Garnet</a>
+<span class="line"></span><span class="lab">BRep Bench</span>
+<nav aria-label="Garnet"><a aria-current="page" href="/gallery"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Gallery</a><a href="/bench"><svg class="icon" aria-hidden="true"><use href="#i-stats"/></svg>Results</a><a href="/bench#history"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>Histories</a></nav>
+</div></header>
+<main class="wrap">
+<div class="intro flex"><div><h1>Model gallery</h1><p>Explore BRep Bench models built with Garnet in Blood.</p></div>
+<div class="tabs flex" role="group" aria-label="Benchmark outcome">
+<button class="tab" data-filter="pass" aria-pressed="true">Passed <span id="passed">–</span></button>
+<button class="tab" data-filter="built" aria-pressed="false" title="Unsettled cases have no reference measurement">Built <span id="built">–</span></button>
+<button class="tab" data-filter="all" aria-pressed="false">All <span id="total">–</span></button></div></div>
+<div class="layout">
+<aside class="categories"><div class="section-title">Categories <button id="clear" hidden>Reset filters</button></div><div id="groups"></div></aside>
+<section aria-label="Catalog">
+<div class="toolbar flex"><label class="find"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search models or categories" autocomplete="off" aria-label="Search models or categories"><kbd>/</kbd></label>
+<label class="select mobile-filter"><select id="category" aria-label="Category" title="Category"><option value="" >All categories</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+<label class="select "><select id="format" aria-label="File availability" title="File availability"><option value="" >All formats</option><option value="step" >STEP</option><option value="mesh" >STL only</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+<label class="select "><select id="sort" aria-label="Sort models" title="Sort models"><option value="featured" >Featured</option><option value="name" >Name A–Z</option><option value="volume" >By volume</option><option value="area" >By area</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+</div>
+<div class="summary flex"><span id="count" role="status">Loading catalog…</span><span id="hint">Select a model to orbit<span class="long"> and inspect</span></span></div>
+<div id="grid"></div>
+<section id="empty" hidden><h2>No matching models</h2><p>Try another search or clear the filters.</p><button class="btn" id="reset">Clear filters</button></section>
+<p class="note" id="footnote" hidden>Built models have no settled reference measurements. <a href="/bench">See benchmark results</a></p>
+</section>
+</div>
+</main>
+<button class="btn square" id="top" title="Back to top" aria-label="Back to top" hidden><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button>
+<template id="tile"><a class="tile"><div class="thumb"><span class="ghost" hidden>Open 3D view</span><img alt="" decoding="async" loading="lazy"><span class="expand"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></span></div>
+<div class="tile-body"><div class="meta"><span></span><span class="badge"></span></div><h3></h3></div></a></template>
+<dialog id="viewer" aria-labelledby="name">
+<div class="dbar flex">
+<div class="crumb flex"><button id="back" class="text-link"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg> Gallery</button><span class="sep">/</span><span id="crumb"></span></div>
+<div class="pager"><button class="btn square" id="prev" title="Previous model (Left arrow)" aria-label="Previous model (Left arrow)" ><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button><span id="counter"></span><button class="btn square" id="next" title="Next model (Right arrow)" aria-label="Next model (Right arrow)" ><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button><button class="btn square" id="close" title="Close (Esc)" aria-label="Close (Esc)" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+</div>
+<div class="workspace">
+<section id="stage" aria-label="Interactive 3D preview">
+<canvas id="canvas" tabindex="0" aria-label="Drag to rotate. Shift and drag to pan. Scroll or use plus and minus to zoom. F fits the model."></canvas>
+<svg id="axis" viewBox="-50 -50 100 100" aria-hidden="true"></svg><div id="scale"></div><div id="meshBadge" hidden><span id="source"></span><span id="zoom"></span></div><div id="refining" role="status"></div>
+<div class="viewbar flex">
+<div class="flex">
+<label class="select "><select id="mode" aria-label="Display style" title="Display style"><option value="0" >Shaded</option><option value="1" >Facets</option><option value="2" >Wireframe</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+<label class="select "><select id="view" aria-label="View orientation" title="View orientation"><option value="-45,35.26439" >Isometric</option><option value="orbit" disabled>Orbit</option><option value="-90,90" >Top</option><option value="-90,0" >Front</option><option value="0,0" >Right</option><option value="180,0" >Left</option><option value="90,0" >Back</option><option value="-90,-90" >Bottom</option></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+</div>
+<div class="flex"><button class="btn square" id="minus" title="Zoom out (−)" aria-label="Zoom out (−)" ><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button><button class="btn square" id="plus" title="Zoom in (+)" aria-label="Zoom in (+)" ><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button><button class="btn square" id="fit" title="Fit (F)" aria-label="Fit (F)" ><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button><button class="btn square" id="home" title="Reset view (Home)" aria-label="Reset view (Home)" ><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></button></div>
+</div>
+<div id="busy" role="status"><img alt="" hidden><span>Loading geometry…</span><button class="btn" id="retry" hidden>Try again</button></div>
+</section>
+<section class="panel">
+<div class="meta"><span id="status" class="badge"></span><span id="family"></span></div>
+<h2 id="name"></h2><div id="caseid"></div><details id="qualifier" hidden><summary>Alternate construction</summary><p id="reason"></p><small id="where"></small></details>
+<div class="actions flex">
+<a class="btn primary" id="step" download><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>STEP</a>
+<a class="btn" id="stl" download><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>STL</a>
+<button class="btn square" id="copy" title="Copy model link" aria-label="Copy model link" ><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></button></div><div class="note" id="copied" role="status" hidden></div>
+<h3 class="label">Measurements</h3><dl>
+<dt>Volume</dt><dd id="volume"></dd>
+<dt>Surface area</dt><dd id="area"></dd>
+</dl>
+<h3 class="label">Display mesh</h3><div id="lodDesc"></div>
+<dl><dt>Width · X</dt><dd id="x">-</dd><dt>Depth · Y</dt><dd id="y">-</dd><dt>Height · Z</dt><dd id="z">-</dd><dt id="cadLabel">CAD faces</dt><dd id="cadCount">-</dd><dt>Triangles</dt><dd id="faces">-</dd><dt>Vertices</dt><dd id="vertices">-</dd><dt>Normals</dt><dd id="normalType">-</dd><dt id="tolLabel">Deflection</dt><dd id="tol">-</dd></dl>
+<a id="glb" hidden download><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Download full model GLB</a>
+<div class="note help"><span class="mouse">Drag to orbit, Shift + drag to pan and scroll to zoom. Use ← and → to browse.</span><span class="touch">Drag to orbit. Pinch to zoom and use two fingers to pan.</span></div>
+</section>
+</div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),dialog=$('viewer'),canvas=$('canvas');
+
+const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const cross=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+
+// Retain all STL coordinates. Smooth only a connected fan of shallow
+// dihedrals, weighted by corner angle to avoid bias toward long triangles.
+function stlNormals(p){
+  const normals=new Float32Array(p.length),cnt=p.length/3;
+  const first=new Int32Array(cnt).fill(-1),links=new Int32Array(cnt);
+  const buckets=new Map(),bits=new Uint32Array(p.buffer,p.byteOffset,p.length);
+  const id=new Uint32Array(cnt);
+  const end=i=>i-i%3+(i+1)%3;
+  const prev=i=>i-i%3+(i+2)%3;
+  for(let j=0;j<cnt;j++){
+    const i=j*3;
+    const h=(Math.imul(bits[i],73856093)^Math.imul(bits[i+1],19349663)^Math.imul(bits[i+2],83492791))>>>0;
+    let hash=h;
+    while(buckets.has(hash)){
+      const old=buckets.get(hash)*3;
+      if(p[i]===p[old]&&p[i+1]===p[old+1]&&p[i+2]===p[old+2])break;
+      hash=(hash+1)>>>0;
+    }
+    if(!buckets.has(hash))buckets.set(hash,j);
+    const k=id[j]=buckets.get(hash);
+    links[j]=first[k];first[k]=j;
+  }
+  buckets.clear();
+  const angles=new Float32Array(cnt);
+  for(let j=0;j<cnt;j++){
+    const a=j*3,b=end(j)*3,c=prev(j)*3;
+    const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+    const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+    const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+    const len=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(!len)continue;
+    angles[j]=Math.atan2(len,x*u+y*v+z*w);
+    normals[a]=nx/len;normals[a+1]=ny/len;normals[a+2]=nz/len;
+  }
+  const used=new Uint8Array(cnt),fan=[];
+  for(let j=0;j<cnt;j++){
+    if(used[j])continue;
+    let x=0,y=0,z=0;
+    fan.length=0;fan.push(j);used[j]=1;
+    for(let h=0;h<fan.length;h++){
+      const a=fan[h],k=3*a,ang=angles[a];
+      x+=ang*normals[k];y+=ang*normals[k+1];z+=ang*normals[k+2];
+      let cap=128;
+      for(let b=first[id[a]];b!==-1&&cap--;b=links[b]){
+        if(used[b]||(id[end(b)]!==id[prev(a)]&&id[prev(b)]!==id[end(a)]))continue;
+        if(normals[k]*normals[b*3]+normals[k+1]*normals[b*3+1]+normals[k+2]*normals[b*3+2]<.965926)continue;
+        used[b]=1;fan.push(b);
+      }
+    }
+    const len=Math.sqrt(x*x+y*y+z*z);
+    if(len>1e-8)for(const i of fan){
+      normals[i*3]=x/len;normals[i*3+1]=y/len;normals[i*3+2]=z/len;
+    }
+  }
+  return normals;
+}
+
+function convert(binary){
+  const view=new DataView(binary);
+  if(view.byteLength<84)throw Error('Incomplete STL file.');
+  let count=view.getUint32(80,true);
+  if((!count||84+50*count!==view.byteLength)&&/^\s*solid\b/i.test(new TextDecoder().decode(binary.slice(0,80)))){
+    // The server may pass through an ASCII export for mesh-only cases.
+    const source=new TextDecoder().decode(binary);
+    const rows=/\bvertex\s+([-+.\deE]+)\s+([-+.\deE]+)\s+([-+.\deE]+)/gi;
+    let corners=0;
+    while(rows.exec(source))corners++;
+    if(!corners||corners%3!==0||corners>8100000)throw Error('Invalid or oversized ASCII STL.');
+    const out=new DataView(new ArrayBuffer(84+corners/3*50));out.setUint32(80,corners/3,true);
+    for(let i=0;i<corners;i++){
+      const row=rows.exec(source),start=96+50*Math.floor(i/3)+12*(i%3);
+      for(let j=0;j<3;j++)out.setFloat32(start+j*4,Number(row[j+1]),true);
+    }
+    return convert(out.buffer);
+  }
+  if(!count||84+50*count>view.byteLength)throw Error('The model server did not return a binary STL.');
+  if(count>2700000)throw Error('Too many triangles for the browser. Download the model below.');
+
+  const points=new Float32Array(9*count);
+  for(let k=0;k<count;k++){
+    const start=96+k*50;
+    for(let j=0;j<9;j++)points[9*k+j]=view.getFloat32(start+4*j,true);
+  }
+  return {points,nt:count,normals:stlNormals(points)};
+}
+
+// The model server emits a single indexed GLB primitive. Its accessor
+// coordinates are CAD millimetres. The node's scale and X rotation
+// adapt it to metres and Y-up in generic glTF readers, not this view.
+function decodeCAD(binary){
+  const src=new DataView(binary),u32=o=>src.getUint32(o,true);
+  if(binary.byteLength<28||u32(0)!==0x46546c67||u32(4)!==2||u32(8)!==binary.byteLength)throw Error('Invalid GLB.');
+  let doc,start,bytes;
+  for(let chunk=12;chunk+8<=binary.byteLength;){
+    const size=u32(chunk),type=u32(chunk+4);chunk+=8;
+    if(chunk+size>binary.byteLength||size%4)throw Error('Incomplete GLB chunk.');
+    if(type===0x4e4f534a)doc=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,chunk,size)));
+    if(type===0x004e4942){start=chunk;bytes=size}
+    chunk+=size;
+  }
+  const mesh=doc?.meshes?.[0],primitive=mesh?.primitives?.[0];
+  if(!start||!primitive||mesh.primitives.length!==1||(primitive.mode??4)!==4)throw Error('Unsupported GLB geometry.');
+  function values(index,type){
+    const a=doc.accessors[index],v=doc.bufferViews[a.bufferView];
+    if(a.type!==type||a.sparse||(v.buffer??0)!==0)throw Error('Unexpected CAD accessor.');
+    const vec=type==='VEC3',Ctor=vec?(a.componentType===5126?Float32Array:null):
+      ({5125:Uint32Array,5123:Uint16Array,5121:Uint8Array})[a.componentType];
+    if(!Ctor||!Number.isSafeInteger(a.count)||a.count<=0)throw Error('Invalid buffer type.');
+    const n=a.count*(vec?3:1),offset=(v.byteOffset??0)+(a.byteOffset??0);
+    if(offset<0||offset+n*Ctor.BYTES_PER_ELEMENT>bytes||(a.byteOffset??0)+n*Ctor.BYTES_PER_ELEMENT>v.byteLength||
+        (v.byteStride&&v.byteStride!==Ctor.BYTES_PER_ELEMENT*(vec?3:1)))throw Error('Unexpected CAD layout.');
+    return new Ctor(binary,start+offset,n);
+  }
+  const points=values(primitive.attributes.POSITION,'VEC3'),normals=values(primitive.attributes.NORMAL,'VEC3');
+  const indices=values(primitive.indices,'SCALAR');
+  if(normals.length!==points.length||indices.length%3)throw Error('Incomplete CAD normals or faces.');
+  for(let i=0;i<indices.length;i++)if(indices[i]*3>=points.length)throw Error('Invalid face index.');
+  for(let j=0;j<normals.length;j++)if(!Number.isFinite(normals[j]))throw Error('Invalid surface normal.');
+  const material=doc.materials?.[primitive.material]?.pbrMetallicRoughness;
+  return {points,normals,indices,nt:indices.length/3,extras:mesh.extras||{},material};
+}
+function prepare(binary,cad,anchor){
+  const mesh=cad?decodeCAD(binary):convert(binary);
+  const p=mesh.points,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<p.length;i++){
+    const v=p[i],d=i%3;
+    if(!Number.isFinite(v))throw Error('Non-finite vertex.');
+    if(v<lo[d])lo[d]=v;
+    if(v>hi[d])hi[d]=v;
+  }
+  const ext=hi.map((h,i)=>h-lo[i]),r=Math.hypot(...ext)/2;
+  if(!r)throw Error('Empty or degenerate model.');
+  // Reuse the original affine map at every level. Recentring on the
+  // finer bounds would make close-ups drift whenever tessellation changes.
+  const origin=mesh.extras?.origin??[0,0,0];
+  if(!Array.isArray(origin)||origin.length!==3||!origin.every(Number.isFinite))throw Error('Invalid mesh origin.');
+  const basis=anchor||{center:lo.map((v,i)=>origin[i]+v+.5*ext[i]),r};
+  const shift=basis.center.map((v,i)=>v-origin[i]);
+  for(let i=0;i<p.length;i++)p[i]=(p[i]-shift[i%3])/basis.r;
+  return {...mesh,cad,ext,basis};
+}
+let worker=null;
+function parseGeometry(bin,cad,anchor,signal){
+  if(signal.aborted)throw new DOMException('Cancelled','AbortError');
+  if(!window.Worker)return Promise.resolve(prepare(bin,cad,anchor));
+  const code=[stlNormals.toString(),convert.toString(),decodeCAD.toString(),prepare.toString(),
+    'onmessage=e=>{try{const m=prepare(...e.data);postMessage(m,[m.points.buffer])}catch(ex){postMessage({error:ex.message})}}'].join(';\n');
+  const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+  let w;
+  try{w=new Worker(url)}catch(e){return Promise.resolve(prepare(bin,cad,anchor))}finally{URL.revokeObjectURL(url)}
+  worker=w;
+  return new Promise((resolve,reject)=>{
+    const done=()=>{w.terminate();if(w===worker)worker=null;signal.removeEventListener('abort',abort)};
+    const abort=()=>{done();reject(new DOMException('Cancelled','AbortError'))};
+    signal.addEventListener('abort',abort,{once:true});
+    w.onmessage=e=>{done();e.data.error?reject(Error(e.data.error)):resolve(e.data)};
+    w.onerror=e=>{done();reject(Error('The mesh decoder failed.'))};
+    w.postMessage([bin,cad,anchor],[bin]);
+  })
+}
+function makeRenderer(){
+  const gl=canvas.getContext('webgl2',{antialias:false,alpha:true,depth:false});
+  function fail(text){throw Error(text)}
+  if(!gl)fail('WebGL 2 is unavailable. Enable hardware acceleration to rotate the solid.');
+  let initialized=false;
+function program(vertex,fragment){
+  const p=gl.createProgram();
+  for(const [type,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const s=gl.createShader(type);
+    gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+code);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s));
+    gl.attachShader(p,s);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+  return p;
+}
+const surface=program(`
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+uniform mat3 camera;
+uniform bool cameraLocal;
+uniform vec2 scale,pan;
+centroid out vec3 N;
+out vec3 P;
+void main(){
+  N=camera*normal;
+  P=cameraLocal?position:camera*position;
+  gl_Position=vec4(P.xy*scale+pan,-.9*P.z,1.);
+}`,`
+centroid in vec3 N;
+in vec3 P;
+uniform int mode;
+uniform vec4 finishColor;
+uniform float roughness;
+out vec4 color;
+void main(){
+  if(mode==3){color=vec4(.075,.14,.19,1.);return;}
+  vec3 flatN=cross(dFdx(P),dFdy(P));
+  flatN=dot(flatN,flatN)>0.0?normalize(flatN):vec3(0.,0.,1.);
+  // At grazing angles an interpolated CAD normal can cross the
+  // view plane within one triangle. Orient it once per primitive.
+  vec3 n=mode==1||dot(N,N)<1.e-8?flatN:normalize(N)*(gl_FrontFacing?1.:-1.);
+  vec3 L=normalize(vec3(-.43,.83,.52));
+  vec3 H=normalize(vec3(-.45,.72,1.03));
+  float ambient=.5+.5*n.y;
+  float diffuse=max(0.,dot(n,L));
+  float spec=pow(max(0.,dot(n,H)),26.);
+  float rim=pow(max(0.,1.-abs(n.z)),3.);
+  vec3 col=vec3(.112,.22,.31)+vec3(.23,.29,.32)*ambient+diffuse*vec3(.34,.37,.385);
+  col+=spec*.23+rim*vec3(.11,.15,.17);
+  col+=vec3(.24,.21,.17)*pow(max(0.,dot(n,normalize(vec3(.75,.54,.34)))),12.);
+  if(finishColor.a>0.){
+    // Opaque, pigmented surface under a pair of reflected studio lights.
+    vec3 base=pow(finishColor.rgb,vec3(1./2.2));
+    vec3 view=normalize(vec3(-.32*P.xy,1.));
+    vec3 reflected=reflect(-view,n);
+    vec3 key=normalize(vec3(-.516,.841,-.374));
+    float gloss=mix(255.,8.,roughness);
+    float shine=pow(max(dot(reflected,key),0.),gloss);
+    float edge=pow(max(dot(reflected,normalize(vec3(.546,.67,-.613))),0.),gloss*.46);
+    float soft=pow(max(dot(reflected,key),0.),6.);
+    float fill=max(0.,dot(n,normalize(vec3(.85,.34,.12))));
+    col=base*(.25+.14*ambient+.74*diffuse+.33*fill+.095*P.y);
+    col+=vec3(1.,.74,.71)*(.91*shine+.48*edge+.115*soft);
+    col+=vec3(.68,.09,.15)*rim;
+  }
+  if(mode==2)col=mix(col,vec3(.83,.90,.94),.5);
+  color=vec4(col,1.);
+}`);
+
+// Render real edge coverage into matched color and depth buffers.
+// A sloping surface has a depth gradient even on a perfectly smooth
+// face, so depth is used exclusively for visibility, never for ink.
+const fbo=gl.createFramebuffer();
+const colorTarget=gl.createRenderbuffer(),depthTarget=gl.createRenderbuffer();
+const sampleCounts=format=>Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES)||[]);
+const depthSamples=sampleCounts(gl.DEPTH_COMPONENT24);
+const coverage=sampleCounts(gl.RGBA8).filter(n=>n>1&&n<=4&&depthSamples.includes(n)).sort((a,b)=>b-a);
+const maxTarget=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+function resize(){
+  const w=canvas.width,h=canvas.height;
+  gl.viewport(0,0,w,h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  function allocate(target,format,attachment,count){
+    gl.bindRenderbuffer(gl.RENDERBUFFER,target);
+    if(count)gl.renderbufferStorageMultisample(gl.RENDERBUFFER,count,format,w,h);
+    else gl.renderbufferStorage(gl.RENDERBUFFER,format,w,h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,attachment,gl.RENDERBUFFER,target);
+  }
+  let complete=false;
+  for(const count of [...coverage,0]){
+    allocate(colorTarget,gl.RGBA8,gl.COLOR_ATTACHMENT0,count);
+    allocate(depthTarget,gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT,count);
+    if(gl.getError()===gl.NO_ERROR&&gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE){
+      complete=true;break;
+    }
+  }
+  gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  if(!complete)fail('Framebuffer unavailable.');
+}
+
+let job=null,patch=null,serial=0,activeKey='',timer=0,queued=null,running=false,exact=null,lastShown='';
+function cancelViews(){
+  clearTimeout(timer);exact?.abort();exact=null;
+  job?.terminate();job=null;queued=null;running=false;
+  release(patch);patch=null;activeKey='';lastShown='';serial++;
+}
+function gpu(result){
+  const m={nt:result.nt,points:result.points,r:result.basis?.r,indices:result.indices};
+  try{
+    m.positionBuffer=upload(gl.ARRAY_BUFFER,result.points);
+    if(result.normals)m.normalBuffer=upload(gl.ARRAY_BUFFER,result.normals);
+    if(result.indices){
+      m.indexType=({1:gl.UNSIGNED_BYTE,2:gl.UNSIGNED_SHORT,4:gl.UNSIGNED_INT})[result.indices.BYTES_PER_ELEMENT];
+      m.indexBuffer=upload(gl.ELEMENT_ARRAY_BUFFER,result.indices);
+    }
+  }catch(err){release(m);throw err}
+  return m;
+}
+function commit(v,m,precise){
+  if(!m?.nt||v.id!==serial||!model||(!precise&&patch?.precise&&patch.view.id===serial))return;
+  const updated=gpu(m);
+  updated.cameraLocal=m.extras?.cameraLocal===true;
+  release(patch);patch=Object.assign(updated,{view:v,precise});draw();
+}
+function pipeline(){
+  if(running||!queued||!job)return;
+  running=queued;queued=null;job.postMessage(running);
+}
+function interact(v){
+  if(!window.Worker||model.nt>650000)return;
+  if(!job){
+    try{
+      const handle=new Worker('/adaptive.js?v=1');
+      job=handle;
+      handle.onmessage=e=>{
+        if(job!==handle)return;
+        const last=running;running=false;
+        try{if(last&&last.key===e.data.key)commit(last,e.data.m,false)}finally{pipeline()}
+      };
+      handle.onerror=()=>{if(handle===job){handle.terminate();job=null;running=false}};
+      handle.postMessage({points:model.points,normals:model.data.normals,indices:model.indices});
+    }catch{job=null;return}
+  }
+  queued=v;pipeline();
+}
+async function sample(v){
+  if(!model||v.id!==serial)return;
+  const {r,center}=model.data.basis,ctrl=new AbortController();
+  exact=ctrl;
+  const payload={id:current.id,right:v.right,up:v.up,scale:v.s/r,width:Math.ceil(v.w*1.12),height:Math.ceil(v.h*1.12),
+                 center:center.map((x,i)=>x+r*v.offset[i])};
+  try{
+    const response=await fetch('/gallery-detail',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload),signal:ctrl.signal});
+    if(response.status!==200||v.id!==serial)return;
+    const data=await response.arrayBuffer();
+    if(v.id!==serial)return;
+    const m=decodeCAD(data),origin=m.extras.origin;
+    // Subtract the viewport origin in double precision before the GPU upload.
+    for(let i=0;i<m.points.length;i++){
+      const j=i%3;
+      m.points[i]=(m.points[i]+(m.extras.cameraLocal?0:origin[j]-payload.center[j]))/r;
+    }
+    commit(v,m,true);
+  }catch{/* Keep the interactive mesh if a trim cannot be sampled. */}
+  finally{if(ctrl===exact)exact=null}
+}
+function display(w,h,s,right,up){
+  if(!model.data.cad){
+    $('normalType').textContent=mode===1?'Triangle plane':'Angle weighted';
+    return model;
+  }
+  const key=[yaw,pitch,roll,dx,dy,s,w,h,mode].join('|');
+  if(key!==activeKey){
+    activeKey=key;serial++;clearTimeout(timer);exact?.abort();exact=null;queued=null;
+    if(mode===0&&!model.data.extras.planarOnly){
+      const offset=right.map((x,i)=>(-dx*x+dy*up[i])/s);
+      const v={id:serial,key,s,offset,right,up,w,h,dx,dy,yaw,pitch,roll};
+      const error=model.data.extras.linearDeflection*s/model.r;
+      if(error>.13||zoom>=1.3)interact(v);
+      if(model.nt<=350000&&(error>.24||zoom>=1.6))timer=setTimeout(()=>sample(v),190);
+    }
+  }
+  // A guarded interaction copy can cover small pans and inward zooms.
+  // Never combine a cropped view and the original surface in a single draw.
+  const v=patch?.view;
+  const reuse=mode===0&&v&&v.yaw===yaw&&v.pitch===pitch&&v.roll===roll&&
+    (v.id===serial||(Math.abs(dx-v.dx*s/v.s)+w/2<v.w*(patch.precise ? .55 : .65)*s/v.s&&
+         Math.abs(dy-v.dy*s/v.s)+h/2<v.h*(patch.precise ? .55 : .65)*s/v.s));
+  const currentMesh=reuse?patch:model;
+  if(lastShown!==currentMesh||currentMesh.mode!==mode){
+    currentMesh.mode=mode;
+    lastShown=currentMesh;
+    const label=!reuse?'Standard':patch.precise?'Surface':'Adaptive';
+    $('source').textContent='STEP · '+label;
+    $('lodDesc').textContent=!reuse?'STEP tessellation · Standard':patch.precise?'Viewport · CAD surfaces':'Viewport · interpolated preview';
+    $('normalType').textContent=mode===1?'Triangle plane':reuse&&!patch.precise?'Interpolated':'CAD surface';
+    $('faces').textContent=currentMesh.nt.toLocaleString('en-US');
+    $('vertices').textContent=(currentMesh.points.length/3).toLocaleString('en-US');
+    $('tolLabel').hidden=$('tol').hidden=!!reuse;
+  }
+  return currentMesh;
+}
+
+let model,mode=0,yaw=-45,pitch=35.26439,roll=0,zoom=1,dx=0,dy=0,fitScale=1,frame;
+const deg=Math.PI/180;
+function camera(){
+  const a=yaw*deg,b=pitch*deg;
+  const eye=[Math.cos(a)*Math.cos(b),Math.sin(a)*Math.cos(b),Math.sin(b)];
+  const horizontal=[-Math.sin(a),Math.cos(a),0];
+  const vertical=cross(eye,horizontal),t=roll*deg;
+  const right=horizontal.map((v,i)=>v*Math.cos(t)+vertical[i]*Math.sin(t));
+  return {right,up:cross(eye,right),eye};
+}
+function fit(){
+  if(!model||!dialog.open)return;
+  const {right,up}=camera(),p=model.points;
+  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+  for(let j=0;j<p.length;j+=3){
+    const x=p[j]*right[0]+p[j+1]*right[1]+p[j+2]*right[2];
+    const y=p[j]*up[0]+p[j+1]*up[1]+p[j+2]*up[2];
+    xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);
+    ymin=Math.min(y,ymin);ymax=Math.max(y,ymax);
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  fitScale=Math.min(w*.78/(xmax-xmin),Math.max(h*.6,h-124)*.91/(ymax-ymin));
+  dx=-(xmin+xmax)*fitScale/2;dy=(ymin+ymax)*fitScale/2;zoom=1;
+  draw();
+}
+function draw(){if(!frame)frame=requestAnimationFrame(paint)}
+function paint(){
+  frame=0;
+  if(!model)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  // Two raster pixels per CSS pixel at typical panel sizes. Limit
+  // simultaneous samples on large displays and integrated GPUs.
+  const budget=coverage.length?3000000:4800000;
+  const dpr=Math.min(2,Math.sqrt(budget/(w*h)),maxTarget/w,maxTarget/h),s=fitScale*zoom;
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(canvas.width!==width||canvas.height!==height||!initialized){
+    canvas.width=width;canvas.height=height;resize();initialized=true;
+  }
+  const {right,up,eye}=camera();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(surface);
+  const loc=name=>gl.getUniformLocation(surface,name);
+  gl.uniformMatrix3fv(loc('camera'),false,[right[0],up[0],eye[0],right[1],up[1],eye[1],right[2],up[2],eye[2]]);
+  gl.uniform1i(loc('mode'),mode);
+  const mat=model.data.material;
+  gl.uniform4fv(loc('finishColor'),mat?.baseColorFactor??[0,0,0,0]);
+  gl.uniform1f(loc('roughness'),mat?.roughnessFactor??.4);
+  gl.uniform2f(loc('scale'),s*2/w,s*2/h);
+  const displayed=display(w,h,s,right,up);
+  gl.uniform1i(loc('cameraLocal'),displayed.cameraLocal?1:0);
+  const vx=displayed.view;
+  gl.uniform2f(loc('pan'),(dx-(vx?vx.dx*s/vx.s:0))*2/w,(-dy+(vx?vx.dy*s/vx.s:0))*2/h);
+  gl.bindBuffer(gl.ARRAY_BUFFER,displayed.positionBuffer);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+  if(displayed.normalBuffer){
+    gl.bindBuffer(gl.ARRAY_BUFFER,displayed.normalBuffer);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1,3,gl.FLOAT,false,0,0);
+  }else{
+    gl.disableVertexAttribArray(1);
+    gl.vertexAttrib3f(1,0,0,0);
+  }
+  if(mode===2){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1)}
+  if(displayed.indexBuffer){
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,displayed.indexBuffer);
+    gl.drawElements(gl.TRIANGLES,displayed.nt*3,displayed.indexType,0);
+  }else gl.drawArrays(gl.TRIANGLES,0,displayed.nt*3);
+  if(mode===2){
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.uniform1i(loc('mode'),3);
+    if(!displayed.wireBuffer){
+      const lines=new Uint32Array(displayed.nt*6),src=displayed.indices;
+      for(let i=0;i<displayed.nt*3;i+=3){
+        const a=src?src[i]:i,b=src?src[i+1]:i+1,c=src?src[i+2]:i+2;
+        lines[2*i]=a;lines[2*i+1]=b;lines[2*i+2]=b;
+        lines[2*i+3]=c;lines[2*i+4]=c;lines[2*i+5]=a;
+      }
+      displayed.wireBuffer=upload(gl.ELEMENT_ARRAY_BUFFER,lines);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,displayed.wireBuffer);
+    gl.drawElements(gl.LINES,displayed.nt*6,gl.UNSIGNED_INT,0);
+  }
+  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+  gl.blitFramebuffer(0,0,width,height,0,0,width,height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+  const axes=[0,1,2].sort((a,b)=>eye[a]-eye[b]).filter(i=>Math.abs(eye[i])<.995);
+  $('axis').innerHTML=axes.map(i=>{
+    const x=right[i],y=-up[i],color=['#c04621','#12805f','#286cb7'][i];
+    return '<g fill="'+color+'"><path stroke="'+color+'" stroke-width="2" d="M0 0L'+(x*31)+' '+(y*31)+'"/>'+
+      '<text x="'+x*42+'" y="'+y*42+'" dominant-baseline="middle" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold">'+'XYZ'[i]+'</text></g>';
+  }).join('')+'<circle r="3" fill="#192c34"/>';
+  const target=Math.min(105,w*.21)*model.r/s;
+  $('zoom').textContent=Number(zoom.toPrecision(3))+'×';
+  const decade=10**Math.floor(Math.log10(target));
+  const mm=([5,2,1].find(x=>x*decade<=target)??1)*decade;
+  $('scale').textContent=mm<.001?Number((mm*1e6).toPrecision(2))+' nm':mm<1?Number((mm*1e3).toPrecision(2))+' µm':Number(mm.toPrecision(2))+' mm';
+  $('scale').style.width=mm*s/model.r+'px';
+}
+
+function orbit(x,y){
+  if(!x&&!y)return;
+  $('view').value='orbit';const t=roll*deg;
+  yaw=(yaw-(x*Math.cos(t)+y*Math.sin(t))*.36)%360;
+  pitch=Math.max(-90,Math.min(90,pitch+(y*Math.cos(t)-x*Math.sin(t))*.36));draw();
+}
+function magnify(n,x,y){
+  if(!model)return;
+  $('view').value='orbit';
+  const rect=canvas.getBoundingClientRect(),u=x-rect.left-rect.width/2,v=y-rect.top-rect.height/2;
+  const next=Math.min(65536,Math.max(.03,zoom*n));
+  dx=u+(dx-u)*next/zoom;dy=v+(dy-v)*next/zoom;zoom=next;draw();
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onwheel=e=>{
+  e.preventDefault();
+  magnify(Math.exp(-Math.sign(e.deltaY)*Math.min(.24,Math.abs(e.deltaY)*(e.deltaMode ? .04 : .0018))),e.clientX,e.clientY);
+};
+const pointers=new Map();
+canvas.onpointerdown=e=>{
+  canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+};
+canvas.onpointermove=e=>{
+  const prev=pointers.get(e.pointerId);if(!prev)return;
+  const x=e.clientX,y=e.clientY,u=x-prev[0],v=y-prev[1];
+  pointers.set(e.pointerId,[x,y]);
+  if(pointers.size===2){
+    const [a,b]=Array.from(pointers).find(([id])=>id!==e.pointerId)[1];
+    const start=Math.hypot(prev[0]-a,prev[1]-b);
+    dx+=u/2;dy+=v/2;
+    if(start>1)magnify(Math.hypot(x-a,y-b)/start,(x+a)/2,(y+b)/2);
+  }else if(e.shiftKey||e.buttons&6){$('view').value='orbit';dx+=u;dy+=v;draw()}
+  else orbit(u,v);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+
+function home(){
+  if(current?.id==='examples/garnet'){yaw=-172.631;pitch=-28.82;roll=2.709;$('view').value='orbit';fit();return}
+  roll=0;yaw=-45;pitch=35.26439;$('view').selectedIndex=0;fit()}
+function zoomBy(n){
+  const b=canvas.getBoundingClientRect();magnify(n,b.left+b.width/2,b.top+b.height/2);
+}
+$('fit').onclick=fit;
+$('plus').onclick=()=>zoomBy(1.28);
+$('minus').onclick=()=>zoomBy(1/1.28);
+$('home').onclick=home;
+$('view').onchange=()=>{roll=0;[yaw,pitch]=$('view').value.split(',').map(Number);draw()};
+$('mode').onchange=()=>{mode=Number($('mode').value);draw()};
+new ResizeObserver(draw).observe(canvas);
+function release(m){
+  if(!m)return;
+  for(const b of [m.positionBuffer,m.normalBuffer,m.indexBuffer,m.wireBuffer])if(b)gl.deleteBuffer(b);
+}
+function upload(target,data){
+  const buffer=gl.createBuffer();
+  if(!buffer)throw Error('Unable to allocate a display buffer.');
+  gl.bindBuffer(target,buffer);
+  gl.bufferData(target,data,gl.STATIC_DRAW);
+  if(gl.getError()!==gl.NO_ERROR){gl.deleteBuffer(buffer);throw Error('GPU memory limit reached.')}
+  return buffer;
+}
+return {
+  home,fit,zoomBy,orbit,
+  install(result,initial){
+    const m=gpu(result);
+    m.data=result;
+    cancelViews();
+    // Upload first. A failed refinement must not displace a valid mesh.
+    release(model);model=m;
+    if(initial)home();else draw();
+  },
+  clear(){
+    cancelViews();release(model);model=null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    $('axis').replaceChildren();$('scale').textContent='';pointers.clear();
+  }
+};
+}
+
+
+// Keep the unfiltered catalog in memory. A direct link to a built model opens its own list.
+const titles={nurbs:'NURBS',cnc:'CNC',boolean:'Booleans',swept:'Swept solids',sweep:'Sweeps'};
+const terms={'nist':'NIST','ctc':'CTC','nurbs':'NURBS','cnc':'CNC','3d':'3D','g2':'G2','bspline':'B-spline','bezier':'Bézier','utah':'Utah','benchy':'Benchy'};
+const featured=['parts/star-handle','integration/utah-teapot','parts/clevis','swept/worm-wheel-hobbed-by-its-worm','integration/benchy','parts/flange','nurbs/oblique-hollow-pipe-cross','parts/knurled-cap-threaded-inside','swept/ball-screwed-round-a-tight-helix','parts/shelf-bracket','parts/turned-shaft','fillet/vane-on-a-spherical-crown','parts/v-belt-pulley','integration/nist-ctc-01','parts/pin-lug','parts/enclosure-with-corner-posts','parts/threaded-nut-countersunk','fillet/tee-of-two-cylinders','nurbs/groin-vault','parts/pocketed-tray'];
+const human=s=>{const t=s.split('-').map(w=>terms[w]||w).join(' ');return t.charAt(0).toUpperCase()+t.slice(1)};
+const category=k=>titles[k]||human(k), byName=(a,b)=>a.title.localeCompare(b.title,'en',{numeric:true});
+const metric=(n,unit)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumSignificantDigits:7})+' '+unit:'-';
+const slug=id=>id.split('/').map(encodeURIComponent).join('/');
+const link=m=>'/gallery#'+slug(m.id);
+let catalog=[],items=[],groups=[],filter='pass',group='',current=null,sequence=0,transfer,renderer,lastTile,copyTimer;
+const tabs=[...document.querySelectorAll('[data-filter]')];
+const matchView=m=>filter==='all'||m.outcome===filter;
+const qualify=(el,m)=>{if(m.outcome==='example'){el.textContent='Example';el.className='badge';return}el.textContent=m.outcome==='pass'?'Bench pass':'Built';el.className='badge'+(m.outcome==='pass'?'':' built')};
+function thumb(img){
+  img.fetchPriority='low';
+  img.onload=()=>img.classList.add('loaded');
+  img.onerror=()=>{img.hidden=true;img.previousElementSibling.hidden=false};
+  img.src=img.dataset.src;
+}
+const lazy='IntersectionObserver' in window?new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting&&e.target.isConnected){lazy.unobserve(e.target);thumb(e.target)}
+},{rootMargin:'380px 0px'}):null;
+function card(m){
+  const a=$('tile').content.firstElementChild.cloneNode(true);
+  a.href=link(m);a.title=m.id;
+  a.querySelector('h3').textContent=m.title;
+  a.querySelector('.meta span').textContent=category(m.group);
+  qualify(a.querySelector('.badge'),m);
+  const img=a.querySelector('img');
+  img.dataset.src='/thumb/'+slug(m.id)+'.png'+(m.revision?'?v='+m.revision:'');
+  if(lazy)lazy.observe(img);else thumb(img);
+  a.addEventListener('click',e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;
+    e.preventDefault();lastTile=a;
+    history.pushState({fromGrid:true},'',link(m));openModel(m);
+  });
+  return a;
+}
+function selectGroup(k){
+  group=k;render(true);
+  if(window.scrollY>180)window.scrollTo(0,document.querySelector('.layout').offsetTop-10);
+}
+function render(updateGroups=false){
+  tabs.forEach(b=>b.setAttribute('aria-pressed',String(filter===b.dataset.filter)));
+  const words=$('search').value.toLowerCase().trim().split(/[\s/_-]+/).filter(Boolean);
+  const format=$('format').value,sort=$('sort').value;
+  const base=catalog.filter(m=>matchView(m)&&(!format||(format==='step')===!!m.step)&&words.every(w=>m.find.includes(w)));
+  items=base.filter(m=>!group||m.group===group);
+  if(sort==='name')items.sort(byName);
+  if(sort==='area'||sort==='volume')items.sort((a,b)=>(b[sort]??-Infinity)-(a[sort]??-Infinity)||byName(a,b));
+  if(updateGroups||!$('groups').childElementCount){
+    const position=$('groups').scrollTop;
+    $('groups').replaceChildren();$('category').replaceChildren();
+    for(const k of ['',...groups]){
+      const name=k?category(k):'All categories';
+      const b=document.createElement('button');b.className='flex group-link';
+      b.dataset.key=k;b.textContent=name;b.appendChild(document.createElement('span'));
+      b.onclick=()=>selectGroup(k);
+      $('groups').appendChild(b);
+      $('category').add(new Option(name,k));
+    }
+    $('category').value=group;
+    $('groups').scrollTop=position;
+  }
+  const counts=new Map();
+  for(const m of base)counts.set(m.group,(counts.get(m.group)||0)+1);
+  [...$('groups').children].forEach(b=>{
+    const k=b.dataset.key;
+    b.querySelector('span').textContent=k?counts.get(k)||0:base.length;
+    b.setAttribute('aria-pressed',String(group===k))
+  });
+  $('count').textContent=items.length.toLocaleString()+(items.length===1?' model':' models')+(group?' · '+category(group):'');
+  $('hint').textContent=filter==='built'?'Unsettled cases · ungraded':'Select a model to inspect';
+  $('footnote').hidden=filter==='pass';$('empty').hidden=!!items.length;
+  $('clear').hidden=!group&&!format&&!words.length&&sort==='featured';
+  lazy?.disconnect();
+  const fragment=document.createDocumentFragment();
+  for(const m of items)fragment.appendChild(card(m));
+  $('grid').replaceChildren(fragment);
+}
+function clearFilters(){
+  $('search').value='';$('format').value='';$('sort').value='featured';group='';
+}
+function update(rebuild=false){
+  const y=document.querySelector('.layout').getBoundingClientRect().top;
+  render(rebuild);
+  if(y<0)window.scrollBy(0,y-10);
+}
+$('clear').onclick=$('reset').onclick=()=>{clearFilters();update(true)};
+$('category').onchange=e=>selectGroup(e.target.value);
+$('format').onchange=$('sort').onchange=()=>update();
+$('search').oninput=()=>update();
+tabs.forEach(b=>b.onclick=()=>{
+  filter=b.dataset.filter;
+  if(!catalog.some(m=>matchView(m)&&m.group===group))group='';
+  update(true);
+});
+window.addEventListener('scroll',()=>{$('top').hidden=window.scrollY<850},{passive:true});
+$('top').onclick=()=>window.scrollTo(0,0);
+
+const qualities=['Standard'];
+let detail=null;
+function showSource(mesh,level){
+  const count=mesh.nt.toLocaleString('en-US'),info=mesh.extras||{};
+  const solid=mesh.cad,kind=solid?'STEP · '+qualities[level]:'STL · Preview';
+  $('source').textContent=kind;
+  $('meshBadge').hidden=false;
+  $('meshBadge').classList.toggle('approx',!solid);
+  $('faces').textContent=count;
+  $('vertices').textContent=(mesh.points.length/3).toLocaleString('en-US');
+  $('normalType').textContent=solid?'CAD surface':'Angle weighted';
+  $('cadCount').textContent=Number.isFinite(info.faces)?info.faces.toLocaleString('en-US'):'-';
+  $('cadCount').hidden=$('cadLabel').hidden=!Number.isFinite(info.faces);
+  $('tol').textContent=Number.isFinite(info.linearDeflection)?metric(info.linearDeflection,'mm'):'-';
+  $('tol').hidden=$('tolLabel').hidden=!Number.isFinite(info.linearDeflection);
+  $('lodDesc').textContent=solid?'STEP tessellation · '+qualities[level]:'Approximate STL preview';
+  $('glb').hidden=!solid;
+  if(solid){
+    $('glb').href=geometryUrl(current,level);
+    $('glb').download=current.id.split('/').at(-1)+['','.fine','.ultra'][level]+'.glb';
+  }
+  ['x','y','z'].forEach((k,i)=>$(k).textContent=metric(mesh.ext[i],'mm'));
+}
+function geometryUrl(m,level){
+  return '/model/'+slug(m.id)+(level<0?'.stl':['.glb','.fine.glb','.ultra.glb'][level])+(m.revision?'?v='+m.revision:'');
+}
+async function fetchMesh(state,level,signal=state.controller.signal){
+  const res=await fetch(geometryUrl(state.m,level),{signal,priority:'high'});
+  if(!res.ok)throw Error('Preview unavailable ('+res.status+').');
+  const bin=await res.arrayBuffer();
+  if(state!==detail)throw new DOMException('Cancelled','AbortError');
+  if(!state.anchor)pending('Preparing surfaces…');
+  return parseGeometry(bin,level>=0,state.anchor,signal);
+}
+function present(state,mesh){
+  if(detail!==state)return;
+  const basis=state.anchor,source=mesh.basis;
+  if(basis&&basis!==source){
+    // A placeholder may have appeared while the CAD decoder was running.
+    const p=mesh.points,scale=source.r/basis.r;
+    const shift=basis.center.map((v,i)=>(source.center[i]-v)/basis.r);
+    if(scale!==1||shift.some(Boolean))for(let i=0;i<p.length;i++)p[i]=p[i]*scale+shift[i%3];
+    mesh.basis=basis;
+  }
+  renderer.install(mesh,!basis);
+  state.anchor=mesh.basis;
+  showSource(mesh,0);$('busy').hidden=true;
+}
+async function loadPreview(state){
+  // Cached GLBs get the first request and never wait on the STL.
+  // A slower CAD tessellation can replace the preview in place.
+  const fallback=new AbortController();
+  state.controller.signal.addEventListener('abort',()=>fallback.abort(),{once:true});
+  let fast=null,ready=false;
+  function placeholder(){
+    if(!fast)fast=fetchMesh(state,-1,fallback.signal).then(mesh=>{
+      if(ready||state!==detail)return;
+      present(state,mesh);
+      if(state.busy){
+        $('meshBadge').classList.add('refining');
+        $('refining').textContent='Loading CAD surfaces…';
+      }
+    });
+    return fast;
+  }
+  if(!state.m.step){await placeholder();return}
+  state.busy=true;
+  const timer=setTimeout(()=>placeholder().catch(()=>{}),200);
+  try{
+    const mesh=await fetchMesh(state,0);
+    if(detail!==state)return;
+    present(state,mesh);ready=true;fallback.abort();
+  }catch(err){
+    if(state!==detail||err.name==='AbortError')return;
+    if(!state.anchor)pending('Opening STL preview…');
+    await placeholder();
+  }finally{
+    clearTimeout(timer);
+    state.busy=false;
+    if(detail===state){
+      $('meshBadge').classList.remove('refining');$('refining').textContent='';
+      
+    }
+  }
+}
+function stop(){
+  detail=null;sequence++;transfer?.abort();worker?.terminate();worker=null;renderer?.clear();
+}
+function pending(text,failure=false){
+  const b=$('busy'),img=b.querySelector('img');
+  b.hidden=false;b.classList.toggle('loading',!failure);
+  b.querySelector('span').textContent=text;
+  img.hidden=!failure;$('retry').hidden=!failure;
+  if(failure){img.src='/thumb/'+slug(current.id)+'.png';img.onerror=()=>img.hidden=true}
+}
+async function openModel(m){
+  stop();current=m;
+  const serial=sequence;
+  transfer=new AbortController();
+  detail={m,controller:transfer,anchor:null,busy:false};
+  $('glb').hidden=true;$('meshBadge').hidden=true;$('meshBadge').classList.remove('refining');
+  $('refining').textContent='';$('lodDesc').textContent='';
+  if(!items.includes(m)){filter=m.outcome==='example'?'all':m.outcome;clearFilters();render(true)}
+  const index=items.indexOf(m);
+  $('counter').textContent=(index+1)+' / '+items.length;
+  $('prev').disabled=$('next').disabled=items.length<2;
+  $('family').textContent=$('crumb').textContent=category(m.group);
+  $('name').textContent=m.title;$('caseid').textContent=m.id;
+  $('copied').hidden=true;qualify($('status'),m);
+  document.title=m.title+' · Garnet';
+  const note=$('qualifier'),noteText=m.construction?.reason||'Alternate recipe recorded in the benchmark.';
+  note.open=false;note.hidden=!m.workaround;
+  $('reason').textContent=noteText[0].toUpperCase()+noteText.slice(1)+(/[.!?]$/.test(noteText)?'':'.');
+  $('where').textContent=m.construction?'BRep Bench † · '+m.construction.file+' line '+m.construction.line:'BRep Bench †';
+  $('volume').textContent=metric(m.volume,'mm³');$('area').textContent=metric(m.area,'mm²');
+  for(const k of ['x','y','z','faces','vertices','cadCount','normalType','tol'])$(k).textContent='-';
+  $('step').hidden=!m.step;$('stl').classList.toggle('primary',!m.step);
+  for(const type of ['step','stl']){
+    $(type).href='/model/'+slug(m.id)+'.'+type+(m.revision?'?v='+m.revision:'');
+    $(type).download=m.id.split('/').at(-1)+'.'+type;
+  }
+  document.querySelector('.panel').scrollTop=0;
+  pending('Loading geometry…');
+  if(!dialog.open)dialog.showModal();
+  try{
+    if(!renderer)renderer=makeRenderer();
+    await loadPreview(detail);
+  }catch(err){if(serial===sequence&&err.name!=='AbortError')pending(err.message||'Unable to open preview.',true)}
+}
+function move(step){
+  if(!current||items.length<2)return;
+  const next=items[(items.indexOf(current)+step+items.length)%items.length];
+  history.replaceState(history.state,'',link(next));openModel(next);
+}
+function dismiss(){
+  stop();current=null;dialog.close();document.title='Model gallery · Garnet';
+  lastTile?.focus({preventScroll:true});lastTile=null;
+}
+function closeModel(){
+  if(history.state?.fromGrid){history.back();return}
+  history.replaceState(null,'','/gallery');dismiss();
+}
+function route(){
+  let id='';
+  try{id=decodeURIComponent(location.hash.slice(1))}catch{}
+  const m=catalog.find(x=>x.id===id);
+  if(m){if(current!==m)openModel(m);return}
+  if(dialog.open)dismiss();
+  if(id)$('count').textContent='Model unavailable · '+items.length+' models in view';
+}
+window.onhashchange=route;window.onpopstate=route;
+dialog.oncancel=e=>{e.preventDefault();closeModel()};
+dialog.onclick=e=>{if(e.target===dialog)closeModel()};
+$('close').onclick=$('back').onclick=closeModel;
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
+$('retry').onclick=()=>openModel(current);
+$('copy').onclick=async()=>{
+  clearTimeout(copyTimer);
+  try{await navigator.clipboard.writeText(location.href);$('copied').textContent='Model link copied.'}
+  catch{$('copied').textContent=location.href;$('copied').style.overflowWrap='anywhere'}
+  $('copied').hidden=false;copyTimer=setTimeout(()=>$('copied').hidden=true,3500);
+};
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.tagName==='SELECT')return;
+  if(!dialog.open){
+    if(e.key==='/'&&e.target!==$('search')){e.preventDefault();$('search').focus();$('search').select()}
+    return;
+  }
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    const d=e.key==='ArrowLeft'?-1:1;
+    if(e.shiftKey)renderer?.orbit(-20*d,0);else move(d);
+  }else if(e.key==='ArrowUp'||e.key==='ArrowDown')renderer?.orbit(0,e.key==='ArrowUp'?20:-20);
+  else if(e.key==='Home')renderer?.home();
+  else if(e.key.toLowerCase()==='f')renderer?.fit();
+  else if(['+','=','-'].includes(e.key))renderer?.zoomBy(e.key==='-'?1/1.28:1.28);
+  else return;
+  e.preventDefault();
+};
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer=null;if(current)pending('3D graphics interrupted. Try again.',true)});
+canvas.addEventListener('webglcontextrestored',()=>{if(current)openModel(current)});
+async function load(){
+  try{
+    const res=await fetch('/models.json');
+    if(!res.ok)throw Error('Catalog unavailable ('+res.status+').');
+    const rows=await res.json();
+    if(!Array.isArray(rows)||!rows.length)throw Error('The model catalog is empty.');
+    catalog=rows.filter(r=>r&&typeof r.id==='string'&&r.id.includes('/')&&['pass','built'].includes(r.outcome)).map(r=>{
+      const [group,slug]=r.id.split('/'),title=human(slug),rank=featured.indexOf(r.id);
+      return {...r,title,group,rank:rank===-1?featured.length:rank,find:(r.id+' '+title+' '+category(group)+' '+(r.construction?.reason||'')).toLowerCase()};
+    }).sort((a,b)=>a.rank-b.rank||byName(a,b));
+    // Local examples stay separate from the benchmark totals and pass criteria.
+    catalog.unshift({id:'examples/garnet',title:'Garnet',group:'examples',outcome:'example',
+      find:'examples garnet crystal uncut rhombic dodecahedron fillets',step:true,volume:442.0333065965,area:309.8080249015,revision:'r6'});
+    groups=[...new Set(catalog.map(m=>m.group))].sort();
+    $('passed').textContent=catalog.filter(m=>m.outcome==='pass').length;
+    $('built').textContent=catalog.filter(m=>m.outcome==='built').length;
+    $('total').textContent=catalog.length;
+    render(true);route();
+  }catch(err){
+    $('count').textContent='Cannot load catalog';$('empty').hidden=false;
+    $('empty').querySelector('h2').textContent='The model library could not be opened';
+    $('empty').querySelector('p').textContent=err.message;
+    $('reset').textContent='Reload catalog';$('reset').onclick=()=>location.reload();
+  }
+}
+load();
+</script>
+</body>
+</html>

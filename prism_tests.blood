@@ -1,0 +1,40 @@
+namespace garnet
+
+test "sequential prism rounds equal the single-call blend, with live corner reuse" {
+    let f=rb_origin_frame()
+    let shape=WireSolid.Rect(rect_box(f,.{x:10.0,y:12.0,z:4.0})?)
+    let u=XYZ{x:0.0,y:0.0,z:2.0}
+    let v=XYZ{x:10.0,y:0.0,z:2.0}
+    let first=WireSolid.Blend(edge_blend(shape,"fillet",[u],1.0)?)
+    let both=edge_blend(first,"fillet",[v],2.0)?
+    let combo=edge_blend_many(shape,"fillet_radii",[v,u],[2.0,1.0])?
+    let a=blend_query(both,"volume",[],0.0)?
+    let b=blend_query(combo,"volume",[],0.0)?
+    assert a==b
+    let expected=480.0-20.0*(1.0-std.f64.PI/4.0)
+    assert std.f64.abs(std.json.decode<f64>(a)?-expected)<1e-10
+    let output=std.json.decode<str>(blend_query(combo,"write_step",[],0.0)?)?
+    let _=inspect_advanced(output)?
+    let mixed=edge_blend(first,"chamfer",[v],2.0)?
+    let mass=std.json.decode<f64>(blend_query(mixed,"volume",[],0.0)?)?
+    assert std.f64.abs(mass-(468.0+std.f64.PI))<1e-10
+}
+
+test "disjoint cylinder rim operations preserve prior setbacks" {
+    let s=WireSolid.Round(round_make("cylinder",rb_origin_frame(),4.0,10.0)?)
+    let a=XYZ{x:4.0,y:0.0,z:0.0}
+    let b=XYZ{x:4.0,y:0.0,z:10.0}
+    let first=WireSolid.Blend(edge_blend(s,"chamfer",[b],1.0)?)
+    let next=edge_blend(first,"chamfer",[a],1.0)?
+    let both=edge_blend(s,"chamfer",[a,b],1.0)?
+    assert blend_query(next,"area",[],0.0)?==blend_query(both,"area",[],0.0)?
+    assert blend_query(next,"volume",[],0.0)?==blend_query(both,"volume",[],0.0)?
+}
+
+test "torus ray visits both sides of a ring" {
+    let s=round_make("torus",rb_origin_frame(),4.0,1.0)?
+    let hits=rb_ray(s,.{x:-10.0,y:0.0,z:0.0},.{x:1.0,y:0.0,z:0.0})?
+    let expected:Vec<f64>=[5.0,7.0,13.0,15.0]
+    assert hits.len()==4
+    for i in 0..4 {assert std.f64.abs(hits[i]-expected[i])<1e-7}
+}

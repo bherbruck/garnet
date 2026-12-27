@@ -1,0 +1,315 @@
+namespace garnet.revolution
+
+// Crossed roll has a zero of the velocity projected on the moving
+// tube section. Both contact branches can therefore participate in
+// a single fold. Carry the branch angle through the divided residual
+// and integrate on two panels for the longer gaps.
+priv fn tx_residual(q:TmMotion,t:f64,u:f64,gap:f64,eta:f64) -> V {
+    let p=tm_position(q,u,t,eta)
+    let x:[f64;3]=[0.2386191860831969,0.6612093864662645,0.9324695142031521]
+    let w:[f64;3]=[0.4679139345726910,0.3607615730481386,0.1713244923791704]
+    let sum=V{}
+    for j in 0..2 {
+        for i in 0..3 {
+            let a=0.25*(1.0-x[i]+2.0*j.to_f64())
+            let b=1.0-a
+            let l=tm_jet(q,p,t+gap*a)
+            let r=tm_jet(q,p,t+gap*b)
+            sum.x+=0.25*w[i]*(b*l.x+a*r.x)
+            sum.y+=0.25*w[i]*a*b*(l.y+r.y)
+        }
+    }
+    sum
+}
+
+priv fn tx_newton(q:TmMotion,seed:V,gap:f64,joint:bool,eta:f64) -> V fails {Error} {
+    let t=seed.x
+    let u=seed.y
+    let e=1.0e-6
+    for i in 0..30 {
+        let d=if joint {q.stop-t} else {gap}
+        let r=tx_residual(q,t,u,d,eta)
+        if norm(r)<1.0e-13 {return V{x:t,y:u}}
+        let h=if joint {e} else {0.0}
+        let x=vminus(tx_residual(q,t+e,u,d-h,eta),tx_residual(q,t-e,u,d+h,eta))
+        let y=vminus(tx_residual(q,t,u+e,d,eta),tx_residual(q,t,u-e,d,eta))
+        let det=x.x*y.y-x.y*y.x
+        if std.f64.abs(det)<1.0e-23 {fail Error{reason:"degenerate double contact"}}
+        t-=2.0*e*(r.x*y.y-r.y*y.x)/det
+        u-=2.0*e*(x.x*r.y-x.y*r.x)/det
+    }
+    fail Error{reason:"contact pair did not converge"}
+}
+
+priv fn tx_caproot(q:TmMotion,gap:f64,seed:f64,eta:f64) -> f64 fails {Error} {
+    let u=seed
+    let h=1.0e-6
+    let t=q.stop-gap
+    for i in 0..40 {
+        let r=tx_residual(q,t,u,gap,eta).x
+        if std.f64.abs(r)<1e-12 {return u}
+        let d=tx_residual(q,t,u+h,gap,eta).x-tx_residual(q,t,u-h,gap,eta).x
+        if std.f64.abs(d)<1e-18 {fail Error{reason:"singular finishing trace"}}
+        u-=2.0*h*r/d
+    }
+    fail Error{reason:"end contact did not converge"}
+}
+
+priv struct TxPath {
+    one:Vec<V>,two:Vec<V>,
+}
+
+priv fn tx_dual(q:TmMotion,v:V,da:f64,db:f64,n:u64,eta:f64,unwrap:bool) -> TxPath fails {Error} {
+    let one:Vec<V>=[]
+    let two:Vec<V>=[]
+    let a=v
+    for i in 0..=n*10 {
+        let k=i.to_f64()/(10*n).to_f64()
+        let d=sp_blend(da,db,k)
+        a=tx_newton(q,a,d,false,eta)?
+        let p=tm_position(q,a.y,a.x,eta)
+        let b=tm_parameters(q,p,a.x+d)
+        one.push(V{x:a.y,y:a.x})
+        two.push(V{x:if unwrap && b.x<0.0 {b.x+2.0*std.f64.PI} else {b.x},y:a.x+d})
+    }
+    TxPath{one:move one,two:move two}
+}
+
+priv fn tx_end(q:TmMotion,seed:V,da:f64,db:f64,n:u64,eta:f64,unwrap:bool) -> TxPath fails {Error} {
+    let one:Vec<V>=[]
+    let two:Vec<V>=[]
+    let u=seed.y
+    let last=if eta==0.0 {tx_caproot(q,0.0,-0.255,eta)?} else {0.0}
+    for i in 0..=n*10 {
+        let k=i.to_f64()/(10*n).to_f64()
+        let s=k*(0.05+0.95*k)
+        let d=sp_blend(da,db,s)
+        if eta==0.0 {
+            // The C trace reverses in roll near the double contact. A
+            // tilted coordinate t+0.48u remains regular across that fold.
+            let z=sp_blend(da-0.48*seed.y,db-0.48*last,s)
+            let h=1.0e-6
+            for j in 0..20 {
+                d=z+0.48*u
+                let y=tx_residual(q,q.stop-d,u,d,eta).x
+                if std.f64.abs(y)<1.0e-13 {break}
+                let a=tx_residual(q,q.stop-d-0.48*h,u+h,d+0.48*h,eta).x
+                let b=tx_residual(q,q.stop-d+0.48*h,u-h,d-0.48*h,eta).x
+                u-=2.0*h*y/(a-b)
+            }
+            if !(std.f64.abs(tx_residual(q,q.stop-d,u,d,eta).x)<1.0e-10) {
+                fail Error{reason:"lost cap contact"}
+            }
+        } else {u=tx_caproot(q,d,u,eta)?}
+        let p=tm_position(q,u,q.stop-d,eta)
+        let b=tm_parameters(q,p,q.stop)
+        let h=if b.z>1.8*std.f64.PI {b.z-2.0*std.f64.PI} else {b.z}
+        one.push(V{x:u,y:q.stop-d})
+        two.push(V{x:if unwrap && b.x<0.0 {b.x+2.0*std.f64.PI} else {b.x},y:h})
+    }
+    TxPath{one:move one,two:move two}
+}
+
+priv fn tx_xy(x:f64,y:f64) -> V {V{x,y}}
+
+priv fn tx_last(path:[V]) -> V {path[path.len()-1]}
+
+priv fn tx_singular(q:TmMotion) -> V fails {Error} {
+    let u=-0.31
+    let t=1.33
+    let h=1.0e-6
+    for i in 0..15 {
+        let p=tm_uv(q,tm_ray(u),t)
+        if norm(p)<1.0e-14 {return V{x:u,y:t}}
+        let x=vminus(tm_uv(q,tm_ray(u+h),t),tm_uv(q,tm_ray(u-h),t))
+        let y=vminus(tm_uv(q,tm_ray(u),t+h),tm_uv(q,tm_ray(u),t-h))
+        let det=x.x*y.y-x.y*y.x
+        u-=2.0*h*(p.x*y.y-p.y*y.x)/det
+        t-=2.0*h*(x.x*p.y-x.y*p.x)/det
+    }
+    fail Error{reason:"missing velocity singularity"}
+}
+
+priv fn tx_flip(a:V) -> V {V{x:a.y,y:a.x}}
+
+priv fn tx_local(q:TmMotion,p:V,chart:i64) -> V {
+    if chart==0 {return tm_position(q,p.x,p.y,0.0)}
+    if chart==1 {return tm_position(q,p.x,p.y,std.f64.PI)}
+    tm_position(q,p.x,if chart==2 {q.stop} else {-q.stop},p.y)
+}
+
+priv fn tx_interp(a:V,b:V,s:f64) -> V {
+    addv(mul(a,1.0-s),mul(b,s))
+}
+
+priv fn tx_quad(mut s:PatchShell,mut w:Writer,q:TmMotion,chart:i64,n:u64,m:u64,a:V,b:V,c:V,d:V) fails {Error} {
+    let pos=(b.x-a.x)*(d.y-a.y)-(b.y-a.y)*(d.x-a.x)>0.0
+    sp_patch(mut s,mut w,n,m,pos!=(chart==1)) { u,v =>
+        tx_local(q,tx_interp(tx_interp(a,b,u),tx_interp(d,c,u),v),chart)
+    }?
+}
+
+priv fn tx_triangle(mut s:PatchShell,mut w:Writer,q:TmMotion,chart:i64,n:u64,m:u64,a:V,b:V,c:V) fails {Error} {
+    tx_quad(mut s,mut w,q,chart,n,m,a,b,c,c)?
+}
+
+// Edge of a trimming curve joined to the opposite edge or apex.
+priv fn tx_span(mut s:PatchShell,mut w:Writer,q:TmMotion,chart:i64,m:u64,path:[V],a:V,b:V) fails {Error} {
+    let n=(path.len()-1)/10
+    let lo=path[n*5-1]
+    let hi=path[n*5+1]
+    let dir=vminus(hi,lo)
+    let side=vminus(tx_interp(a,b,0.5),lo)
+    let pos=dir.x*side.y-dir.y*side.x>0.0
+    sp_patch(mut s,mut w,n,m,pos!=(chart==1)) { u,v =>
+        tx_local(q,tx_interp(path[tm_index(u,n)],tx_interp(a,b,u),v),chart)
+    }?
+}
+
+// At the isolated zero of projected velocity a circle of limiting
+// normals replaces one point of the (azimuth,roll) rectangle. Use a
+// radial chart there, holding the direction fixed as radius goes to zero.
+priv fn tx_pole(mut s:PatchShell,mut w:Writer,q:TmMotion,path:[V],edge:V,pole:V,
+    conjugate:V,back:bool,left:bool) fails {Error} {
+    let m:u64=11
+    let n=(path.len()-1)/10
+    let h=1.0e-5
+    let g=mul(vminus(tm_uv(q,tm_ray(pole.x),pole.y+h),tm_uv(q,tm_ray(pole.x),pole.y-h)),0.5*(edge.y-pole.y)/h)
+    let a=tm_position(q,conjugate.x,conjugate.y,0.0)
+    let local=vminus(tm_inverse(q,a,pole.y),tm_center())
+    let ray=tm_ray(pole.x)
+    let radial=inner3(local,ray)-1.0
+    let orient=if back {-1.0} else {1.0}
+    let power=0.0
+    let coeff:[f64;6]=[6.0,-7.5,20.0/3.0,-3.75,1.2,-1.0/6.0]
+    for i in 0..6 {
+        let p=path[i+1]
+        let r=tm_uv(q,tm_ray(p.x),p.y)
+        power+=coeff[i]*norm(r)*(10*n).to_f64()
+    }
+    let lim=mul(V{x:-local.z,y:radial},orient*power/q.r)
+    sp_patch(mut s,mut w,n,m,back!=left) { u,v =>
+        if u==0.0 {
+            let z=tx_interp(g,lim,v)
+            let k=q.r*orient/norm(z)
+            let x=addv(mul(ray,1.0+k*z.y),V{z:-k*z.x})
+            tm_pose(q,addv(tm_center(),x),pole.y)
+        } else {
+            let x=tx_interp(tx_interp(pole,edge,u),path[tm_index(u,n)],v)
+            tm_position(q,x.x,x.y,if back {std.f64.PI} else {0.0})
+        }
+    }?
+}
+
+priv fn tx_b(mut s:PatchShell,mut w:Writer,q:TmMotion,l:f64,r:f64) fails {Error} {
+    let pi=std.f64.PI
+    let cusp=tx_newton(q,V{x:0.623,y:2.973},0.0,false,pi)?
+    let joint=tx_newton(q,V{x:0.983,y:2.16},0.0,true,pi)?
+    let d=q.stop-joint.x
+    let a=tx_dual(q,cusp,0.0,d,8,pi,true)?
+    let b=tx_end(q,joint,d,0.0,10,pi,true)?
+    for i in 0..b.two.len() {b.two[i].z=b.two[i].y}
+    let f=TmFold{
+        center:cusp.y,sign:-1.0,lo:r,hi:l+2.0*pi,base:-0.6,main:8,cap:10,across:6,
+        early:move a.one,late:move a.two,end:move b.one,trim:move b.two,
+    }
+    tm_inner(mut s,mut w,q,f)?
+    tm_outer(mut s,mut w,q,f)?
+}
+
+priv fn tx_crossed() -> str fails {Error} {
+    let q=tm_motion(0.7,20.0,45.0,0.7071,0.22,100.0)
+    let t=q.stop
+    let pi=std.f64.PI
+    let pole=tx_singular(q)?
+    let sing=tm_motion(0.7,20.0,45.0,0.7071,0.22,pole.y*180.0/pi)
+    // A and B are back-sheet creases. C and D exchange sheets at
+    // the singular pose. Initial guesses seed Newton continuation.
+    // The zero-gap ends are cusps. Each joint is solved with its
+    // second pose fixed at either the stop or the singular roll.
+    let a0=tx_newton(q,V{x:0.275,y:0.325},0.0,false,pi)?
+    let a1=tx_newton(q,V{x:0.579,y:1.365},0.0,true,pi)?
+    let d1=tx_newton(q,V{x:1.118,y:0.239},0.0,true,pi)?
+    let c0=tx_newton(q,V{x:1.282,y:-0.232},0.0,false,0.0)?
+    let c1=tx_newton(q,V{x:1.001,y:0.424},0.0,true,0.0)?
+    let d0=tx_newton(q,V{x:1.356,y:-0.373},0.0,false,0.0)?
+    let cs=tx_newton(sing,V{x:1.239,y:-0.155},0.0,true,0.0)?
+    let ds=tx_newton(sing,V{x:1.387,y:-0.434},0.0,true,0.0)?
+    let a=tx_dual(q,a0,0.0,t-a1.x,11,pi,false)?
+    let ac=tx_end(q,a1,t-a1.x,t-d1.x,14,pi,false)?
+    let ca=tx_dual(q,cs,pole.y-cs.x,0.0,4,0.0,false)?
+    let cb=tx_dual(q,cs,pole.y-cs.x,t-c1.x,9,0.0,false)?
+    let cc=tx_end(q,c1,t-c1.x,0.0,14,0.0,false)?
+    let da=tx_dual(q,ds,pole.y-ds.x,0.0,4,0.0,false)?
+    let db=tx_dual(q,ds,pole.y-ds.x,d1.x-t,9,0.0,false)?
+    let s=PatchShell{}
+    let w=raised(false)
+    let l=-2.20
+    let r=1.78
+    tx_b(mut s,mut w,q,l,r)?
+    let ls=tx_xy(l,-t)
+    let rs=tx_xy(r,-t)
+    let le=tx_xy(l,t)
+    let re=tx_xy(r,t)
+    let lb=tx_xy(l,-0.6)
+    let rb=tx_xy(r,-0.6)
+    let ap=tx_flip(a0)
+    let v=tx_xy(ap.x,-t)
+    let j=tx_xy(pole.x,t)
+    let k=tx_xy(pole.x,pole.y-0.10)
+    let f=tx_xy(pole.x,0.655)
+    let x=tx_xy(1.73,0.77)
+    let y=tx_xy(1.04,0.634)
+    let ae=tx_flip(a1)
+    let de=tx_flip(d1)
+    let ce=tx_flip(c1)
+    let cp=tx_flip(c0)
+    let dp=tx_flip(d0)
+    let ct=tx_last(cc.one)
+    let dt=tx_last(db.one)
+    // Negative characteristic. The pole runs between cuts C and D.
+    tx_quad(mut s,mut w,q,1,10,5,ls,v,ap,lb)?
+    tx_quad(mut s,mut w,q,1,5,3,v,rs,rb,ap)?
+    tx_span(mut s,mut w,q,1,10,a.two,lb,le)?
+    tx_span(mut s,mut w,q,1,6,a.one,rb,rb)?
+    tx_span(mut s,mut w,q,1,6,ac.one,x,x)?
+    tx_triangle(mut s,mut w,q,1,4,5,rb,x,ae)?
+    tx_triangle(mut s,mut w,q,1,3,4,rb,re,x)?
+    tx_triangle(mut s,mut w,q,1,6,5,re,j,x)?
+    tx_triangle(mut s,mut w,q,1,6,6,j,de,x)?
+    tx_pole(mut s,mut w,q,db.two,j,pole,db.one[0],true,false)?
+    tx_pole(mut s,mut w,q,cb.two,j,pole,cb.one[0],true,true)?
+    // Positive characteristic and the other half of the pole.
+    tx_pole(mut s,mut w,q,da.two,k,pole,da.one[0],false,false)?
+    tx_pole(mut s,mut w,q,ca.two,k,pole,ca.one[0],false,true)?
+    tx_triangle(mut s,mut w,q,0,6,5,ls,v,f)?
+    tx_triangle(mut s,mut w,q,0,6,5,v,rs,f)?
+    tx_triangle(mut s,mut w,q,0,6,8,ls,le,f)?
+    tx_triangle(mut s,mut w,q,0,6,6,le,dt,f)?
+    tx_span(mut s,mut w,q,0,18,db.one,f,f)?
+    tx_span(mut s,mut w,q,0,18,da.one,f,f)?
+    tx_triangle(mut s,mut w,q,0,11,18,dp,k,f)?
+    tx_triangle(mut s,mut w,q,0,11,18,k,cp,f)?
+    tx_span(mut s,mut w,q,0,18,ca.one,f,f)?
+    tx_span(mut s,mut w,q,0,18,cb.one,f,f)?
+    tx_triangle(mut s,mut w,q,0,10,12,ce,f,y)?
+    tx_span(mut s,mut w,q,0,12,cc.one,y,y)?
+    tx_triangle(mut s,mut w,q,0,10,12,ct,re,y)?
+    tx_triangle(mut s,mut w,q,0,6,6,re,rs,y)?
+    tx_triangle(mut s,mut w,q,0,6,6,rs,f,y)?
+    // Initial pose semicircle, then the two surviving regions of the stop.
+    tx_quad(mut s,mut w,q,3,6,2,tx_xy(l,-pi),tx_xy(ap.x,-pi),tx_xy(ap.x,0.0),tx_xy(l,0.0))?
+    tx_quad(mut s,mut w,q,3,6,2,tx_xy(ap.x,-pi),tx_xy(r,-pi),tx_xy(r,0.0),tx_xy(ap.x,0.0))?
+    tx_span(mut s,mut w,q,2,8,ac.two,tx_xy(l,pi),tx_xy(l,0.0))?
+    let top=tx_xy(0.1,1.5)
+    let up=tx_xy(r,pi)
+    let down=tx_xy(r,0.0)
+    let mid=tx_xy(j.x,pi)
+    tx_span(mut s,mut w,q,2,8,cc.two,top,top)?
+    tx_triangle(mut s,mut w,q,2,6,8,cc.two[0],mid,top)?
+    tx_triangle(mut s,mut w,q,2,6,8,mid,up,top)?
+    tx_triangle(mut s,mut w,q,2,4,8,up,down,top)?
+    tx_triangle(mut s,mut w,q,2,6,8,down,tx_last(cc.two),top)?
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,95 @@
+namespace garnet
+
+// Flood the octants through face adjacency only. In the link of the origin,
+// each octant cuts a triangle on a sphere. The two colours must each form
+// at most one region, otherwise their common boundary cannot be one circle.
+priv fn connected(cells: [bool], phase: bool) -> bool {
+    let marked = Vec.filled(8, false)
+    for i in 0..8 {
+        if cells[i] == phase {
+            marked[i] = true
+            break
+        }
+    }
+    for _ in 0..7 {
+        for i in 0..8 {
+            if cells[i] == phase && (marked[i ^ 1] || marked[i ^ 2] || marked[i ^ 4]) {
+                marked[i] = true
+            }
+        }
+    }
+    for i in 0..8 {
+        if cells[i] == phase && !marked[i] { return false }
+    }
+    true
+}
+
+@timeout(ms: 120000)
+test "exhaust all 256 binary neighbourhoods of a grid vertex" {
+    let accepted: u64 = 0
+    for mask in 0..256 {
+        let bits = mask
+        let filled: Vec<bool> = []
+        let volume: i64 = 0
+        for _ in 0..8 {
+            filled.push(bits % 2 == 1)
+            volume += (bits % 2).to_i64()
+            bits /= 2
+        }
+        let valid = connected(filled, true) && connected(filled, false)
+        let g = Grid { xs: [-1, 0, 1], ys: [-1, 0, 1], zs: [-1, 0, 1], nx: 2, ny: 2, nz: 2, filled, volume }
+        let b = extract(g)?
+        let t = try audit(b.vertices.len(), b.faces)
+        assert t.is_ok() == valid
+        if valid { accepted += 1 }
+        let m = measure(b.vertices, b.faces)?
+        assert m.volume_um3 == volume
+        let exposed: i64 = 0
+        for i in 0..8 {
+            if g.filled[i] {
+                exposed += 3
+                if !g.filled[i ^ 1] { exposed += 1 }
+                if !g.filled[i ^ 2] { exposed += 1 }
+                if !g.filled[i ^ 4] { exposed += 1 }
+            }
+        }
+        assert m.area_um2 == exposed
+    }
+    assert accepted == 128
+}
+
+test "five independent closed-form baselines" {
+    let a = "box 0 0 0 12000 10000 6000\n"
+    let cases = [
+        "box 2000 3000 -1000 6000 7000 7000\ncut",
+        "box 2000 3000 1000 6000 7000 5000\ncut",
+        "box 12000 0 0 14000 10000 6000\nunion",
+        "box 12000 0 0 14000 10000 6000\ncommon",
+        "box 11000 0 0 14000 10000 6000\ncommon",
+    ]
+    let volumes: Vec<i64> = [624, 656, 840, 0, 60]
+    let areas: Vec<i64> = [568, 600, 568, 0, 152]
+    let euler: Vec<i64> = [0, 4, 2, 0, 2]
+    for i in 0..cases.len() {
+        let result = build(parse("$a${cases[i]}")?)?
+        assert result.measures().area_um2 == areas[i] * 1000000
+        assert result.measures().volume_um3 == volumes[i] * 1000000000
+        assert result.topology().euler == euler[i]
+        if result.topology().shells == 1 {
+            let decoded = read_facets(result.step()?)?
+            assert audit(decoded.vertices.len(), decoded.faces)? == result.topology()
+            assert measure(decoded.vertices, decoded.faces)? == result.measures()
+        } else { assert (try result.step()) is .Err }
+    }
+}
+
+test "full domain box and single micrometre remainder" {
+    let full = "box -500000 -500000 -500000 500000 500000 500000"
+    let body = build(parse(full)?)?
+    assert body.measures().volume_um3 == 1000000000000000000
+    let slab = build(parse("$full\nbox -500000 -500000 -500000 499999 500000 500000\nxor")?)?
+    assert slab.measures().volume_um3 == 1000000000000
+    assert (try partition(parse("cut")?)) is .Err(.BadExpression)
+    assert (try partition(parse("box 0 0 0 0 1 2")?)) is .Err(.BadBounds)
+    assert (try partition(parse("box -500001 0 0 1 1 1")?)) is .Err(.OutsideDomain)
+}

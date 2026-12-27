@@ -1,0 +1,185 @@
+namespace garnet.machining
+
+// A ring cutter is perpendicular to the planar path normal. The
+// moving orthonormal frame has tangent t, normal y and fixed vertical.
+pub struct Wheel {pub path:Vec<P>,pub low:P,pub high:P,pub major:f64,pub tube:f64,pub hub:f64}
+priv struct Cycle {path:Carriage,major:f64,tube:f64,hub:f64,axes:Vec<Axes>}
+
+@derive(Copy)
+priv struct Gauge {gap:f64,derivative:f64}
+
+priv fn wheel_distance(s:Cycle,f:Axes,p:P) -> Gauge {
+    let d=minus(p,f.o)
+    let a=dot(d,f.t)
+    let b=dot(d,f.y)
+    let l=std.f64.hypot(a,d.z-s.hub)
+    let x=l-s.major
+    .{gap:x*x+b*b-s.tube*s.tube,derivative:a*(x+f.k*s.major*b)}
+}
+
+// The normal component of motion factors into
+// sin(theta) * (cos(psi) + curvature * major * sin(psi)).
+// This gives the bottom contact and two regular side sheets. The
+// remaining two charts are the actual starting and ending positions.
+priv fn wheel_point(s:Cycle,part:u64,u:f64,v:f64) -> Sample {
+    let t=if part==3 {0.0} else if part==4 {1.0} else {u}
+    let f=frame(s.path,t)
+    let psi=if part==0 {2.0*std.f64.PI*v}
+            else if part>=3 {2.0*std.f64.PI*u}
+            else {std.f64.atan(f.k*s.major)+(if part==1 {0.5} else {-0.5})*std.f64.PI}
+    let h=std.f64.cos(psi)
+    let k=std.f64.sin(psi)
+    let ring=s.major+s.tube*h
+    let theta=if part==0 {0.0} else {(2.0*v-1.0)*std.f64.acos(s.hub/ring)}
+    let e=plus(times(f.t,std.f64.sin(theta)),P{z:-std.f64.cos(theta)})
+    let n=plus(times(e,h),times(f.y,k))
+    let p=plus(plus(f.o,P{z:s.hub}),plus(times(e,s.major),times(n,s.tube)))
+    .{p,n}
+}
+
+// Interior extrema of the torus distance occur at a stationary
+// contact. Bracket competing minima on short path intervals and
+// solve the derivative equation before accepting a visible strip.
+priv fn wheel_visible(s:Cycle,part:u64,u:f64,v:f64) -> bool {
+    let p=wheel_point(s,part,u,v).p
+    let n=s.axes.len()-1
+    // A locally exposed stationary point is a distance minimum.
+    // Differentiate the factored first derivative with respect to
+    // arc length so grazing contacts do not depend on sample spacing.
+    if part<3 {
+        let f=frame(s.path,u)
+        let offset=minus(p,f.o)
+        let y=dot(offset,f.y)
+        if part==0 {
+            if s.hub-p.z<s.major*(1.0-f.k*y) {return false}
+        } else {
+            let a=frame(s.path,u-1e-5)
+            let b=frame(s.path,u+1e-5)
+            let slope=(b.k-a.k)/norm(minus(b.o,a.o))
+            let x=dot(offset,f.t)
+            if x*(x*(1.0/(s.major*s.major)+f.k*f.k)-slope*y)<0.0 {return false}
+        }
+    }
+    let prev=wheel_distance(s,s.axes[0],p)
+    if prev.gap< -1e-12 || (part==3 && prev.derivative>1e-9) {return false}
+    if part==4 && wheel_distance(s,s.axes[n],p).derivative< -1e-9 {return false}
+    for i in 1..n+1 {
+        let now=wheel_distance(s,s.axes[i],p)
+        if now.gap< -1e-12 {return false}
+        if prev.derivative>0.0 && now.derivative<0.0 &&
+           std.f64.abs(p.x-s.axes[i].o.x)<s.major+2.0*s.tube {
+            let a=(i-1).to_f64()/n.to_f64()
+            let b=i.to_f64()/n.to_f64()
+            for j in 0..18 {
+                let mid=0.5*(a+b)
+                let q=wheel_distance(s,frame(s.path,mid),p)
+                if q.gap< -1e-12 {return false}
+                if q.derivative>0.0 {a=mid} else {b=mid}
+            }
+        }
+        prev=now
+    }
+    true
+}
+
+priv fn wheel_strip(s:Cycle,part:u64,u:f64,a:f64,b:f64,nodes:[Node]) -> P {
+    if b-a<1e-10 {return P{}}
+    let integral=P{}
+    let h=1e-5
+    for node in nodes {
+        let v=along(a,b,node.u)
+        let hit=wheel_point(s,part,u,v)
+        let du=minus(wheel_point(s,part,u+h,v).p,wheel_point(s,part,u-h,v).p)
+        let dv=minus(wheel_point(s,part,u,v+h).p,wheel_point(s,part,u,v-h).p)
+        let w=node.w*(b-a)*norm(cross(du,dv))/(4.0*h*h)
+        integral.x+=w*hit.p.z*hit.n.z
+        integral.y+=w*(1.0+hit.n.z)
+    }
+    integral
+}
+
+priv fn wheel_meridian(s:Cycle,part:u64,u:f64,nodes:[Node]) -> P {
+    let sum=P{}
+    let n=160u64
+    let start=0.0f64
+    let on=wheel_visible(s,part,u,1e-7)
+    for i in 1..n+1 {
+        let v=i.to_f64()/n.to_f64()
+        let next=wheel_visible(s,part,u,v-1e-7)
+        if next!=on {
+            let lo=(i-1).to_f64()/n.to_f64()
+            let hi=v
+            for j in 0..19 {
+                let m=0.5*(lo+hi)
+                if wheel_visible(s,part,u,m)==on {lo=m} else {hi=m}
+            }
+            let end=(lo+hi)*0.5
+            if on {sum=plus(sum,wheel_strip(s,part,u,start,end,nodes))}
+            on=next
+            start=end
+        }
+        // At the characteristic seam the two parameter halves can
+        // have opposite orientation. Integrate each half separately.
+        if i==n/2 || i==n {
+            if on {sum=plus(sum,wheel_strip(s,part,u,start,v,nodes))}
+            start=v
+        }
+    }
+    sum
+}
+
+priv fn wheel_integral(s:Cycle,part:u64,count:u64) -> P {
+    let sum=P{}
+    let nodes=gauss(2)
+    // The endpoint normals change sign on two exact meridians.
+    let breaks:Vec<f64>=[0.0]
+    if part>=3 {
+        let end=if part==3 {0u64} else {s.axes.len()-1}
+        let t=std.f64.atan(s.axes[end].k*s.major)/(2.0*std.f64.PI)
+        breaks.push(0.25+t)
+        breaks.push(0.75+t)
+    }
+    breaks.push(1.0)
+    let rows=gauss(count)
+    for i in 0..breaks.len()-1 {
+        let a=breaks[i]
+        let b=breaks[i+1]
+        for row in rows {
+            let mass=wheel_meridian(s,part,along(a,b,row.u),nodes)
+            sum=plus(sum,times(mass,(b-a)*row.w))
+        }
+    }
+    sum
+}
+
+pub fn wheel_cut(q:Wheel) -> ChartBody fails {Error} {
+    if !(q.path.len()==4 && q.hub>0.0 && q.major>q.hub+q.tube && q.tube>0.0 &&
+         q.high.z==0.0 && q.low.z<q.hub-q.major-q.tube && q.high.x>q.low.x && q.high.y>q.low.y) {
+        fail Error{reason:"Wheel size or stock is unsupported"}
+    }
+    let path=Carriage{path:q.path.clone(),radius:q.major,corner:q.tube,length:0.0,lean:0.0,depth:0.0,low:q.low,high:q.high}
+    let axes:Vec<Axes>=[]
+    let clearance=q.major+q.tube
+    for p in q.path {
+        if !(p.z==0.0 && p.x>q.low.x+clearance && p.x<q.high.x-clearance &&
+             p.y>q.low.y+clearance && p.y<q.high.y-clearance) {fail Error{reason:"Wheel touches a stock side"}}
+    }
+    let bending=false
+    for i in 0..257 {
+        let f=frame(path,i.to_f64()/256.0)
+        if !(f.t.x>0.0 && std.f64.abs(f.k)*clearance<0.6) {fail Error{reason:"Unsupported centreline curvature"}}
+        if std.f64.abs(f.k)>1e-5 {bending=true}
+        axes.push(move f)
+    }
+    if !bending {fail Error{reason:"Coincident straight wheel sheets require separate trimming"}}
+    let s=Cycle{path:move path,major:q.major,tube:q.tube,hub:q.hub,axes:move axes}
+    let size=minus(q.high,q.low)
+    let body=ChartBody{volume:size.x*size.y*size.z,area:2.0*(size.x*size.y+size.y*size.z+size.z*size.x)}
+    for i in 0..5 {
+        let mass=wheel_integral(s,i,56)
+        body.volume-=mass.x
+        body.area+=mass.y
+    }
+    wheel_mesh(s,mut body)?
+    body
+}

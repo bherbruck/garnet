@@ -1,0 +1,67 @@
+namespace garnet.machining
+
+@derive(Copy)
+pub struct P {pub x:f64=0.0,pub y:f64=0.0,pub z:f64=0.0}
+
+priv fn plus(a:P,b:P) -> P {.{x:a.x+b.x,y:a.y+b.y,z:a.z+b.z}}
+priv fn minus(a:P,b:P) -> P {.{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z}}
+priv fn times(a:P,k:f64) -> P {.{x:a.x*k,y:a.y*k,z:a.z*k}}
+priv fn dot(a:P,b:P) -> f64 {a.x*b.x+a.y*b.y+a.z*b.z}
+priv fn norm(a:P) -> f64 {std.f64.sqrt(dot(a,a))}
+priv fn cross(a:P,b:P) -> P {.{x:a.y*b.z-a.z*b.y,y:a.z*b.x-a.x*b.z,z:a.x*b.y-a.y*b.x}}
+priv fn unit(a:P) -> P {times(a,1.0/norm(a))}
+
+@derive(Show)
+pub struct Error {pub reason:str}
+
+pub struct ChartBody {
+    pub volume:f64=0.0,pub area:f64=0.0,
+    pub triangles:u64=0,pub mesh_volume:f64=0.0,
+    stl:str="solid machined\n"
+}
+
+priv fn xyz(a:P) -> str {"${a.x} ${a.y} ${a.z}"}
+priv fn triangle(mut body:ChartBody,a:P,b:P,c:P) fails {Error} {
+    let n=cross(minus(b,a),minus(c,a))
+    if !(dot(n,n)>1e-28) {fail Error{reason:"Singular triangular patch"}}
+    body.stl.push("facet normal ${xyz(unit(n))}\nouter loop\nvertex ${xyz(a)}\nvertex ${xyz(b)}\nvertex ${xyz(c)}\nendloop\nendfacet\n")
+    body.triangles+=1
+    body.mesh_volume+=dot(n,a)/6.0
+}
+priv fn quad(mut body:ChartBody,a:P,b:P,c:P,d:P) fails {Error} {
+    triangle(mut body,a,b,c)?
+    triangle(mut body,a,c,d)?
+}
+pub fn ChartBody.ascii_stl(move body:ChartBody) -> str fails {Error} {
+    if !(body.volume>0.0 && body.area>0.0 && body.mesh_volume>0.0 &&
+         std.f64.abs(body.volume-body.mesh_volume)<0.01*body.volume) {fail Error{reason:"Surface mesh disagrees with the machined boundary"}}
+    body.stl.push("endsolid machined\n")
+    body.stl
+}
+@derive(Copy)
+priv struct Node {u:f64,w:f64}
+
+priv fn gauss(panels:u64) -> Vec<Node> {
+    let a=[0.9602898564975363f64,0.7966664774136267,0.5255324099163290,0.1834346424956498]
+    let b=[0.1012285362903763f64,0.2223810344533745,0.3137066458778873,0.3626837833783620]
+    let q:Vec<Node>=[]
+    let h=0.5/panels.to_f64()
+    for i in 0..panels {
+        for j in 0..4 {
+            for s in [-1.0f64,1.0f64] {
+                q.push(.{u:(2.0*i.to_f64()+1.0+s*a[j])*h,w:h*b[j]})
+            }
+        }
+    }
+    q
+}
+
+// A path of top vertices traversed CCW has a vertical skirt with
+// outward normal and a common fan point on its planar bottom.
+priv fn skirt(mut body:ChartBody,a:P,b:P,base:P) fails {Error} {
+    let p=P{z:base.z,..a}
+    let q=P{z:base.z,..b}
+    quad(mut body,p,q,b,a)?
+    triangle(mut body,q,p,base)?
+}
+

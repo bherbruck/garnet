@@ -1,0 +1,142 @@
+namespace garnet.loft
+
+@derive(Show)
+pub struct LoftError { pub reason: str }
+
+@derive(Copy,std.Json)
+pub struct Pole { pub x:f64, pub y:f64, pub z:f64, pub w:f64 }
+
+@derive(std.Json)
+pub struct Patch { pub rows:Vec<Vec<Pole>> }
+
+@derive(std.Json)
+pub struct Net { pub patches:Vec<Patch> }
+
+priv fn binom(n:u64,k:u64) -> f64 {
+    let s = 1.0
+    for i in 0..k { s *= (n-i).to_f64()/(i+1).to_f64() }
+    s
+}
+
+// Products in Bernstein form avoid conversions through the power basis.
+priv fn multiply(a:[f64], b:[f64]) -> Vec<f64> {
+    let m = a.len()-1
+    let n = b.len()-1
+    let out = Vec.filled(m+n+1,0.0)
+    for i in 0..=m {
+        for j in 0..=n {
+            out[i+j] += a[i]*b[j]*binom(m,i)*binom(n,j)/binom(m+n,i+j)
+        }
+    }
+    out
+}
+
+priv fn combine(a:[f64], b:[f64], k:f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..a.len() { out.push(a[i]+k*b[i]) }
+    out
+}
+
+priv fn coordinate(s:Span, axis:u64) -> Vec<f64> {
+    let out:Vec<f64> = []
+    for p in s.points {
+        let v = if axis == 0 { p.x } else if axis == 1 { p.y } else { 1.0 }
+        out.push(p.w*v)
+    }
+    out
+}
+
+// X/W, Y/W are cos(theta), sin(theta) on the unit circle. Expand
+// angular harmonics with one positive degree-ten denominator.
+priv fn harmonic(p:Profile) -> Vec<Span> fails { LoftError } {
+    if !(4.0*std.f64.abs(p.lobes)+3.0*std.f64.abs(p.skew)+5.0*std.f64.abs(p.square) < 1.0) {
+        fail LoftError { reason:"organic harmonic budget exceeds regularity bound" }
+    }
+    let out:Vec<Span> = []
+    for s in oval(1.0,1.0) {
+        let x = coordinate(s,0)
+        let y = coordinate(s,1)
+        let w = coordinate(s,2)
+        let c2 = combine(multiply(x,x),multiply(y,y),-1.0)
+        let xy = multiply(x,y)
+        let s2 = combine(xy,xy,1.0)
+        let c3 = combine(multiply(c2,x),multiply(s2,y),-1.0)
+        let c4 = combine(multiply(c2,c2),multiply(s2,s2),-1.0)
+        let w2 = multiply(w,w)
+        let w4 = multiply(w2,w2)
+        let r3 = combine(w4,multiply(c3,w),p.lobes)
+        let r = combine(combine(r3,multiply(s2,w2),p.skew),c4,p.square)
+        let den = multiply(w4,w)
+        let nx = multiply(r,x)
+        let ny = multiply(r,y)
+        let points:Vec<P> = []
+        for i in 0..den.len() {
+            points.push(.{ x:0.5*p.length*nx[i]/den[i], y:0.5*p.width*ny[i]/den[i], w:den[i] })
+        }
+        out.push(.{ points:move points })
+    }
+    out
+}
+
+priv fn lift_span(s:Span, other:Span, degree:u64) -> Span fails { LoftError } {
+    let extra = degree+2-s.points.len()-other.points.len()
+    let elevation:Vec<f64> = Vec.filled(extra+1,1.0)
+    let factor = multiply(coordinate(other,2),elevation)
+    let x = multiply(coordinate(s,0),factor)
+    let y = multiply(coordinate(s,1),factor)
+    let w = multiply(coordinate(s,2),factor)
+    let points:Vec<P> = []
+    for i in 0..w.len() {
+        if !(w[i]>0.0 && std.f64.is_finite(w[i]) && std.f64.is_finite(x[i]/w[i]) && std.f64.is_finite(y[i]/w[i])) {
+            fail LoftError { reason:"unrepresentable homogeneous product" }
+        }
+        points.push(.{x:x[i]/w[i],y:y[i]/w[i],w:w[i]})
+    }
+    Span { points }
+}
+
+// Three axial intervals. Equal weights across rows keep z affine. The
+// middle patch's 000111 control pattern is the quintic smooth step.
+pub fn control_net(pair:Pairs, neck:f64, height:f64, collar:f64) -> Net fails { LoftError } {
+    let patches:Vec<Patch> = []
+    let n = pair.lower.len()
+    let degree:u64 = 10
+    for i in 0..n {
+        degree = std.num.max(degree,pair.lower[i].points.len()+pair.upper[i].points.len()-2)
+    }
+    if degree>20 { fail LoftError { reason:"paired degree exceeds 20" } }
+    let base:Vec<f64> = [0.0,neck,neck+height]
+    let rise = [neck,height,collar]
+    for k in 0..3 {
+        for i in 0..n {
+            let a = lift_span(pair.lower[i],pair.upper[i],degree)?
+            let b = lift_span(pair.upper[i],pair.lower[i],degree)?
+            let rows:Vec<Vec<Pole>> = []
+            for j in 0..6 {
+                let z = base[k]+rise[k]*j.to_f64()/5.0
+                let line:Vec<Pole> = []
+                for q in 0..=degree {
+                    let p = if k==0 || (k==1 && j<3) { a.points[q] } else { b.points[q] }
+                    line.push(.{x:p.x,y:p.y,z,w:a.points[q].w})
+                }
+                rows.push(move line)
+            }
+            patches.push(.{rows:move rows})
+        }
+    }
+    Net { patches }
+}
+
+test "mixed harmonic and conic use an affine z and a common denominator" {
+    let low = outline(.{ kind:"circle", length:40.0 })?
+    let high = outline(.{ kind:"organic", length:60.0,width:40.0,lobes:0.14,skew:0.06 })?
+    let pair = pair_sections(low,high)?
+    let net = control_net(pair,12.0,55.0,8.0)?
+    assert net.patches.len()==12
+    let rows = net.patches[4].rows
+    assert rows[0].len()==13 && rows[2][0].z==34.0
+    for i in 0..13 {
+        assert rows[0][i].w==rows[5][i].w && rows[0][i].x==rows[2][i].x
+        assert rows[3][i].x==rows[5][i].x
+    }
+}

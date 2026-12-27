@@ -1,0 +1,153 @@
+namespace garnet
+
+@derive(Copy)
+priv struct XbCurve { f:XbAxis,i:u64 }
+
+priv fn xb_point(c:XbCurve,sign:f64,t:f64) -> XSample {
+    let f=c.f
+    let u=t*2.0/std.f64.PI
+    let h=0.5*(std.f64.PI-f.phi)
+    let q=f.phi+h*(c.i.to_f64()+u)
+    let speed=h
+    let end=false
+    if f.phi>0.0 {
+        if c.i==0 {
+            q=f.phi+h*u*u
+            speed=2.0*h*u
+            end=t==0.0
+        } else if c.i==3 {
+            q=2.0*std.f64.PI-f.phi-h*(1.0-u)*(1.0-u)
+            speed=2.0*h*(1.0-u)
+            end=u==1.0
+        }
+    }
+    let x=f.c*std.f64.cos(q)
+    let y=f.c*std.f64.sin(q)
+    let z=if end {0.0} else {sign*pm_width(f.r,std.f64.hypot(f.d+x,y))}
+    let dz=if z!=0.0 {f.d*y*speed/z}
+        else {sign*(if c.i==0 {1.0} else {-1.0})*std.f64.sqrt(2.0*f.d*f.c*std.f64.sin(f.phi)*h)}
+    let p=rx_world(f.f,.{x:f.d+x,y,z})
+    let d=rx_scale(rb_world(f.f,.{x:-y*speed,y:x*speed,z:dz}),2.0/std.f64.PI)
+    .{p,d}
+}
+
+priv fn xb_quad(mut w:BxWriter,mut faces:Vec<u64>,surface:u64,a:u64,b:u64,c:u64,d:u64,outer:bool) {
+    let edges:Vec<u64>=[]
+    if outer {
+        bxw_use_edge(mut w,mut edges,a,true)
+        bxw_use_edge(mut w,mut edges,b,true)
+        bxw_use_edge(mut w,mut edges,c,false)
+        bxw_use_edge(mut w,mut edges,d,false)
+    } else {
+        bxw_use_edge(mut w,mut edges,d,true)
+        bxw_use_edge(mut w,mut edges,c,true)
+        bxw_use_edge(mut w,mut edges,b,false)
+        bxw_use_edge(mut w,mut edges,a,false)
+    }
+    let bound=bxw_bound(mut w,edges,true)
+    faces.push(bxw_face(mut w,bound,0,surface,outer))
+}
+
+priv fn xb_step(f:XbAxis,join:bool) -> str fails {RectError} {
+    let p=f.f
+    let w=BxWriter{text:step_preamble()}
+    let faces:Vec<u64>=[]
+    let center=rx_add(p.origin,rx_scale(p.x,f.d))
+    let ax=bxw_ax(mut w,p.origin,p.z,p.x)
+    let cx=bxw_ax(mut w,center,p.z,p.x)
+    let ball=bxw_add(mut w,"SPHERICAL_SURFACE('',#$ax,${placed_real(f.r)})")
+    let wall=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$cx,${placed_real(f.c)})")
+    let south:Vec<u64>=[]
+    let north:Vec<u64>=[]
+    let meridian:Vec<u64>=[]
+    let shaft:Vec<u64>=[]
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    let base:Vec<u64>=[]
+    let end:Vec<u64>=[]
+    let low=rx_add(center,rx_scale(p.z,f.lo))
+    let high=rx_add(center,rx_scale(p.z,f.hi))
+    let count=if f.phi==0.0 {4u64} else {6u64}
+    for i in 0..count {
+        let q=if i<5 {f.phi+(std.f64.PI-f.phi)*0.5*i.to_f64()} else {0.0}
+        let d=rx_add(rx_scale(p.x,std.f64.cos(q)),rx_scale(p.y,std.f64.sin(q)))
+        let a=rx_add(center,rx_scale(d,f.c))
+        let u=rx_sub(a,p.origin)
+        let gap=f.phi>0.0 && (i==0 || i>=4)
+        let h=if gap {0.0} else {pm_width(f.r,rx_len(u))}
+        let x=bxw_vertex(mut w,rx_sub(a,rx_scale(p.z,h)))
+        let y=if gap {x} else {bxw_vertex(mut w,rx_add(a,rx_scale(p.z,h)))}
+        south.push(x)
+        north.push(y)
+        if gap {meridian.push(0)} else {
+            let ref=rb_unit(u)?
+            let curve=bxw_circle(mut w,p.origin,rx_cross(ref,p.z),ref,f.r)
+            meridian.push(bxw_edge(mut w,x,y,curve))
+        }
+        let line=bxw_line(mut w,a,p.z)
+        if join {
+            let b=bxw_vertex(mut w,rx_add(low,rx_scale(d,f.c)))
+            let t=bxw_vertex(mut w,rx_add(high,rx_scale(d,f.c)))
+            base.push(b)
+            end.push(t)
+            bottom.push(bxw_edge(mut w,b,x,line))
+            top.push(bxw_edge(mut w,y,t,line))
+        } else {shaft.push(if gap {0} else {bxw_edge(mut w,x,y,line)})}
+    }
+    let base_circle=if join {bxw_circle(mut w,low,p.z,p.x,f.c)} else {0}
+    let end_circle=if join {bxw_circle(mut w,high,p.z,p.x,f.c)} else {0}
+    let lower:Vec<u64>=[]
+    let upper:Vec<u64>=[]
+    for i in 0..count {
+        let j=(i+1)%count
+        let a=0u64
+        let b=0u64
+        if i<4 {
+            let c=XbCurve{f,i}
+            let lo=x_spline(mut w,XTrim.Ball(c),-1.0,0.0,xb_point(c,-1.0,0.0),xb_point(c,-1.0,0.5*std.f64.PI))?
+            let hi=x_spline(mut w,XTrim.Ball(c),1.0,0.0,xb_point(c,1.0,0.0),xb_point(c,1.0,0.5*std.f64.PI))?
+            a=bxw_edge(mut w,south[i],south[j],lo)
+            b=bxw_edge(mut w,north[i],north[j],hi)
+            xb_quad(mut w,mut faces,ball,a,meridian[j],b,meridian[i],true)
+            if !join {xb_quad(mut w,mut faces,wall,a,shaft[j],b,shaft[i],false)}
+        } else if join {
+            let arc=bxw_circle(mut w,center,p.z,p.x,f.c)
+            a=bxw_edge(mut w,south[i],south[j],arc)
+            b=a
+        }
+        if join {
+            let first=bxw_edge(mut w,base[i],base[j],base_circle)
+            let last=bxw_edge(mut w,end[i],end[j],end_circle)
+            xb_quad(mut w,mut faces,wall,first,bottom[j],a,bottom[i],true)
+            xb_quad(mut w,mut faces,wall,b,top[j],last,top[i],true)
+            lower.push(first)
+            upper.push(last)
+        }
+    }
+    if join {
+        for i in 0..2 {
+            let edges:Vec<u64>=[]
+            for j in 0..count {
+                bxw_use_edge(mut w,mut edges,if i==0 {lower[count-1-j]} else {upper[j]},i==1)
+            }
+            let bound=bxw_bound(mut w,edges,true)
+            let plane=if i==0 {bxw_plane(mut w,low,rx_scale(p.z,-1.0),p.x)}
+                else {bxw_plane(mut w,high,p.z,p.x)}
+            faces.push(bxw_face(mut w,bound,0,plane,true))
+        }
+    }
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "eccentric ball bore shares quartic seams on both analytic surfaces" {
+    let f=rb_origin_frame()
+    let ball=WireSolid.Round(round_make("sphere",f,8.0,0.0)?)
+    f.origin=.{x:2.0,y:0.0,z:-9.0}
+    let rod=WireSolid.Round(round_make("cylinder",f,3.0,18.0)?)
+    let cut=crossed(ball,rod,"difference")?
+    let data=pair_step(cut)?
+    assert data.contains("SPHERICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
+    assert inspect_advanced(data)?.euler==0
+}

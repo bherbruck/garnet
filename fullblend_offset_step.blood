@@ -1,0 +1,65 @@
+namespace garnet.revolution
+
+priv fn oc_basis_closed(n:u64) -> Basis {
+    let spans=(n-1)/9
+    let mult="(10"
+    let knots="(0."
+    for i in 1..spans {
+        mult.push(",9")
+        knots.push(",${number(i.to_f64()/spans.to_f64())}")
+    }
+    mult.push(",10)")
+    knots.push(",1.)")
+    .{degree:9,mult,knots,closed:true}
+}
+
+// Tensor product of the normal-offset approximation and one exact
+// meridian. The waist is a repeated knot and the longitudinal seam is
+// shared. Cap edges reference precisely the first and last rows.
+pub fn oc_shell(frame:AxisMap,a:[V],b:[V],height:f64,side:f64,round:bool) -> str fails {Error} {
+    let w=Writer {data:header(),id:15,position:.Some(frame)}
+    let u=oc_basis_closed(a.len())
+    let v=if round {quadrant_pair()} else {Basis {degree:1,mult:"(2,1,2)",knots:"(0.,0.5,1.)"}}
+    let lower:Vec<u64>=[]
+    let upper:Vec<u64>=[]
+    let matrix=""
+    let weights=""
+    let ones=""
+    let seam=0u64
+    let h=height-side
+    let row_weights=if round {"1.,1.,1.,0.7071067811865476,1."} else {"1.,1.,1."}
+    for i in 0..a.len() {
+        let bottom=w.point(a[i])
+        let top=w.point(addv(b[i],V{z:height}))
+        lower.push(bottom)
+        upper.push(top)
+        let row:Vec<u64>=[bottom]
+        if round {row.push(w.point(addv(a[i],V{z:h*0.5})))}
+        row.push(w.point(addv(a[i],V{z:h})))
+        if round {row.push(w.point(addv(a[i],V{z:height})))}
+        row.push(top)
+        if i==0 {seam=spline_edge(mut w,row,row_weights,v)}
+        else {matrix.push(",");weights.push(",");ones.push(",")}
+        matrix.push("(${refs(row)})")
+        weights.push("($row_weights)")
+        ones.push("1.")
+    }
+    let support=net_surface(mut w,matrix,weights,u,v)
+    let lo=w.vertex(a[0])
+    let hi=w.vertex(addv(b[0],V{z:height}))
+    let cut=w.edge(lo,hi,seam)
+    let ca=spline_edge(mut w,lower,ones,u)
+    let cb=spline_edge(mut w,upper,ones,u)
+    let ea=w.edge(lo,lo,ca)
+    let eb=w.edge(hi,hi,cb)
+    let faces:Vec<u64>=[]
+    planar_cap(mut w,mut faces,ea,0.0,false)
+    let ring:Vec<u64>=[]
+    w.use_edge(mut ring,ea,true)
+    w.use_edge(mut ring,cut,true)
+    w.use_edge(mut ring,eb,false)
+    w.use_edge(mut ring,cut,false)
+    faces.push(w.face(ring,support,true))
+    planar_cap(mut w,mut faces,eb,height,true)
+    finish_faces(move w,faces)
+}

@@ -1,0 +1,264 @@
+namespace garnet
+
+// Single-section prisms with disjoint mates, axial end discs or blind
+// cross drills. All subordinate features use the stock's local coordinates.
+@derive(Copy)
+priv struct ChDisc {r:f64,h:f64,z:f64}
+@derive(Copy)
+priv struct ChDrill {p:XYZ,n:XYZ,r:f64,h:f64}
+priv struct ChGear {
+    f:Placement,stock:SweptBody,mate:Option<SweptBody> = .None,
+    discs:Vec<ChDisc>=[],drills:Vec<ChDrill>=[],bore:f64=0.0
+}
+
+priv fn cg_prism(a:SweptBody) -> bool {
+    a.mode=="extrude" && a.profile.len()==1 && !a.profile[0].is_empty() &&
+    a.clip is .None && a.stations.is_empty() && a.patches is .None && a.net is .None &&
+    a.column is .None && a.sector is .None && a.pipe is .None && a.zone is .None &&
+    a.tangent_bore is .None && a.interrupted is .None && a.turned is .None && a.joint is .None && a.lips.is_empty()
+}
+
+// A positive-weight conic is confined to its control triangle. Splitting
+// at t=1/2 then normalizing weights by a geometric progression gives
+// exact children with endpoint weights 1, even for circular arcs.
+@derive(Copy)
+priv struct CgSpan {a:XYZ,b:XYZ,m:XYZ,w:f64,lo:XYZ,hi:XYZ}
+priv fn cg_piece(a:XYZ,m:XYZ,b:XYZ,w:f64) -> CgSpan {
+    .{a,b,m,w,lo:rx_min(a,rx_min(m,b)),hi:rx_max(a,rx_max(m,b))}
+}
+priv fn cg_profile(s:SweptBody) -> Vec<CgSpan> fails {RectError} {
+    let list:Vec<CgSpan>=[]
+    for e in s.profile[0] {
+        if e.gn is .Some(_) || e.spline is .Some(_) {fail .Unsupported}
+        let a=sw_jet(e,0,0.0)?.p
+        let b=sw_jet(e,0,1.0)?.p
+        if e.arc is .Some(arc) {
+            let n=std.f64.ceil(std.f64.abs(arc.sweep)/std.f64.HALF_PI).to_u64()
+            if n==0 || n>8 {fail .Unsupported}
+            let c=sw_xy(arc.center)?
+            let w=std.f64.cos(0.5*arc.sweep/n.to_f64())
+            for i in 0..n {
+                let p=sw_jet(e,0,i.to_f64()/n.to_f64())?.p
+                let q=sw_jet(e,0,(i.to_f64()+1.0)/n.to_f64())?.p
+                let mid=sw_jet(e,0,(i.to_f64()+0.5)/n.to_f64())?.p
+                list.push(cg_piece(p,sw_mix(c,mid,1.0/w),q,w))
+            }
+        } else if e.conic is .Some(c) {
+            if !(c.w>0.0) {fail .Unsupported}
+            list.push(cg_piece(a,sw_xy(c.apex)?,b,c.w))
+        } else {list.push(cg_piece(a,sw_mix(a,b,0.5),b,1.0))}
+    }
+    move list
+}
+priv fn cg_clear(a:CgSpan,b:CgSpan,depth:u64) -> bool {
+    if a.lo.x>b.hi.x+1e-7 || a.hi.x+1e-7<b.lo.x || a.lo.y>b.hi.y+1e-7 || a.hi.y+1e-7<b.lo.y {return true}
+    if depth==0 {return false}
+    let l=sw_mix(a.a,a.m,a.w/(1.0+a.w))
+    let r=sw_mix(a.b,a.m,a.w/(1.0+a.w))
+    let c=sw_mix(l,r,0.5)
+    let w=std.f64.sqrt(0.5*(1.0+a.w))
+    cg_clear(b,cg_piece(a.a,l,c,w),depth-1) && cg_clear(b,cg_piece(c,r,a.b,w),depth-1)
+}
+priv fn cg_pair(a:SweptBody,b:SweptBody,cmd:str) -> WireSolid fails {RectError} {
+    if !cg_prism(a) || !cg_prism(b) || rx_len(rx_sub(a.frame.origin,b.frame.origin))>1e-12 ||
+       rx_len(rx_sub(a.frame.x,b.frame.x))>1e-12 || rx_len(rx_sub(a.frame.y,b.frame.y))>1e-12 {fail .Unsupported}
+    let x=cg_profile(a)?
+    let y=cg_profile(b)?
+    // Closed disjoint boundaries can still be nested.
+    if sw_region(a,y[0].a)?!="out" || sw_region(b,x[0].a)?!="out" {fail .Unsupported}
+    for p in x {
+        for q in y {
+            if !cg_clear(p,q,52) {fail .Unsupported}
+        }
+    }
+    if cmd=="intersection" {return .Rect(from_bricks(a.frame,[])?)}
+    if cmd=="difference" {return .Swept(a.clone())}
+    if cmd!="union" {fail .Unsupported}
+    .Change(.Gear(ChGear{f:a.frame,stock:a.clone(),mate:.Some(b.clone())}))
+}
+
+priv fn cg_cylinder(g:ChGear,d:RoundBody,cmd:str) -> WireSolid fails {RectError} {
+    if d.kind!=2 || d.inner>0.0 || rx_len(rx_sub(g.f.z,d.frame.z))>1e-12 || g.bore>0.0 ||
+       g.mate is .Some(_) || !g.drills.is_empty() {fail .Unsupported}
+    let p=pr_local(g.f,d.frame.origin)
+    if std.f64.hypot(p.x,p.y)>1e-9 || sw_region(g.stock,rx_zero())?!="in" {fail .Unsupported}
+    let z0=0.0f64
+    let z1=g.stock.height
+    for c in g.discs {
+        z0=std.num.min(z0,c.z)
+        z1=std.num.max(z1,c.z+c.h)
+        if cmd=="difference" && c.r<=d.r {fail .Unsupported}
+    }
+    // For a circular trim the radius squared is |C|^2+r^2+2 C.(P-C).
+    // Optimize C.P over the actual angular interval, not the full circle.
+    let result=g.clone()
+    for e in g.stock.profile[0] {
+        if e.gn is .Some(_) {fail .Unsupported}
+        let t=de_span(e)?
+        let lo=rx_len(t.a)
+        let hi=rx_len(t.b)
+        if t.radius>0.0 {
+            let v=ad_range(t,if rx_len(t.center)>1e-14 {rb_unit(t.center)?} else {pr_xy(1.0,0.0)})
+            let u=rx_len(t.center)
+            let k=t.radius*t.radius-u*u
+            lo=std.f64.sqrt(std.num.max(0.0,k+2.0*u*v.lo))
+            hi=std.f64.sqrt(std.num.max(0.0,k+2.0*u*v.hi))
+        } else {
+            let dir=rx_sub(t.b,t.a)
+            hi=std.num.max(lo,hi)
+            lo=rx_len(sw_mix(t.a,t.b,std.num.clamp(-rx_dot(dir,t.a)/rx_dot(dir,dir),0.0,1.0)))
+        }
+        if cmd=="union" && !(hi+1e-8<d.r) {fail .Unsupported}
+        if cmd=="difference" && !(lo>d.r+1e-8) {fail .Unsupported}
+    }
+    if cmd=="difference" {
+        if p.z>z0+1e-10 || p.z+d.h<z1-1e-10 {fail .Unsupported}
+        result.bore=d.r
+    } else if cmd=="union" {
+        let lower=z0==0.0 && std.f64.abs(p.z+d.h)<1e-9
+        let upper=z1==g.stock.height && std.f64.abs(p.z-z1)<1e-9
+        if !lower && !upper {fail .Unsupported}
+        result.discs.push(.{r:d.r,h:d.h,z:if lower {-d.h} else {z1}})
+    } else {fail .Unsupported}
+    .Change(.Gear(move result))
+}
+
+// A blind hole must enter through one full planar face. Project every
+// trim onto the drill axis and its lateral normal. No other boundary
+// may meet the swept strip before the blind end.
+priv fn cg_drill(mut g:ChGear,d:AdDrill) fails {RectError} {
+    let p=pr_local(g.f,d.a)
+    let n=rb_local(g.f,d.n)
+    if rx_len(rx_sub(d.a,d.b))>1e-12 || std.f64.abs(n.z)>1e-12 || p.z<=d.r || p.z+d.r>=g.stock.height {fail .Unsupported}
+    let t=pr_xy(n.y,-n.x)
+    let x=rx_dot(p,t)
+    let y=rx_dot(p,n)
+    let hit=false
+    let start=0.0f64
+    for edge in g.stock.profile[0] {
+        if edge.gn is .Some(_) {fail .Unsupported}
+        let e=de_span(edge)?
+        let u=ad_range(e,t)
+        let v=ad_range(e,n)
+        if u.lo>x+d.r || u.hi<x-d.r || v.lo>y+d.h || v.hi<y-1e-10 {continue}
+        if hit || e.radius>0.0 || v.hi-v.lo>1e-10 || u.lo>=x-d.r || u.hi<=x+d.r {fail .Unsupported}
+        hit=true
+        start=v.lo-y
+    }
+    let h=d.h-start
+    if !hit || h<=1e-8 || sw_region(g.stock,rx_add(p,rx_scale(n,start+0.5*h)))?!="in" {fail .Unsupported}
+    let q=rx_add(p,rx_scale(n,start))
+    for old in g.drills {
+        if rx_len(rx_sub(n,old.n))>1e-12 {fail .Unsupported}
+        let sep=rx_len(rx_cross(n,rx_sub(q,old.p)))
+        if sep>old.r+d.r+1e-8 {continue}
+        if rx_len(rx_sub(q,old.p))>1e-9 || (old.r-d.r)*(old.h-h)>=0.0 {fail .Unsupported}
+    }
+    g.drills.push(.{p:q,n,r:d.r,h})
+}
+priv fn ch_gear_join(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if a is .Swept(x) && b is .Swept(y) {return cg_pair(x,y,cmd)?}
+    if cmd=="union" && a is .Round(d) && b is .Swept(x) && cg_prism(x) {
+        return cg_cylinder(ChGear{f:x.frame,stock:x.clone()},d,cmd)?
+    }
+    if cmd=="union" && b is .Round(d) && a is .Swept(x) && cg_prism(x) {
+        return cg_cylinder(ChGear{f:x.frame,stock:x.clone()},d,cmd)?
+    }
+    if a is .Change(.Gear(g)) && b is .Round(d) && !g.discs.is_empty() {return cg_cylinder(g,d,cmd)?}
+    if cmd!="difference" {fail .Unsupported}
+    let g=if a is .Swept(x) && cg_prism(x) {ChGear{f:x.frame,stock:x.clone()}}
+          else if a is .Change(.Gear(q)) && !q.drills.is_empty() {q.clone()} else {fail .Unsupported}
+    let drills=ad_tools(b)?
+    if drills.is_empty() {fail .Unsupported}
+    for d in drills {cg_drill(mut g,d)?}
+    .Change(.Gear(move g))
+}
+
+priv fn cg_axial(p:XYZ,h:f64,loc:str) -> str {
+    if p.z< -1e-7 || p.z>h+1e-7 || loc=="out" {return "out"}
+    if p.z<1e-7 || p.z>h-1e-7 {return "on"}
+    loc.clone()
+}
+priv fn cg_location(g:ChGear,p:XYZ) -> str fails {RectError} {
+    let s=sw_region(g.stock,p)?
+    let loc=cg_axial(p,g.stock.height,s)
+    if g.mate is .Some(b) && loc=="out" {return cg_axial(p,b.height,sw_region(b,p)?)}
+    let rho=std.f64.hypot(p.x,p.y)
+    for d in g.discs {
+        if p.z<d.z-1e-7 || p.z>d.z+d.h+1e-7 || rho>d.r+1e-7 {continue}
+        let join=if d.z<0.0 {0.0} else {g.stock.height}
+        if std.f64.abs(p.z-join)<=1e-7 && s=="in" {loc="in"}
+        else if rho>=d.r-1e-7 || p.z<d.z+1e-7 || p.z>d.z+d.h-1e-7 {loc="on"}
+        else {loc="in"}
+    }
+    if loc=="out" {return "out"}
+    if g.bore>0.0 {
+        if rho<g.bore-1e-7 {return "out"}
+        if rho<=g.bore+1e-7 {return "on"}
+    }
+    for d in g.drills {
+        let v=rx_sub(p,d.p)
+        let t=rx_dot(v,d.n)
+        if t< -1e-7 {continue}
+        let gap=std.num.max(t-d.h,rx_len(rx_cross(v,d.n))-d.r)
+        if gap< -1e-7 {return "out"}
+        if gap<=1e-7 {loc="on"}
+    }
+    loc
+}
+priv fn cg_lump(mut m:Moments,p:XYZ,n:XYZ,r:f64,h:f64,sign:f64) {
+    let v=sign*std.f64.PI*r*r*h
+    add_disk(mut m,rx_add(p,rx_scale(n,0.5*h)),n,r*r,v)
+    dyad(mut m,n,v*h*h/12.0)
+}
+priv fn ch_gear_query(g:ChGear,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="bounding_box" {return std.json.encode(cg_bounds(g)?)}
+    if cmd=="raycast" {return std.json.encode(cg_ray(g,points[0],points[1])?)}
+    if cmd=="write_step" {return std.json.encode(cg_step(g)?)}
+    if cmd=="classify" {
+        let answers:Vec<str>=[]
+        for p in points {answers.push(cg_location(g,pr_local(g.f,p))?)}
+        return std.json.encode(answers)
+    }
+    if cmd=="betti" {return if g.mate is .Some(_) {"[2,0,0]"} else if g.bore>0.0 {"[1,1,0]"} else {"[1,0,0]"}}
+    let pi2=2.0*std.f64.PI
+    let a=g.stock.clone()
+    a.frame=g.f
+    let m=de_mass(a)?
+    let area=a.area
+    if g.mate is .Some(b) {
+        let q=b.clone()
+        q.frame=g.f
+        let k=de_mass(q)?
+        lump(mut m,k.refpoint,k.v)
+        for j in 0..9 {m.second[j]+=k.second[j]}
+        area+=q.area
+    }
+    let z0=0.0f64
+    let h=a.height
+    for d in g.discs {
+        z0=std.num.min(z0,d.z)
+        h+=d.h
+        area+=pi2*d.r*(d.h+d.r)-2.0*a.section.area
+        cg_lump(mut m,rx_add(g.f.origin,rx_scale(g.f.z,d.z)),g.f.z,d.r,d.h,1.0)
+    }
+    if g.bore>0.0 {
+        area+=pi2*g.bore*(h-g.bore)
+        cg_lump(mut m,rx_add(g.f.origin,rx_scale(g.f.z,z0)),g.f.z,g.bore,h,-1.0)
+    }
+    // Each counterbore contributes between its start and the preceding
+    // (larger-radius) shoulder. Annular ledges replace the removed mouth.
+    for d in g.drills {
+        let start=0.0f64
+        for b in g.drills {
+            if b.r>d.r && rx_len(rx_sub(b.p,d.p))<1e-9 {start=std.num.max(start,b.h)}
+        }
+        let w=rx_world(g.f,rx_add(d.p,rx_scale(d.n,start)))
+        cg_lump(mut m,w,rx_vector(g.f,d.n),d.r,d.h-start,-1.0)
+        area+=pi2*d.r*(d.h-start)
+    }
+    if !(m.v>0.0 && area>0.0 && std.f64.is_finite(m.v+area)) {fail .Failed}
+    if cmd=="check" {return "[]"}
+    if cmd=="area" {return std.json.encode(area)}
+    ss_moment_result(m,cmd)?
+}

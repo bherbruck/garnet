@@ -1,0 +1,198 @@
+namespace garnet
+
+// Coaxial rectangular offsets. In the plan, points at fixed positive
+// distance t from the common core have perimeter P(core)+2 pi t.
+// Thus a meridian can be integrated as a combination of a straight
+// extrusion, a body of revolution and a rectangular prism.
+priv struct ChEave {
+    f:Placement,lo:XYZ,hi:XYZ,tall:f64,thick:f64,a:f64,b:f64,
+    inner:f64=0.0,outer:f64=0.0,sharp:bool=false,path:Vec<garnet.revolution.Node>=[]
+}
+
+priv fn ch_eave_draw(mut s:ChEave) fails {RectError} {
+    let p:Vec<garnet.revolution.Node>=[]
+    let r=s.inner
+    let t=s.outer
+    let a=s.a
+    let b=s.b
+    let x=a+r
+    let y=b-t
+    let z= -r
+    let w=t
+    if a<=0.0 || b<=a || r>=b-a || t>=b-a || r<0.0 || t<0.0 {fail .Unsupported}
+    // For overlapping reaches the second circle must touch the first,
+    // with centres r+t apart and a common normal at the join.
+    if x>y+1e-11 {
+        let gap=std.f64.sqrt((r+t)*(r+t)-(x-y)*(x-y))
+        if s.path.len()>2 && s.path[2].arc<0 {w=z+gap} else {z=w-gap}
+    }
+    if z<= -s.tall || w>=s.thick {fail .Invalid}
+    p.push(garnet.revolution.node(0.0,-s.tall))
+    p.push(garnet.revolution.node(a,-s.tall))
+    if r>0.0 {p.push(garnet.revolution.arc(a,z,x,z,-1))}
+    if y>x+1e-11 {p.push(garnet.revolution.node(x,0.0))}
+    if t>0.0 {
+        let u=if x>y+1e-11 {r/(r+t)} else {1.0}
+        let q=if x>y+1e-11 {z+u*(w-z)} else {0.0}
+        p.push(garnet.revolution.arc(x+u*(y-x),q,y,w,1))
+    }
+    p.push(garnet.revolution.node(b,w))
+    p.push(garnet.revolution.node(b,s.thick))
+    p.push(garnet.revolution.node(0.0,s.thick))
+    s.path=move p
+}
+
+priv fn ch_eave_outline(s:SweptBody) -> ChEave fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=1 || s.profile[0].len()!=8 || s.clip is .Some(_) {fail .Unsupported}
+    let r=0.0f64
+    let count=0u64
+    for e in s.profile[0] {
+        if e.arc is .Some(q) {
+            if std.f64.abs(q.sweep-std.f64.HALF_PI)>1e-9 || (r>0.0 && std.f64.abs(r-q.radius)>1e-9) {fail .Unsupported}
+            r=q.radius
+            count+=1
+        } else {
+            if e.line.len()!=2 {fail .Unsupported}
+            let diff=rx_sub(sw_xy(e.line[0])?,sw_xy(e.line[1])?)
+            if std.num.min(std.f64.abs(diff.x),std.f64.abs(diff.y))>1e-9 {fail .Unsupported}
+        }
+    }
+    if count!=4 || r<=0.0 {fail .Unsupported}
+    let low=s.section.low
+    let high=s.section.high
+    let lo=pr_xy(low.x+r,low.y+r)
+    let hi=pr_xy(high.x-r,high.y-r)
+    if lo.x>=hi.x || lo.y>=hi.y {fail .Unsupported}
+    for e in s.profile[0] {
+        if e.arc is .Some(q) {
+            let c=sw_xy(q.center)?
+            if std.num.min(std.f64.abs(c.x-lo.x),std.f64.abs(c.x-hi.x))>1e-8 ||
+               std.num.min(std.f64.abs(c.y-lo.y),std.f64.abs(c.y-hi.y))>1e-8 {fail .Unsupported}
+        }
+    }
+    .{f:s.frame,lo,hi,tall:s.height,thick:s.height,a:r,b:r}
+}
+
+priv fn ch_eave_base(a:WireSolid) -> ChEave fails {RectError} {
+    if a is .Swept(s) {return ch_eave_outline(s)?}
+    let .Blend(.Prism(s))=a else {fail .Unsupported}
+    if s.path.len()!=8 {fail .Unsupported}
+    let lo=pr_xy(1e300,1e300)
+    let hi=pr_xy(-1e300,-1e300)
+    let r=0.0f64
+    let count=0u64
+    for i in 0..8 {
+        let e=s.path[i]
+        let next=s.path[(i+1)%8]
+        if e.arc==0 {
+            if next.arc==0 || std.num.min(std.f64.abs(next.r-e.r),std.f64.abs(next.z-e.z))>1e-8 {fail .Unsupported}
+        } else {
+            let t=std.f64.hypot(e.r-e.cr,e.z-e.cz)
+            if std.f64.abs(ch_angle(e,next)-std.f64.HALF_PI)>1e-8 || (r>0.0 && std.f64.abs(t-r)>1e-8) {fail .Unsupported}
+            r=t
+            count+=1
+            lo=rx_min(lo,pr_xy(e.cr,e.cz))
+            hi=rx_max(hi,pr_xy(e.cr,e.cz))
+        }
+    }
+    if count!=4 || lo.x>=hi.x || lo.y>=hi.y {fail .Unsupported}
+    for e in s.path {
+        if e.arc==0 {continue}
+        if std.num.min(std.f64.abs(e.cr-lo.x),std.f64.abs(e.cr-hi.x))>1e-8 ||
+           std.num.min(std.f64.abs(e.cz-lo.y),std.f64.abs(e.cz-hi.y))>1e-8 {fail .Unsupported}
+    }
+    .{f:s.f,lo,hi,tall:s.h,thick:s.h,a:r,b:r}
+}
+
+priv fn ch_eave_join(a:WireSolid,b:WireSolid) -> WireSolid fails {RectError} {
+    let s=ch_eave_base(b)?
+    if a is .Swept(_) || a is .Blend(.Prism(_)) {
+        let wall=ch_eave_base(a)?
+        let shift=pr_local(s.f,wall.f.origin)
+        if rx_dot(s.f.x,wall.f.x)<1.0-1e-12 || rx_dot(s.f.z,wall.f.z)<1.0-1e-12 ||
+           std.f64.abs(shift.z+wall.tall)>1e-8 {fail .Unsupported}
+        shift.z=0.0
+        if rx_len(rx_sub(rx_add(shift,wall.lo),s.lo))>1e-8 || rx_len(rx_sub(rx_add(shift,wall.hi),s.hi))>1e-8 {fail .Unsupported}
+        s.a=wall.a
+        s.tall=wall.tall
+    } else if a is .Rect(t) {
+        let wall=ch_from_rect(t)?
+        if wall.outer.len()!=4 || rx_dot(s.f.x,wall.f.x)<1.0-1e-12 || rx_dot(s.f.z,wall.f.z)<1.0-1e-12 {fail .Unsupported}
+        let shift=pr_local(s.f,wall.f.origin)
+        if std.f64.abs(shift.z+wall.h)>1e-8 {fail .Unsupported}
+        let first=wall.outer[0]
+        s.a=std.num.max(s.lo.x-(first.r+shift.x),first.r+shift.x-s.hi.x)
+        for p in wall.outer {
+            let x=std.num.max(s.lo.x-(p.r+shift.x),p.r+shift.x-s.hi.x)
+            let y=std.num.max(s.lo.y-(p.z+shift.y),p.z+shift.y-s.hi.y)
+            if std.f64.abs(x-s.a)>1e-8 || std.f64.abs(y-s.a)>1e-8 {fail .Unsupported}
+        }
+        s.tall=wall.h
+        s.sharp=true
+    } else {fail .Unsupported}
+    ch_eave_draw(mut s)?
+    .Change(.Eave(move s))
+}
+
+priv fn ch_eave_dist(s:ChEave,p:XYZ) -> f64 {
+    let q=rx_max(rx_sub(s.lo,p),rx_sub(p,s.hi))
+    std.f64.hypot(std.num.max(q.x,0.0),std.num.max(q.y,0.0))
+}
+
+priv fn ch_eave_round(s:ChEave,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    let out=s.clone()
+    if s.sharp {
+        if edges.len()!=4 || std.f64.abs(r-s.a)>1e-8 {fail .Unsupported}
+        for x in [s.lo.x-s.a,s.hi.x+s.a] {for y in [s.lo.y-s.a,s.hi.y+s.a] {
+            let found=false
+            for e in edges {
+                let p=pr_local(s.f,e)
+                if p.z> -s.tall && p.z<0.0 && std.f64.hypot(p.x-x,p.y-y)<1e-7 {found=true}
+            }
+            if !found {fail .Unsupported}
+        }}
+        out.sharp=false
+    } else {
+        let distance=ch_eave_dist(s,pr_local(s.f,edges[0]))
+        for e in edges {
+            let p=pr_local(s.f,e)
+            if std.f64.abs(p.z)>1e-7 || std.f64.abs(ch_eave_dist(s,p)-distance)>1e-7 {fail .Unsupported}
+        }
+        if std.f64.abs(distance-s.a)<1e-7 && s.inner==0.0 {out.inner=r}
+        else if std.f64.abs(distance-s.b)<1e-7 && s.outer==0.0 {out.outer=r}
+        else {fail .Unsupported}
+        ch_eave_draw(mut out)?
+    }
+    .Change(.Eave(move out))
+}
+
+priv fn ch_eave_query(s:ChEave,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let width=s.hi.x-s.lo.x
+    let depth=s.hi.y-s.lo.y
+    let h=s.tall+s.thick
+    let straight=2.0*(width+depth)
+    let core=width*depth
+    let delta=if s.sharp {4.0-std.f64.PI} else {0.0}
+    match cmd {
+        "volume"=>std.json.encode(core*h+straight*ch_loop_area(s.path)+ch_turn_mass(s.path).vol+delta*s.a*s.a*s.tall)
+        "area"=>std.json.encode(2.0*core+straight*(ch_loop_length(s.path)-h)+ch_turn_mass(s.path).area+2.0*delta*s.a*s.tall)
+        "check"=>if s.a>0.0 && s.b>s.a && ch_loop_area(s.path)>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let v:Vec<str>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                let t=ch_eave_dist(s,q)
+                let gap=ch_loop_gap(s.path,std.num.max(t,s.a*0.5),q.z)
+                if s.sharp {
+                    let e=rx_max(rx_sub(s.lo,q),rx_sub(q,s.hi))
+                    let prism=std.num.max(std.num.max(e.x,e.y)-s.a,std.num.max(-s.tall-q.z,q.z-s.thick))
+                    gap=std.num.min(gap,prism)
+                }
+                v.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(v)
+        }
+        _=>fail .Unsupported
+    }
+}
+

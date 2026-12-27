@@ -1,0 +1,22 @@
+namespace garnet
+
+test "G2 field preserves section, convexity and inversion" {
+    let w=vc_equal_area()
+    assert std.f64.abs(w-1.525212404587047)<1e-12
+    let prev=vc_field(0.0,w).df
+    for i in 0..=256 {
+        let t=i.to_f64()/256.0
+        let a=sm_alpha(t,-w).p
+        let b=sm_alpha(1.0-t,-w).p
+        let p=vc_field(a,w)
+        let q=vc_field(b,w)
+        assert std.f64.abs(p.f+q.f-1.0)<1e-12
+        assert q.df>=prev-1e-13
+        prev=q.df
+        assert std.f64.abs(vc_field(vc_inverse(t,w),w).f-t)<1e-12
+        if i<=128 {
+            assert std.f64.abs(vc_short(t,w,vc_norm(w))-vc_integral(t,w)/vc_norm(w))<1e-11
+        }
+    }
+}
+

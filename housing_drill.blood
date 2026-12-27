@@ -1,0 +1,75 @@
+namespace garnet
+
+// A radial drill from a cylindrical bore through its concentric arch.
+// Slice the tool disk by x=a sin(theta). Every removed slice is a
+// rectangle along the rail and the drill, with exact central moments.
+priv fn hr_arch(s:SweptBody,d:AdDrill,mut mass:Moments) -> f64 fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=2 || s.profile[1].len()!=1 || rx_len(rx_sub(d.b,d.a))>1e-10 {fail .Unsupported}
+    let inner=de_span(s.profile[1][0])?
+    let pi=std.f64.PI
+    if std.f64.abs(inner.sweep+2.0*pi)>1e-10 {fail .Unsupported}
+    let o=inner.center
+    let r=inner.radius
+    let a=d.r
+    let n=rb_local(s.frame,d.n)
+    let v=de_xy(n.y,-n.x)
+    let p=rx_sub(pr_local(s.frame,d.a),o)
+    if std.f64.abs(n.z)>1e-11 || p.z<=a || p.z+a>=s.height || rx_len(de_xy(p.x,p.y))+a>=r {fail .Unsupported}
+    let x0=rx_dot(p,v)
+    let outer=0.0f64
+    for edge in s.profile[0] {
+        let e=de_span(edge)?
+        let z=ad_range(e,n)
+        if z.hi<=rx_dot(n,o) {continue}
+        let w=ad_range(e,v)
+        if w.hi<rx_dot(v,o)+x0-a || w.lo>rx_dot(v,o)+x0+a {continue}
+        if outer>0.0 || e.radius<=r || rx_len(rx_sub(e.center,o))>1e-9 || e.sweep<=0.0 {fail .Unsupported}
+        outer=e.radius
+        for x in [x0-a,x0,x0+a] {
+            let y=std.f64.sqrt(outer*outer-x*x)
+            if !de_on(e,rx_add(o,rx_add(rx_scale(v,x),rx_scale(n,y)))) {fail .Unsupported}
+        }
+    }
+    if outer<=r || d.h+rx_dot(p,n)<=outer {fail .Unsupported}
+    let area=0.0f64
+    let rail=s.frame.z
+    let right=rx_cross(d.n,rail)
+    let center=rx_world(s.frame,.{z:p.z,..o})
+    for j in 0..4 {
+        for k in 0..16 {
+            let g=ch_gauss(k)
+            let angle=pi*((g.x+j.to_f64())*0.25-0.5)
+            let dt=g.y*pi*0.25
+            let x=x0+a*std.f64.sin(angle)
+            let half=a*std.f64.cos(angle)
+            let lo=std.f64.sqrt(r*r-x*x)
+            let hi=std.f64.sqrt(outer*outer-x*x)
+            let h=hi-lo
+            let w=2.0*half*half*dt
+            let dv= -h*w
+            let mid=rx_add(center,rx_add(rx_scale(right,x),rx_scale(d.n,(lo+hi)*0.5)))
+            lump(mut mass,mid,dv)
+            dyad(mut mass,d.n,dv*h*h/12.0)
+            dyad(mut mass,rail,dv*half*half/3.0)
+            area+=2.0*a*h*dt-w*(outer/hi+r/lo)
+        }
+    }
+    area
+}
+
+priv fn hr_drill(stock:AdBeam,tool:WireSolid) -> AdBeam fails {RectError} {
+    let .Extruded(s)=stock.source else {fail .Unsupported}
+    let beam=stock.clone()
+    for d in ad_tools(tool)? {
+        let b=ad_bounds(d)
+        for old in beam.drills {
+            let a=ad_bounds(old)
+            let g=rx_sub(rx_max(a.lo,b.lo),rx_min(a.hi,b.hi))
+            if g.x<=0.0 && g.y<=0.0 && g.z<=0.0 {fail .Unsupported}
+        }
+        let delta=hr_arch(s,d,mut beam.mass)?
+        beam.area+=delta
+        beam.drills.push(d)
+    }
+    move beam
+}

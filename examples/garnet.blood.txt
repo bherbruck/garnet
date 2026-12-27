@@ -1,0 +1,201 @@
+namespace garnet
+
+// Garnet. Remove the final main function in main.blood in a temporary
+// copy of Garnet 0.2 and add this file alongside it.
+// blood build garnet.main -o gem
+// ./gem Garnet.step [nominal-diameter-mm]
+
+// Independent lengths along four tetrahedral directions preserve the
+// twelve flat faces of the crystal while changing their proportions.
+priv fn gem_tip(x:f64,y:f64,z:f64,k:f64) -> XYZ {
+    let q=bench_xyz(x,y,z)
+    let v=rx_zero()
+    for g in [bench_xyz(1.089,1.089,1.089),bench_xyz(0.908,-0.908,-0.908),
+              bench_xyz(-1.228,1.228,-1.228),bench_xyz(-0.775,-0.775,0.775)] {
+        v=rx_add(v,rx_scale(g,if rx_dot(q,g)>0.0 {1.5*k} else {-1.5*k}))
+    }
+    // Taper the solid before filleting. A single projective map keeps
+    // each quadrilateral planar and breaks the symmetry of opposite faces.
+    let h=bench_xyz(-0.096,-0.192,0.060)
+    rx_scale(v,1.0/(1.0+rx_dot(v,h)/(6.0*k)))
+}
+
+priv fn gem_core(k:f64,r:f64) -> ConvexBody fails {RectError} {
+    let tips:Vec<XYZ>=[]
+    for x in [-1.0f64,1.0] {
+        tips.push(gem_tip(x,0.0,0.0,k))
+        tips.push(gem_tip(0.0,x,0.0,k))
+        tips.push(gem_tip(0.0,0.0,x,k))
+        for y in [-1.0f64,1.0] {
+            for z in [-1.0f64,1.0] {tips.push(gem_tip(x,y,z,k))}
+        }
+    }
+    // The rolling ball's center must satisfy every support inequality
+    // with its bound reduced by r. A four-way junction may split into
+    // two three-way junctions after the offset on a tapered blank.
+    let blank=convex_hull(tips)?
+    let count=blank.facets.len()
+    let normals:Vec<XYZ>=[]
+    let bounds:Vec<f64>=[]
+    for f in blank.facets {
+        let n=ch_hull_normal(blank,f)?
+        normals.push(n)
+        bounds.push(rx_dot(n,blank.vertices[f[0]])-r)
+    }
+    let inner:Vec<XYZ>=[]
+    for a in 0..count {
+        for b in (a+1)..count {
+            let ab=rx_cross(normals[a],normals[b])
+            for c in (b+1)..count {
+                let det=rx_dot(ab,normals[c])
+                if std.f64.abs(det)<1e-9 {continue}
+                let bc=rx_cross(normals[b],normals[c])
+                let ca=rx_cross(normals[c],normals[a])
+                let numerator=rx_add(rx_scale(ab,bounds[c]),rx_add(rx_scale(bc,bounds[a]),rx_scale(ca,bounds[b])))
+                let p=rx_scale(numerator,1.0/det)
+                let inside=true
+                for j in 0..count {
+                    if rx_dot(p,normals[j])>bounds[j]+1e-9*k {inside=false;break}
+                }
+                if inside {inner.push(p)}
+            }
+        }
+    }
+    convex_hull(inner)?
+}
+
+// For each corner these are the oriented boundaries of its spherical cap.
+// The corresponding cylinder uses the same edge in the reverse direction.
+priv struct GemArc {corner:u64,from_face:u64,to_face:u64,id:u64}
+
+pub fn garnet(diameter:f64) -> str fails {RectError} {
+    if !(diameter>0.0 && std.f64.is_finite(diameter)) {fail .Invalid}
+    let k=diameter/12.0
+    let r=0.35*k
+    let c=gem_core(k,r)?
+    let nv=c.vertices.len()
+    let nf=c.facets.len()
+    if nv!=20 || nf!=12 {fail .Failed}
+    let w=BxWriter{text:step_preamble().replace("Orthogonal solid","Garnet crystal")}
+    let radius=placed_real(r)
+    let faces:Vec<u64>=[]
+    let normals:Vec<XYZ>=[]
+    let nodes=Vec.filled<u64>(nv*nf,0)
+    let lines=Vec.filled<u64>(nv*nv,0)
+    let side=Vec.filled<u64>(nv*nv,nf)
+    let arcs:Vec<GemArc>=[]
+
+    // Keep the original support planes, trim each to its lines of tangency.
+    for i in 0..nf {
+        let ring=c.facets[i].view_of()
+        if ring.len()<3 {fail .Failed}
+        let n=ch_hull_normal(c,ring)?
+        normals.push(n)
+        let shift=rx_scale(n,r)
+        for a in ring {
+            nodes[i*nv+a]=bxw_vertex(mut w,rx_add(c.vertices[a],shift))
+        }
+        let edges:Vec<u64>=[]
+        for j in 0..ring.len() {
+            let a=ring[j]
+            let b=ring[(j+1)%ring.len()]
+            let d=rb_unit(rx_sub(c.vertices[b],c.vertices[a]))?
+            let curve=bxw_line(mut w,rx_add(c.vertices[a],shift),d)
+            let id=bxw_edge(mut w,nodes[i*nv+a],nodes[i*nv+b],curve)
+            side[a*nv+b]=i
+            lines[a*nv+b]=id
+            bxw_use_edge(mut w,mut edges,id,true)
+        }
+        let x=rb_unit(rx_sub(c.vertices[ring[1]],c.vertices[ring[0]]))?
+        let surf=bxw_plane(mut w,rx_add(c.vertices[ring[0]],shift),n,x)
+        let bound=bxw_bound(mut w,edges,true)
+        faces.push(bxw_face(mut w,bound,0,surf,true))
+    }
+
+    // One tangent cylinder per undirected edge. Keep the parametric
+    // seam on the back of each patch, clear of all four trim edges.
+    for a in 0..nv {
+        for b in (a+1)..nv {
+            let i=side[a*nv+b]
+            if i==nf {continue}
+            let j=side[b*nv+a]
+            if j==nf {fail .Failed}
+            let p=c.vertices[a]
+            let q=c.vertices[b]
+            let d=rb_unit(rx_sub(q,p))?
+            let x=rx_scale(rb_unit(rx_add(normals[i],normals[j]))?,-1.0)
+            let ax=bxw_ax(mut w,p,d,x)
+            let surf=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,$radius)")
+            let start=bxw_circle(mut w,p,d,x,r)
+            let stop=bxw_circle(mut w,q,rx_scale(d,-1.0),x,r)
+            let lo=bxw_edge(mut w,nodes[i*nv+a],nodes[j*nv+a],start)
+            let hi=bxw_edge(mut w,nodes[j*nv+b],nodes[i*nv+b],stop)
+            arcs.push(GemArc{corner:a,from_face:j,to_face:i,id:lo})
+            arcs.push(GemArc{corner:b,from_face:i,to_face:j,id:hi})
+            let edges:Vec<u64>=[]
+            bxw_use_edge(mut w,mut edges,lo,true)
+            bxw_use_edge(mut w,mut edges,lines[b*nv+a],false)
+            bxw_use_edge(mut w,mut edges,hi,true)
+            bxw_use_edge(mut w,mut edges,lines[a*nv+b],false)
+            let bound=bxw_bound(mut w,edges,true)
+            faces.push(bxw_face(mut w,bound,0,surf,true))
+        }
+    }
+    // The arc cycle has degree three or four, depending on the tip.
+    for a in 0..nv {
+        let center=rx_zero()
+        let first=nf
+        let degree:u64=0
+        for arc in arcs {
+            if arc.corner!=a {continue}
+            first=arc.from_face
+            center=rx_add(center,normals[first])
+            degree+=1
+        }
+        if degree!=3 && degree!=4 {fail .Failed}
+        let x=rx_scale(rb_unit(center)?,-1.0)
+        let z=rb_unit(rx_cross(x,normals[first]))?
+        let ax=bxw_ax(mut w,c.vertices[a],z,x)
+        let surf=bxw_add(mut w,"SPHERICAL_SURFACE('',#$ax,$radius)")
+        let edges:Vec<u64>=[]
+        let next=first
+        for j in 0..degree {
+            for arc in arcs {
+                if arc.corner==a && arc.from_face==next {
+                    bxw_use_edge(mut w,mut edges,arc.id,false)
+                    next=arc.to_face
+                    break
+                }
+            }
+            if next==first && j+1<degree {fail .Failed}
+        }
+        if next!=first || edges.len()!=degree {fail .Failed}
+        let bound=bxw_bound(mut w,edges,true)
+        faces.push(bxw_face(mut w,bound,0,surf,true))
+    }
+    if faces.len()!=62 || arcs.len()!=60 {fail .Failed}
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+
+pub fn main() -> u8 fails {std.sys.IoError, std.Malformed} {
+    provide {std.sys.Host} {
+        let args=std.os.args()
+        if args.len()<1 || args.len()>2 {
+            std.sys.Stdio.eprintln("Usage: gem output.step [diameter-mm]")
+            return 1
+        }
+        let d=if args.len()==2 {std.json.decode<f64>(args[1]) ?? return 1} else {12.0}
+        let data=garnet(d) ?? return 1
+
+        std.sys.Fs.write_atomic(args[0],data)?
+        0
+    }
+}
+
+
+
+
+

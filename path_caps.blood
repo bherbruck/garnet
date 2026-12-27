@@ -1,0 +1,195 @@
+namespace garnet
+
+// Circular end rims of a pipe. The wall is the envelope of spheres
+// along a regular centreline. Restrict a trim to one terminal span.
+priv struct PtCap {f:Placement,axis:Vec<XYZ>,r:f64,w:f64,h:f64,round:bool,sign:f64}
+
+priv struct PtArc {a:XYZ,b:XYZ,n:XYZ,e:XYZ,t:f64,angle:f64}
+
+priv fn pc_unit(v:XYZ) -> XYZ {rx_scale(v,1.0/rx_len(v))}
+priv fn pc_contact(c:PtCap,u:XYZ) -> PtArc fails {RectError} {
+    let d=if c.round {c.r-c.sign*c.w} else {c.r}
+    let radius=d
+    let z=c.h
+    let p=rx_zero()
+    let n=rx_zero()
+    let t=0.0
+    let a=rx_zero()
+    for iter in 0..20 {
+        p=rx_add(c.f.origin,rx_add(rx_scale(c.f.z,z),rx_scale(u,radius)))
+        // Newton projection onto the path, coupled to the distance
+        // constraint on the rim's normal plane.
+        let q=swx_eval(c.axis,swx_bern(t))
+        let v=swx_velocity(c.axis,t)
+        let w=rx_scale(rx_sub(swx_velocity(c.axis,t+1e-5),swx_velocity(c.axis,t-1e-5)),50000.0)
+        let dif=rx_sub(p,q)
+        let e=rx_len(dif)-d
+        n=pc_unit(dif)
+        let dt=rx_dot(dif,v)/(rx_dot(v,v)-rx_dot(dif,w))
+        if std.f64.abs(e)<1e-13 && std.f64.abs(dt)<1e-13 {break}
+        t+=dt
+        // For a rolling center the offset plane fixes height.
+        // Only a setback disk couples radius and elevation.
+        let dr=if c.round {rx_dot(n,u)} else {rx_dot(n,u)-rx_dot(n,c.f.z)*(radius-c.r)/z}
+        if std.f64.abs(dr)<1e-12 {fail .Unsupported}
+        radius-=e/dr
+        if !c.round {z=std.f64.sqrt(c.h*c.h-(radius-c.r)*(radius-c.r))}
+        if iter==19 {fail .Unsupported}
+    }
+    if !(t>0.0 && t<1.0 && radius>0.0) {fail .Unsupported}
+    let side=rx_add(p,rx_scale(n,c.r-d))
+    if c.round {
+        let e=rx_scale(n,c.sign)
+        let cos=rx_dot(e,c.f.z)
+        let tangent=pc_unit(rx_sub(e,rx_scale(c.f.z,cos)))
+        let angle=std.f64.acos(-cos)
+        a=rx_sub(p,rx_scale(c.f.z,c.w))
+        return .{a,b:side,n,e:tangent,t,angle}
+    }
+    a=rx_add(c.f.origin,rx_scale(u,c.r-c.sign*c.w))
+    .{a,b:side,n,e:u,t,angle:0.0}
+}
+
+priv fn pc_map(c:PtCap,k:PtArc,x:f64,wall:bool) -> XYZ {
+    if wall {
+        let v=pc_unit(swx_velocity(c.axis,k.t*x))
+        let n=pc_unit(rx_sub(k.n,rx_scale(v,rx_dot(v,k.n))))
+        return rx_add(swx_eval(c.axis,swx_bern(k.t*x)),rx_scale(n,c.r))
+    }
+    if !c.round {return sw_mix(k.a,k.b,x)}
+    let phi=k.angle*x
+    rx_add(k.a,rx_add(rx_scale(c.f.z,c.w*(1.0-std.f64.cos(phi))),rx_scale(k.e,c.w*std.f64.sin(phi))))
+}
+
+priv fn pc_at(c:PtCap,phi:f64) -> PtArc fails {RectError} {
+    pc_contact(c,rx_add(rx_scale(c.f.x,std.f64.cos(phi)),rx_scale(c.f.y,std.f64.sin(phi))))?
+}
+
+// Use divergence of z * z_axis in the local coordinates. The planar
+// strip has no flux. Its area follows from its oriented boundary.
+priv fn pc_adjust(c:PtCap,mut body:SweptBody) fails {RectError} {
+    let nodes=im_nodes()
+    let wt=im_weights()
+    let delta=1e-5
+    let step=2.0*std.f64.PI/48.0
+    let area=0.0f64
+    let volume=0.0f64
+    for i in 0..48 {
+        let phi=step*i.to_f64()
+        let k=pc_at(c,phi)?
+        let lo=pc_at(c,phi-delta)?
+        let hi=pc_at(c,phi+delta)?
+        let da=rx_scale(rx_sub(hi.a,lo.a),0.5/delta)
+        let cap=rx_dot(c.f.z,rx_cross(rx_sub(k.a,c.f.origin),da))
+        area+=0.5*c.sign*(cap-c.r*c.r)
+        for wall in [true,false] {
+            for j in 0..4 {
+                for sign in [-1.0f64,1.0f64] {
+                    let x=0.5*(1.0+sign*nodes[j])
+                    let u=rx_scale(rx_sub(pc_map(c,hi,x,wall),pc_map(c,lo,x,wall)),0.5/delta)
+                    let v=rx_scale(rx_sub(pc_map(c,k,x+delta,wall),pc_map(c,k,x-delta,wall)),0.5/delta)
+                    let jac=rx_cross(u,v)
+                    let z=rx_dot(c.f.z,rx_sub(pc_map(c,k,x,wall),c.f.origin))
+                    let w=wt[j]*(if wall {-0.5} else {0.5})
+                    area+=w*rx_len(jac)
+                    volume+=w*z*rx_dot(jac,c.f.z)
+                }
+            }
+        }
+    }
+    if !(volume*c.sign<0.0 && area<0.0) {fail .Unsupported}
+    body.volume+=volume*step
+    body.area+=area*step
+}
+
+priv fn pc_gap(c:PtCap,p:XYZ,gap:f64) -> f64 fails {RectError} {
+    let d=rx_sub(p,c.f.origin)
+    let z=rx_dot(c.f.z,d)
+    if z< -1e-7 || z>1.6*c.h {return gap}
+    let q=rx_sub(d,rx_scale(c.f.z,z))
+    let r=rx_len(q)
+    if std.f64.abs(r-c.r)>2.0*c.w {return gap}
+    let k=pc_contact(c,pc_unit(q))?
+    let g=0.0
+    if c.round {
+        let phi=std.f64.atan2(rx_dot(q,c.f.y),rx_dot(q,c.f.x))
+        for i in 0..6 {
+            let tangent=rx_cross(c.f.z,k.e)
+            let delta=rx_dot(tangent,rx_sub(p,k.a))*c.sign/r
+            if std.f64.abs(delta)<1e-11 {break}
+            phi+=delta
+            k=pc_at(c,phi)?
+        }
+        let x=rx_dot(k.e,rx_sub(p,k.a))
+        if x<=0.0 || std.f64.atan2(x,c.w-z)>k.angle {return gap}
+        g=c.sign*(std.f64.hypot(x,z-c.w)-c.w)
+    } else {
+        let end=rx_dot(c.f.z,rx_sub(k.b,c.f.origin))
+        if z>end {return gap}
+        g=rx_dot(rx_sub(p,sw_mix(k.a,k.b,z/end)),k.e)
+    }
+    if c.sign<0.0 {return std.num.min(gap,g)}
+    std.num.max(gap,g)
+}
+
+pub fn pt_edit(s:SweptBody,edges:[XYZ],values:[f64],round:bool,face:Option<XYZ>,other:f64) -> WireSolid fails {RectError} {
+    let .Some(src)=s.pipe else {fail .Unsupported}
+    if edges.is_empty() || edges.len()>2 || values.is_empty() || !(values.len()==1 || values.len()==edges.len()) ||
+       pt_closed(src.tracks) || !src.caps.is_empty() || src.edges.is_empty() {fail .Unsupported}
+    let r=rx_len(src.edges[0].a)
+    for e in src.edges {
+        for j in 0..7 {
+            if std.f64.abs(rx_len(pt_edge(e,j.to_f64()/6.0).p)-r)>1e-8 {fail .Unsupported}
+        }
+    }
+    let out=s.clone()
+    let pipe=src.clone()
+    let first=src.tracks[0]
+    let last=src.tracks[src.tracks.len()-1]
+    let used=[false,false]
+    for i in 0..edges.len() {
+        let a=pt_frame(first,0.0)
+        let b=pt_frame(last,1.0)
+        let top=rx_len(rx_sub(edges[i],a.origin))>rx_len(rx_sub(edges[i],b.origin))
+        let id=if top {1u64} else {0u64}
+        if used[id] {fail .Invalid}
+        used[id]=true
+        let f=if top {Placement{origin:b.origin,x:b.x,y:rx_scale(b.y,-1.0),z:rx_scale(b.z,-1.0)}} else {a}
+        let p=pr_local(f,edges[i])
+        if std.f64.abs(p.z)>1e-6 || std.f64.abs(rx_len(p)-r)>1e-6 {fail .Unsupported}
+        let w=values[i%values.len()]
+        let h=w
+        if face is .Some(q) {
+            if std.f64.abs(pr_local(f,q).z)<1e-6 {h=other} else {w=other}
+        }
+        if !(w>0.0 && h>0.0 && w<0.5*r && h<0.5*r) {fail .Unsupported}
+        let axis:Vec<XYZ>=[]
+        for j in 0..9 {axis.push(if top {last.o[8-j]} else {first.o[j]})}
+        let sign=1.0f64
+        if pipe.clip is .Some(tool) {
+            if pipe.op!="union" || tool.kind!=0 || top || rx_dot(f.z,tool.f.z)<0.9999999999 {fail .Unsupported}
+            let local=pr_local(tool.f,f.origin)
+            if std.f64.abs(local.z-tool.hi.z)>1e-8 || local.x-r-w<=tool.lo.x || local.x+r+w>=tool.hi.x ||
+               local.y-r-w<=tool.lo.y || local.y+r+w>=tool.hi.y {fail .Unsupported}
+            for row in pipe.tracks {
+                for j in 0..9 {
+                    let z=rx_dot(f.z,rx_sub(row.o[j],f.origin))
+                    let spread=r*std.f64.hypot(rx_dot(f.z,row.x[j]),rx_dot(f.z,row.y[j]))
+                    if z<spread-1e-8 {fail .Unsupported}
+                }
+            }
+            sign= -1.0
+            let m=moments(f.origin)
+            let base=pt_measure(pipe.tracks,pipe.edges,mut m)?
+            out.area=base+tool.area-2.0*std.f64.PI*r*r
+            out.volume=m.v+tool.volume
+        }
+        let c=PtCap{f,axis:move axis,r,w,h,round,sign}
+        pc_adjust(c,mut out)?
+        pipe.caps.push(move c)
+    }
+    pipe.mass.v=out.volume
+    out.pipe=.Some(move pipe)
+    .Swept(move out)
+}
+

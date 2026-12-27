@@ -1,0 +1,164 @@
+namespace garnet
+
+// Quadratic rational sections include circular arcs split into pieces
+// no larger than a right angle. A line is represented by a collinear
+// polynomial quadratic, giving all side surfaces the same degree.
+priv struct PathSegment {a:XYZ,b:XYZ,c:XYZ,w:f64,third:Option<XYZ> = .None}
+
+priv fn pt_segments(ring:[SwEdge],shift:XYZ) -> Vec<PathSegment> fails {RectError} {
+    let result:Vec<PathSegment>=[]
+    for edge in ring {
+        if edge.arc is .Some(arc) {
+            let n=std.num.max(1u64,std.f64.ceil(std.f64.abs(arc.sweep)*2.0/std.f64.PI).to_u64())
+            let w=std.f64.cos(0.5*arc.sweep/n.to_f64())
+            let center=rx_sub(sw_xy(arc.center)?,shift)
+            for j in 0..n {
+                let a=rx_sub(sw_jet(edge,0,j.to_f64()/n.to_f64())?.p,shift)
+                let c=rx_sub(sw_jet(edge,0,(j+1).to_f64()/n.to_f64())?.p,shift)
+                let b=rx_add(center,rx_scale(rx_sub(sw_mix(a,c,0.5),center),1.0/(w*w)))
+                result.push(.{a,b,c,w})
+            }
+        } else if edge.line.len()==2 {
+            let a=rx_sub(sw_xy(edge.line[0])?,shift)
+            let c=rx_sub(sw_xy(edge.line[1])?,shift)
+            result.push(.{a,b:sw_mix(a,c,0.5),c,w:1.0})
+        } else if edge.spline is .Some(s) {
+            if s.degree!=3 {fail .Unsupported}
+            // Hermite data at span boundaries converts each polynomial
+            // cubic exactly, including unclamped periodic inputs.
+            for i in s.degree..s.ctrl.len() {
+                let dt=s.knots[i+1]-s.knots[i]
+                if dt<=0.0 {continue}
+                let start=sw_curve(s,i,s.knots[i])
+                let end=sw_curve(s,i,s.knots[i+1])
+                let a=rx_sub(start.p,shift)
+                let c=rx_sub(end.p,shift)
+                let b=rx_add(a,rx_scale(start.t,dt/3.0))
+                let third=rx_sub(c,rx_scale(end.t,dt/3.0))
+                result.push(.{a,b,c,w:1.0,third:.Some(third)})
+            }
+        } else if edge.conic is .Some(q) {
+            let a=rx_sub(sw_xy(q.a)?,shift)
+            let b=rx_sub(sw_xy(q.apex)?,shift)
+            let c=rx_sub(sw_xy(q.b)?,shift)
+            result.push(.{a,b,c,w:q.w})
+        } else {fail .Unsupported}
+    }
+    if result.len()<2 || result.len()>64 {fail .Unsupported}
+    result
+}
+
+priv fn pt_edge(s:PathSegment,t:f64) -> SwJet {
+    if s.third is .Some(d) {
+        let m=sw_mix(s.b,d,t)
+        let a=sw_mix(sw_mix(s.a,s.b,t),m,t)
+        let b=sw_mix(m,sw_mix(d,s.c,t),t)
+        return .{p:sw_mix(a,b,t),t:rx_scale(rx_sub(b,a),3.0)}
+    }
+    let mid=rx_scale(s.b,s.w)
+    let den=1.0+2.0*t*(1.0-t)*(s.w-1.0)
+    let d=2.0*(1.0-2.0*t)*(s.w-1.0)
+    let left=sw_mix(s.a,mid,t)
+    let right=sw_mix(mid,s.c,t)
+    let p=rx_scale(sw_mix(left,right,t),1.0/den)
+    .{p,t:rx_scale(rx_sub(rx_scale(rx_sub(right,left),2.0),rx_scale(p,d)),1.0/den)}
+}
+
+@derive(Copy)
+priv struct PathWeight {p:XYZ,t:XYZ,w:f64}
+
+priv fn pt_quadrature(edges:[PathSegment]) -> Vec<PathWeight> fails {RectError} {
+    let nodes=im_nodes()
+    let wt=im_weights()
+    let out:Vec<PathWeight>=[]
+    for e in edges {
+        if !(e.w>0.0 && e.w<=2.0) {fail .Unsupported}
+        for i in 0..2 {
+            for j in 0..4 {
+                for sign in [-1.0f64,1.0f64] {
+                    let q=pt_edge(e,(2.0*i.to_f64()+1.0+sign*nodes[j])*0.25)
+                    if rx_cross(q.p,q.t).z<=1e-12 {fail .Unsupported}
+                    out.push(.{p:q.p,t:q.t,w:0.25*wt[j]})
+                }
+            }
+        }
+    }
+    out
+}
+
+// Tight twist creates narrow peaks in the surface metric. Resolve
+// these independently of volume moments by adaptive quadrature.
+priv struct PtMotion {f:Placement,o:XYZ,u:XYZ,v:XYZ,nodes:Vec<f64>,weights:Vec<f64>}
+priv fn pt_surface(s:PtMotion,e:PathSegment,a:f64,b:f64) -> f64 {
+    let total=0.0f64
+    let h=(b-a)*0.5
+    for i in 0..4 {
+        for sign in [-1.0f64,1.0f64] {
+            let q=pt_edge(e,a+h*(1.0+sign*s.nodes[i]))
+            let d=rx_add(rx_scale(s.u,q.p.x),rx_scale(s.v,q.p.y))
+            total+=s.weights[i]*rx_len(rx_cross(rx_vector(s.f,q.t),rx_add(s.o,d)))
+        }
+    }
+    total*h
+}
+priv fn pt_refine(s:PtMotion,e:PathSegment,a:f64,b:f64,value:f64,depth:u64) -> f64 {
+    let mid=(a+b)*0.5
+    let x=pt_surface(s,e,a,mid)
+    let y=pt_surface(s,e,mid,b)
+    if depth==0 || std.f64.abs(x+y-value)<1e-10*(1.0+x+y) {return x+y}
+    pt_refine(s,e,a,mid,x,depth-1)+pt_refine(s,e,mid,b,y,depth-1)
+}
+
+// Tensor-product quadrature in path, contour and radial coordinates.
+// At a fixed contour and station the Jacobian times a quadratic moment
+// has degree at most four in the radial fraction.
+priv fn pt_measure(tracks:[PathTrack],edges:[PathSegment],mut mass:Moments) -> f64 fails {RectError} {
+    let section=pt_quadrature(edges)?
+    let area=0.0f64
+    let end=0.0f64
+    for q in section {end+=q.w*rx_cross(q.p,q.t).z}
+    let nodes=im_nodes()
+    let wt=im_weights()
+    let radial=[0.11270166537925831f64,0.5,0.8872983346207417]
+    let weight=[5.0f64/18.0,8.0/18.0,5.0/18.0]
+    for track in tracks {
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0f64] {
+                let t=(1.0+nodes[j]*sign)*0.5
+                let f=pt_frame(track,t)
+                let o=swx_velocity(track.o,t)
+                let u=swx_velocity(track.x,t)
+                let v=swx_velocity(track.y,t)
+                let jac=rx_dot(f.z,o)
+                if !(jac>0.0 && rx_len(f.z)>1e-12 && std.f64.abs(rx_dot(f.x,f.y))<1e-6 &&
+                     std.f64.abs(rx_len(f.x)-rx_len(f.y))<1e-6) {fail .Unsupported}
+                let refine=rx_len(o)>1.2*jac
+                if refine {
+                    let motion=PtMotion{f,o,u,v,nodes:nodes.clone(),weights:wt.clone()}
+                    for edge in edges {
+                        let initial=pt_surface(motion,edge,0.0,1.0)
+                        area+=0.5*wt[j]*pt_refine(motion,edge,0.0,1.0,initial,12)
+                    }
+                }
+                for q in section {
+                    let r=rx_vector(f,q.p)
+                    let d=rx_add(rx_scale(u,q.p.x),rx_scale(v,q.p.y))
+                    let slope=rx_dot(f.z,d)
+                    if !(jac+slope>= -1e-10) {fail .Invalid}
+                    let w=0.5*wt[j]*q.w
+                    if !refine {area+=w*rx_len(rx_cross(rx_vector(f,q.t),rx_add(o,d)))}
+                    let rate=w*rx_cross(q.p,q.t).z
+                    for k in 0..3 {
+                        let x=radial[k]
+                        lump(mut mass,rx_add(f.origin,rx_scale(r,x)),rate*x*(jac+x*slope)*weight[k])
+                    }
+                }
+            }
+        }
+    }
+    if pt_closed(tracks) {return area}
+    let first=pt_frame(tracks[0],0.0)
+    let last=pt_frame(tracks[tracks.len()-1],1.0)
+    area+end*0.5*(rx_len(first.z)+rx_len(last.z))
+}
+

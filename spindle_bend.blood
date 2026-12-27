@@ -1,0 +1,98 @@
+namespace garnet.revolution
+
+/// A circular rail with its tube wider than the bend radius. The exposed
+/// meridian runs between two poles at the axis. Each endpoint may either
+/// carry a spherical cap or continue as a straight cylindrical tangent.
+priv fn bend_meridian(mut s:PatchShell,mut w:Writer,dir:V,big:f64,r:f64,tip:f64) -> Vec<V> fails {Error} {
+    let o=mul(dir,big)
+    let arc:Vec<V>=[V{z:tip},z_at(o,r),mul(dir,big+r),z_at(o,-r),V{z:-tip}]
+    for i in 0..4 {register_minor(mut s,mut w,o,arc[i],arc[i+1])?}
+    arc
+}
+
+priv fn spindle_side(mut s:PatchShell,mut w:Writer,a:[V],b:[V],big:f64,r:f64) fails {Error} {
+    let torus=torus_at_z(mut w,big,r)
+    for i in 1..4 {register_minor(mut s,mut w,V{z:a[i].z},a[i],b[i])?}
+    patch_face(mut s,mut w,[a[0],a[1],b[1]],V{z:1.0},torus,true)?
+    patch_face(mut s,mut w,[a[1],a[2],b[2],b[1]],V{z:1.0},torus,true)?
+    patch_face(mut s,mut w,[a[2],a[3],b[3],b[2]],V{z:-1.0},torus,true)?
+    patch_face(mut s,mut w,[a[3],a[4],b[3]],V{z:-1.0},torus,true)?
+}
+
+/// Sweep a ball along a short circular arc passing inside the ball.
+/// For the back side the nearest rail point is one of the two ends.
+/// The caps meet on their perpendicular bisector, a circular trim.
+pub fn spindle_ball_swing(big:f64,r:f64,angle:f64) -> str fails {Error} {
+    if !(r>big && big>0.0 && angle>0.0 && angle<3.141592653589793) {
+        fail Error{reason:"requires thick arc shorter than a half turn"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let tip=std.f64.sqrt((r-big)*(r+big))
+    let u=V{x:1.0}
+    let v=V{x:std.f64.cos(angle),y:std.f64.sin(angle)}
+    let a=bend_meridian(mut s,mut w,u,big,r,tip)?
+    let b=bend_meridian(mut s,mut w,v,big,r,tip)?
+    spindle_side(mut s,mut w,a,b,big,r)?
+    let x=mul(u,big)
+    let y=mul(v,big)
+    let m=mul(addv(x,y),0.5)
+    let back=vminus(m,mul(unit(m)?,norm(vminus(m,a[0]))))
+    register_minor(mut s,mut w,m,a[0],back)?
+    register_minor(mut s,mut w,m,back,a[4])?
+    let f=sphere_surface(mut w,BallSite{p:x,r})
+    let g=sphere_surface(mut w,BallSite{p:y,r})
+    a.push(back)
+    b.push(back)
+    patch_face(mut s,mut w,a,V{y:-1.0},f,true)?
+    patch_face(mut s,mut w,b,V{x:-v.y,y:v.x},g,true)?
+    seal_shell(move w,s)?
+}
+
+/// A straight extension ends on the section plane outside the overlap.
+/// Its inward-facing circular segment ends on the cylinder-cylinder
+/// bisector, so those two sections use a common affine image of an arc.
+priv fn bend_leg(mut s:PatchShell,mut w:Writer,arc:[V],tip:V,u:V,axis:V,big:f64,r:f64,length:f64) fails {Error} {
+    let center=mul(u,big)
+    let from=mul(u,big-r)
+    let end=mul(axis,length)
+    let start:Vec<V>=[]
+    let stop:Vec<V>=[]
+    for p in arc {start.push(p);stop.push(addv(p,end))}
+    start.push(tip)
+    stop.push(addv(from,end))
+    let tube=round_tube_face(mut w,center,axis,u,r)
+    for i in 0..6 {
+        let j=(i+1)%6
+        let c=addv(end,center)
+        register_minor(mut s,mut w,c,stop[i],stop[j])?
+        let out=vminus(addv(stop[i],stop[j]),mul(c,2.0))
+        patch_face(mut s,mut w,[start[i],start[j],stop[j],stop[i]],out,tube,true)?
+    }
+    flat_face(mut s,mut w,stop,axis)?
+}
+
+pub fn tight_elbow(big:f64,r:f64,length:f64,frame:AxisMap) -> str fails {Error} {
+    if !(r>big && big>0.0 && length>r-big) {fail Error{reason:"invalid tight elbow"}}
+    let w=raised(false)
+    w.position=.Some(frame)
+    let s=PatchShell{}
+    let h=std.f64.sqrt((r-big)*(r+big))
+    let u=V{x:1.0}
+    let v=V{y:1.0}
+    let a=bend_meridian(mut s,mut w,u,big,r,h)?
+    let b=bend_meridian(mut s,mut w,v,big,r,h)?
+    spindle_side(mut s,mut w,a,b,big,r)?
+    let tip=V{x:big-r,y:big-r}
+    let q=std.f64.sqrt((1.0+big/r)*0.5)
+    for p in [a[0],a[4]] {
+        let mid=V{x:tip.x,y:tip.y,z:p.z*r/(r+big)}
+        let cp:[u64;3]=[w.point(p),w.point(mid),w.point(tip)]
+        let basis=spline_edge(mut w,cp,"1.,${number(q)},1.",bezier_basis(3))
+        add_curve(mut s,mut w,p,tip,basis)
+    }
+    bend_leg(mut s,mut w,a,tip,u,mul(v,-1.0),big,r,length)?
+    bend_leg(mut s,mut w,b,tip,v,mul(u,-1.0),big,r,length)?
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,71 @@
+namespace garnet
+
+// Clip the candidate kernel by the inward tangent halfspaces of each
+// ring segment. This finds a centre for radial integration even when
+// the area centroid cannot see an entire re-entrant portion.
+priv fn swlt_center(edges:[PathSegment],low:XYZ,high:XYZ) -> XYZ fails {RectError} {
+    let poly:Vec<XYZ>=[pr_xy(low.x,low.y),pr_xy(high.x,low.y),pr_xy(high.x,high.y),pr_xy(low.x,high.y)]
+    for e in edges {
+        for k in 0..17 {
+            let q=pt_edge(e,k.to_f64()/16.0)
+            let row:Vec<XYZ>=[]
+            for i in 0..poly.len() {
+                let a=poly[i]
+                let b=poly[(i+1)%poly.len()]
+                let u=rx_cross(q.t,rx_sub(a,q.p)).z
+                let v=rx_cross(q.t,rx_sub(b,q.p)).z
+                if u>0.0 {row.push(a)}
+                if (u>0.0)!=(v>0.0) {row.push(sw_mix(a,b,u/(u-v)))}
+            }
+            if row.len()<3 {fail .Unsupported}
+            poly=move row
+        }
+    }
+    let c=rx_zero()
+    for p in poly {c=rx_add(c,p)}
+    c=rx_scale(c,1.0/poly.len().to_f64())
+    // Rational quadratic position P=N/D. The angular speed numerator
+    // (N-cD) cross (N'-cD') has degree <=2. Test it at both endpoints
+    // and its interior minimum, if any.
+    for e in edges {
+        let a=rx_sub(e.a,c)
+        let b=rx_scale(rx_sub(e.b,c),e.w)
+        let d=rx_sub(e.c,c)
+        let p=rx_cross(a,b).z
+        let q=rx_cross(a,d).z*0.5
+        let r=rx_cross(b,d).z
+        if p<=1e-11 || r<=1e-11 {fail .Unsupported}
+        if q<std.num.min(p,r) && p*r-q*q<=1e-16 {fail .Unsupported}
+    }
+    c
+}
+// Exact homothetic sweep. The moving frame columns are linear in the
+// section parameter and are elevated into the common track basis.
+priv fn swlt_pipe(x:SweptBody) -> WireSolid fails {RectError} {
+    if x.mode!="loft" || x.profile.len()!=1 || x.clip is .Some(_) {fail .Unsupported}
+    let frame=x.frame
+    let center=swlt_center(pt_segments(x.profile[0],rx_zero())?,x.section.low,x.section.high)?
+    let edges=pt_segments(x.profile[0],center)?
+    let row=PathTrack{o:[],x:[],y:[]}
+    for j in 0..9 {
+        let t=j.to_f64()/8.0
+        let scale=1.0+t*(x.scale-1.0)
+        row.o.push(rx_world(frame,.{x:center.x*scale,y:center.y*scale,z:t*x.height}))
+        row.x.push(rx_scale(frame.x,scale))
+        row.y.push(rx_scale(frame.y,scale))
+    }
+    let tracks:Vec<PathTrack>=[move row]
+    let mass=moments(frame.origin)
+    let area=pt_measure(tracks,edges,mut mass)?
+    if std.f64.abs(mass.v-x.volume)>1e-7*x.volume {fail .Unsupported}
+    let volume=mass.v
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:move mass}
+    .Swept(.{frame,mode:"sweep_path",height:0.0,rise:0.0,angle:0.0,scale:1.0,section:x.section.clone(),
+             profile:x.profile.clone(),area,volume,pipe:.Some(move pipe)})
+}
+priv fn swlt_active(x:SweptBody,b:WireSolid) -> bool {
+    if x.mode!="loft" {return false}
+    if b is .Rect(r) {return rx_len(rx_cross(r.frame.z,x.frame.z))>1e-10}
+    if b is .Round(_) {return true}
+    false
+}

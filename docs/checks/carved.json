@@ -1,0 +1,64 @@
+{
+  "source": "carved.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 114,
+  "edges": 273,
+  "face_types": {
+    "Sphere": 1,
+    "BSplineSurface": 88,
+    "Cylinder": 9,
+    "Plane": 12,
+    "SurfaceOfExtrusion": 4
+  },
+  "edge_types": {
+    "Circle": 1,
+    "BSplineCurve": 254,
+    "Line": 18
+  },
+  "bounds_mm": [
+    -45.0,
+    -45.0,
+    -44.42316894102503,
+    45.0,
+    45.0,
+    44.42316894102986
+  ],
+  "area_mm2": 36912.992433524036,
+  "volume_mm3": 287722.2276483923,
+  "mesh": {
+    "points": 62750,
+    "triangles": 113164,
+    "volume_mm3": 287517.77424296574,
+    "area_mm2": 36903.01138981757,
+    "chord_mm": 0.02,
+    "angle_rad": 0.12
+  },
+  "obj": {
+    "points": 105764,
+    "triangles": 211544,
+    "volume_mm3": 287729.66528512904,
+    "area_mm2": 36985.38904282944,
+    "source": "carved.obj"
+  },
+  "sampled_distance_mm": {
+    "method": "Seed 42 vertices and centroids to triangles, not a Hausdorff bound",
+    "obj_to_mesh": {
+      "samples": 20000,
+      "maximum": 0.4962383413198795,
+      "p95": 0.0590252732519753,
+      "rms": 0.04694793149703194
+    },
+    "mesh_to_obj": {
+      "samples": 20000,
+      "maximum": 0.5698363775644743,
+      "p95": 0.3324779573074587,
+      "rms": 0.140964138243333
+    }
+  }
+}

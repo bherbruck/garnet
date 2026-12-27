@@ -1,0 +1,98 @@
+namespace garnet
+
+priv fn rs_vec(p:XYZ) -> garnet.revolution.V { .{x:p.x,y:p.y,z:p.z} }
+priv fn rs_place(f:Placement,move b:garnet.revolution.Body) -> garnet.revolution.Body {
+    garnet.revolution.placed(move b,rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x))
+}
+
+// Consecutive strips share their interface. Keep only the radial change
+// there, snapping a few ulps of interpolation noise at cone crossings.
+priv fn rs_same(a:garnet.revolution.Node,r:f64,z:f64) -> bool {
+    a.z==z && std.f64.abs(a.r-r)<=2e-14*std.num.max(a.r,r)
+}
+priv fn rs_push(mut p:Vec<garnet.revolution.Node>,r:f64,z:f64) {
+    if p.is_empty() || !rs_same(p[p.len()-1],r,z) { p.push(.{r,z}) }
+}
+
+// Follow the outer wall up, then the bore down. Steps at either wall
+// form outward oriented annular faces, with no internal dividing disks.
+priv fn rs_shell(f:Placement,bands:[RbBand],first:u64,end:u64) -> garnet.revolution.Body {
+    let p:Vec<garnet.revolution.Node>=[]
+    for k in first..end {
+        let b=bands[k]
+        rs_push(mut p,b.a,b.lo)
+        rs_push(mut p,b.b,b.hi)
+    }
+    for j in first..end {
+        let b=bands[end-1-(j-first)]
+        rs_push(mut p,b.j,b.hi)
+        if j+1<end || !rs_same(p[0],b.i,b.lo) {rs_push(mut p,b.i,b.lo)}
+    }
+    rs_place(f,garnet.revolution.turn(move p))
+}
+
+priv fn rs_composite(s:RoundBody) -> str fails {RectError} {
+    let bands=rb_bands(s)
+    let n=bands.len()
+    if n==0 {fail .Failed}
+    // An entirely buried tool needs a separate, reversed inner shell.
+    // A two-operand difference can enclose at most one such cavity.
+    if s.mode==3 && n>=3 && bands[0].i==0.0 && bands[n-1].j==0.0 {
+        for k in 1..n-1 {
+            let b=bands[k]
+            if b.i+b.j==0.0 {continue}
+            if rb_overlap_disk(bands[k-1],b)>0.0 && rb_overlap_disk(b,bands[k+1])>0.0 {
+                let a=rs_place(s.frame,garnet.revolution.frustum(s.r,s.top,s.h))
+                let voids:Vec<RbBand>=[.{lo:b.lo,hi:b.hi,a:b.i,b:b.j,i:0.0,j:0.0}]
+                let hole=rs_shell(s.frame,voids,0,1)
+                return garnet.revolution.hollow(a,hole) catch {_ => fail .Failed}
+            }
+        }
+    }
+    let parts:Vec<garnet.revolution.Body>=[]
+    let first=0u64
+    for k in 1..n {
+        if rb_overlap_disk(bands[k-1],bands[k])<=0.0 {
+            parts.push(rs_shell(s.frame,bands,first,k))
+            first=k
+        }
+    }
+    parts.push(rs_shell(s.frame,bands,first,n))
+    garnet.revolution.compound(parts) catch {_ => fail .Failed}
+}
+
+/// Native AP214 export, preserving analytic surfaces and the local frame.
+pub fn round_step(s:RoundBody) -> str fails {RectError} {
+    if s.kind==5 {return rs_composite(s)?}
+    let b=match s.kind {
+        1 => garnet.revolution.sphere(s.r)
+        2 => garnet.revolution.ring(s.inner,s.r,0.0,s.h)
+        3 => garnet.revolution.torus(s.r,s.h)
+        4 => garnet.revolution.frustum(s.r,s.top,s.h)
+        _ => fail .Invalid
+    }
+    garnet.revolution.step(rs_place(s.frame,move b)) catch {_ => fail .Failed}
+}
+
+
+
+test "STEP from crossed axial cones closes at a shared circle" {
+    let f=rb_origin_frame()
+    let a=round_make("cylinder",f,5.0,10.0)?
+    let b=round_cone(f,1.0,9.0,10.0)?
+    let .Some(u)=round_boolean(a,b,"union")? else {assert false;return}
+    let data=round_step(u)?
+    assert data.contains("CONICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
+    let .Some(c)=round_boolean(a,b,"difference")? else {assert false;return}
+    assert round_step(c)?.contains("CONICAL_SURFACE")
+}
+
+test "STEP exports sealed cavities and separated caps with distinct shell uses" {
+    let a=round_make("cylinder",rb_origin_frame(),5.0,10.0)?
+    let cavity=RoundBody {kind:5,mode:3,r2:2.0,top2:1.0,lo2:2.0,hi2:8.0,..a}
+    assert round_step(cavity)?.contains("BREP_WITH_VOIDS")
+    let split=RoundBody {r2:6.0,top2:8.0,..cavity}
+    let solid=round_step(split)?
+    assert solid.contains("MANIFOLD_SOLID_BREP") && !solid.contains("BREP_WITH_VOIDS")
+}
+

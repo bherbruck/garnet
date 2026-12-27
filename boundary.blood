@@ -1,0 +1,138 @@
+namespace garnet
+
+priv struct Boundary {
+    priv vertices: Vec<Point>,
+    priv faces: Vec<Quad>,
+    priv ids: Vec<u64>,
+}
+
+// Use the same indexing for all three directions. Vertex index plus one
+// reserves zero for lattice points never touched by a boundary face.
+priv fn vertex(mut b: Boundary, g: Grid, key: u64) -> u64 {
+    if b.ids[key] == 0 {
+        let row = key / (g.nx + 1)
+        b.vertices.push(.{
+            x: g.xs[key % (g.nx + 1)],
+            y: g.ys[row % (g.ny + 1)],
+            z: g.zs[row / (g.ny + 1)]
+        })
+        b.ids[key] = b.vertices.len()
+    }
+    b.ids[key] - 1
+}
+
+// u and v are positive lattice strides. u cross v points out of the solid.
+priv fn face(mut b: Boundary, g: Grid, start: u64, u: u64, v: u64) fails { ModelError } {
+    if b.faces.len() >= 200000 { fail .FaceLimit }
+    let a = vertex(mut b, g, start)
+    let second = vertex(mut b, g, start + u)
+    let c = vertex(mut b, g, start + u + v)
+    let d = vertex(mut b, g, start + v)
+    b.faces.push(.{ a, b: second, c, d })
+}
+
+priv fn extract(g: Grid) -> Boundary fails { ModelError } {
+    let sy = g.nx + 1
+    let sz = sy * (g.ny + 1)
+    let plane = g.nx * g.ny
+    let b = Boundary { vertices: [], faces: [], ids: Vec.filled(sz * (g.nz + 1), 0) }
+    for k in 0..g.nz {
+        for j in 0..g.ny {
+            for i in 0..g.nx {
+                let cell = i + g.nx * j + plane * k
+                if !g.filled[cell] { continue }
+                let p = i + sy * j + sz * k
+                if i == 0 || !g.filled[cell - 1] { face(mut b, g, p, sz, sy)? }
+                if i + 1 == g.nx || !g.filled[cell + 1] { face(mut b, g, p + 1, sy, sz)? }
+                if j == 0 || !g.filled[cell - g.nx] { face(mut b, g, p, 1, sz)? }
+                if j + 1 == g.ny || !g.filled[cell + g.nx] { face(mut b, g, p + sy, sz, 1)? }
+                if k == 0 || !g.filled[cell - plane] { face(mut b, g, p, sy, 1)? }
+                if k + 1 == g.nz || !g.filled[cell + plane] { face(mut b, g, p + sz, 1, sy)? }
+            }
+        }
+    }
+    b
+}
+
+@derive(Copy, Eq, Show)
+pub struct Measures { pub volume_um3: i64, pub area_um2: i64 }
+
+priv fn distance(n: i64) -> i64 { if n < 0 { -n } else { n } }
+
+priv fn add_flux(total: i64, change: i64) -> i64 fails { ModelError } {
+    if change > 0 && total > std.i64.MAX - change { fail .VolumeMismatch }
+    if change < 0 && total < std.i64.MIN - change { fail .VolumeMismatch }
+    total + change
+}
+
+/// Independent volume calculation by flux through the oriented boundary.
+/// Inputs here are already checked, axis-aligned rectangles in the domain.
+priv fn measure(vertices: [Point], faces: [Quad]) -> Measures fails { ModelError } {
+    if faces.len() > 200000 { fail .FaceLimit }
+    let area: i64 = 0
+    let volume: i64 = 0
+    for q in faces {
+        let a = vertices[q.a]
+        let b = vertices[q.b]
+        let d = vertices[q.d]
+        if a.x == b.x && a.x == d.x {
+            let nx = orient(a.y, a.z, b.y, b.z, d.y, d.z) ?? 0
+            if nx == 0 { fail .InvalidFace }
+            area += distance(nx)
+            volume = add_flux(volume, a.x * nx)?
+        } else if a.y == b.y && a.y == d.y {
+            let ny = orient(a.z, a.x, b.z, b.x, d.z, d.x) ?? 0
+            if ny == 0 { fail .InvalidFace }
+            area += distance(ny)
+        } else {
+            let nz = orient(a.x, a.y, b.x, b.y, d.x, d.y) ?? 0
+            if nz == 0 { fail .InvalidFace }
+            area += distance(nz)
+        }
+    }
+    Measures { volume_um3: volume, area_um2: area }
+}
+
+/// Only validated results are published. Geometry is immutable across namespaces.
+pub struct Solid {
+    priv vertices: Vec<Point>,
+    priv faces: Vec<Quad>,
+    priv topology: Topology,
+    priv measures: Measures,
+}
+
+pub fn Solid.points(s: Solid) -> [Point] { s.vertices.view_of() }
+pub fn Solid.quads(s: Solid) -> [Quad] { s.faces.view_of() }
+pub fn Solid.topology(s: Solid) -> Topology { s.topology }
+pub fn Solid.measures(s: Solid) -> Measures { s.measures }
+
+/// Evaluate a postfix CSG tree. An empty result is a valid solid.
+/// Edge- and vertex-only welds fail the manifold audit.
+pub fn build(code: [Instruction]) -> Solid fails { ModelError, TopologyError } {
+    finish(partition(code)?)?
+}
+
+priv fn finish(g: Grid) -> Solid fails { ModelError, TopologyError } {
+    let b = extract(g)?
+    let topology = audit(b.vertices.len(), b.faces)?
+    let measures = measure(b.vertices, b.faces)?
+    if measures.volume_um3 != g.volume { fail .VolumeMismatch }
+    Solid { vertices: move b.vertices, faces: move b.faces, topology, measures }
+}
+
+pub fn Solid.step(s: Solid) -> str fails { ModelError } {
+    if s.topology.shells != 1 { fail .SeveralShells }
+    step_text(s.vertices, s.faces)
+}
+
+pub fn Solid.obj(s: Solid) -> str {
+    let text = "# Garnet | coordinates in millimetres\n"
+    for p in s.vertices {
+        text.push("v ${step_mm(p.x)} ${step_mm(p.y)} ${step_mm(p.z)}\n")
+    }
+    for q in s.faces {
+        text.push("f ${q.a + 1} ${q.b + 1} ${q.c + 1} ${q.d + 1}\n")
+    }
+    text
+}
+

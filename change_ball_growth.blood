@@ -1,0 +1,122 @@
+namespace garnet.revolution
+
+// A rounded spindle is built from the same rational meridian and
+// rotation as its source. The axis and circle centres are unchanged.
+// Its end parallels gain radius h*d/s, so each former tip meets a
+// spherical normal patch along a genuine arc rather than a point.
+priv fn grown_spindle(mut w:Writer,x:V,y:V,z:V,t:V,s:f64,d:f64) -> u64 fails {Error} {
+    let o=mul(addv(x,y),0.5)
+    let d0=unit(vminus(o,z))?
+    let d1=unit(vminus(o,t))?
+    let c=inner3(d0,d1)
+    let h=norm(vminus(o,z))
+    let middle=s*(s+d)/h-h
+    let end=h*d/s
+    let a=std.f64.sqrt((1.0+c)*0.5)
+    let b=h/s
+    let q=mul(addv(d0,d1),1.0/(1.0+c))
+    let p=addv(x,mul(vminus(x,o),d/s))
+    let v=addv(y,mul(vminus(y,o),d/s))
+    let net=""
+    let weights=""
+    let directions=[d0,q,d1]
+    for i in 0..3 {
+        let ray=directions[i]
+        let start=w.point(addv(p,mul(ray,end)))
+        let mid=w.point(addv(o,mul(ray,middle)))
+        let stop=w.point(addv(v,mul(ray,end)))
+        let u=if i==1 {a} else {1.0}
+        if i!=0 {net.push(",");weights.push(",")}
+        net.push("(#$start,#$mid,#$stop)")
+        weights.push("(${number(u)},${number(u*b)},${number(u)})")
+    }
+    net_surface(mut w,net,weights,bezier_basis(3),bezier_basis(3))
+}
+
+priv fn growth_vertex(p:V,c:V,d:f64,s:f64) -> V {addv(p,mul(vminus(p,c),d/s))}
+
+priv fn curved_fan(mut w:Writer,mut faces:Vec<u64>,mut fan:Vec<FanEdge>,centres:[V],ids:[u64],
+                    i:u64,j:u64,u:u64,v:u64,s:f64,d:f64,lemon:bool) -> [u64;2] fails {Error} {
+    let x=centres[i]
+    let y=centres[j]
+    let z=centres[u]
+    let t=centres[v]
+    let o=mul(addv(x,y),0.5)
+    let m=mul(addv(z,t),0.5)
+    let forward=inner3(cross(vminus(o,z),vminus(o,t)),vminus(y,x))>0.0
+    let edge1=if lemon {z} else {growth_vertex(m,z,d,s)}
+    let edge2=if lemon {t} else {growth_vertex(m,t,d,s)}
+    let a=if lemon {growth_vertex(x,o,d,s)} else {x}
+    let b=if lemon {growth_vertex(y,o,d,s)} else {y}
+    let p=growth_vertex(x,z,d,s)
+    let q=growth_vertex(x,t,d,s)
+    let r=growth_vertex(y,z,d,s)
+    let h=growth_vertex(y,t,d,s)
+    let ip=ids[4*i+u]
+    let iq=ids[4*i+v]
+    let ir=ids[4*j+u]
+    let ih=ids[4*j+v]
+    let e=circular_arc(mut w,edge1,p,r,ip,ir)?
+    let f=circular_arc(mut w,edge2,q,h,iq,ih)?
+    let foot=if forward {circular_arc(mut w,a,p,q,ip,iq)?} else {circular_arc(mut w,a,q,p,iq,ip)?}
+    let head=if forward {circular_arc(mut w,b,h,r,ih,ir)?} else {circular_arc(mut w,b,r,h,ir,ih)?}
+    let trimmed:Vec<u64>=[]
+    w.use_edge(mut trimmed,e,!forward)
+    w.use_edge(mut trimmed,if forward {foot} else {head},true)
+    w.use_edge(mut trimmed,f,forward)
+    w.use_edge(mut trimmed,if forward {head} else {foot},true)
+    let surface=if lemon {grown_spindle(mut w,x,y,z,t,s,d)?}
+        else {
+            let ax=w.frame(m,unit(vminus(z,t))?,unit(vminus(o,m))?)
+            w.record("TOROIDAL_SURFACE('',#$ax,${number(norm(vminus(x,m)))},${number(d)})")
+        }
+    faces.push(w.face(trimmed,surface,!lemon || forward))
+    fan.push(.{vertex:i,i:if forward {iq} else {ip},j:if forward {ip} else {iq},id:foot,n:unit(vminus(if forward {q} else {p},x))?})
+    fan.push(.{vertex:j,i:if forward {ir} else {ih},j:if forward {ih} else {ir},id:head,n:unit(vminus(if forward {r} else {h},y))?})
+    [e,f]
+}
+
+pub fn grow_lens_tetra(s:f64,d:f64,replace:bool) -> str fails {Error} {
+    if d<=0.0 || s<=0.0 {fail Error {reason:"nonpositive radius"}}
+    let a=s*0.5
+    let h=a*std.f64.sqrt(3.0)
+    let cp=[V{},V{x:s},V{x:a,y:h},V{x:a,y:h/3.0,z:s*std.f64.sqrt(2.0/3.0)}]
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let fan:Vec<FanEdge>=[]
+    let ids=Vec.filled<u64>(16,0)
+    let edges=Vec.filled<u64>(64,0)
+    for i in 0..4 {for k in 0..4 {
+        if i!=k {ids[4*i+k]=w.vertex(growth_vertex(cp[i],cp[k],d,s))}
+    }}
+    for i in 0..4 {for j in (i+1)..4 {
+        let others:Vec<u64>=[]
+        for k in 0..4 {if k!=i && k!=j {others.push(k)}}
+        let u=others[0]
+        let v=others[1]
+        let pair=curved_fan(mut w,mut faces,mut fan,cp,ids,i,j,u,v,s,d,replace && i==0)?
+        edges[4*(4*i+j)+u]=pair[0]
+        edges[4*(4*i+j)+v]=pair[1]
+    }}
+    for k in 0..4 {
+        let order:Vec<u64>=[]
+        for i in 0..4 {if i!=k {order.push(i)}}
+        let origin=cp[order[0]]
+        let normal=cross(vminus(cp[order[1]],origin),vminus(cp[order[2]],origin))
+        let flip=inner3(normal,vminus(origin,cp[k]))<0.0
+        let path:Vec<u64>=[]
+        for i in 0..3 {
+            let j=if flip {2-i} else {i}
+            let x=order[j]
+            let y=order[(j+if flip {2} else {1})%3]
+            let edge=edges[4*(4*std.num.min(x,y)+std.num.max(x,y))+k]
+            w.use_edge(mut path,edge,x<y)
+        }
+        let support=sphere_surface(mut w,BallSite {p:cp[k],r:s+d})
+        faces.push(w.face(path,support,true))
+        faces.push(growth_fan(mut w,fan,k,cp[k],d)?)
+    }
+    deck_finish(mut w,faces)
+}
+
+

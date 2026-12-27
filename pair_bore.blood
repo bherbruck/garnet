@@ -1,0 +1,186 @@
+namespace garnet
+
+// An eccentric drill whose axis is parallel to the local Z direction.
+// Its disk must contain the ball center in projection and both caps
+// must be clear of the ball. Avoid ambiguous singular tangent seams.
+@derive(Copy)
+priv struct XbAxis { f:Placement,r:f64,c:f64,d:f64,lo:f64,hi:f64,phi:f64 }
+
+priv fn xb_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    if !((a.kind==1 && b.kind==2) || (a.kind==2 && b.kind==1)) {return false}
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    rx_len(rx_cross(rx_sub(q.f.origin,s.f.origin),q.f.z))>5e-14*(q.r+q.h+q.top+s.r)
+}
+
+priv fn xb_setup(a:PrimitivePatch,b:PrimitivePatch) -> XbAxis fails {RectError} {
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let p=rx_sub(q.f.origin,s.f.origin)
+    let z=q.f.z
+    let lo=rx_dot(p,z)
+    let hi=lo+q.h
+    let d=rx_len(rx_cross(p,z))
+    let r=s.r
+    let c=q.r
+    if lo>= -r || hi<=r || d<=0.0 || d>=c || d+r<=c || std.f64.abs(d+c-r)<1e-11*r {fail .Unsupported}
+    let y=rb_unit(rx_cross(z,p))?
+    let f=Placement{origin:s.f.origin,x:rx_cross(y,z),y,z}
+    let x=(r*r-c*c-d*d)/(2.0*c*d)
+    let phi=if x>=1.0 {0.0} else {std.f64.atan2(pm_width(1.0,x),x)}
+    .{f,r,c,d,lo,hi,phi}
+}
+
+// Axial stations integrate the two circular segments of the common
+// disk. Signed first and second moments are taken about the ball center.
+priv fn xb_segment(mut q:XIntegral,x:f64,r:f64,t:f64,h:f64,sign:f64) {
+    if t>=r {return}
+    let d=pm_width(r,t)
+    let area=rb_cap2(r,t)
+    let first=(2.0/3.0)*sign*d*d*d
+    q.v+=h*area
+    q.x+=h*(first+x*area)
+    q.xx+=h*((r*r*area+2.0*t*d*d*d)*0.25+x*(2.0*first+x*area))
+    q.yy+=h*(r*r*area-2.0*t*d*d*d/3.0)*0.25
+}
+
+priv fn xb_integral(f:XbAxis) -> XIntegral {
+    let q=XIntegral{}
+    let a=pm_width(f.r,f.c+f.d)
+    let b=pm_width(f.r,f.c-f.d)
+    let pi=std.f64.PI
+    for i in 0..3 {
+        let lo=if i==0 {0.0} else if i==1 {a} else {b}
+        let hi=if i==0 {a} else if i==1 {b} else {f.r}
+        if hi<=lo {continue}
+        let step=pi/128.0
+        for j in 0..32 {
+            let mid=(2.0*j.to_f64()+1.0)*step
+            for s in [-1.0f64,1.0] {
+                for k in 0..2 {
+                    let t=mid+s*step*(if k==0 {0.3399810435848563} else {0.8611363115940526})
+                    let z=lo+(hi-lo)*std.f64.sin(t)*std.f64.sin(t)
+                    let h=2.0*step*(hi-lo)*std.f64.sin(2.0*t)*(if k==0 {0.6521451548625461} else {0.3478548451374538})
+                    let rho=pm_width(f.r,z)
+                    let x=(rho*rho-f.c*f.c+f.d*f.d)/(2.0*f.d)
+                    let y=f.d-x
+                    let seg=XIntegral{}
+                    xb_segment(mut seg,0.0,rho,x,h,1.0)
+                    xb_segment(mut seg,f.d,f.c,y,h,-1.0)
+                    seg.zz=seg.v*z*z
+                    seg.a=h*2.0*f.r*std.f64.atan2(pm_width(rho,x),x)
+                    seg.b=h*2.0*f.c*std.f64.atan2(pm_width(f.c,y),y)
+                    x_add(mut q,seg,1.0)
+                }
+            }
+        }
+    }
+    q
+}
+
+priv fn xb_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let q=xb_integral(xb_setup(a,b)?)
+    .{v:q.v,a:if a.kind==1 {q.a} else {q.b},b:if a.kind==1 {q.b} else {q.a}}
+}
+
+@derive(Copy)
+priv struct XbScan { r:f64,c:f64,x:f64,y:f64,nz:f64 }
+priv fn xb_width(f:XbScan,t:f64) -> f64 {
+    let a=pm_width(f.r,t)
+    let b=pm_width(f.c,f.x+t*f.nz)
+    std.num.max(0.0,std.num.min(a,f.y+b)-std.num.max(-a,f.y-b))
+}
+priv fn xb_panel(f:XbScan,lo:f64,hi:f64) -> f64 {
+    let h=0.5*(hi-lo)
+    let v=0.0
+    for sign in [-1.0f64,1.0] {
+        v+=0.6521451548625461*xb_width(f,lo+h*(1.0+sign*0.3399810435848563))
+        v+=0.3478548451374538*xb_width(f,lo+h*(1.0+sign*0.8611363115940526))
+    }
+    h*v
+}
+priv fn xb_adapt(f:XbScan,lo:f64,hi:f64,v:f64,k:u64) -> f64 {
+    let mid=0.5*(lo+hi)
+    let a=xb_panel(f,lo,mid)
+    let b=xb_panel(f,mid,hi)
+    if k>=24 || std.f64.abs(a+b-v)<1e-13*f.r*f.r {return a+b}
+    xb_adapt(f,lo,mid,a,k+1)+xb_adapt(f,mid,hi,b,k+1)
+}
+priv fn xb_section(f:XbAxis,o:XYZ,n:XYZ) -> f64 {
+    let m=rb_local(f.f,n)
+    let d=rx_dot(n,rx_sub(o,f.f.origin))
+    let r=pm_width(f.r,d)
+    let q=std.f64.hypot(m.x,m.y)
+    if q<1e-13 {return rb_disk_overlap(r,f.c,f.d)}
+    let x=d*q-f.d*m.x/q
+    let y= -f.d*m.y/q
+    let s=XbScan{r,c:f.c,x,y,nz:m.z}
+    let range=pair_slab(.{lo:-r,hi:r},x,m.z,-f.c,f.c)
+    if range.hi<=range.lo {return 0.0}
+    let area=0.0
+    let h=(range.hi-range.lo)/64.0
+    for i in 0..64 {
+        let lo=range.lo+h*i.to_f64()
+        area+=xb_adapt(s,lo,lo+h,xb_panel(s,lo,lo+h),0)
+    }
+    area
+}
+
+priv fn xb_height(f:XbAxis,angle:f64) -> f64 {
+    let rho=std.num.min(f.r,f.d*std.f64.cos(angle)+pm_width(f.c,f.d*std.f64.sin(angle)))
+    std.f64.atan2(rho,pm_width(f.r,rho))
+}
+priv fn xb_samples(mut angles:Vec<f64>,f:XbAxis,lo:f64,hi:f64,step:f64,depth:u64) {
+    if depth<28 && (hi-lo>step || std.f64.abs(xb_height(f,hi)-xb_height(f,lo))>step) {
+        let mid=0.5*(lo+hi)
+        xb_samples(mut angles,f,lo,mid,step,depth+1)
+        xb_samples(mut angles,f,mid,hi,step,depth+1)
+    } else {angles.push(lo)}
+}
+priv fn xb_mesh(f:XbAxis,tol:f64) -> str fails {RectError} {
+    let step=std.f64.sqrt(tol/f.r)
+    if step<0.004 {fail .Unsupported}
+    let angles:Vec<f64>=[]
+    let pi=std.f64.PI
+    let event=if f.phi>0.0 {std.f64.atan2(f.c*std.f64.sin(f.phi),f.d+f.c*std.f64.cos(f.phi))} else {0.0}
+    for i in 0..4 {
+        let a=if i==0 {0.0} else if i==1 {event} else if i==2 {pi} else {2.0*pi-event}
+        let b=if i==0 {event} else if i==1 {pi} else if i==2 {2.0*pi-event} else {2.0*pi}
+        if b>a {xb_samples(mut angles,f,a,b,std.num.min(0.06,step),0)}
+    }
+    let count=angles.len()
+    let m=std.num.max(32u64,std.f64.ceil(pi/(2.0*step)).to_u64())
+    if (4*m+2)*count>800000 {fail .Unsupported}
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let bottom=rb_ring(mut mesh,f.f,1,0.0,-f.r)
+    let top=rb_ring(mut mesh,f.f,1,0.0,f.r)
+    let grid:Vec<u64>=[]
+    let stride=2*m+2
+    for u in angles {
+        let h=xb_height(f,u)
+        let p=rx_add(rx_scale(f.f.x,std.f64.cos(u)),rx_scale(f.f.y,std.f64.sin(u)))
+        grid.push(bottom.base)
+        for j in 1..=2*m {
+            if j==m+1 && pi*0.5-h<1e-10 {
+                let id=grid[grid.len()-1]
+                grid.push(id)
+                continue
+            }
+            let angle=h*(if j<=m {j} else {2*m+1-j}).to_f64()/m.to_f64()
+            let z=(if j<=m {-f.r} else {f.r})*std.f64.cos(angle)
+            let v=rx_add(rx_scale(p,f.r*std.f64.sin(angle)),rx_scale(f.f.z,z))
+            grid.push(mesh.positions.len())
+            mesh.positions.push(rx_array(rx_add(f.f.origin,v)))
+        }
+        grid.push(top.base)
+    }
+    for i in 0..count {
+        for j in 1..stride {
+            let a=i*stride+j
+            let b=((i+1)%count)*stride+j
+            x_link(mut mesh,grid[a-1],grid[b-1],grid[b])
+            x_link(mut mesh,grid[a-1],grid[b],grid[a])
+        }
+    }
+    std.json.encode(mesh)
+}

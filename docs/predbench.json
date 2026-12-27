@@ -1,0 +1,169 @@
+{
+  "source": "https://raw.githubusercontent.com/georust/robust/654f34cb8cdb3ae21bf59ef3472f92652942cd74",
+  "sha256": {
+    "LICENSE-MIT": "ddb606a4226673241b8dedb155a25b271178d028a2bf74c90ee47fe495f4d9bc",
+    "orient2d.txt": "46098649d40faec33f7655eefe819e7bf91739abba8e05b868fb4ceeb3260237",
+    "orient3d.txt": "41748b47d755700ee83f36ccced66c8f0a6e60e4187eba97a522eb9b06952c74",
+    "incircle.txt": "0e6d60367db258d34c1e8f59685996eca9e22db49296447fec96d5c6c3b8b20c",
+    "insphere.txt": "94c99bafb73050d33a3c6a4d43cb83eed46459db3bd1a99df9ff9919a5703b58"
+  },
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "script_sha256": "829f34939af7485f53d13b5d3e3c3c882619a2bfe45c6509970e69a3173d2aea",
+  "total": 1014712,
+  "wrong": 0,
+  "groups": {
+    "public_orient2d": {
+      "cases": 1000,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 998,
+      "float_wrong": 2,
+      "queries_sha256": "bd135c3c747ee8ba7230dd0c7c0daacd12e1b01ab6b8900ca1904ba4826bb2e3"
+    },
+    "scaled_orient2d": {
+      "cases": 96000,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "8b060e2f47b10754b4188bf71d30ac55d8801ad3b92fd13bc04a9d956695694b"
+    },
+    "boundary_orient2d": {
+      "cases": 16384,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 4041,
+      "float_wrong": 3617,
+      "float_correct": 8726,
+      "queries_sha256": "036081917b398ba148ff86c4a79bef9af4f69333900a5a521753ca2258dcc7b7"
+    },
+    "exponents_orient2d": {
+      "cases": 1024,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 452,
+      "float_nonfinite": 522,
+      "float_wrong": 50,
+      "queries_sha256": "8d1c36b8219d7f973898cf6e703abdc74fcc6a3ce6fe1f68b3ae12a6092d296f"
+    },
+    "public_orient3d": {
+      "cases": 1000,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 996,
+      "float_wrong": 4,
+      "queries_sha256": "fc02c8285f822b1fef5a04dfe3dc715bd17092617f1df8d02f4618c4760baa31"
+    },
+    "scaled_orient3d": {
+      "cases": 96000,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "e6cca2ba4ca16a2e1b9d893ff73b320f807a1ee9b9e3f1b9de101ce59cab8312"
+    },
+    "boundary_orient3d": {
+      "cases": 16384,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 5420,
+      "float_wrong": 4255,
+      "float_correct": 6709,
+      "queries_sha256": "416996d5893fa26e6f2a6b4adcd687e66b88b553b2d858c0dc81f8a1d68d8029"
+    },
+    "exponents_orient3d": {
+      "cases": 1024,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 102,
+      "float_nonfinite": 905,
+      "float_wrong": 17,
+      "queries_sha256": "d695f3554ce9bb8d9489b6cbf05b8cdeafef8f451bdbc374a3bb429ae58f199b"
+    },
+    "public_incircle": {
+      "cases": 1000,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 962,
+      "float_wrong": 38,
+      "queries_sha256": "3abfb749a4d7b41ceb2bc7c66e259c8f26d73b78ba36f2afda61d040088e0474"
+    },
+    "scaled_incircle": {
+      "cases": 96000,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "9a148f6cff568d5be4e24f5311ca11b324cfc29e6e5df7d2262985ce27a3fd96"
+    },
+    "boundary_incircle": {
+      "cases": 16384,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 6097,
+      "float_correct": 5294,
+      "float_wrong": 4993,
+      "queries_sha256": "19a4d071952337450b8fd98615d17f67cc1f72f291e413334d5b9b0bf30a4a36"
+    },
+    "exponents_incircle": {
+      "cases": 1024,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 976,
+      "float_correct": 30,
+      "float_wrong": 18,
+      "queries_sha256": "1ab4cfab10480fc7098311394209d662acb8b22dc7521c652848f75074102e8e"
+    },
+    "public_insphere": {
+      "cases": 1000,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 973,
+      "float_wrong": 27,
+      "queries_sha256": "d56f8367f1a5b1bbda8fdb7abbee1979ae89955c3109bd4bfea4ae6492d73e00"
+    },
+    "scaled_insphere": {
+      "cases": 96000,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "ad18c7f477622119dd054c36f7659eab2de13784dfe487cc6b5efde9d2011efa"
+    },
+    "boundary_insphere": {
+      "cases": 16384,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 6613,
+      "float_wrong": 5072,
+      "float_correct": 4699,
+      "queries_sha256": "12df1b41ca79adb56e192e0d20e5f1c02b44925aa7fae3fe2b5310ca4b24c9ca"
+    },
+    "exponents_insphere": {
+      "cases": 1024,
+      "wrong": 0,
+      "first_failures": [],
+      "float_nonfinite": 1020,
+      "float_correct": 4,
+      "queries_sha256": "3def37844ff143d1581d53dd1f2e1eafbd0e02973a203ea409a511b1493b7e10"
+    },
+    "ulp_lattice": {
+      "cases": 262144,
+      "wrong": 0,
+      "first_failures": [],
+      "float_correct": 238616,
+      "float_wrong": 23528,
+      "queries_sha256": "ab3ab661a9554ea4c04b8257221eb0cd5e1dacd4fbdd3415c59c235ff3ef05b1"
+    },
+    "grid_exhaustive": {
+      "cases": 262144,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "5bc52f9813f56d7d80a41fd9e74c4883ed683f59a061007b9d78dd8f46b85e86"
+    },
+    "grid_near": {
+      "cases": 32768,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "32da4ecefa036c789e2194928484a1b71bcdfdd5d817f8a82fb2e6fe6f901ff8"
+    },
+    "grid_outside": {
+      "cases": 24,
+      "wrong": 0,
+      "first_failures": [],
+      "queries_sha256": "0c665013fa01de6cda9bddd8007e8ba2f441c7edbcf28d0aa73a427badeb2818"
+    }
+  }
+}

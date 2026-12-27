@@ -1,0 +1,36 @@
+namespace garnet
+
+priv fn ht_tools(s:WireSolid,tol:f64) -> RbMesh fails {RectError} {
+    let drills=ad_tools(s)?
+    if drills.len()<2 || drills.len()>256 || !(tol>0.0) {fail .Unsupported}
+    let mesh=RbMesh{positions:[],triangles:[]}
+    for i in 0..drills.len() {
+        let d=drills[i]
+        let p=ad_bounds(d)
+        for j in 0..i {
+            let q=ad_bounds(drills[j])
+            if vc_max(rx_sub(rx_max(p.lo,q.lo),rx_min(p.hi,q.hi)))<=0.0 {fail .Unsupported}
+        }
+        if rx_len(rx_sub(d.a,d.b))>1e-10 {
+            let .Feature(parts)=s else {fail .Unsupported}
+            let .Profile(.Extruded(slot))=parts.terms[i].shape else {fail .Unsupported}
+            let item=am_mesh(slot,[],tol)?
+            let start=mesh.positions.len()
+            for v in item.positions {mesh.positions.push(v.clone())}
+            for tri in item.triangles {mesh.triangles.push([tri[0]+start,tri[1]+start,tri[2]+start])}
+            continue
+        }
+        let f=pm_frame(d.a,d.n)?
+        let n=std.num.max(44u64,std.f64.ceil(std.f64.PI*std.f64.sqrt(d.r/(2.0*tol))).to_u64())
+        if n>8192 {fail .Unsupported}
+        let a=rb_ring(mut mesh,f,n,0.0,0.0)
+        let b=rb_ring(mut mesh,f,n,d.r,0.0)
+        let c=rb_ring(mut mesh,f,n,d.r,d.h)
+        let e=rb_ring(mut mesh,f,n,0.0,d.h)
+        rb_strip(mut mesh,n,a,b)
+        rb_strip(mut mesh,n,b,c)
+        rb_strip(mut mesh,n,c,e)
+    }
+    mesh
+}
+

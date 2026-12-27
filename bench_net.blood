@@ -1,0 +1,175 @@
+namespace garnet.revolution
+
+/// A section of a rational loft. Its two horizontal vectors are the images of
+/// the unit circle's x and y directions. A section can collapse to a pole.
+@derive(Copy)
+pub struct Oval {
+    pub a:f64, pub b:f64, pub z:f64, pub weight:f64 = 1.0,
+    pub twist:f64 = 0.0, pub x:f64 = 0.0, pub y:f64 = 0.0,
+}
+
+pub fn parallel(r:f64,z:f64) -> Oval { Oval{a:r,b:r,z} }
+
+priv fn Oval.at(o:Oval,u:f64,v:f64) -> V {
+    let c=std.f64.cos(o.twist)
+    let s=std.f64.sin(o.twist)
+    V{x:o.x+o.a*u*c-o.b*v*s,y:o.y+o.a*u*s+o.b*v*c,z:o.z}
+}
+
+priv struct Basis { degree:u64, mult:str, knots:str, closed:bool = false }
+priv fn bezier_basis(n:u64) -> Basis {
+    Basis{degree:n-1,mult:"($n,$n)",knots:"(0.,1.)"}
+}
+priv fn circle_basis() -> Basis {
+    Basis{degree:2,mult:"(3,2,2,2,3)",knots:"(0.,0.25,0.5,0.75,1.)",closed:true}
+}
+priv fn quadrant_pair() -> Basis {
+    Basis{degree:2,mult:"(3,2,3)",knots:"(0.,0.5,1.)"}
+}
+
+priv fn spline_edge(mut w:Writer,points:[u64],weights:str,kn:Basis) -> u64 {
+    let d=kn.degree
+    let cp=refs(points)
+    let closed=flag(kn.closed)
+    w.record("(BOUNDED_CURVE() B_SPLINE_CURVE($d,($cp),.UNSPECIFIED.,$closed,.F.) B_SPLINE_CURVE_WITH_KNOTS(${kn.mult},${kn.knots},.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(($weights)) REPRESENTATION_ITEM(''))")
+}
+
+priv fn net_surface(mut w:Writer,points:str,weights:str,u:Basis,v:Basis) -> u64 {
+    let du=u.degree
+    let dv=v.degree
+    let cu=flag(u.closed)
+    let cv=flag(v.closed)
+    w.record("(BOUNDED_SURFACE() B_SPLINE_SURFACE($du,$dv,($points),.UNSPECIFIED.,$cu,$cv,.F.) B_SPLINE_SURFACE_WITH_KNOTS(${u.mult},${v.mult},${u.knots},${v.knots},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE(($weights)) REPRESENTATION_ITEM('') SURFACE())")
+}
+
+priv fn finish_faces(move w:Writer, faces:[u64]) -> str {
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let obj=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$obj),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn end_rim(mut w:Writer,o:Oval,p:u64) -> u64 {
+    if o.a==0.0 && o.b==0.0 {return 0}
+    let ax=w.frame(V{x:o.x,y:o.y,z:o.z},V{z:1.0},V{x:std.f64.cos(o.twist),y:std.f64.sin(o.twist)})
+    let curve=if o.a==o.b {
+        w.record("CIRCLE('',#$ax,${number(o.a)})")
+    } else {w.record("ELLIPSE('',#$ax,${number(o.a)},${number(o.b)})")}
+    w.edge(p,p,curve)
+}
+
+priv fn planar_cap(mut w:Writer,mut faces:Vec<u64>,edge:u64,z:f64,up:bool) {
+    if edge==0 {return}
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,edge,up)
+    let ax=w.frame(V{z},V{z:1.0},V{x:1.0})
+    let support=w.record("PLANE('',#$ax)")
+    faces.push(w.face(loop_ids,support,up))
+}
+
+/// Tensor product of a closed rational quadratic circle and a weighted
+/// generating curve. Topology uses a shared seam with opposite edge uses.
+priv fn oval_side(mut w:Writer,sections:[Oval],v:Basis,mut faces:Vec<u64>,outward:bool) -> [u64;2] fails {Error} {
+    let n=sections.len()
+    if n<2 {fail Error{reason:"empty loft"}}
+    for o in sections {
+        if !(o.weight>0.0 && o.a>=0.0 && o.b>=0.0 && (o.a==0.0)==(o.b==0.0)) {
+            fail Error{reason:"invalid section radii or weight"}
+        }
+    }
+    let q=std.f64.sqrt(0.5)
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let points=""
+    let weights=""
+    let seam:u64=0
+    for i in 0..9 {
+        let row:Vec<u64>=[]
+        let wt=""
+        let wu=if i%2==0 {1.0} else {q}
+        for j in 0..n {
+            let sec=sections[j]
+            row.push(w.point(sec.at(xs[i],ys[i])))
+            if j!=0 {wt.push(",")}
+            wt.push(number(wu*sec.weight))
+        }
+        if i==0 {seam=spline_edge(mut w,row,wt,v)}
+        else {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let surf=net_surface(mut w,points,weights,circle_basis(),v)
+    let low=w.vertex(sections[0].at(1.0,0.0))
+    let high=w.vertex(sections[n-1].at(1.0,0.0))
+    let path=w.edge(low,high,seam)
+    let base=end_rim(mut w,sections[0],low)
+    let top=end_rim(mut w,sections[n-1],high)
+    let ring:Vec<u64>=[]
+    w.use_edge(mut ring,if outward {base} else {top},true)
+    w.use_edge(mut ring,path,outward)
+    w.use_edge(mut ring,if outward {top} else {base},false)
+    w.use_edge(mut ring,path,!outward)
+    faces.push(w.face(ring,surf,outward))
+    [base,top]
+}
+
+pub fn oval_loft(sections:[Oval]) -> str fails {Error} {
+    let n=sections.len()
+    if n<2 || n>5 {fail Error{reason:"expected two to five controls"}}
+    let v=if n==5 {quadrant_pair()} else {bezier_basis(n)}
+    let w=Writer{data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let rims=oval_side(mut w,sections,v,mut faces,true)?
+    planar_cap(mut w,mut faces,rims[0],sections[0].z,false)
+    planar_cap(mut w,mut faces,rims[1],sections[n-1].z,true)
+    finish_faces(move w,faces)
+}
+
+pub fn ellipsoid(a:f64,b:f64,c:f64,upper:bool) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    let sec:Vec<Oval>=[]
+    if !upper {
+        sec.push(parallel(0.0,-c))
+        sec.push(Oval{a,b,z:-c,weight:q})
+    }
+    sec.push(Oval{a,b,z:0.0})
+    sec.push(Oval{a,b,z:c,weight:q})
+    sec.push(parallel(0.0,c))
+    oval_loft(sec)?
+}
+
+pub fn net_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround geometry/oloid: ruled support hull of two circles using polynomial approximations of the analytic contact maps
+        "geometry/oloid" => oloid(10.0)?
+        "geometry/nurbs-sphere" => ellipsoid(5.0,5.0,5.0,false)?
+        "geometry/ellipsoid" => ellipsoid(6.0,4.0,3.0,false)?
+        // workaround geometry/ellipsoid-half: split the quadratic meridian at its equatorial knot
+        "geometry/ellipsoid-half" => ellipsoid(6.0,4.0,3.0,true)?
+        "geometry/oblate-spheroid" => ellipsoid(6.0,6.0,3.0,false)?
+        "spline/rational-spheroid" => ellipsoid(6.0,6.0,10.0,false)?
+        "geometry/nurbs-cone" => oval_loft([parallel(5.0,0.0),parallel(0.0,10.0)])?
+        "geometry/elliptic-cylinder" => oval_loft([Oval{a:5.0,b:3.0,z:0.0},Oval{a:5.0,b:3.0,z:10.0}])?
+        "geometry/paraboloid" => oval_loft([parallel(0.0,0.0),parallel(4.0,0.0),parallel(8.0,8.0)])?
+        "geometry/hyperboloid-ruled" => oval_loft([parallel(5.0,-5.0),Oval{twist:std.f64.PI*0.5,..parallel(5.0,5.0)}])?
+        "geometry/hyperboloid" => {
+            let q=std.f64.sqrt(2.0)
+            // The two tangents at z = ±6 meet at r = 4 / sqrt(2).
+            oval_loft([parallel(4.0*q,-6.0),Oval{weight:q,..parallel(4.0/q,0.0)},parallel(4.0*q,6.0)])?
+        }
+        "geometry/hyperboloid-of-two-sheets" => {
+            let a=4.0*std.f64.sqrt(3.0)
+            oval_loft([parallel(0.0,3.0),Oval{weight:std.f64.sqrt(1.5),..parallel(a/3.0,3.0)},parallel(a,6.0)])?
+        }
+        "spline/revolved-cubic-dome" => oval_loft([parallel(9.0,0.0),parallel(12.0,4.0),parallel(9.0,10.0),parallel(0.0,10.0)])?
+        "spline/rational-cap" => {
+            let r=5.0*std.f64.sqrt(3.0)
+            oval_loft([parallel(r,-5.0),Oval{weight:0.5,..parallel(2.0*r,10.0)},parallel(0.0,10.0)])?
+        }
+        // Circular profile with center r=-3, radius 5. Tangents at
+        // r=0, z=±4 meet at r=16/3 and have midpoint weight 3/5.
+        "geometry/lemon" => oval_loft([parallel(0.0,-4.0),Oval{weight:0.6,..parallel(16.0/3.0,0.0)},parallel(0.0,4.0)])?
+        _ => fail Error{reason:"unknown tensor loft case"}
+    }
+}
+

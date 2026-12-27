@@ -1,0 +1,200 @@
+namespace garnet
+
+// Intersect a conforming tetrahedral discretization of a swept solid
+// with a second implicit solid. Use the same interpolant on both sides
+// of a shared facet. Original and cut edges have canonical integer IDs.
+@derive(Copy)
+priv struct PtNode {p:XYZ,d:f64,i:u64,j:u64}
+
+priv struct PtSkin {
+    a:f64=0.0,b:f64=0.0,m:Moments,emit:bool,
+    ids:Map<HalfEdge,u64> = Map.new(),mesh:RbMesh
+}
+
+priv fn pt_cross(a:PtNode,b:PtNode) -> PtNode {
+    let t=a.d/(a.d-b.d)
+    .{p:sw_mix(a.p,b.p,t),d:0.0,i:std.num.min(a.i,b.i),j:std.num.max(a.i,b.i)}
+}
+
+priv fn pt_id(mut out:PtSkin,a:PtNode) -> u64 {
+    let key=HalfEdge{source:a.i,target:a.j}
+    if out.ids.lookup(key) is .Some(i) {return i}
+    let i=out.mesh.positions.len()
+    out.mesh.positions.push(rx_array(a.p))
+    out.ids.insert(key,i)
+    i
+}
+
+priv fn pt_triangle(mut out:PtSkin,a:PtNode,b:PtNode,c:PtNode,cut:bool) {
+    let normal=rx_cross(rx_sub(b.p,a.p),rx_sub(c.p,a.p))
+    let area=0.5*rx_len(normal)
+    if cut {out.b+=area} else {out.a+=area}
+    let x=rx_sub(a.p,out.m.refpoint)
+    let y=rx_sub(b.p,out.m.refpoint)
+    let z=rx_sub(c.p,out.m.refpoint)
+    let v=rx_dot(normal,x)/6.0
+    let sum=rx_add(x,rx_add(y,z))
+    out.m.v+=v
+    out.m.first=rx_add(out.m.first,rx_scale(sum,0.25*v))
+    dyad(mut out.m,x,v/20.0)
+    dyad(mut out.m,y,v/20.0)
+    dyad(mut out.m,z,v/20.0)
+    dyad(mut out.m,sum,v/20.0)
+    if out.emit {
+        let i=pt_id(mut out,a)
+        let j=pt_id(mut out,b)
+        let k=pt_id(mut out,c)
+        out.mesh.triangles.push([i,j,k])
+    }
+}
+
+priv fn pt_skin(mut out:PtSkin,a:PtNode,b:PtNode,c:PtNode) {
+    if a.d<0.0 && b.d<0.0 && c.d<0.0 {
+        pt_triangle(mut out,a,b,c,false)
+        return
+    }
+    if a.d>=0.0 && b.d>=0.0 && c.d>=0.0 {return}
+    let row:Vec<PtNode>=[]
+    let previous=c
+    for p in [a,b,c] {
+        if (previous.d<0.0)!=(p.d<0.0) {row.push(pt_cross(previous,p))}
+        if p.d<0.0 {row.push(p)}
+        previous=p
+    }
+    for j in 2..row.len() {pt_triangle(mut out,row[0],row[j-1],row[j],false)}
+}
+
+priv fn pt_cut(mut out:PtSkin,a:PtNode,b:PtNode,c:PtNode,d:XYZ) {
+    if rx_dot(rx_cross(rx_sub(b.p,a.p),rx_sub(c.p,a.p)),d)>=0.0 {
+        pt_triangle(mut out,a,b,c,true)
+    } else {pt_triangle(mut out,a,c,b,true)}
+}
+
+priv fn pt_tet(mut out:PtSkin,a:PtNode,b:PtNode,c:PtNode,d:PtNode) {
+    let same=a.d<0.0
+    if (b.d<0.0)==same && (c.d<0.0)==same && (d.d<0.0)==same {return}
+    let yes=[a;4]
+    let no=[a;4]
+    let n=0u64
+    let m=0u64
+    for p in [a,b,c,d] {
+        if p.d<0.0 {yes[n]=p;n+=1} else {no[m]=p;m+=1}
+    }
+    let direction=rx_sub(no[0].p,yes[0].p)
+    let i=pt_cross(yes[0],no[0])
+    if n==1 {
+        pt_cut(mut out,i,pt_cross(yes[0],no[1]),pt_cross(yes[0],no[2]),direction)
+    } else if n==3 {
+        pt_cut(mut out,i,pt_cross(yes[1],no[0]),pt_cross(yes[2],no[0]),direction)
+    } else {
+        let j=pt_cross(yes[1],no[0])
+        let k=pt_cross(yes[1],no[1])
+        let l=pt_cross(yes[0],no[1])
+        pt_cut(mut out,i,j,k,direction)
+        pt_cut(mut out,i,k,l,direction)
+    }
+}
+
+@derive(Copy)
+priv struct PtTri {a:u64,b:u64,c:u64}
+
+priv fn pt_prism(mut out:PtSkin,low:[PtNode],high:[PtNode],tri:PtTri) {
+    // Sort the base IDs. Every wall diagonal then runs from the low
+    // copy of the smaller vertex to the high copy of the larger one.
+    let i=std.num.min(tri.a,std.num.min(tri.b,tri.c))
+    let k=std.num.max(tri.a,std.num.max(tri.b,tri.c))
+    let j=tri.a+tri.b+tri.c-i-k
+    let a=low[i]
+    let b=low[j]
+    let c=low[k]
+    let d=high[i]
+    let e=high[j]
+    let f=high[k]
+    let same=a.d<0.0
+    if (b.d<0.0)==same && (c.d<0.0)==same && (d.d<0.0)==same && (e.d<0.0)==same && (f.d<0.0)==same {return}
+    pt_tet(mut out,a,b,c,f)
+    pt_tet(mut out,a,b,e,f)
+    pt_tet(mut out,a,d,e,f)
+}
+
+priv fn pt_cells(pipe:PathPipe,cutter:Option<PrimitivePatch>,tol:f64,emit:bool) -> PtSkin fails {RectError} {
+    if !(tol>=1e-5) {fail .Unsupported}
+    let out=PtSkin{m:moments(pipe.tracks[0].o[0]),emit,mesh:.{positions:[],triangles:[]}}
+    let contour:Vec<XYZ>=[]
+    let radius=0.0f64
+    for e in pipe.edges {
+        let size=rx_len(rx_sub(e.c,e.a))
+        let bend=rx_len(rx_sub(e.b,sw_mix(e.a,e.c,0.5)))
+        let count=std.num.max(1u64,std.f64.ceil(std.num.max(size*4.0,std.f64.sqrt(bend/tol))).to_u64())
+        if count>512 {fail .Unsupported}
+        for i in 0..count {
+            let p=pt_edge(e,i.to_f64()/count.to_f64()).p
+            contour.push(p)
+            radius=std.num.max(radius,rx_len(p))
+        }
+    }
+    let n=contour.len()
+    let spacing=std.f64.sqrt(2.0*tol)
+    let nr=if cutter is .None {1u64} else {std.num.max(2u64,std.f64.ceil(radius/spacing).to_u64())}
+    if nr>128 || n*nr>32000 {fail .Unsupported}
+    let uv:Vec<XYZ>=[rx_zero()]
+    let faces:Vec<PtTri>=[]
+    for r in 0..nr {
+        for i in 0..n {
+            uv.push(rx_scale(contour[i],(r+1).to_f64()/nr.to_f64()))
+            let a=r*n+i+1
+            let b=r*n+(i+1)%n+1
+            if r==0 {faces.push(.{a:0,b:a,c:b})}
+            else {
+                faces.push(.{a:a-n,b:a,c:b})
+                faces.push(.{a:a-n,b,c:b-n})
+            }
+        }
+    }
+    let outer=1+(nr-1)*n
+    let low:Vec<PtNode>=[]
+    let base=0u64
+    let closed=pt_closed(pipe.tracks)
+    for index in 0..pipe.tracks.len() {
+        let track=pipe.tracks[index]
+        let length=rx_len(rx_sub(track.o[8],track.o[0]))
+        let nz=std.num.max(3u64,std.f64.ceil(length/(if cutter is .None {1.35*spacing} else {spacing})).to_u64())
+        if nz>512 {fail .Unsupported}
+        let start=if low.is_empty() {0u64} else {1u64}
+        for k in start..nz+1 {
+            let closing=closed && index+1==pipe.tracks.len() && k==nz
+            let frame=if closing {pt_frame(pipe.tracks[0],0.0)} else {pt_frame(track,k.to_f64()/nz.to_f64())}
+            if closing {base=0}
+            let high:Vec<PtNode>=[]
+            for q in uv {
+                let p=rx_world(frame,q)
+                let d=if cutter is .Some(b) {patch_distance(b,p)} else {-1.0}
+                if std.f64.abs(d)<1e-12 {d=1e-12}
+                high.push(.{p,d,i:base,j:base})
+                base+=1
+            }
+            if low.is_empty() {
+                if !closed {for t in faces {pt_skin(mut out,high[t.a],high[t.c],high[t.b])}}
+            } else {
+                for i in 0..n {
+                    let a=outer+i
+                    let b=outer+(i+1)%n
+                    if a<b {
+                        pt_skin(mut out,low[a],low[b],high[b])
+                        pt_skin(mut out,low[a],high[b],high[a])
+                    } else {
+                        pt_skin(mut out,low[a],low[b],high[a])
+                        pt_skin(mut out,low[b],high[b],high[a])
+                    }
+                }
+                if cutter is .Some(_) {
+                    for t in faces {pt_prism(mut out,low,high,t)}
+                }
+            }
+            low=move high
+        }
+    }
+    if !closed {for t in faces {pt_skin(mut out,low[t.a],low[t.b],low[t.c])}}
+    out
+}
+

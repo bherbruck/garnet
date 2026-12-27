@@ -1,0 +1,90 @@
+namespace garnet.revolution
+
+/// Tensor a polynomial guide with a rational quadratic circular fillet.
+priv fn radius_strip(mut w:Writer,base:[V],wall:[V],cap_first:bool,basis:Basis) -> u64 {
+    let points=""
+    let weights=""
+    for i in 0..base.len() {
+        let corner=V{x:wall[i].x,y:wall[i].y,z:base[i].z}
+        let a=w.point(base[i])
+        let b=w.point(corner)
+        let c=w.point(wall[i])
+        if i>0 {points.push(",");weights.push(",")}
+        if cap_first {points.push("(#$a,#$b,#$c)")} else {points.push("(#$c,#$b,#$a)")}
+        weights.push("(1.,0.7071067811865476,1.)")
+    }
+    net_surface(mut w,points,weights,basis,bezier_basis(3))
+}
+
+priv fn place_quadrant(cp:[V],i:u64,z:f64) -> Vec<V> {
+    let out:Vec<V>=[]
+    let sx=if i==0 || i==3 {1.0} else {-1.0}
+    let sy=if i<2 {1.0} else {-1.0}
+    for j in 0..cp.len() {
+        let p=cp[if i%2==0 {j} else {cp.len()-1-j}]
+        out.push(V{x:sx*p.x,y:sy*p.y,z})
+    }
+    out
+}
+
+priv fn quadrant_trim(mut s:PatchShell,mut w:Writer,cp:[V],basis:Basis) {
+    let curve=polynomial_curve(mut w,cp,basis)
+    add_curve(mut s,mut w,cp[0],cp[cp.len()-1],curve)
+}
+
+/// Offsets of a right elliptic cylinder. With growth the two rim tubes
+/// have quarter-circle sections in the normal planes of the ellipse.
+/// With erosion the caps instead meet the inset side directly.
+pub fn elliptic_offset(a:f64,b:f64,h:f64,d:f64) -> str fails {Error} {
+    let spans:u64=16
+    let basis=equal_spans(8,spans)
+    let cp=parallel_quadrant(ConicOffset{a,b,d},spans)?
+    let rim=parallel_quadrant(ConicOffset{a,b,d:0.0},spans)?
+    let z0=if d>0.0 {0.0} else {-d}
+    let z1=h-z0
+    if z1<=z0 {fail Error{reason:"offset removes cylinder"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let last=cp.len()-1
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    for i in 0..4 {
+        let p=place_quadrant(cp,i,z0)
+        let q=place_quadrant(cp,i,z1)
+        quadrant_trim(mut s,mut w,p,basis)
+        quadrant_trim(mut s,mut w,q,basis)
+        let coords:Vec<V>=[]
+        for j in 0..cp.len() {coords.push(p[j]);coords.push(q[j])}
+        let side=polynomial_patch(mut w,coords,2,basis,bezier_basis(2))
+        let out=V{x:p[0].x+p[last].x,y:p[0].y+p[last].y}
+        patch_face(mut s,mut w,[p[0],p[last],q[last],q[0]],out,side,true)?
+        if d<=0.0 {
+            low.push(p[0]);high.push(q[0])
+        } else {
+            let a0=place_quadrant(rim,i,-d)
+            let b0=place_quadrant(rim,i,h+d)
+            low.push(a0[0]);high.push(b0[0])
+            quadrant_trim(mut s,mut w,a0,basis)
+            quadrant_trim(mut s,mut w,b0,basis)
+            if i<3 {
+                let j=last
+                let c=V{x:a0[j].x,y:a0[j].y}
+                register_minor(mut s,mut w,c,a0[j],p[j])?
+                register_minor(mut s,mut w,V{x:c.x,y:c.y,z:h},q[j],b0[j])?
+            }
+            if i==0 {
+                let c=V{x:a0[0].x,y:a0[0].y}
+                register_minor(mut s,mut w,c,a0[0],p[0])?
+                register_minor(mut s,mut w,V{x:c.x,y:c.y,z:h},q[0],b0[0])?
+            }
+            let lo=radius_strip(mut w,a0,p,true,basis)
+            let hi=radius_strip(mut w,b0,q,false,basis)
+            patch_face(mut s,mut w,[a0[0],a0[last],p[last],p[0]],V{z:-1.0},lo,true)?
+            patch_face(mut s,mut w,[q[0],q[last],b0[last],b0[0]],V{z:1.0},hi,true)?
+        }
+    }
+    flat_face(mut s,mut w,low,V{z:-1.0})?
+    flat_face(mut s,mut w,high,V{z:1.0})?
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,182 @@
+namespace garnet
+
+@derive(Copy)
+pub struct Segment {
+    pub a: Point,
+    pub b: Point,
+    pub axis: u64,
+    pub face: u64,
+}
+
+priv fn require_entity(entities: Map<u64, StepEntity>, id: u64, name: str, arity: u64)
+    -> view StepEntity fails { StepError } {
+    let .Some(item) = entities.get_view(id) else {
+        fail StepError { id, message: "missing $name" }
+    }
+    if item.kind != name || item.refs.len() != arity {
+        fail StepError { id, message: "expected $name with $arity references, found ${item.kind}" }
+    }
+    item
+}
+
+priv fn length_scale(entities: Map<u64, StepEntity>) -> f64 fails { StepError } {
+    let scale = 0.0
+    for id in entities.keys_view() {
+        let .Some(item) = entities.get_view(id) else { continue }
+        let name = item.kind
+        let args = item.args
+        if name.contains("TRANSFORMATION") || name.contains("ASSEMBLY_USAGE")
+            || name == "MAPPED_ITEM" || name == "REPRESENTATION_MAP"
+            || name == "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"
+            || name == "CONVERSION_BASED_UNIT"
+            || (name == "" && (args.contains("TRANSFORMATION") || args.contains("CONVERSION_BASED_UNIT("))) {
+            fail StepError { id, message: "unsupported assembly, transformation or conversion unit" }
+        }
+        if name == "LENGTH_UNIT" || (name == "" && args.contains("LENGTH_UNIT()")) {
+            if scale != 0.0 {
+                fail StepError { id, message: "multiple length units" }
+            }
+            if args == "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.))" {
+                scale = 1000000.0
+            } else if args == "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))" {
+                scale = 1000.0
+            } else {
+                fail StepError { id, message: "expected SI metre or millimetre unit" }
+            }
+        }
+    }
+    if scale == 0.0 { fail StepError { id: 0, message: "missing SI length unit" } }
+    scale
+}
+
+priv fn step_number(s: str, id: u64) -> f64 fails { StepError } {
+    let n = std.num.parse_f64(s) ?? fail StepError { id, message: "invalid STEP number" }
+    if !(n >= -1.0e100 && n <= 1.0e100) {
+        fail StepError { id, message: "number outside finite import range" }
+    }
+    n
+}
+
+priv fn grid_number(value: f64, id: u64) -> i64 fails { StepError } {
+    if !(value >= -500000.0001 && value <= 500000.0001) {
+        fail StepError { id, message: "coordinate outside +/-500000 um domain" }
+    }
+    let nearest = if value < 0.0 { (value - 0.5).to_i64() } else { (value + 0.5).to_i64() }
+    let residual = value - nearest.to_f64()
+    if residual < -0.0001 || residual > 0.0001 {
+        fail StepError { id, message: "coordinate off micrometre grid (tolerance 0.0001 um)" }
+    }
+    nearest
+}
+
+test "STEP decimal conversion" {
+    assert grid_number(step_number("1.E-3", 22)? * 1000000.0, 22)? == 1000
+    assert grid_number(-12.000000001, 22)? == -12
+}
+
+priv fn triple(entities: Map<u64, StepEntity>, id: u64, name: str)
+    -> Vec<f64> fails { StepError } {
+    let args = require_entity(entities, id, name, 0)?.args.clone()
+    let marker = args.find("',(") ?? fail StepError { id, message: "expected name and 3D coordinates" }
+    if !args.starts_with("('") || !args.ends_with("))") || marker + 5 >= args.len() {
+        fail StepError { id, message: "malformed coordinate list" }
+    }
+    let values = args[marker + 3..args.len() - 2].clone().split(",")
+    if values.len() != 3 { fail StepError { id, message: "expected 3D coordinates" } }
+    [step_number(values[0], id)?, step_number(values[1], id)?, step_number(values[2], id)?]
+}
+
+priv fn vertex_position(entities: Map<u64, StepEntity>, id: u64, scale: f64)
+    -> Point fails { StepError } {
+    let p = triple(entities, id, "CARTESIAN_POINT")?
+    Point {
+        x: grid_number(p[0] * scale, id)?,
+        y: grid_number(p[1] * scale, id)?,
+        z: grid_number(p[2] * scale, id)?,
+    }
+}
+
+@derive(Copy)
+priv struct Direction { priv axis: u64, priv positive: bool }
+
+priv fn read_direction(entities: Map<u64, StepEntity>, id: u64) -> Direction fails { StepError } {
+    let components = triple(entities, id, "DIRECTION")?
+    let axis: u64 = 3
+    for i in 0..3 {
+        if components[i] != 0.0 {
+            if axis != 3 { fail StepError { id, message: "direction is not axis-aligned" } }
+            axis = i
+        }
+    }
+    if axis == 3 { fail StepError { id, message: "zero direction" } }
+    Direction { axis, positive: components[axis] > 0.0 }
+}
+
+priv fn step_coord(p: Point, i: u64) -> i64 {
+    if i == 0 { p.x } else if i == 1 { p.y } else { p.z }
+}
+
+priv fn check_plane(entities: Map<u64, StepEntity>, id: u64, a: Point, b: Point, scale: f64)
+    -> u64 fails { StepError } {
+    let plane = require_entity(entities, id, "PLANE", 1)?
+    let frame = require_entity(entities, plane.refs[0], "AXIS2_PLACEMENT_3D", 3)?
+    let axis = read_direction(entities, frame.refs[1])?.axis
+    if read_direction(entities, frame.refs[2])?.axis == axis {
+        fail StepError { id, message: "degenerate plane frame" }
+    }
+    // Only the normal component of an infinite plane's origin affects its locus.
+    let p = triple(entities, frame.refs[0], "CARTESIAN_POINT")?
+    let offset = grid_number(p[axis] * scale, frame.refs[0])?
+    if step_coord(a, axis) != offset || step_coord(b, axis) != offset {
+        fail StepError { id, message: "edge outside supporting plane" }
+    }
+    axis
+}
+
+priv fn check_line(entities: Map<u64, StepEntity>, usage: EdgeUse, a: Point, b: Point, scale: f64)
+    fails { StepError } {
+    let id = usage.edge
+    let edge = require_entity(entities, id, "EDGE_CURVE", 3)?
+    let .Some(sense) = edge.sense else { fail StepError { id, message: "missing edge sense" } }
+    let line = require_entity(entities, edge.refs[2], "LINE", 2)?
+    let origin = triple(entities, line.refs[0], "CARTESIAN_POINT")?
+    let vector = require_entity(entities, line.refs[1], "VECTOR", 1)?
+    let fields = vector.args.split(",")
+    if fields.len() < 3 || !vector.args.ends_with(")") {
+        fail StepError { id: line.refs[1], message: "malformed LINE vector" }
+    }
+    let last = fields[fields.len() - 1]
+    if step_number(last[0..last.len() - 1], line.refs[1])? <= 0.0 {
+        fail StepError { id: line.refs[1], message: "invalid vector magnitude" }
+    }
+    let direction = read_direction(entities, vector.refs[0])?
+    for i in 0..3 {
+        let x = step_coord(a, i)
+        let y = step_coord(b, i)
+        if i == direction.axis {
+            if x == y || ((y > x) == direction.positive) != (sense == usage.forward) {
+                fail StepError { id, message: "zero length or inconsistent LINE direction" }
+            }
+        } else if x != y || x != grid_number(origin[i] * scale, line.refs[0])? {
+            fail StepError { id, message: "vertices outside supporting line" }
+        }
+    }
+}
+
+/// Resolve the directed geometry in edge-use order. Only importer arithmetic
+/// uses floats. All returned coordinates are integral micrometres.
+pub fn decode_edges(entities: Map<u64, StepEntity>, uses: [EdgeUse])
+    -> Vec<Segment> fails { StepError } {
+    let scale = length_scale(entities)?
+    let segments = Vec.with_capacity<Segment>(uses.len())
+    for usage in uses {
+        let a = vertex_position(entities, usage.start, scale)?
+        let b = vertex_position(entities, usage.end, scale)?
+        let axis = check_plane(entities, usage.surface, a, b, scale)?
+        check_line(entities, usage, a, b, scale)?
+        segments.push(.{ a, b, axis, face: usage.face })
+    }
+    segments
+}
+
+

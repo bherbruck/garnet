@@ -1,0 +1,103 @@
+namespace garnet
+
+// In an oblique plane u*x + v*z = offset, each meridian wall
+// contributes an oriented chord integral. The chord exists where
+// u*r +/- (v*z-offset) are both nonnegative. Substitute t=tan(angle/2)
+// to isolate those intervals using only quadratic roots on a round.
+priv fn rim_angle(mut cuts:Vec<f64>,t:f64,theta:f64) {
+    let u=2.0*std.f64.atan(t)/theta
+    if u>0.0 && u<1.0 {cuts.push(u)}
+}
+
+priv fn rim_clip(mut cuts:Vec<f64>,x:f64,y:f64,c:f64,theta:f64) {
+    let a=c-x
+    let b=c+x
+    let delta=y*y-a*b
+    if delta<0.0 {return}
+    let k=std.f64.sqrt(delta)
+    let q=if y>0.0 {-y-k} else {-y+k}
+    if a!=0.0 {rim_angle(mut cuts,q/a,theta)}
+    if q!=0.0 {rim_angle(mut cuts,b/q,theta)}
+}
+
+priv fn rim_arc_area(a:garnet.revolution.Node,b:garnet.revolution.Node,u:f64,v:f64,d:f64)
+    -> f64 fails {RectError} {
+    let cuts:Vec<f64>=[0.0,1.0]
+    for sign in [-1.0f64,1.0] {
+        let x=u*(a.r-a.cr)+sign*v*(a.z-a.cz)
+        let y= -u*(a.z-a.cz)+sign*v*(a.r-a.cr)
+        rim_clip(mut cuts,x,y,u*a.cr+sign*(v*a.cz-d),rim_sweep(a,b))
+    }
+    cuts.sort()
+    let sum=0.0
+    for j in 1..cuts.len() {
+        let low=cuts[j-1]
+        let width=cuts[j]-low
+        if width<=0.0 {continue}
+        let m=rim_eval(a,b,low+0.5*width)
+        if u*m.r<=std.f64.abs(v*m.z-d) {continue}
+        let count=16u64
+        let previous=1e300
+        let done=false
+        for _ in 0..10 {
+            let dt=std.f64.PI/count.to_f64()
+            let total=0.0
+            for k in 1..count {
+                let theta=dt*k.to_f64()
+                let t=low+0.5*width*(1.0-std.f64.cos(theta))
+                let p=rim_eval(a,b,t)
+                let x=(d-v*p.z)/u
+                let chord=std.f64.sqrt(std.num.max(0.0,(p.r-x)*(p.r+x)))
+                let w=if k%2==0 {2.0} else {4.0}
+                total+=w*std.f64.sin(theta)*chord*p.nr*p.speed
+            }
+            let area=width*dt*total/(3.0*u)
+            if std.f64.abs(area-previous)<=1e-10*std.num.max(1.0,std.f64.abs(area)) {
+                sum+=area
+                done=true
+                break
+            }
+            previous=area
+            count*=2
+        }
+        if !done {fail .Failed}
+    }
+    sum
+}
+
+priv fn rim_oblique(s:RimBlend,u:f64,v:f64,d:f64) -> f64 fails {RectError} {
+    let p=rim_profile(s)
+    let area=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.arc!=0 {area+=rim_arc_area(a,b,u,v,d)?}
+        else if b.z>a.z {area+=rb_frustum_section(a.r,b.r,b.z-a.z,d-v*a.z,u,v)?}
+        else if b.z<a.z && a.r+b.r>0.0 {area-=rb_frustum_section(b.r,a.r,a.z-b.z,d-v*b.z,u,v)?}
+    }
+    std.num.max(0.0,area)
+}
+
+priv fn rim_meridian(s:RimBlend,n:XYZ,tol:f64) -> str fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let f=s.stock.frame
+    let x=rb_unit(rx_cross(f.z,n))?
+    let p=rim_profile(s)
+    let out:Vec<Vec<Vec<f64>>>=[]
+    for sign in [-1.0f64,1.0] {
+        for k in 0..p.len() {
+            let a=p[k]
+            let b=p[(k+1)%p.len()]
+            if a.r==0.0 && b.r==0.0 {continue}
+            let count=if a.arc==0 {1u64} else {rb_chords(std.f64.hypot(a.r-a.cr,a.z-a.cz),tol)?/2}
+            let curve:Vec<Vec<f64>>=[]
+            for j in 0..(count+1) {
+                let m=rim_eval(a,b,j.to_f64()/count.to_f64())
+                let q=rx_add(rx_scale(x,sign*m.r),rx_scale(f.z,m.z))
+                curve.push(rx_array(rx_add(f.origin,q)))
+            }
+            out.push(move curve)
+        }
+    }
+    std.json.encode(out)
+}

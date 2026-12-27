@@ -1,0 +1,123 @@
+namespace garnet
+
+/// A decoded boundary. Call audit(vertices.len(), faces) before using it.
+/// Neither geometric validity of the shell nor outward winding is assumed.
+pub struct Facets {
+    pub vertices: Vec<Point>,
+    pub faces: Vec<Quad>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ReadError { UnsupportedStep, InvalidCoordinate, BadPointReference, InvalidRectangle }
+
+// Garnet writes a sign when negative, then 1 to 3 digits, a dot and 3 digits.
+// Accumulating the six possible digits directly gives integer micrometres.
+priv fn read_mm(s: str) -> i64 fails { ReadError } {
+    let negative = s.starts_with("-")
+    let first: u64 = if negative { 1 } else { 0 }
+    if s.len() < first + 5 || s.len() > first + 7 { fail .InvalidCoordinate }
+    let value: i64 = 0
+    for i in first..s.len() {
+        let digit = s.byte(i)
+        if i == s.len() - 4 {
+            if digit != '.' { fail .InvalidCoordinate }
+        } else {
+            if digit < '0' || digit > '9' { fail .InvalidCoordinate }
+            value = 10 * value + (digit - '0').to_i64()
+        }
+    }
+    if value > 500000 { fail .InvalidCoordinate }
+    if negative { -value } else { value }
+}
+
+priv fn point_ref(s: str, count: u64) -> u64 fails { ReadError } {
+    if !s.starts_with("#") { fail .BadPointReference }
+    let parsed: Option<u64> = try std.num.parse_u64(s[1..s.len()])
+    let .Some(id) = parsed else { fail .BadPointReference }
+    if id < 25 || id - 25 >= count { fail .BadPointReference }
+    id - 25
+}
+
+priv fn step_axis(a: Point, b: Point) -> u8 fails { ReadError } {
+    if a.x != b.x && a.y == b.y && a.z == b.z { return 0 }
+    if a.y != b.y && a.x == b.x && a.z == b.z { return 1 }
+    if a.z != b.z && a.x == b.x && a.y == b.y { return 2 }
+    fail .InvalidRectangle
+}
+
+priv fn check_rectangle(q: Quad, points: [Point]) fails { ReadError } {
+    let a = points[q.a]
+    let b = points[q.b]
+    let c = points[q.c]
+    let d = points[q.d]
+    if step_axis(a, b)? == step_axis(a, d)? { fail .InvalidRectangle }
+    if a.x + c.x != b.x + d.x || a.y + c.y != b.y + d.y || a.z + c.z != b.z + d.z {
+        fail .InvalidRectangle
+    }
+}
+
+/// Read back trusted, canonical Garnet STEP exports only. This deliberately
+/// rejects other dialects, including equivalent files renumbered by a CAD tool.
+/// Whole-file equality after re-encoding checks every non-coordinate record,
+/// including SI units, placements, face senses and shell membership.
+pub fn read_facets(text: str) -> Facets fails { ReadError } {
+    let source = text.replace("\r\n", "\n")
+    let vertices: Vec<Point> = []
+    let faces: Vec<Quad> = []
+    let point = "=CARTESIAN_POINT('',("
+    let poly = "=POLY_LOOP('',("
+    let start: u64 = 0
+    while start < source.len() {
+        let end = source.find_from("\n", start) ?? source.len()
+        let line = source[start..end]
+        start = end + 1
+        if !line.ends_with("));") { continue }
+        if (try line.find(point)) is .Ok(pos) {
+            let xyz = line[pos + point.len()..line.len() - 3].clone().split(",")
+            if xyz.len() != 3 { fail .InvalidCoordinate }
+            vertices.push(.{ x: read_mm(xyz[0])?, y: read_mm(xyz[1])?, z: read_mm(xyz[2])? })
+        } else if (try line.find(poly)) is .Ok(pos) {
+            let ids = line[pos + poly.len()..line.len() - 3].clone().split(",")
+            if ids.len() != 4 { fail .InvalidRectangle }
+            let count = vertices.len()
+            let q = Quad {
+                a: point_ref(ids[0], count)?,
+                b: point_ref(ids[1], count)?,
+                c: point_ref(ids[2], count)?,
+                d: point_ref(ids[3], count)?,
+            }
+            check_rectangle(q, vertices)?
+            faces.push(q)
+        }
+    }
+    if faces.is_empty() || step_text(vertices, faces) != source { fail .UnsupportedStep }
+    Facets { vertices, faces }
+}
+
+test "read back a quad exactly and reject unsupported edits" {
+    let p: Vec<Point> = [
+        .{ x: -1, y: 3, z: 0 }, .{ x: 500000, y: 3, z: 0 },
+        .{ x: 500000, y: 499, z: 0 }, .{ x: -1, y: 499, z: 0 },
+    ]
+    let q: Vec<Quad> = [.{ a: 0, b: 1, c: 2, d: 3 }]
+    let text = step_text(p, q)
+    let copy = read_facets(text.replace("\n", "\r\n"))?
+    assert copy.vertices[0] == p[0]
+    assert copy.vertices[1] == p[1]
+    assert copy.faces[0].d == 3
+    assert (try read_facets(text.replace(".MILLI.", ".CENTI."))) is .Err
+    assert (try read_facets(text.replace("-0.001", "-0.0011"))) is .Err
+    assert (try read_facets(text.replace("#25,", "#0,"))) is .Err
+    assert (try read_facets(text.replace(".T.", ".F."))) is .Err
+}
+
+/// Read a trusted Garnet export or transfer a supported single advanced B-rep.
+pub fn from_step(source: str) -> Solid fails { ModelError, TopologyError, StepError, ReadError } {
+    if !source.contains("FACETED_BREP(") { return import_advanced(source)? }
+    let mesh = read_facets(source)?
+    let topology = audit(mesh.vertices.len(), mesh.faces)?
+    if topology.shells != 1 { fail .SeveralShells }
+    let measures = measure(mesh.vertices, mesh.faces)?
+    if measures.volume_um3 <= 0 { fail .VolumeMismatch }
+    Solid { vertices: move mesh.vertices, faces: move mesh.faces, topology, measures }
+}

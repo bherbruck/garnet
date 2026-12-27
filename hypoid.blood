@@ -1,0 +1,110 @@
+namespace garnet.revolution
+
+priv struct HpStrip {
+    s:f64,arcs:Vec<HpArc>,lo:f64,hi:f64,
+}
+
+priv fn hp_strip(h:HpTool,i:u64,s:f64) -> HpStrip fails {Error} {
+    let arcs=hp_profile(h,i,s)?
+    let p=hp_track(h,arcs[0].f,s,arcs[0].a)
+    let lo=std.f64.atan2(p.y,p.x)
+    if !(std.f64.abs(hp_level(p)+2.0*s/h.base)<1.0e-8) {fail Error{reason:"open left lip"}}
+    for j in 0..arcs.len() {
+        let a=hp_track(h,arcs[j].f,s,arcs[j].a)
+        let b=hp_track(h,arcs[j].f,s,arcs[j].b)
+        if !(norm(vminus(p,a))<1.0e-8 && std.f64.abs(hp_cone(b)-s)<1.0e-8) {
+            fail Error{reason:"disconnected pinion section"}
+        }
+        if norm(vminus(a,b))<1.0e-9 {arcs[j].b=arcs[j].a}
+        p=b
+    }
+    let hi=std.f64.atan2(p.y,p.x)
+    if !(std.f64.abs(hp_level(p)+2.0*s/h.base)<1.0e-8 && lo>0.0 && hi<0.7 && lo<hi) {
+        fail Error{reason:"open right lip"}
+    }
+    HpStrip{s,arcs:move arcs,lo,hi}
+}
+
+priv fn hp_terminal(mut s:PatchShell,mut w:Writer,h:HpTool,strip:HpStrip,out:bool) fails {Error} {
+    let d=strip.s
+    let y= -2.0*d/h.base
+    let p:Vec<V>=[hp_blank(d,y,0.0),hp_blank(d,y,strip.lo)]
+    for a in strip.arcs {p.push(hp_track(h,a.f,d,a.b))}
+    p.push(hp_blank(d,y,0.7))
+    p.push(hp_blank(d,6.0,0.7))
+    p.push(hp_blank(d,6.0,0.0))
+    let ring:Vec<u64>=[]
+    let count=s.edges.len()
+    for i in 0..p.len() {
+        let j=if out {i} else {p.len()-1-i}
+        sp_link(mut s,mut w,mut ring,p[j],p[(j+1)%p.len()],[],bezier_basis(2),out)?
+    }
+    if count!=s.edges.len() {fail Error{reason:"missing terminal contact"}}
+    let net=sp_surface(2,1) { u,v =>
+        hp_blank(d,sp_blend(y,6.0,v),0.7*u)
+    }
+    let sup=polynomial_patch(mut w,net,11,equal_spans(10,2),equal_spans(10,1))
+    s.faces.push(w.face(ring,sup,out))
+}
+
+priv fn hp_outer(mut s:PatchShell,mut w:Writer,h:HpTool,a:f64,b:f64,n:u64) fails {Error} {
+    for j in 0..2 {
+        let d=if j==0 {h.base-10.0} else {h.base}
+        sp_patch(mut s,mut w,n,1,j==1) { u,v =>
+            hp_blank(d,sp_blend(-2.0*d/h.base,6.0,v),sp_blend(a,b,u))
+        }?
+    }
+}
+
+priv fn hp_band(mut s:PatchShell,mut w:Writer,h:HpTool,i:u64,lo:f64,hi:f64) fails {Error} {
+    let m:u64=if i==8 {5} else if i==3 || i==7 || i==9 || i==10 {3} else {1}
+    let rows:Vec<HpStrip>=[]
+    for j in 0..=10*m {
+        let d=sp_blend(lo,hi,j.to_f64()/(10*m).to_f64())
+        rows.push(hp_strip(h,i,d)?)
+    }
+    for j in 0..rows[0].arcs.len() {
+        let n=rows[0].arcs[j].spans
+        sp_patch(mut s,mut w,n,m,true) { u,v =>
+            let z=tm_index(v,m)
+            let a=rows[z].arcs[j]
+            hp_track(h,a.f,rows[z].s,sp_blend(a.a,a.b,u))
+        }?
+    }
+    for j in 0..2 {
+        sp_patch(mut s,mut w,1,m,true) { u,v =>
+            let z=tm_index(v,m)
+            let d=rows[z].s
+            let t=if j==0 {u*rows[z].lo} else {sp_blend(rows[z].hi,0.7,u)}
+            hp_blank(d,-2.0*d/h.base,t)
+        }?
+    }
+    let pi=std.f64.PI
+    let edges:[f64;4]=[0.0,0.7,pi,2.0*pi]
+    for j in 0..3 {
+        let n:u64=if j==0 {2} else {5}
+        sp_patch(mut s,mut w,n,1,false) { u,v =>
+            hp_blank(sp_blend(lo,hi,v),6.0,sp_blend(edges[j],edges[j+1],u))
+        }?
+        if j>0 {
+            sp_patch(mut s,mut w,n,1,true) { u,v =>
+                let d=sp_blend(lo,hi,v)
+                hp_blank(d,-2.0*d/h.base,sp_blend(edges[j],edges[j+1],u))
+            }?
+        }
+    }
+    if i==0 || i==13 {
+        hp_terminal(mut s,mut w,h,rows[if i==0 {0} else {m*10}],i==13)?
+    }
+}
+
+pub fn hypoid_gear() -> str fails {Error} {
+    let h=hp_tool()
+    let cuts=hp_partition(h)?
+    let s=PatchShell{}
+    let w=raised(false)
+    hp_outer(mut s,mut w,h,0.7,std.f64.PI,5)?
+    hp_outer(mut s,mut w,h,std.f64.PI,2.0*std.f64.PI,5)?
+    for i in 0..14 {hp_band(mut s,mut w,h,i,cuts[i],cuts[i+1])?}
+    seal_shell(move w,s)?
+}

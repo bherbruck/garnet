@@ -1,0 +1,208 @@
+namespace garnet
+
+priv fn rx_centroid_local(s:RectBody) -> XYZ {
+    let sum = rx_zero()
+    let vol = 0.0
+    for r in s.cells {
+        let w = rx_volume(r)
+        vol += w
+        sum = rx_add(sum,rx_scale(rx_add(r.lo,r.hi),0.5*w))
+    }
+    if vol == 0.0 { rx_zero() } else { rx_scale(sum,1.0/vol) }
+}
+
+pub fn RectBody.centroid(s:RectBody) -> Option<XYZ> {
+    if s.cells.is_empty() { return .None }
+    .Some(rx_world(s.frame,rx_centroid_local(s)))
+}
+
+// Parallel-axis theorem applied to disjoint cells. The second moment
+// transforms by A C A^T even under shear and nonuniform scale.
+pub fn RectBody.inertia(s:RectBody) -> Vec<Vec<f64>> {
+    let mean = rx_centroid_local(s)
+    let matrix = Vec.filled<f64>(9,0.0)
+    let scale = std.f64.abs(rx_det(s.frame))
+    for r in s.cells {
+        let extent = rx_sub(r.hi,r.lo)
+        let center = rx_scale(rx_add(r.lo,r.hi),0.5)
+        let delta = rx_vector(s.frame,rx_sub(center,mean))
+        let v = scale*rx_volume(r)
+        let ex = rx_scale(s.frame.x,extent.x)
+        let ey = rx_scale(s.frame.y,extent.y)
+        let ez = rx_scale(s.frame.z,extent.z)
+        for i in 0..3 {
+            for j in 0..3 {
+                let c = rx_at(ex,i)*rx_at(ex,j) + rx_at(ey,i)*rx_at(ey,j) + rx_at(ez,i)*rx_at(ez,j)
+                matrix[i*3+j] += v*(c/12.0 + rx_at(delta,i)*rx_at(delta,j))
+            }
+        }
+    }
+    [
+        [matrix[4]+matrix[8], -matrix[1], -matrix[2]],
+        [-matrix[3], matrix[0]+matrix[8], -matrix[5]],
+        [-matrix[6], -matrix[7], matrix[0]+matrix[4]],
+    ]
+}
+
+pub fn RectBody.bounds(s:RectBody) -> Brick fails { RectError } {
+    if s.points_mm.is_empty() { fail .Invalid }
+    let lo = s.points_mm[0]
+    let hi = lo
+    for p in s.points_mm {
+        lo = rx_min(lo,p)
+        hi = rx_max(hi,p)
+    }
+    Brick { lo, hi }
+}
+
+priv fn rx_inside(s:RectBody, p:XYZ) -> bool {
+    let local = rx_inverse(s.frame,rx_sub(p,s.frame.origin))
+    for r in s.cells {
+        if local.x >= r.lo.x && local.x <= r.hi.x &&
+           local.y >= r.lo.y && local.y <= r.hi.y &&
+           local.z >= r.lo.z && local.z <= r.hi.z { return true }
+    }
+    false
+}
+
+priv fn rx_clamp_segment(a:XYZ, b:XYZ, p:XYZ) -> XYZ {
+    let d = rx_sub(b,a)
+    let t = std.num.clamp(rx_dot(rx_sub(p,a),d)/rx_dot(d,d),0.0,1.0)
+    rx_add(a,rx_scale(d,t))
+}
+
+priv fn rx_square(a:XYZ) -> f64 { rx_dot(a,a) }
+
+// Project to the parallelogram's supporting plane, then to its perimeter
+// if the projected point falls outside the two parameter intervals.
+priv fn rx_nearest_face(s:RectBody, q:Quad, p:XYZ) -> XYZ {
+    let a = s.points_mm[q.a]
+    let b = s.points_mm[q.b]
+    let c = s.points_mm[q.c]
+    let d = s.points_mm[q.d]
+    let u = rx_sub(b,a)
+    let v = rx_sub(d,a)
+    let n = rx_cross(u,v)
+    let denom = rx_square(n)
+    let offset = rx_sub(p,a)
+    let i = rx_dot(rx_cross(offset,v),n)/denom
+    let j = rx_dot(rx_cross(u,offset),n)/denom
+    if i>=0.0 && i<=1.0 && j>=0.0 && j<=1.0 {
+        return rx_sub(p,rx_scale(n,rx_dot(offset,n)/denom))
+    }
+    let best = rx_clamp_segment(a,b,p)
+    for point in [rx_clamp_segment(b,c,p),rx_clamp_segment(c,d,p),rx_clamp_segment(d,a,p)] {
+        if rx_square(rx_sub(p,point)) < rx_square(rx_sub(p,best)) { best = point }
+    }
+    best
+}
+
+priv fn rx_nearest(s:RectBody, p:XYZ) -> XYZ fails { RectError } {
+    if s.quads().is_empty() { fail .Invalid }
+    let best = s.points_mm[0]
+    let best_d = rx_square(rx_sub(p,best))
+    for q in s.quads() {
+        let hit = rx_nearest_face(s,q,p)
+        let d = rx_square(rx_sub(p,hit))
+        if d < best_d {
+            best = hit
+            best_d = d
+        }
+    }
+    best
+}
+
+pub fn RectBody.closest(s:RectBody, p:XYZ) -> XYZ fails { RectError } {
+    if rx_inside(s,p) { return p }
+    rx_nearest(s,p)?
+}
+
+@derive(Copy, Show)
+pub enum PointLocation { Interior, Boundary, Exterior }
+
+pub fn RectBody.locate(s:RectBody, p:XYZ) -> PointLocation {
+    for q in s.quads() {
+        if rx_square(rx_sub(rx_nearest_face(s,q,p),p)) <= 1.0e-14 { return .Boundary }
+    }
+    if rx_inside(s,p) { .Interior } else { .Exterior }
+}
+
+pub fn RectBody.normal(s:RectBody, p:XYZ) -> Option<XYZ> {
+    let result:Option<XYZ> = .None
+    for q in s.quads() {
+        if rx_square(rx_sub(rx_nearest_face(s,q,p),p)) > 1.0e-14 { continue }
+        let a = s.points_mm[q.a]
+        let n = rx_cross(rx_sub(s.points_mm[q.b],a),rx_sub(s.points_mm[q.d],a))
+        let unit = rx_scale(n,1.0/rx_len(n))
+        if result is .Some(prev) {
+            if rx_dot(prev,unit) < 0.9999999999 { return .None }
+        }
+        result = .Some(unit)
+    }
+    result
+}
+
+pub fn RectBody.curvature(s:RectBody, p:XYZ) -> Option<Vec<f64>> fails { RectError } {
+    let hit = rx_nearest(s,p)?
+    if s.normal(hit) is .None { return .None }
+    .Some([0.0,0.0])
+}
+
+pub fn RectBody.raycast(s:RectBody, origin:XYZ, direction:XYZ) -> Vec<f64> fails { RectError } {
+    let hits: Vec<f64> = []
+    let len = rx_len(direction)
+    if len == 0.0 { fail .Invalid }
+    let unit = rx_scale(direction,1.0/len)
+    for q in s.quads() {
+        let a = s.points_mm[q.a]
+        let n = rx_cross(rx_sub(s.points_mm[q.b],a),rx_sub(s.points_mm[q.d],a))
+        let d = rx_dot(unit,n)
+        if d == 0.0 { continue }
+        let t = rx_dot(rx_sub(a,origin),n)/d
+        if t < 0.0 { continue }
+        let p = rx_add(origin,rx_scale(unit,t))
+        if rx_square(rx_sub(rx_nearest_face(s,q,p),p)) <= 1.0e-16 { hits.push(t) }
+    }
+    hits
+}
+
+pub fn RectBody.check(s:RectBody) -> Vec<str> {
+    if (try audit(s.points_mm.len(),s.quads())) is .Err { return ["invalid manifold"] }
+    if !s.cells.is_empty() && !(s.volume() > 0.0) { return ["nonpositive volume"] }
+    for q in s.quads() {
+        let a = s.points_mm[q.a]
+        let area = rx_len(rx_cross(rx_sub(s.points_mm[q.b],a),rx_sub(s.points_mm[q.d],a)))
+        if !std.f64.is_finite(area) || area == 0.0 { return ["degenerate face"] }
+    }
+    []
+}
+
+@derive(std.Json,Copy)
+pub struct ContactMeasure { pub volume:f64, pub gap:f64 }
+
+pub fn rect_interference(a:RectBody, b:RectBody) -> ContactMeasure fails { RectError } {
+    if a.cells.is_empty() || b.cells.is_empty() { fail .Invalid }
+    let f = a.frame
+    if std.f64.abs(rx_dot(f.x,f.y)) > 1.0e-12 || std.f64.abs(rx_dot(f.y,f.z)) > 1.0e-12 ||
+        std.f64.abs(rx_dot(f.z,f.x)) > 1.0e-12 { fail .Unsupported }
+    let right = rx_map(f,b)?
+    // Use the Boolean support alignment here too. Inverting two rotated
+    // placements must not turn a shared face into a false interference.
+    rx_adjust(a.cells,mut right,rx_len(a.frame.origin)+rx_len(b.frame.origin))
+    let volume = 0.0
+    let gap = 1.0e300
+    for p in a.cells {
+        for q in right {
+            let low = rx_max(p.lo,q.lo)
+            let high = rx_min(p.hi,q.hi)
+            let overlap = rx_sub(high,low)
+            if overlap.x>0.0 && overlap.y>0.0 && overlap.z>0.0 {
+                volume += overlap.x*overlap.y*overlap.z
+            }
+            let d = rx_min(overlap,rx_zero())
+            gap = std.num.min(gap,rx_len(rx_vector(f,d)))
+        }
+    }
+    ContactMeasure { gap, volume:volume*std.f64.abs(rx_det(f)) }
+}
+

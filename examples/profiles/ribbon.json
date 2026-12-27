@@ -1,0 +1,24 @@
+{
+  "pitch": 1,
+  "features": [
+    {
+      "id": "ribbon",
+      "kind": "loft",
+      "op": "base",
+      "lower": {
+        "kind": "circle",
+        "length": 34
+      },
+      "upper": {
+        "kind": "spline",
+        "length": 80,
+        "width": 20,
+        "radius": 3,
+        "amplitude": 50
+      },
+      "neck": 10,
+      "height": 54,
+      "collar": 9
+    }
+  ]
+}

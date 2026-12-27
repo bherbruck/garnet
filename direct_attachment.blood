@@ -1,0 +1,86 @@
+namespace garnet
+
+// A lazy two-operand CSG feature. Retain each trimmed tool support until
+// the last one is suppressed. A cut exposes tool boundary inside stock.
+// A union exposes exactly the tool boundary outside stock.
+@derive(Copy)
+priv struct DeAttachment {base:RoundBody,tool:PrimitivePatch,join:bool}
+
+priv fn de_attachment(base:RoundBody,tool:PrimitivePatch,join:bool) -> DeAttachment fails {RectError} {
+    if base.inner!=0.0 || base.mode!=0 {fail .Unsupported}
+    if join {
+        if base.kind!=3 || tool.kind!=2 || !(tool.r<base.h && base.h<base.r) {fail .Unsupported}
+        let axis=rx_inverse(base.frame,tool.f.z)
+        let center=rx_inverse(base.frame,rx_sub(tool.f.origin,base.frame.origin))
+        if std.f64.abs(axis.z)>1e-10 || rx_len(rx_sub(center,rx_scale(axis,base.r)))>1e-8 || tool.h<=base.h {fail .Unsupported}
+    } else {
+        if tool.kind!=0 || !(base.kind==2 || base.kind==4) {fail .Unsupported}
+        if rx_len(rx_sub(base.frame.z,tool.f.z))>1e-10 {fail .Unsupported}
+    }
+    .{base,tool,join}
+}
+
+priv fn de_attachment_skin(s:DeAttachment,p:XYZ) -> u64 fails {RectError} {
+    let v=pr_local(s.base.frame,p)
+    let rho=std.f64.hypot(v.x,v.y)
+    let b=rb_foot(s.base,rho,v.z)
+    if b.inside==s.join || std.f64.hypot(rho-b.rho,v.z-b.z)<=1e-7 {fail .Invalid}
+    let t=s.tool
+    let q=pr_local(t.f,p)
+    if t.kind==2 {
+        let r=std.f64.hypot(q.x,q.y)
+        if std.f64.abs(q.z-t.h)<1e-7 && r<t.r-1e-7 {return 1}
+        if q.z>0.0 && q.z<t.h-1e-7 && std.f64.abs(r-t.r)<1e-7 {return 0}
+        fail .Invalid
+    }
+    let k=6u64
+    for i in 0..3 {
+        let a=rx_at(q,i)-rx_at(t.lo,i)
+        let b=rx_at(t.hi,i)-rx_at(q,i)
+        if a< -1e-7 || b< -1e-7 {fail .Invalid}
+        if std.num.min(a,b)<1e-7 {
+            if k!=6 {fail .Invalid}
+            k=2*i+(if a<b {0u64} else {1u64})
+        }
+    }
+    if k==6 {fail .Invalid}
+    k
+}
+
+priv fn de_suppress(s:DeAttachment,picks:[XYZ]) -> WireSolid fails {RectError} {
+    let selected=Vec.filled(6,false)
+    for p in picks {selected[de_attachment_skin(s,p)?]=true}
+    if s.join {
+        // For a radial post whose base disk is inside the torus, each
+        // generator crosses the outer sheet once. Cap and wall survive.
+        if !selected[0] || !selected[1] {fail .Unsupported}
+    } else {
+        let t=s.tool
+        let a=s.base
+        let o=pr_local(t.f,a.frame.origin)
+        // On one tool face the minimum radial distance is at the
+        // projected axis. The maximum available frustum radius is at
+        // one of the clipped height endpoints because r(z) is affine.
+        let count=0u64
+        for k in 0..6 {
+            let i=k/2
+            let lo=t.lo
+            let hi=t.hi
+            if k%2==0 {hi=direct_set(hi,i,rx_at(lo,i))}
+            else {lo=direct_set(lo,i,rx_at(hi,i))}
+            let z0=std.num.max(0.0,lo.z-o.z)
+            let z1=std.num.min(a.h,hi.z-o.z)
+            if z1<z0 || z1<=0.0 || z0>=a.h {continue}
+            let radius=a.r+(a.top-a.r)*(if a.top>a.r {z1} else {z0})/a.h
+            let x=std.num.clamp(o.x,lo.x,hi.x)-o.x
+            let y=std.num.clamp(o.y,lo.y,hi.y)-o.y
+            if std.f64.hypot(x,y)>=radius {continue}
+            if !selected[k] {fail .Unsupported}
+            count+=1
+        }
+        if count==0 {fail .Invalid}
+    }
+    // Removing all trimmed tool supports leaves the bounded parent
+    // surface on its natural parameter interval, including both caps.
+    .Round(s.base)
+}

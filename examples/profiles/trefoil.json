@@ -1,0 +1,186 @@
+{
+  "pitch": 0.64,
+  "features": [
+    {
+      "id": "flange",
+      "kind": "custom",
+      "op": "base",
+      "height": 11,
+      "rim": 1.8,
+      "section": {
+        "kind": "organic",
+        "length": 78,
+        "width": 78,
+        "lobes": 0.19
+      }
+    },
+    {
+      "id": "hub",
+      "kind": "circle",
+      "op": "join",
+      "anchor": "flange",
+      "face": "top",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 9
+      },
+      "length": 38,
+      "height": 22,
+      "rim": 1.8,
+      "edge": "top",
+      "blend": 2.2
+    },
+    {
+      "id": "pad-1",
+      "op": "join",
+      "kind": "circle",
+      "anchor": "flange",
+      "face": "top",
+      "at": {
+        "x": 33.0,
+        "y": 0.0,
+        "z": 1.5
+      },
+      "length": 15,
+      "height": 6,
+      "blend": 1.4,
+      "rim": 1,
+      "edge": "top"
+    },
+    {
+      "id": "pad-2",
+      "op": "join",
+      "kind": "circle",
+      "anchor": "flange",
+      "face": "top",
+      "at": {
+        "x": -16.5,
+        "y": 28.57883832,
+        "z": 1.5
+      },
+      "length": 15,
+      "height": 6,
+      "blend": 1.4,
+      "rim": 1,
+      "edge": "top"
+    },
+    {
+      "id": "pad-3",
+      "op": "join",
+      "kind": "circle",
+      "anchor": "flange",
+      "face": "top",
+      "at": {
+        "x": -16.5,
+        "y": -28.57883832,
+        "z": 1.5
+      },
+      "length": 15,
+      "height": 6,
+      "blend": 1.4,
+      "rim": 1,
+      "edge": "top"
+    },
+    {
+      "id": "key",
+      "op": "cut",
+      "kind": "custom",
+      "anchor": "flange",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 10
+      },
+      "height": 40,
+      "blend": 1,
+      "section": {
+        "kind": "organic",
+        "length": 21,
+        "width": 21,
+        "square": 0.11
+      }
+    },
+    {
+      "id": "mount-1",
+      "op": "cut",
+      "anchor": "pad-1",
+      "face": "top",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": -7
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0
+      },
+      "height": 23,
+      "blend": 0.7,
+      "kind": "custom",
+      "section": {
+        "kind": "ellipse",
+        "length": 9,
+        "width": 6
+      }
+    },
+    {
+      "id": "mount-2",
+      "op": "cut",
+      "anchor": "pad-2",
+      "face": "top",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": -7
+      },
+      "ref": {
+        "x": -0.5,
+        "y": 0.8660254,
+        "z": 0
+      },
+      "height": 23,
+      "blend": 0.7,
+      "profile": "mount-1"
+    },
+    {
+      "id": "mount-3",
+      "op": "cut",
+      "anchor": "pad-3",
+      "face": "top",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": -7
+      },
+      "ref": {
+        "x": -0.5,
+        "y": -0.8660254,
+        "z": 0
+      },
+      "height": 23,
+      "blend": 0.7,
+      "profile": "mount-1"
+    },
+    {
+      "id": "oil-port",
+      "op": "cut",
+      "kind": "circle",
+      "anchor": "hub",
+      "at": {
+        "x": 3,
+        "y": -13,
+        "z": 1
+      },
+      "axis": {
+        "x": 0,
+        "y": -1,
+        "z": 0
+      },
+      "length": 6,
+      "height": 26,
+      "blend": 0.6
+    }
+  ]
+}

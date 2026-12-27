@@ -1,0 +1,10 @@
+{
+  "secondary": [
+    {"id": "flange", "op": "extend", "anchor": "outlet", "height": 8, "scale": 1.25},
+    {"id": "rolled", "op": "fillet", "anchor": "flange", "radius": 1.2},
+    {"id": "boss", "op": "hub", "anchor": "flange", "x": 2, "y": -1, "diameter": 22, "height": 11, "rim": 1.2, "blend": 2},
+    {"id": "port", "op": "bore", "anchor": "boss", "diameter": 8, "depth": "through", "counter_diameter": 13, "counter_depth": 3},
+    {"id": "bolts", "op": "bore", "anchor": "flange", "diameter": 3.4, "depth": 13, "count": 6, "pitch": 37, "phase": 12, "counter_diameter": 5.8, "counter_depth": 2.25},
+    {"id": "lip", "op": "fillet", "anchor": "inlet", "radius": 1.8}
+  ]
+}

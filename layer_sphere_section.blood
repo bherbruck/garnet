@@ -1,0 +1,101 @@
+namespace garnet
+
+priv struct LgCut { n:XYZ, origin:XYZ, x:XYZ, y:XYZ, radius:f64, dist:f64, eps:f64 }
+
+// On a clipped planar face intersect its straight edges and each retained
+// circle with the section plane. Midpoint classification in signed-square
+// coordinates selects the material intervals, even on a concave tile.
+priv fn lg_span(s:PolySolid,f:[u64],r:f64,cut:LgCut) -> f64 fails {RectError} {
+    let plane=pp_plane(s,f)?
+    let d=rx_cross(cut.n,plane.n)
+    let length=rx_len(d)
+    if length<1e-13 {return 0.0}
+    let unit=rx_scale(d,1.0/length)
+    let h=rx_dot(plane.n,cut.n)
+    let shift=rx_dot(plane.n,rx_sub(plane.p,cut.origin))/(length*length)
+    let base=rx_add(cut.origin,rx_scale(rx_sub(plane.n,rx_scale(cut.n,h)),shift))
+    let hits:Vec<f64>=[]
+    for i in 0..f.len() {
+        let a=s.vertices[f[i]]
+        let b=s.vertices[f[(i+1)%f.len()]]
+        if lg_circ(a,b,r,cut.eps) {
+            let delta=r*r-rx_dot(base,base)
+            if delta<0.0 {continue}
+            let x=std.f64.sqrt(delta)
+            for t in [x,-x] {
+                let p=rx_add(base,rx_scale(unit,t))
+                if lg_hit(s,f,p,plane.n,cut.eps*8.0*r) {hits.push(t)}
+            }
+        } else {
+            let u=rx_dot(a,cut.n)-cut.dist
+            let v=rx_dot(b,cut.n)-cut.dist
+            if std.f64.abs(u)<=cut.eps {hits.push(rx_dot(unit,rx_sub(a,base)))}
+            if std.f64.abs(v)<=cut.eps {hits.push(rx_dot(unit,rx_sub(b,base)))}
+            if u*v<0.0 {
+                let p=rx_add(a,rx_scale(rx_sub(b,a),u/(u-v)))
+                hits.push(rx_dot(unit,rx_sub(p,base)))
+            }
+        }
+    }
+    let sorted=ly_levels(mut hits,cut.eps)
+    let sum=0.0
+    for i in 1..sorted.len() {
+        let lo=sorted[i-1]
+        let hi=sorted[i]
+        let p=rx_add(base,rx_scale(unit,0.5*(lo+hi)))
+        if lg_hit(s,f,p,plane.n,8.0*cut.eps*std.num.max(r,rx_len(p))) {
+            sum+=0.5*(hi-lo)*rx_dot(cut.n,rx_cross(rx_sub(base,cut.origin),unit))
+        }
+    }
+    sum
+}
+
+// The spherical wall cuts the section in a circle centered at cut.origin.
+// Each patch spans disjoint angular intervals between the coordinate planes
+// of its own edges. With this origin, the area integral is R²*dtheta/2.
+priv fn lg_arc_area(s:PolySolid,f:[u64],r:f64,cut:LgCut) -> f64 fails {RectError} {
+    if !(cut.radius>0.0) {return 0.0}
+    let events:Vec<f64>=[0.0,2.0*std.f64.PI]
+    for i in 0..f.len() {
+        let a=s.vertices[f[i]]
+        let b=s.vertices[f[(i+1)%f.len()]]
+        let k=lg_plane(a,b,cut.eps)?
+        let dir=ly_xy(rx_at(cut.x,k),rx_at(cut.y,k))
+        let size=rx_len(dir)
+        if size<1e-14 {continue}
+        let d=(rx_at(a,k)-rx_at(cut.origin,k))/(size*cut.radius)
+        if std.f64.abs(d)>1.0 {continue}
+        let t=std.f64.sqrt((1.0-d)*(1.0+d))
+        let x=rx_scale(dir,d/size)
+        let y=rx_scale(ly_xy(-dir.y,dir.x),t/size)
+        ly_event(mut events,rx_add(x,y))
+        ly_event(mut events,rx_sub(x,y))
+    }
+    let sorted=ly_levels(mut events,1e-13)
+    let normal=lg_out(s,f)
+    let angle=0.0
+    for i in 1..sorted.len() {
+        let t=(sorted[i-1]+sorted[i])*0.5
+        let dir=rx_add(rx_scale(cut.x,std.f64.cos(t)),rx_scale(cut.y,std.f64.sin(t)))
+        let p=rx_add(cut.origin,rx_scale(dir,cut.radius))
+        if lg_hit(s,f,p,normal,8.0*cut.eps*r) {angle+=sorted[i]-sorted[i-1]}
+    }
+    0.5*lg_sense(s,f)*cut.radius*cut.radius*angle
+}
+
+priv fn lg_section_area(s:PolySolid,r:f64,p:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let eps=std.num.max(pp_eps(s)*4.0,r*1e-12)
+    let n=placed_unit(normal)?
+    let x=placed_unit(rx_cross(n,if std.f64.abs(n.x)<0.8 {lg_axis(0)} else {lg_axis(1)}))?
+    let y=rx_cross(n,x)
+    let dist=rx_dot(p,n)
+    let radius=std.f64.sqrt(std.num.max(0.0,(r-dist)*(r+dist)))
+    let cut=LgCut {n,x,y,origin:rx_scale(n,dist),dist,radius,eps}
+    let sum=0.0
+    for f in s.facets {
+        if lg_skin_face(s,f,r,eps) {sum+=lg_arc_area(s,f,r,cut)?}
+        else {sum+=lg_span(s,f,r,cut)?}
+    }
+    std.num.max(0.0,sum)
+}
+

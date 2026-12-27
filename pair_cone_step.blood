@@ -1,0 +1,130 @@
+namespace garnet
+
+// Exact rational quadratic trims. Circular cap edges retain their native
+// CIRCLE representation. Both participating faces use one EDGE_CURVE.
+priv struct XcVertices { p:Vec<XYZ>=[],ids:Vec<u64>=[] }
+@derive(Copy)
+priv struct XcLink { a:u64,b:u64,edge:u64 }
+
+priv fn xc_vertex(mut w:BxWriter,mut v:XcVertices,f:XcSetup,p:XYZ) -> u64 {
+    for i in 0..v.p.len() {
+        if rx_len(rx_sub(v.p[i],p))<15.0*f.eps {return v.ids[i]}
+    }
+    let id=bxw_vertex(mut w,rx_world(f.f,p))
+    v.p.push(p)
+    v.ids.push(id)
+    id
+}
+
+priv fn xc_curve(mut w:BxWriter,f:XcSetup,e:XcEdge) -> u64 fails {RectError} {
+    let a=rx_world(f.f,e.a)
+    if e.w==0.0 {
+        return bxw_line(mut w,a,rb_world(f.f,rb_unit(rx_sub(e.b,e.a))?))
+    }
+    if e.right==6 || e.right==7 {
+        let c=rx_add(f.f.origin,rx_scale(f.f.z,e.a.z))
+        let n=if e.right==6 {f.f.z} else {rx_scale(f.f.z,-1.0)}
+        return bxw_circle(mut w,c,n,f.f.x,f.r+f.s*e.a.z)
+    }
+    let i=bxw_point(mut w,a)
+    let j=bxw_point(mut w,rx_world(f.f,rx_scale(e.mid,1.0/e.w)))
+    let k=bxw_point(mut w,rx_world(f.f,e.b))
+    let weight=placed_real(e.w)
+    bxw_add(mut w,"(BOUNDED_CURVE() B_SPLINE_CURVE(2,(#$i,#$j,#$k),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((3,3),(0.,1.),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE((1.,$weight,1.)) REPRESENTATION_ITEM(''))")
+}
+
+priv fn xc_loop_area(f:XcSetup,face:u64,e:XcEdge,forward:bool) -> f64 {
+    if face>=8 {return 1.0}
+    let n=f.planes[face].n
+    let a=0.0
+    let v=e.a
+    let count=if e.w==0.0 {1u64} else {16u64}
+    for i in 1..=count {
+        let q=xc_eval(e,i.to_f64()/count.to_f64()).p
+        a+=rx_dot(n,rx_cross(v,q))
+        v=q
+    }
+    if forward {a} else {-a}
+}
+
+priv fn xc_face(mut w:BxWriter,mut faces:Vec<u64>,f:XcSetup,shape:XcBoundary,links:[XcLink],
+                face:u64,cone:u64) fails {RectError} {
+    let pending:Vec<u64>=[]
+    for i in 0..shape.edges.len() {
+        let e=shape.edges[i]
+        if e.left==face || e.right==face {pending.push(i)}
+    }
+    if pending.is_empty() {return}
+    let outside:Vec<u64>=[]
+    let holes:Vec<u64>=[]
+    let used=Vec.filled<bool>(pending.len(),false)
+    for i in 0..pending.len() {
+        if used[i] {continue}
+        let ids:Vec<u64>=[]
+        let first=0u64
+        let last=0u64
+        let k=i
+        let area=0.0
+        loop {
+            let j=pending[k]
+            let e=shape.edges[j]
+            let edge=links[j]
+            let forward=e.left==face
+            if first==0 {first=if forward {edge.a} else {edge.b}}
+            last=if forward {edge.b} else {edge.a}
+            used[k]=true
+            area+=xc_loop_area(f,face,e,forward)
+            bxw_use_edge(mut w,mut ids,edge.edge,forward)
+            if last==first {break}
+            k=for h in 0..pending.len() {
+                if used[h] {continue}
+                let v=pending[h]
+                let start=if shape.edges[v].left==face {links[v].a} else {links[v].b}
+                if start==last {break h}
+            } else {fail .Unsupported}
+        }
+        let outer=area>0.0
+        let id=bxw_bound(mut w,ids,outer)
+        if outer {outside.push(id)} else {holes.push(id)}
+    }
+    if outside.is_empty() || (outside.len()>1 && !holes.is_empty()) {fail .Unsupported}
+    let surface=if face>=8 {cone} else {
+        let plane=f.planes[face]
+        let n=rb_world(f.f,plane.n)
+        let p=rx_add(f.f.origin,rx_scale(n,plane.d))
+        bxw_plane(mut w,p,n,pm_frame(p,n)?.x)
+    }
+    for ring in outside {
+        let bounds:Vec<u64>=[ring]
+        for inner in holes {bounds.push(inner)}
+        faces.push(bxw_add(mut w,"ADVANCED_FACE('',(${bx_refs(bounds)}),#$surface,.T.)"))
+    }
+}
+
+priv fn xc_step(s:PairBody) -> str fails {RectError} {
+    if s.op==.Cut {fail .Unsupported}
+    let f=xc_setup(s.a,s.b)
+    let shape=xc_shape(f,s.op==.Common)?
+    let w=BxWriter{text:step_preamble()}
+    let axis=if f.s>=0.0 {f.f.z} else {rx_scale(f.f.z,-1.0)}
+    let point=rx_add(f.f.origin,rx_scale(f.f.z,0.5*f.h))
+    let ax=bxw_ax(mut w,point,axis,f.f.x)
+    let angle=placed_real(std.f64.atan(std.f64.abs(f.s)))
+    let radius=placed_real(f.r+0.5*f.h*f.s)
+    let cone=if f.s==0.0 {bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,$radius)")}
+        else {bxw_add(mut w,"CONICAL_SURFACE('',#$ax,$radius,$angle)")}
+    let v=XcVertices{}
+    let links:Vec<XcLink>=[]
+    for e in shape.edges {
+        let a=xc_vertex(mut w,mut v,f,e.a)
+        let b=xc_vertex(mut w,mut v,f,e.b)
+        if a==b {fail .Unsupported}
+        let curve=xc_curve(mut w,f,e)?
+        links.push(.{a,b,edge:bxw_edge(mut w,a,b,curve)})
+    }
+    let faces:Vec<u64>=[]
+    for i in 0..(8+shape.strips.len()) {xc_face(mut w,mut faces,f,shape,links,i,cone)?}
+    let id=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}

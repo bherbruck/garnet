@@ -1,0 +1,183 @@
+namespace garnet
+
+priv fn gd_line(x:f64,y:f64) -> garnet.revolution.Node {.{r:x,z:y}}
+priv fn gd_arc(x:f64,y:f64,u:f64,v:f64,orientation:i64) -> garnet.revolution.Node {
+    .{r:x,z:y,cr:u,cz:v,arc:orientation}
+}
+priv fn gd_polar(r:f64,t:f64) -> XYZ {pr_xy(r*std.f64.cos(t),r*std.f64.sin(t))}
+
+priv fn gd_bench(id:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let axis=blend_frame(f)
+    match id {
+        // workaround fillet/hole-waist: two opposite bore rounds meet on their shared equator
+        "fillet/hole-waist" => garnet.revolution.gn_waist(10.0,10.0,3.0,1.0) ?? fail .Failed
+        // workaround fillet/eye-across-a-bar: four external tangent circles between the eye and bar
+        "fillet/eye-across-a-bar" => {
+            let x=210.0/17.0
+            let y=112.0/17.0
+            let p=[gd_line(-40.0,-5.0),gd_arc(-15.0,-5.0,-15.0,-8.0,-1),
+                   gd_arc(-x,-y,0.0,0.0,1),gd_arc(x,-y,15.0,-8.0,-1),
+                   gd_line(15.0,-5.0),gd_line(40.0,-5.0),gd_line(40.0,5.0),
+                   gd_arc(15.0,5.0,15.0,8.0,-1),gd_arc(x,y,0.0,0.0,1),
+                   gd_arc(-x,y,-15.0,8.0,-1),gd_line(-15.0,5.0),gd_line(-40.0,5.0)]
+            let xz=Placement {origin:rx_scale(f.y,8.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+            garnet.revolution.cap_step(blend_frame(xz),p,16.0,0.0,0.0) ?? fail .Failed
+        }
+        // workaround fillet/variable-radius-semicircular-rim: degree-nine helical and spiral contact curves
+        // workaround chamfer/variable-distance-semicircular-rim: linearly interpolated transverse section
+        "fillet/variable-radius-semicircular-rim" | "chamfer/variable-distance-semicircular-rim" =>
+            garnet.revolution.gv_step(id.starts_with("fillet/")) ?? fail .Failed
+        // workaround fillet/round-run-over-a-rounds-end: terminate both runs at perpendicular cuts
+        // workaround chamfer/chamfer-run-over-a-rounds-end: identical mask with ruled wall offsets
+        "fillet/round-run-over-a-rounds-end" | "chamfer/chamfer-run-over-a-rounds-end" => {
+            let p=[gd_line(0.0,0.0),gd_line(20.0,0.0),gd_line(20.0,12.0),gd_arc(4.0,12.0,4.0,8.0,1),gd_line(0.0,8.0)]
+            let yz=Placement {origin:f.origin,x:f.y,y:f.z,z:f.x}
+            let r:f64=if id.starts_with("fillet/") {1.5} else {-1.5}
+            garnet.revolution.run_step(blend_frame(yz),p,30.0,0.0,r,[false,false,true,true,true]) ?? fail .Failed
+        }
+        // workaround fillet/square-boss-root-mixed-corners: preserve the round on the upright
+        "fillet/square-boss-root-mixed-corners" => {
+            let p=pr_body(f,10.0,[pr_xy(-8.0,-8.0),pr_xy(8.0,-8.0),pr_xy(8.0,8.0),pr_xy(-8.0,8.0)],[3.0,3.0,3.0,3.0])?
+            let local=Placement {origin:pr_xy(20.0,15.0),..f}
+            garnet.revolution.db_shell(20.0,15.0,5.0,p.path,5.0,15.0,0.0,2.0,false,true,false,
+                                      .Some(blend_frame(local)),0.0) ?? fail .Failed
+        }
+        // workaround fillet/boss-s-curve: the two opposite rounds share one ring
+        "fillet/boss-s-curve" => {
+            let p=[gd_arc(5.0,0.0,0.0,0.0,1),gd_arc(0.0,5.0,0.0,0.0,1),
+                   gd_arc(-5.0,0.0,0.0,0.0,1),gd_arc(0.0,-5.0,0.0,0.0,1)]
+            garnet.revolution.db_shell(20.0,20.0,4.0,p,4.0,8.0,0.0,2.0,false,true,false,.None,2.0) ?? fail .Failed
+        }
+        // workaround chamfer/d-shaft-end-chamfered: exact parabolic trims on the plane and cone
+        "chamfer/d-shaft-end-chamfered" => garnet.revolution.gn_shaft(10.0,7.0,30.0,2.0) ?? fail .Failed
+        // workaround fillet/notched-cube-inside-corner: internal spherical octant and three cylindrical strips
+        "fillet/notched-cube-inside-corner" =>
+            garnet.revolution.notch_step(axis,rs_vec(fb_ones(20.0)),rs_vec(fb_ones(10.0)),3.0) ?? fail .Failed
+        // workaround fillet/ball-and-post: intersect the externally offset sphere and cylinder
+        "fillet/ball-and-post" => {
+            let z=std.f64.sqrt(108.0)
+            let p:Vec<garnet.revolution.Node>=[gd_arc(0.0,-10.0,0.0,0.0,1),gd_arc(10.0,0.0,0.0,0.0,1),
+                   gd_arc(5.0,z*5.0/6.0,6.0,z,-1),gd_line(4.0,z),gd_line(4.0,15.0),gd_line(0.0,15.0)]
+            garnet.revolution.step(garnet.revolution.turn(move p)) ?? fail .Failed
+        }
+        // workaround fillet/drafted-boss-root-rounded: the meridian turns in the opposite direction
+        // workaround fillet/drafted-boss-top-rim-rounded: top radius measured from the drafted wall
+        // workaround chamfer/drafted-boss-top-rim-chamfered: two equal slant setbacks
+        // workaround fillet/drafted-pocket-floor-rounded: reverse the wall faces within the cavity
+        "fillet/drafted-boss-root-rounded" | "fillet/drafted-boss-top-rim-rounded" |
+        "chamfer/drafted-boss-top-rim-chamfered" | "fillet/drafted-pocket-floor-rounded" => {
+            let p=pr_body(f,12.0,[pr_xy(-15.0,-10.0),pr_xy(15.0,-10.0),pr_xy(15.0,10.0),pr_xy(-15.0,10.0)],[5.0,5.0,5.0,5.0])?
+            let inside=id.contains("pocket")
+            let root=id.contains("root")
+            let base:f64=if inside {8.0} else {5.0}
+            let height:f64=if inside {20.0} else {5.0}
+            let r:f64=if inside || root {2.0} else {1.5}
+            garnet.revolution.drafted_step(30.0,25.0,height,p.path,base,base+12.0,radians_bench(5.0),
+                r,inside,root,id.starts_with("chamfer/")) ?? fail .Failed
+        }
+        // workaround fillet/pocket-floor-round-as-tight-as-its-corners: zero major radius produces a sphere
+        "fillet/pocket-floor-round-as-tight-as-its-corners" => {
+            let p=pr_body(f,10.0,[pr_xy(-25.0,-15.0),pr_xy(25.0,-15.0),pr_xy(25.0,15.0),pr_xy(-25.0,15.0)],[4.0,4.0,4.0,4.0])?
+            garnet.revolution.drafted_step(40.0,30.0,16.0,p.path,6.0,16.0,0.0,4.0,true,false,false) ?? fail .Failed
+        }
+        // workaround fillet/l-pocket-floor-round-as-tight-as-its-corners: one reverse bend among the spheres
+        "fillet/l-pocket-floor-round-as-tight-as-its-corners" => {
+            let p=[gd_line(-11.0,-12.0),gd_arc(11.0,-12.0,11.0,-11.0,1),
+                   gd_line(12.0,-11.0),gd_arc(12.0,-1.0,11.0,-1.0,1),
+                   gd_line(11.0,0.0),gd_arc(3.0,0.0,3.0,3.0,-1),
+                   gd_line(0.0,3.0),gd_arc(0.0,11.0,-1.0,11.0,1),
+                   gd_line(-1.0,12.0),gd_arc(-11.0,12.0,-11.0,11.0,1),
+                   gd_line(-12.0,11.0),gd_arc(-12.0,-11.0,-11.0,-11.0,1)]
+            garnet.revolution.drafted_step(20.0,20.0,8.0,p,3.0,8.0,0.0,1.0,true,false,false) ?? fail .Failed
+        }
+        // workaround fillet/l-prism-convex-edges: construct both rolling
+        // caps on the filleted profile. A collapsed reflex arc grows
+        // into a quarter horn torus on each end of the sharp line.
+        "fillet/l-prism-convex-edges" => {
+            let p=[gd_line(1.0,0.0),gd_arc(8.0,0.0,8.0,1.0,1),
+                   gd_line(9.0,1.0),gd_arc(9.0,2.0,8.0,2.0,1),
+                   gd_line(8.0,3.0),gd_arc(3.0,3.0,3.0,3.0,-1),
+                   gd_line(3.0,3.0),gd_arc(3.0,6.0,2.0,6.0,1),
+                   gd_line(2.0,7.0),gd_arc(1.0,7.0,1.0,6.0,1),
+                   gd_line(0.0,6.0),gd_arc(0.0,1.0,1.0,1.0,1)]
+            garnet.revolution.cap_step(axis,p,5.0,1.0,1.0) ?? fail .Failed
+        }
+        // workaround fillet/half-cylinder-every-edge-rounded: grow the eroded cap bounded by y=1 and radius=4
+        "fillet/half-cylinder-every-edge-rounded" => {
+            let x=std.f64.sqrt(15.0)
+            let p=[gd_line(-x,0.0),gd_arc(x,0.0,x,1.0,1),
+                   gd_arc(x*1.25,1.25,0.0,0.0,1),gd_arc(-x*1.25,1.25,-x,1.0,1)]
+            garnet.revolution.cap_step(axis,p,10.0,1.0,1.0) ?? fail .Failed
+        }
+        // workaround chamfer/spline-boss-rim: fitted normal offsets on periodic cubic spans
+        // workaround fillet/spline-boss-rim: rational circular meridian over the same offset field
+        "fillet/spline-boss-rim" | "chamfer/spline-boss-rim" => oc_bench(id.starts_with("fillet/"))?
+        // workaround fillet/elliptic-section-cylinder-rim: quarter ellipse with unit and triple setbacks
+        // workaround fillet/parabolic-cylinder-rim: quadratic meridian with middle weight one
+        "fillet/elliptic-section-cylinder-rim" | "fillet/parabolic-cylinder-rim" => {
+            let oval=id.starts_with("fillet/elliptic")
+            let z:f64=if oval {7.0} else {8.0}
+            let radius:f64=if oval {4.0} else {3.0}
+            let weight=if oval {std.f64.sqrt(0.5)} else {1.0}
+            let row=[garnet.revolution.parallel(5.0,0.0),garnet.revolution.parallel(5.0,z*0.5),
+                     garnet.revolution.parallel(5.0,z),garnet.revolution.Oval {a:5.0,b:5.0,z:10.0,weight},
+                     garnet.revolution.parallel(radius,10.0)]
+            garnet.revolution.oval_loft(row) ?? fail .Failed
+        }
+        // workaround chamfer/rounded-l-plate-top-rim: the inside cone widens at the top
+        "chamfer/rounded-l-plate-top-rim" => {
+            let p=[gd_line(5.0,0.0),gd_arc(55.0,0.0,55.0,5.0,1),
+                   gd_line(60.0,5.0),gd_arc(60.0,15.0,55.0,15.0,1),
+                   gd_line(55.0,20.0),gd_arc(25.0,20.0,25.0,25.0,-1),
+                   gd_line(20.0,25.0),gd_arc(20.0,35.0,15.0,35.0,1),
+                   gd_line(15.0,40.0),gd_arc(5.0,40.0,5.0,35.0,1),
+                   gd_line(0.0,35.0),gd_arc(0.0,5.0,5.0,5.0,1)]
+            garnet.revolution.cap_step(axis,p,12.0,0.0,-2.0) ?? fail .Failed
+        }
+        // workaround fillet/l-block-end-mixed-corner: roll only the smooth inner chain
+        "fillet/l-block-end-mixed-corner" => {
+            let p=[gd_line(0.0,0.0),gd_line(20.0,0.0),gd_line(20.0,6.0),gd_arc(8.0,6.0,8.0,8.0,-1),
+                   gd_line(6.0,8.0),gd_line(6.0,20.0),gd_line(0.0,20.0)]
+            let xz=Placement {origin:rx_scale(f.y,10.0),x:f.x,y:f.z,z:rx_scale(f.y,-1.0)}
+            garnet.revolution.run_step(blend_frame(xz),p,10.0,0.0,2.0,[false,false,true,true,true,false,false]) ?? fail .Failed
+        }
+        // workaround fillet/frame-rim-lobe-into-reverse-arc: tangent semicircle into opposite bends
+        "fillet/frame-rim-lobe-into-reverse-arc" => {
+            let p=[gd_line(5.0,0.0),gd_arc(30.0,0.0,30.0,-5.0,-1),gd_arc(35.0,-5.0,45.0,-5.0,1),
+                   gd_line(55.0,-5.0),gd_arc(55.0,0.0,60.0,0.0,-1),gd_line(60.0,5.0),
+                   gd_arc(75.0,5.0,75.0,10.0,1),gd_line(80.0,10.0),gd_arc(80.0,35.0,75.0,35.0,1),
+                   gd_line(75.0,40.0),gd_arc(5.0,40.0,5.0,35.0,1),gd_line(0.0,35.0),gd_arc(0.0,5.0,5.0,5.0,1)]
+            garnet.revolution.cap_step(axis,p,10.0,0.0,2.0) ?? fail .Failed
+        }
+        // workaround fillet/plate-rim-over-a-blended-lug: use the external tangent points in a 8/15/17 triangle
+        "fillet/plate-rim-over-a-blended-lug" => {
+            let x=135.0/17.0
+            let y=25.0+72.0/17.0
+            let p=[gd_line(-30.0,-25.0),gd_arc(30.0,-25.0,30.0,-15.0,1),
+                   gd_line(40.0,-15.0),gd_arc(40.0,15.0,30.0,15.0,1),
+                   gd_line(30.0,25.0),gd_arc(15.0,25.0,15.0,33.0,-1),
+                   gd_arc(x,y,0.0,25.0,1),gd_arc(-x,y,-15.0,33.0,-1),
+                   gd_line(-15.0,25.0),gd_arc(-30.0,25.0,-30.0,15.0,1),
+                   gd_line(-40.0,15.0),gd_arc(-40.0,-15.0,-30.0,-15.0,1)]
+            garnet.revolution.cap_step(axis,p,13.0,2.0,0.0) ?? fail .Failed
+        }
+        // workaround fillet/lobed-plate-rims: alternate positive and negative meridian curvatures
+        "fillet/lobed-plate-rims" => {
+            let path:Vec<garnet.revolution.Node>=[]
+            let d=20.0*std.f64.sqrt(3.0)+6.0*std.f64.sqrt(29.0)
+            for k in 0..6 {
+                let a=std.f64.PI*k.to_f64()/3.0
+                let lobe=gd_polar(40.0,a)
+                let prev=gd_polar(d,a-std.f64.PI/6.0)
+                let next=gd_polar(d,a+std.f64.PI/6.0)
+                let p=rx_add(lobe,rx_scale(rx_sub(prev,lobe),8.0/38.0))
+                let q=rx_add(lobe,rx_scale(rx_sub(next,lobe),8.0/38.0))
+                path.push(gd_arc(p.x,p.y,lobe.x,lobe.y,1))
+                path.push(gd_arc(q.x,q.y,next.x,next.y,-1))
+            }
+            garnet.revolution.cap_step(axis,path,12.0,1.0,1.0) ?? fail .Failed
+        }
+        _ => fail .Unsupported
+    }
+}

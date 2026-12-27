@@ -1,0 +1,99 @@
+namespace garnet
+
+// Large spherical lenses need many fewer triangles near the poles than
+// a latitude-longitude grid with fixed ring counts. Generate the two
+// arrays directly to avoid allocating one dynamic vector per triangle.
+@derive(Copy)
+priv struct XlRing { first:u64,count:u64,rho:f64,z:f64 }
+
+priv fn xl_strip(mut out:str,a:XlRing,b:XlRing,mut emitted:u64) {
+    let i=0u64
+    let j=0u64
+    while i<a.count || j<b.count {
+        let x=a.first+i%a.count
+        let y=b.first+j%b.count
+        let u=x
+        let v=y
+        // March to the next angular event on either ring. Consequently
+        // each triangle spans at most the larger of the two ring steps.
+        if (i+1)*b.count<=(j+1)*a.count {
+            i+=1
+            u=a.first+i%a.count
+        } else {
+            j+=1
+            v=y
+            u=b.first+j%b.count
+        }
+        if x==u || v==u {continue}
+        if emitted>0 {out.push(",")}
+        out.push("[$x,$u,$v]")
+        emitted+=1
+    }
+}
+
+// On a latitude band [a,b] with longitude increment h and maximum
+// sine S, the supporting plane at the middle of the enclosing patch
+// bounds sag by R*((b-a)^2 + S^2*h^2)/8. Each term gets half the budget.
+priv fn xl_ring(theta:f64,dt:f64,h:f64) -> u64 {
+    let q=std.f64.sin(std.num.clamp(0.5*std.f64.PI,theta-dt,theta+dt))
+    std.num.max(4u64,std.f64.ceil(2.0*std.f64.PI*q/h).to_u64())
+}
+
+priv fn xl_lens(s:PairBody,tol:f64) -> str fails {RectError} {
+    let a=s.a.r
+    let b=s.b.r
+    let d=rx_len(rx_sub(s.b.f.origin,s.a.f.origin))
+    if s.op!=.Common || d>=a+b || d<=std.f64.abs(a-b) {fail .Unsupported}
+    if (a+b-d)/tol>1500000.0 || std.num.max(a,b)/tol>1e8 {fail .Unsupported}
+    let f=pm_frame(s.a.f.origin,rx_sub(s.b.f.origin,s.a.f.origin))?
+    let z=0.5*(d+(a-b)*(a+b)/d)
+    let rho=pm_width(a,z)
+    let north=std.f64.atan2(rho,z)
+    let south=std.f64.atan2(rho,d-z)
+    let ha=1.999*std.f64.sqrt(tol/a)
+    let hb=1.999*std.f64.sqrt(tol/b)
+    let na=std.num.max(1u64,std.f64.ceil(north/ha).to_u64())
+    let nb=std.num.max(1u64,std.f64.ceil(south/hb).to_u64())
+    let da=north/na.to_f64()
+    let db=south/nb.to_f64()
+    let seam=std.num.max(xl_ring(north,da,ha),xl_ring(south,db,hb))
+    let rings:Vec<XlRing>=[]
+    let total=0u64
+    for i in 0..=(na+nb) {
+        let theta=if i<nb {i.to_f64()*db} else {(na+nb-i).to_f64()*da}
+        let n=if i==0 || i==na+nb {1u64} else if i==nb {seam}
+              else if i<nb {xl_ring(theta,db,hb)} else {xl_ring(theta,da,ha)}
+        let r=if i==nb {rho} else {(if i<nb {b} else {a})*std.f64.sin(theta)}
+        let t=if i==nb {z} else if i<nb {d-b*std.f64.cos(theta)} else {a*std.f64.cos(theta)}
+        rings.push(.{first:total,count:n,rho:r,z:t})
+        total+=n
+    }
+    if total>2400000 {fail .Unsupported}
+    let out=r#"{"positions":["#
+    for row in rings {
+        let p=rx_add(f.origin,rx_scale(f.z,row.z))
+        for i in 0..row.count {
+            let t=2.0*std.f64.PI*i.to_f64()/row.count.to_f64()
+            let delta=rx_add(rx_scale(f.x,row.rho*std.f64.cos(t)),rx_scale(f.y,row.rho*std.f64.sin(t)))
+            let v=rx_add(p,delta)
+            if row.first+i>0 {out.push(",")}
+            out.push("[${std.json.encode(v.x)},${std.json.encode(v.y)},${std.json.encode(v.z)}]")
+        }
+    }
+    out.push(r#"],"triangles":["#)
+    let emitted=0u64
+    for i in 1..rings.len() {xl_strip(mut out,rings[i-1],rings[i],mut emitted)}
+    if emitted!=2*total-4 {fail .Failed}
+    out.push("]}")
+    out
+}
+
+test "sphere lens latitude zipper keeps the poles and shares every seam edge" {
+    let f=rb_origin_frame()
+    let a=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
+    f.origin.x=3.0
+    let b=WireSolid.Round(round_make("sphere",f,3.0,0.0)?)
+    let q=crossed(a,b,"intersection")?
+    let mesh=std.json.decode<RbMesh>(xl_lens(q,0.02)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

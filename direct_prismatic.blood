@@ -1,0 +1,21 @@
+namespace garnet
+
+priv fn de_transfer_regions(f:Placement,rs:[garnet.revolution.Region],h:f64) -> str fails {RectError} {
+    let g=garnet.revolution.AxisMap{o:pair_origin(f.origin),x:pair_origin(f.x),y:pair_origin(f.y),z:pair_origin(f.z)}
+    garnet.revolution.profile_step(g,rs,h) catch {_=>fail .Failed}
+}
+
+pub fn de_prismatic_step(s:SweptBody) -> str fails {RectError} {
+    if s.mode!="extrude" {fail .Unsupported}
+    if s.profile.len()==1 && !s.profile[0].is_empty() && s.profile[0][0].conic is .Some(_) {return de_oval_export(s)?}
+    let rings:Vec<Vec<garnet.revolution.Node>>=[]
+    for ring in s.profile {
+        let wire:Vec<garnet.revolution.Node>=[]
+        for e in ring {
+            let a=de_span(e)?
+            wire.push(.{r:a.a.x,z:a.a.y,cr:a.center.x,cz:a.center.y,arc:if a.radius==0.0 {0} else if a.sweep>0.0 {1} else {-1}})
+        }
+        rings.push(move wire)
+    }
+    de_transfer_regions(s.frame,[garnet.revolution.Region{rings:move rings}],s.height)?
+}

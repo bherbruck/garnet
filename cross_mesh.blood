@@ -1,0 +1,114 @@
+namespace garnet
+
+// The cross-section of the common volume at signed distance z along
+// the common normal is a rhombus. Its half-width in both oblique
+// coordinates is sqrt(r²-z²)/sin(angle). Every side is a generator.
+// Equal angular spacing bounds the sag of the four elliptical seams.
+priv fn cross_mesh(a:PrimitivePatch,b:PrimitivePatch,tol:f64) -> str fails {RectError} {
+    let x=a.f.z
+    let y=b.f.z
+    let w=rx_cross(x,y)
+    let sine=rx_len(w)
+    if sine<1e-5 {fail .Unsupported}
+    let f=x_setup(a,b)
+    if f.bounded || a.r!=b.r || std.f64.abs(f.gap)>1e-12*a.r {return x_common_mesh(a,b,f,tol)?}
+    let n=rx_scale(w,1.0/sine)
+    let d=rx_sub(b.f.origin,a.f.origin)
+    let t=(rx_dot(d,x)-rx_dot(x,y)*rx_dot(d,y))/(sine*sine)
+    let center=rx_add(a.f.origin,rx_scale(x,t))
+    let demand=std.f64.ceil(std.f64.PI*std.f64.sqrt(a.r/(4.0*tol*sine)))
+    if !(demand<=50000.0) {fail .Unsupported}
+    let rings=std.num.max(8u64,demand.to_u64())
+    let u=rx_add(x,y)
+    let v=rx_sub(y,x)
+    let directions=[u,v,rx_scale(u,-1.0),rx_scale(v,-1.0)]
+    let mesh=RbMesh{positions:[],triangles:[]}
+    mesh.positions.push(rx_array(rx_sub(center,rx_scale(n,a.r))))
+    let prev=RbRing{base:0,pole:true}
+    for i in 1..rings {
+        let theta=std.f64.PI*i.to_f64()/rings.to_f64()
+        let mid=rx_sub(center,rx_scale(n,a.r*std.f64.cos(theta)))
+        let width=a.r*std.f64.sin(theta)/sine
+        let ring=RbRing{base:mesh.positions.len(),pole:false}
+        for p in directions {
+            mesh.positions.push(rx_array(rx_add(mid,rx_scale(p,width))))
+        }
+        rb_strip(mut mesh,4,prev,ring)
+        prev=ring
+    }
+    let top=RbRing{base:mesh.positions.len(),pole:true}
+    mesh.positions.push(rx_array(rx_add(center,rx_scale(n,a.r))))
+    rb_strip(mut mesh,4,prev,top)
+    std.json.encode(mesh)
+}
+
+test "equal drills at right angles have the Steinmetz mass and a closed rim" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-6.0},x:.{x:1.0,y:0.0,z:0.0},
+        y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:.{x:-6.0,y:0.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=round_make("cylinder",f,3.0,12.0)?
+    let b=round_make("cylinder",g,3.0,12.0)?
+    let s=crossed(.Round(a),.Round(b),"intersection")?
+    assert s.volume==144.0 && s.area==144.0
+    let q=std.json.decode<Vec<Vec<f64>>>(pair_moments(s,"inertia")?)?
+    assert std.f64.abs(q[1][1]-691.2)<1e-9
+    let mesh=std.json.decode<RbMesh>(cross_mesh(s.a,s.b,0.002)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+    let v=0.0
+    for t in mesh.triangles {
+        let p:Vec<XYZ>=[]
+        for i in t {
+            let j=mesh.positions[i]
+            p.push(.{x:j[0],y:j[1],z:j[2]})
+        }
+        v+=rx_dot(p[0],rx_cross(p[1],p[2]))/6.0
+    }
+    assert v>143.5 && v<=144.0
+}
+
+// Chord widths are sampled with a cosine spacing in common-normal
+// height. At either end one pair of opposite sides can shrink to lines;
+// coalesce those vertices before emitting incident triangles.
+priv fn x_link(mut mesh:RbMesh,a:u64,b:u64,c:u64) {
+    if a!=b && b!=c && c!=a {mesh.triangles.push([a,b,c])}
+}
+
+priv fn x_common_mesh(a:PrimitivePatch,b:PrimitivePatch,f:XStation,tol:f64) -> str fails {RectError} {
+    if f.lo>=f.hi {fail .Unsupported}
+    if f.bounded {return xv_mesh(xv_base(a,b,f),tol)?}
+    let u=a.f.z
+    let v=b.f.z
+    let n=rx_scale(rx_cross(u,v),1.0/f.sine)
+    let p=rx_sub(a.f.origin,rx_scale(u,f.alo))
+    let demand=std.f64.ceil(std.f64.PI*std.f64.sqrt(std.num.max(a.r,b.r)/(f.sine*tol)))
+    if !(demand<=50000.0) {fail .Unsupported}
+    let count=std.num.max(32u64,demand.to_u64())
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let prev:Vec<u64>=[]
+    for k in 0..=count {
+        let theta=std.f64.PI*k.to_f64()/count.to_f64()
+        let z=if k==0 {f.lo} else if k==count {f.hi}
+              else {f.lo+0.5*(1.0-std.f64.cos(theta))*(f.hi-f.lo)}
+        let x=std.f64.sqrt((f.gap+f.br-z)*(z-(f.gap-f.br)))/f.sine
+        let y=pm_width(a.r,z)/f.sine
+        let mid=rx_add(p,rx_scale(n,z))
+        let ids:Vec<u64>=[]
+        for i in 0..4 {
+            if x==0.0 && (i==1 || i==3) {ids.push(ids[i-1]);continue}
+            if y==0.0 && i>=2 {ids.push(ids[3-i]);continue}
+            let dx=if i==0 || i==3 {-x} else {x}
+            let dy=if i<2 {-y} else {y}
+            ids.push(mesh.positions.len())
+            mesh.positions.push(rx_array(rx_add(mid,rx_add(rx_scale(u,dx),rx_scale(v,dy)))))
+        }
+        if k>0 {
+            for i in 0..4 {
+                let j=(i+1)%4
+                x_link(mut mesh,prev[i],prev[j],ids[j])
+                x_link(mut mesh,prev[i],ids[j],ids[i])
+            }
+        }
+        prev=move ids
+    }
+    std.json.encode(mesh)
+}

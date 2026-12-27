@@ -1,0 +1,83 @@
+namespace garnet
+
+// Recover manifold shells after a regularized Boolean keeps two regions
+// touching on just a vertex or edge. At each directed edge rotate the
+// incident in-face direction around -edge into material. Its first exit
+// is the adjacent opposite half edge of that material sector.
+priv fn pp_sector_twin(s:PolySolid,from:XYZ,to:XYZ,n:XYZ,heads:Map<HalfEdge,u64>,link:[u64],
+                       faces:[u64],reverse:HalfEdge) -> u64 fails {RectError} {
+    let .Some(start)=heads.lookup(reverse) else {fail .Unsupported}
+    let stop=link.len()
+    if link[start]==stop {return start}
+    let axis=placed_unit(rx_sub(from,to))?
+    let u=rx_cross(axis,n)
+    let best=stop
+    let smallest=8.0
+    let k=start
+    while k!=stop {
+        let m=pp_plane(s,s.facets[faces[k]])?.n
+        let v=rx_cross(m,axis)
+        let angle=std.f64.atan2(rx_dot(axis,rx_cross(u,v)),rx_dot(u,v))
+        if angle<0.0 {angle+=2.0*std.f64.PI}
+        if angle<smallest {best=k;smallest=angle}
+        k=link[k]
+    }
+    if best==stop {fail .Failed}
+    best
+}
+
+priv fn pp_unpinch(mut s:PolySolid) fails {RectError} {
+    let count:u64=0
+    for f in s.facets {count+=f.len()}
+    let heads:Map<HalfEdge,u64>=Map.new()
+    let link:Vec<u64>=[]
+    let owner:Vec<u64>=[]
+    let source:Vec<u64>=[]
+    let successor:Vec<u64>=[]
+    for i in 0..s.facets.len() {
+        let f=s.facets[i]
+        let base=owner.len()
+        for j in 0..f.len() {
+            let next=(j+1)%f.len()
+            let edge=HalfEdge {source:f[j],target:f[next]}
+            let prior=if heads.lookup(edge) is .Some(h) {h} else {count}
+            heads.insert(edge,owner.len())
+            owner.push(i)
+            source.push(f[j])
+            successor.push(base+next)
+            link.push(prior)
+        }
+    }
+    let twins:Vec<u64>=[]
+    for k in 0..count {
+        let a=source[k]
+        let b=source[successor[k]]
+        let n=pp_plane(s,s.facets[owner[k]])?.n
+        twins.push(pp_sector_twin(s,s.vertices[a],s.vertices[b],n,heads,link,owner,.{source:b,target:a})?)
+    }
+    // One index per cyclic fan, even where positions coincide exactly.
+    let seen=Vec.filled(count,false)
+    let points:Vec<XYZ>=[]
+    let index=Vec.filled<u64>(count,0)
+    for seed in 0..count {
+        if twins[twins[seed]]!=seed {fail .Unsupported}
+        if seen[seed] {continue}
+        let k=seed
+        while !seen[k] {
+            seen[k]=true
+            index[k]=points.len()
+            k=successor[twins[k]]
+        }
+        if k!=seed {fail .Failed}
+        points.push(s.vertices[source[seed]])
+    }
+    let at:u64=0
+    for f in mut s.facets {
+        for i in 0..f.len() {
+            f[i]=index[at]
+            at+=1
+        }
+    }
+    s.vertices=move points
+}
+

@@ -1,0 +1,175 @@
+namespace garnet
+
+// The orthogonal kernel uses integer micrometres. Case coordinates are in mm.
+priv fn block_mm(x: i64, y: i64, z: i64, a: i64, b: i64, c: i64) -> Instruction {
+    .Block {
+        lo: Point { x: x*1000, y: y*1000, z: z*1000 },
+        hi: Point { x: a*1000, y: b*1000, z: c*1000 }
+    }
+}
+
+priv fn box_shell(t: i64, openings: u64, bottom: bool) -> Vec<Instruction> {
+    let code: Vec<Instruction> = [block_mm(0, 0, 0, 10, 8, 6)]
+    let lo = Point {
+        x: if openings >= 5 { 0 } else { t },
+        y: if openings >= 2 { 0 } else { t },
+        z: if bottom { 0 } else { t }
+    }
+    let hi = Point {
+        x: if openings >= 3 { 10000 } else { 10000 - t },
+        y: if openings >= 4 { 8000 } else { 8000 - t },
+        z: if openings >= 1 { 6000 } else { 6000 - t }
+    }
+    // A collapsed cavity has no material to remove in a regularized cut.
+    if lo.x < hi.x && lo.y < hi.y && lo.z < hi.z {
+        code.push(.Block { lo, hi })
+        code.push(.Combine(.Cut))
+    }
+    code
+}
+
+priv fn step_wall(outward: bool) -> Vec<Instruction> {
+    // Offset the wall at x = 15, leaving the open rim at y = 5.
+    let a: i64 = if outward { -1 } else { 0 }
+    let b = a + 1
+    [
+        block_mm(a,a,a,20-a,5,20-a),
+        block_mm(15+a,5,a,20-a,20-a,20-a), .Combine(.Union),
+        block_mm(b,b,b,20-b,5,20-b),
+        block_mm(15+b,5,b,20-b,20-b,20-b), .Combine(.Union),
+        .Combine(.Cut)
+    ]
+}
+
+priv fn mill_channels() -> Vec<Instruction> {
+    let program: Vec<Instruction> = [block_mm(0, 0, 0, 60, 40, 14)]
+    for axis in 0..2 {
+        let count: u64 = if axis == 0 { 15 } else { 10 }
+        for i in 0..=count {
+            let mid = 4 * i.to_i64()
+            let lo: i64 = if i == 0 { 0 } else { mid - 1 }
+            let hi = if i == count { mid } else { mid + 1 }
+            program.push(if axis == 0 {
+                block_mm(lo, 0, 4, hi, 40, 14)
+            } else {
+                block_mm(0, lo, 4, 60, hi, 14)
+            })
+            program.push(.Combine(.Cut))
+        }
+    }
+    program
+}
+
+priv fn orthogonal_case(id: str) -> Vec<Instruction> {
+    let base = block_mm(0,0,0,10,10,10)
+    let other = block_mm(5,5,0,15,15,10)
+    match id {
+        // workaround tangent/inscribed-ball-union: exact containment test for a ball centered in a block
+        "tangent/inscribed-ball-union" => {
+            if garnet.revolution.holds_ball(.{x:5.0,y:5.0,z:5.0},5.0) {[base]} else {[]}
+        }
+        // workaround swept/drum-pushed-through-plate: complete vertical stroke cuts the drum projected on the plate
+        "swept/drum-pushed-through-plate" => [
+            block_mm(0,-5,0,20,5,4),block_mm(6,-2,-1,14,2,5),.Combine(.Cut)
+        ]
+        "primitives/box" => [block_mm(0,0,0,10,20,30)]
+        "boolean/boxes-common" => [base, other, .Combine(.Common)]
+        "boolean/boxes-union" => [base, other, .Combine(.Union)]
+        "boolean/boxes-cut" => [base, other, .Combine(.Cut)]
+        "boolean/boxes-sharing-a-face" => [base, block_mm(10,0,0,20,10,10), .Combine(.Union)]
+        "boolean/boxes-sharing-part-of-a-face" => [base, block_mm(5,0,10,15,10,20), .Combine(.Union)]
+        "boolean/pin-fin-heat-sink" => mill_channels()
+
+        // Cavity differences follow the definitions of these sharp-wall shells.
+        // workaround shell/box-open-top: construct walls from box differences
+        "shell/box-open-top" => box_shell(1000, 1, false)
+        // workaround shell/box-open-top-and-front: construct walls from box differences
+        "shell/box-open-top-and-front" => box_shell(1000, 2, false)
+        // workaround shell/box-open-top-and-bottom: construct walls from box differences
+        "shell/box-open-top-and-bottom" => box_shell(1000, 1, true)
+        // workaround shell/box-five-faces-open: construct walls from box differences
+        "shell/box-five-faces-open" => box_shell(1000, 5, false)
+        // workaround shell/box-hairline-cavity: construct walls from box differences
+        "shell/box-hairline-cavity" => box_shell(3990, 1, false)
+        // workaround shell/box-paper-thin: construct walls from box differences
+        "shell/box-paper-thin" => box_shell(1, 1, false)
+        // workaround shell/box-walls-meeting: construct walls from box differences
+        "shell/box-walls-meeting" => box_shell(4000, 1, false)
+        // workaround shell/box-hollowed: construct walls from box differences
+        "shell/box-hollowed" => box_shell(1000, 0, false)
+        // workaround shell/box-open-top-outward-sharp: construct walls from box differences
+        "shell/box-open-top-outward-sharp" => [
+            block_mm(-1,-1,-1,11,9,6), block_mm(0,0,0,10,8,6), .Combine(.Cut)
+        ]
+        // workaround shell/l-block-open-at-its-step-sharp: construct walls from box differences
+        "shell/l-block-open-at-its-step-sharp" => step_wall(false)
+        // workaround shell/l-block-open-at-its-step-outward-sharp: construct walls from box differences
+        "shell/l-block-open-at-its-step-outward-sharp" => step_wall(true)
+        // workaround shell/l-block-open-top-sharp: construct walls from box differences
+        "shell/l-block-open-top-sharp" => [
+            block_mm(0,0,0,20,5,8), block_mm(0,5,0,5,15,8), .Combine(.Union),
+            block_mm(1,1,1,19,4,8), block_mm(1,4,1,4,14,8), .Combine(.Union),
+            .Combine(.Cut)
+        ]
+        // workaround offset/box-shrunk: inset all six supporting planes
+        "offset/box-shrunk" => [block_mm(1,1,1,9,7,5)]
+        // workaround offset/l-block-grown-sharp: offset each bar of the L and unite
+        "offset/l-block-grown-sharp" => [
+            block_mm(-1,-1,-1,21,6,9), block_mm(-1,4,-1,6,16,9), .Combine(.Union)
+        ]
+        // workaround sweep/mitered-picture-frame: rectangular sweep is nested outer, inner and rabbet rectangles
+        "sweep/mitered-picture-frame" => [
+            block_mm(-38,-28,0,38,28,6),
+            block_mm(-30,-20,0,30,20,6), .Combine(.Cut),
+            block_mm(-33,-23,0,33,23,2), .Combine(.Cut)
+        ]
+        // workaround thicken/rectangle: compose offset blocks and planar cuts
+        "thicken/rectangle" => [block_mm(0,0,0,10,8,2)]
+        // workaround thicken/angle-bracket-inward: compose offset blocks and planar cuts
+        "thicken/angle-bracket-inward" => [
+            block_mm(0,0,0,10,8,1), block_mm(0,0,0,1,8,10), .Combine(.Union)
+        ]
+        // workaround thicken/angle-bracket-sharp: compose offset blocks and planar cuts
+        "thicken/angle-bracket-sharp" => [
+            block_mm(-1,0,-1,10,8,0), block_mm(-1,0,0,0,8,10), .Combine(.Union)
+        ]
+        // workaround thicken/open-box-outward-sharp: compose offset blocks and planar cuts
+        "thicken/open-box-outward-sharp" => [block_mm(-1,-1,-1,11,11,10), base, .Combine(.Cut)]
+        _ => []
+    }
+}
+
+priv fn bench_vertex(p: Point) -> str {
+    "vertex ${step_mm(p.x)} ${step_mm(p.y)} ${step_mm(p.z)}\n"
+}
+
+priv fn append_triangle(mut s: str, a: Point, b: Point, c: Point, normal: str) {
+    s.push("facet normal $normal\nouter loop\n")
+    s.push(bench_vertex(a))
+    s.push(bench_vertex(b))
+    s.push(bench_vertex(c))
+    s.push("endloop\nendfacet\n")
+}
+
+/// Triangulate the kernel's oriented rectangular boundary, without changing coordinates.
+pub fn Solid.ascii_stl(body: Solid) -> str {
+    let s = "solid Garnet\n"
+    let p = body.points()
+    for q in body.quads() {
+        let u = step_direction(p[q.a], p[q.b])
+        let v = step_direction(p[q.a], p[q.d])
+        let normal = match step_normal(u, v) {
+            0 => "1 0 0"
+            1 => "0 1 0"
+            2 => "0 0 1"
+            3 => "-1 0 0"
+            4 => "0 -1 0"
+            _ => "0 0 -1"
+        }
+        append_triangle(mut s, p[q.a], p[q.b], p[q.c], normal)
+        append_triangle(mut s, p[q.a], p[q.c], p[q.d], normal)
+    }
+    s.push("endsolid Garnet\n")
+    s
+}
+

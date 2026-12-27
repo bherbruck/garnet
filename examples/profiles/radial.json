@@ -1,0 +1,192 @@
+{
+  "pitch": 1.25,
+  "stop": 0,
+  "features": [
+    {
+      "id": "stock",
+      "kind": "circle",
+      "op": "base",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "axis": {
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      "ref": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "length": 47,
+      "width": 47,
+      "height": 11,
+      "amplitude": 0,
+      "rim": 2,
+      "blend": 0,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "rib1",
+      "kind": "spline",
+      "op": "join",
+      "at": {
+        "x": 0.040964355,
+        "y": 0.018863485,
+        "z": 1.0
+      },
+      "axis": {
+        "x": 0.039881076,
+        "y": -0.050598269,
+        "z": 0.997922499
+      },
+      "ref": {
+        "x": 0.908219578,
+        "y": 0.41822179,
+        "z": -0.015090827
+      },
+      "length": 75,
+      "width": 12,
+      "height": 14,
+      "amplitude": 22,
+      "rim": 0.8,
+      "blend": 0.8,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "rib2",
+      "kind": "box",
+      "op": "join",
+      "at": {
+        "x": -0.462253139,
+        "y": -1.364863226,
+        "z": 2.333333333
+      },
+      "axis": {
+        "x": 0.105779168,
+        "y": 0.020380294,
+        "z": 0.994180774
+      },
+      "ref": {
+        "x": 0.320323703,
+        "y": 0.945797888,
+        "z": -0.05347037
+      },
+      "length": 70,
+      "width": 14,
+      "height": 13,
+      "amplitude": 0,
+      "rim": 1.333,
+      "blend": 1.533,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "rib3",
+      "kind": "spline",
+      "op": "join",
+      "at": {
+        "x": -0.187633312,
+        "y": 0.361853927,
+        "z": 3.666666667
+      },
+      "axis": {
+        "x": -0.044490314,
+        "y": -0.030029164,
+        "z": 0.998558392
+      },
+      "ref": {
+        "x": -0.460318697,
+        "y": 0.887732177,
+        "z": 0.006187051
+      },
+      "length": 71,
+      "width": 12,
+      "height": 11,
+      "amplitude": -27,
+      "rim": 1.867,
+      "blend": 2.267,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "rib4",
+      "kind": "box",
+      "op": "join",
+      "at": {
+        "x": 0.552330414,
+        "y": -0.192256909,
+        "z": 5.0
+      },
+      "axis": {
+        "x": -0.035572623,
+        "y": -0.004083861,
+        "z": 0.99935875
+      },
+      "ref": {
+        "x": -0.943929975,
+        "y": 0.328566117,
+        "z": -0.032256932
+      },
+      "length": 74,
+      "width": 14,
+      "height": 16,
+      "amplitude": 0,
+      "rim": 2.4,
+      "blend": 3.0,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "boss",
+      "kind": "circle",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 11
+      },
+      "axis": {
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      "ref": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "length": 20,
+      "width": 20,
+      "height": 17,
+      "amplitude": 0,
+      "rim": 2,
+      "blend": 3.2,
+      "chamfer": 0,
+      "edge": "top",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    }
+  ]
+}

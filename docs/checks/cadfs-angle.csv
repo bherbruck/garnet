@@ -1,0 +1,42 @@
+lower,upper,attempts,result,spans,max_end_error_mm,mesh_mm3,first_rejection
+00854034,00853455,0,unresolved,,,,No admissible tangent path under selected partitions
+00853455,00850959,0,unresolved,,,,No admissible tangent path under selected partitions
+00851333,00859675,0,unresolved,,,,No admissible tangent path under selected partitions
+00859675,00859108,0,unresolved,,,,No admissible tangent path under selected partitions
+00855651,00853260,0,unresolved,,,,No admissible tangent path under selected partitions
+00853260,00859612,0,unresolved,,,,No admissible tangent path under selected partitions
+00853850,00854379,6,proposed,20,7.190186943645084e-13,129138349.41311328,LoftError { reason: Loft slice self-intersects at edges 1 and 5 }
+00854207,00855182,0,unresolved,,,,No admissible tangent path under selected partitions
+00855182,00855395,0,unresolved,,,,No admissible tangent path under selected partitions
+00856530,00852591,60,unresolved,,,,LoftError { reason: Loft slice self-intersects at edges 244 and 239 }
+00852664,00852446,0,unresolved,,,,No admissible tangent path under selected partitions
+00852446,00857355,0,unresolved,,,,No admissible tangent path under selected partitions
+00859945,00850081,0,unresolved,,,,00850081 self-loft: LoftError { reason: Loft slice self-intersects at edges 10 and 12 }
+00850081,00852116,0,unresolved,,,,00850081 self-loft: LoftError { reason: Loft slice self-intersects at edges 10 and 12 }
+00850030,00851751,0,unresolved,,,,No admissible tangent path under selected partitions
+00851751,00850658,0,unresolved,,,,No admissible tangent path under selected partitions
+00854078,00852148,0,unresolved,,,,00852148 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00852148,00853905,0,unresolved,,,,00852148 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00857872,00851127,1,proposed,16,2.0589562014123242e-12,576904652.4624096,
+00859315,00853454,0,unresolved,,,,No admissible tangent path under selected partitions
+00853454,00850505,0,unresolved,,,,No admissible tangent path under selected partitions
+00854295,00854888,60,unresolved,,,,LoftError { reason: Loft slice self-intersects at edges 86 and 4 }
+00853515,00859642,1,proposed,17,2.1316282072803006e-14,13409.478063547409,
+00859642,00856697,0,unresolved,,,,No admissible tangent path under selected partitions
+00855490,00856402,1,proposed,32,1.1368683772161603e-13,249628.5730344992,
+00856402,00858748,1,proposed,32,1.1368683772161603e-13,253566.8585732294,
+00853968,00851199,0,unresolved,,,,00851199 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00851199,00850129,0,unresolved,,,,00851199 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00856493,00854952,0,unresolved,,,,No admissible tangent path under selected partitions
+00854952,00855510,0,unresolved,,,,No admissible tangent path under selected partitions
+00851616,00857770,0,unresolved,,,,No admissible tangent path under selected partitions
+00857770,00850304,0,unresolved,,,,No admissible tangent path under selected partitions
+00858852,00851108,0,unresolved,,,,No admissible tangent path under selected partitions
+00851108,00851444,0,unresolved,,,,No admissible tangent path under selected partitions
+00855582,00852174,0,unresolved,,,,No admissible tangent path under selected partitions
+00852174,00850144,0,unresolved,,,,No admissible tangent path under selected partitions
+00857609,00851197,0,unresolved,,,,00851197 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00851197,00851093,0,unresolved,,,,00851197 self-loft: LoftError { reason: Loft slice has a repeated point or folded edge }
+00856991,00853275,0,unresolved,,,,No admissible tangent path under selected partitions
+00853275,00855367,0,unresolved,,,,No admissible tangent path under selected partitions
+00855487,00857611,0,unresolved,,,,No admissible tangent path under selected partitions

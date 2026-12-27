@@ -1,0 +1,164 @@
+namespace garnet
+
+/// Circle setbacks in CCW order in the (radius,height) plane:
+/// outer base, outer lid, bore lid, bore base. Zero means an uncut rim.
+@derive(Copy)
+pub struct RimBlend {
+    pub stock:RoundBody, pub rounded:bool, pub low:f64, pub high:f64,
+    pub bore_high:f64, pub bore_low:f64
+}
+
+pub fn rim_blend(s:RoundBody,cmd:str,edges:[XYZ],value:f64) -> RimBlend fails {RectError} {
+    rim_blends(s,cmd,edges,Vec.filled(edges.len(),value))?
+}
+
+pub fn rim_blends(s:RoundBody,cmd:str,edges:[XYZ],values:[f64]) -> RimBlend fails {RectError} {
+    if s.kind!=2 && s.kind!=4 {fail .Unsupported}
+    if edges.is_empty() || values.len()!=edges.len() {fail .Invalid}
+    let rounded=cmd=="fillet" || cmd=="fillet_radii"
+    if !rounded && cmd!="chamfer" && cmd!="chamfer_distances" {fail .Unsupported}
+    let d:Vec<f64>=Vec.filled(4,0.0)
+    for k in 0..edges.len() {
+        let p=rb_local(s.frame,rx_sub(edges[k],s.frame.origin))
+        let r=std.f64.hypot(p.x,p.y)
+        let inner=s.inner>0.0 && std.f64.abs(r-s.inner)<std.f64.abs(r-s.r)
+        let top=p.z>s.h*0.5
+        let i:u64=if inner {if top {2} else {3}} else if top {1} else {0}
+        let u=if inner {s.inner} else if top {s.top} else {s.r}
+        if u==0.0 {fail .Invalid}
+        let v=if top {s.h} else {0.0}
+        if !(values[k]>0.0 && std.f64.hypot(r-u,p.z-v)<=1.01e-6) {fail .Invalid}
+        if d[i]!=0.0 && d[i]!=values[k] {fail .Invalid}
+        d[i]=values[k]
+    }
+    if s.kind==4 {
+        let low=rim_run(s,d[0],false,rounded)
+        let high=rim_run(s,d[1],true,rounded)
+        if low>s.r || high>s.top || low+high>std.f64.hypot(s.r-s.top,s.h) {fail .Invalid}
+        return .{stock:s,rounded,low:d[0],high:d[1],bore_high:0.0,bore_low:0.0}
+    }
+    let wall=s.r-s.inner
+    if d[0]+d[1]>s.h || d[2]+d[3]>s.h || d[0]+d[3]>wall || d[1]+d[2]>wall {fail .Invalid}
+    .{stock:s,rounded,low:d[0],high:d[1],bore_high:d[2],bore_low:d[3]}
+}
+
+pub fn rim_transform(s:RimBlend,matrix:[Vec<f64>]) -> RimBlend fails {RectError} {
+    let stock=round_transform(s.stock,matrix)?
+    let scale=(stock.r+stock.top)/(s.stock.r+s.stock.top)
+    if std.f64.abs(stock.h-s.stock.h*scale)>1e-10*stock.h {fail .Unsupported}
+    .{stock,rounded:s.rounded,low:s.low*scale,high:s.high*scale,
+        bore_low:s.bore_low*scale,bore_high:s.bore_high*scale}
+}
+
+priv fn rim_profile(s:RimBlend) -> Vec<garnet.revolution.Node> {
+    if s.stock.kind==4 {return rim_cone(s)}
+    let r=s.stock.r
+    let i=s.stock.inner
+    let h=s.stock.h
+    let d=s.low
+    let t=s.high
+    let u=s.bore_high
+    let v=s.bore_low
+    let arc:i64=if s.rounded {1} else {0}
+    let p:Vec<garnet.revolution.Node>=[]
+    if d>0.0 {p.push(.{r:r-d,z:0.0,cr:r-d,cz:d,arc})}
+    if d+t<h {p.push(.{r,z:d})}
+    if t>0.0 {p.push(.{r,z:h-t,cr:r-t,cz:h-t,arc})}
+    if t+u<r-i {p.push(.{r:r-t,z:h})}
+    if u>0.0 {p.push(.{r:i+u,z:h,cr:i+u,cz:h-u,arc})}
+    if u+v<h {p.push(.{r:i,z:h-u})}
+    if v>0.0 {p.push(.{r:i,z:v,cr:i+v,cz:v,arc})}
+    if d+v<r-i {p.push(.{r:i+v,z:0.0})}
+    p
+}
+
+@derive(Copy)
+priv struct RimSample {r:f64,z:f64,nr:f64,nz:f64,speed:f64}
+
+priv fn rim_eval(a:garnet.revolution.Node,b:garnet.revolution.Node,t:f64) -> RimSample {
+    if a.arc==0 {
+        let x=b.r-a.r
+        let y=b.z-a.z
+        let len=std.f64.hypot(x,y)
+        return .{r:a.r+x*t,z:a.z+y*t,nr:y/len,nz:-x/len,speed:len}
+    }
+    let theta=rim_sweep(a,b)
+    let c=std.f64.cos(theta*t)
+    let s=std.f64.sin(theta*t)
+    let u=a.r-a.cr
+    let v=a.z-a.cz
+    let radius=std.f64.hypot(u,v)
+    let x=u*c-v*s
+    let y=u*s+v*c
+    .{r:a.cr+x,z:a.cz+y,nr:x/radius,nz:y/radius,speed:radius*theta}
+}
+
+// Green's theorem over the meridian. Integrate pi*r^2 dz for mass,
+// pi*r^4/2 dz for polar moment and 2*pi*r ds for exposed area.
+// 16-point Gauss-Legendre on each span is exact on the straight
+// generators and integrates smooth quarter-circle terms numerically.
+priv fn rim_mass(p:[garnet.revolution.Node]) -> RbMass {
+    let x:Vec<f64>=[0.09501250983763744,0.2816035507792589,0.4580167776572274,0.6178762444026438,
+        0.755404408355003,0.8656312023878318,0.9445750230732326,0.9894009349916499]
+    let w:Vec<f64>=[0.1894506104550685,0.1826034150449236,0.16915651939500254,0.14959598881657673,
+        0.12462897125553387,0.09515851168249278,0.06225352393864789,0.027152459411754095]
+    let vol=0.0
+    let area=0.0
+    let polar=0.0
+    let z=0.0
+    let zz=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        for j in 0..x.len() {
+            for sign in [-1.0f64,1.0] {
+                let m=rim_eval(a,b,0.5*(1.0+sign*x[j]))
+                let da=std.f64.PI*m.r*m.speed*w[j]
+                let dv=0.5*da*m.r*m.nr
+                area+=da
+                vol+=dv
+                z+=m.z*dv
+                zz+=m.z*m.z*dv
+                polar+=0.5*m.r*m.r*dv
+            }
+        }
+    }
+    z/=vol
+    .{vol,area,z,axial:polar/vol,transverse:(zz+0.5*polar)/vol-z*z}
+}
+
+
+pub fn rim_query(s:RimBlend,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let p=rim_profile(s)
+    let f=s.stock.frame
+    let m=rim_mass(p)
+    if !(m.vol>0.0 && m.area>0.0 && std.f64.is_finite(m.vol+m.area)) {fail .Failed}
+    match cmd {
+        "volume" => std.json.encode(m.vol)
+        "area" => std.json.encode(m.area)
+        "centroid" => std.json.encode(rx_array(rx_add(f.origin,rx_scale(f.z,m.z))))
+        "inertia" => std.json.encode(rb_inertia(s.stock,m))
+        "bounding_box" => std.json.encode(rim_bounds(f,p))
+        "betti" => if s.stock.inner>0.0 {"[1,1,0]"} else {"[1,0,0]"}
+        "section" | "section_area" => rim_section(s,points,cmd,tol)?
+        "raycast" => rim_ray(s,p,points)?
+        "mesh" => rim_mesh(s,p,tol)?
+        "display" => rim_display(s,p,tol)?
+        "check" | "write_step" => {
+            let body=rs_place(f,garnet.revolution.turn(move p))
+            let data=garnet.revolution.step(body) catch {_ => fail .Failed}
+            if cmd=="check" {"[]"} else {std.json.encode(data)}
+        }
+        "classify" | "normal" | "curvature" | "closest" => {
+            let result="["
+            for i in 0..points.len() {
+                if i>0 {result.push(",")}
+                result.push(rim_point(s,p,cmd,points[i]))
+            }
+            result.push("]")
+            result
+        }
+        _ => fail .Unsupported
+    }
+}
+

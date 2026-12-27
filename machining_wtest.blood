@@ -1,0 +1,18 @@
+namespace garnet.machining
+
+test "wheel contacts are stationary distance roots" {
+    let path=Carriage{path:[.{},.{x:3.0},.{x:6.0,y:2.0},.{x:9.0,y:2.0}],depth:0.0,lean:0.0,
+                      radius:1.8,corner:0.4,length:0.0,low:.{x:-4.0,y:-4.0,z:-4.0},high:.{x:14.0,y:7.0}}
+    let s=Cycle{path:move path,major:1.8,tube:0.4,hub:0.6,axes:[]}
+    for i in 0..3 {
+        for u in [0.1f64,0.35,0.65,0.9] {
+            let p=wheel_point(s,i,u,0.32)
+            let f=frame(s.path,u)
+            let d=wheel_distance(s,f,p.p)
+            assert std.f64.abs(d.gap)<1e-12
+            assert std.f64.abs(d.derivative)<1e-12
+            let du=minus(wheel_point(s,i,u+1e-5,0.32).p,wheel_point(s,i,u-1e-5,0.32).p)
+            assert std.f64.abs(dot(unit(du),p.n))<1e-7
+        }
+    }
+}

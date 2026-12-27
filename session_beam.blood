@@ -1,0 +1,196 @@
+namespace garnet
+
+// A drill axis crosses two opposing planar faces of an extruded section.
+// The tool can also be a slot swept parallel to those faces. Only admit
+// disjoint cuts whose full footprint fits between the same two supports.
+@derive(Copy)
+priv struct AdDrill {a:XYZ,b:XYZ,n:XYZ,r:f64,h:f64}
+pub struct AdBeam {source:AdSource,drills:Vec<AdDrill>,mass:Moments,area:f64}
+
+priv fn ad_cyl(p:PrimitivePatch) -> AdDrill fails {RectError} {
+    if p.kind!=2 {fail .Unsupported}
+    .{a:p.f.origin,b:p.f.origin,n:p.f.z,r:p.r,h:p.h}
+}
+
+priv fn ad_tools(t:WireSolid) -> Vec<AdDrill> fails {RectError} {
+    if t is .Feature(p) {return fdr_slots(p)?}
+    if t is .Chained(c) {
+        let tools:Vec<AdDrill>=[]
+        for node in c.nodes {
+            if node.op!=.Union {fail .Unsupported}
+            tools.push(ad_cyl(node.p)?)
+        }
+        return move tools
+    }
+    if t is .Round(_) {return [ad_cyl(patch(t)?)?]}
+    if t is .Pair(p) && p.op==.Union {return [ad_cyl(p.a)?,ad_cyl(p.b)?]}
+    if t is .Bores(group) && !group.cut {
+        let drills:Vec<AdDrill>=[ad_cyl(group.stock)?]
+        for p in group.tools {drills.push(ad_cyl(p)?)}
+        return move drills
+    }
+    let .Swept(slot)=t else {fail .Unsupported}
+    if slot.mode!="extrude" || slot.profile.len()!=1 || slot.profile[0].len()!=4 {fail .Unsupported}
+    let centers:Vec<XYZ>=[]
+    let r=0.0f64
+    let length=0.0f64
+    for edge in slot.profile[0] {
+        let span=de_span(edge)?
+        if span.radius==0.0 {length+=rx_len(rx_sub(span.a,span.b));continue}
+        if std.f64.abs(span.sweep-std.f64.PI)>1e-10 || (r>0.0 && std.f64.abs(r-span.radius)>1e-10) {fail .Unsupported}
+        centers.push(rx_world(slot.frame,span.center))
+        r=span.radius
+    }
+    if centers.len()!=2 || std.f64.abs(2.0*rx_len(rx_sub(centers[0],centers[1]))-length)>1e-10 {fail .Unsupported}
+    [AdDrill{a:centers[0],b:centers[1],r,n:slot.frame.z,h:slot.height}]
+}
+
+// Exact directional range of a segment or circular arc, including
+// interior extrema only when their polar angle belongs to the trim.
+priv fn ad_range(e:DirectSpan,u:XYZ) -> BoreSpan {
+    let a=rx_dot(e.a,u)
+    let b=rx_dot(e.b,u)
+    let lo=std.num.min(a,b)
+    let hi=std.num.max(a,b)
+    if e.radius>0.0 {
+        let v=rx_sub(e.a,e.center)
+        for sign in [-1.0f64,1.0] {
+            let d=rx_scale(u,sign)
+            let t=std.f64.atan2(rx_cross(v,d).z,rx_dot(v,d))
+            if e.sweep<0.0 {t= -t}
+            if t<0.0 {t+=2.0*std.f64.PI}
+            if t<=std.f64.abs(e.sweep) {
+                let value=rx_dot(e.center,u)+sign*e.radius
+                lo=std.num.min(lo,value)
+                hi=std.num.max(hi,value)
+            }
+        }
+    }
+    .{lo,hi}
+}
+
+priv fn ad_clip(s:SweptBody,d:AdDrill) -> AdDrill fails {RectError} {
+    let a=pr_local(s.frame,d.a)
+    let b=pr_local(s.frame,d.b)
+    let u=rb_local(s.frame,d.n)
+    if s.mode=="revolve" {
+        if rx_len(rx_sub(a,b))>1e-11 || rx_len(rx_cross(s.frame.z,d.n))>1e-12 {fail .Unsupported}
+        a=ly_xy(std.f64.hypot(a.x,a.y),a.z)
+        b=a
+        if a.x<=d.r {fail .Unsupported}
+        u=ly_xy(0.0,if u.z>0.0 {1.0} else {-1.0})
+    } else if std.f64.abs(u.z)>1e-12 || std.num.min(a.z,b.z)<=d.r || std.num.max(a.z,b.z)+d.r>=s.height {fail .Unsupported}
+    let v=ly_xy(-u.y,u.x)
+    let left=std.num.min(rx_dot(a,v),rx_dot(b,v))-d.r
+    let right=std.num.max(rx_dot(a,v),rx_dot(b,v))+d.r
+    let t=rx_dot(a,u)
+    let ends:Vec<f64>=[]
+    for ring in s.profile {
+        for edge in ring {
+            let e=de_span(edge)?
+            let axial=ad_range(e,u)
+            if axial.hi<t || axial.lo>t+d.h {continue}
+            let across=ad_range(e,v)
+            if across.lo>right || across.hi<left {continue}
+            if e.radius!=0.0 || axial.hi-axial.lo>1e-10 || across.lo>=left || across.hi<=right {fail .Unsupported}
+            ends.push(axial.lo-t)
+        }
+    }
+    if ends.len()!=2 {fail .Unsupported}
+    let lo=std.num.min(ends[0],ends[1])
+    let hi=std.num.max(ends[0],ends[1])
+    let p=rx_add(a,rx_scale(u,0.5*(lo+hi)))
+    if sw_region(s,p)?!="in" {fail .Unsupported}
+    let delta=rx_scale(d.n,lo)
+    .{a:rx_add(d.a,delta),b:rx_add(d.b,delta),h:hi-lo,..d}
+}
+
+priv fn ad_bounds(d:AdDrill) -> Brick {
+    let v=rx_scale(d.n,d.h)
+    let r=XYZ{x:d.r*std.f64.hypot(d.n.y,d.n.z),y:d.r*std.f64.hypot(d.n.x,d.n.z),z:d.r*std.f64.hypot(d.n.x,d.n.y)}
+    let lo=rx_min(d.a,d.b)
+    let hi=rx_max(d.a,d.b)
+    .{lo:rx_sub(rx_min(lo,rx_add(lo,v)),r),hi:rx_add(rx_max(hi,rx_add(hi,v)),r)}
+}
+
+priv fn ad_add(mut beam:AdBeam,d:AdDrill) fails {RectError} {
+    let b=ad_bounds(d)
+    for other in beam.drills {
+        let a=ad_bounds(other)
+        let gap=rx_sub(rx_max(a.lo,b.lo),rx_min(a.hi,b.hi))
+        if gap.x<=0.0 && gap.y<=0.0 && gap.z<=0.0 {fail .Unsupported}
+    }
+    let u=rx_sub(d.b,d.a)
+    let length=rx_len(u)
+    if length>0.0 {u=rx_scale(u,1.0/length)}
+    else {
+        let f=rb_origin_frame()
+        u=rb_unit(rx_cross(d.n,if std.f64.abs(d.n.x)>0.8 {f.y} else {f.x}))?
+    }
+    let v=rx_cross(d.n,u)
+    let r=d.r
+    let h=d.h
+    let disk=std.f64.PI*r*r
+    let rect=2.0*length*r
+    let area=rect+disk
+    let vol=area*h
+    let center=rx_scale(rx_add(rx_add(d.a,d.b),rx_scale(d.n,h)),0.5)
+    // Two semicircles plus the rectangle. The linear term accounts for
+    // their first moments about the ends of the slot centreline.
+    let xx=rect*length*length/12.0+disk*(r*r+length*length)/4.0+4.0*length*r*r*r/3.0
+    let yy=rect*r*r/3.0+disk*r*r/4.0
+    lump(mut beam.mass,center,-vol)
+    dyad(mut beam.mass,u,-xx*h)
+    dyad(mut beam.mass,v,-yy*h)
+    dyad(mut beam.mass,d.n,-vol*h*h/12.0)
+    beam.area+=2.0*(std.f64.PI*r+length)*h-2.0*area
+    beam.drills.push(d)
+}
+
+priv fn ad_cut(a:WireSolid,b:WireSolid) -> AdBeam fails {RectError} {
+    let beam=if a is .Drilled(stock) {stock.clone()} else if a is .Poly(p) {ad_poly(p)?} else {
+        let .Swept(s)=a else {fail .Unsupported}
+        if s.mode!="extrude" && !(s.mode=="revolve" && std.f64.abs(s.angle-2.0*std.f64.PI)<1e-12) {fail .Unsupported}
+        AdBeam{source:.Extruded(s.clone()),drills:[],mass:de_mass(s)?,area:s.area}
+    }
+    for tool in ad_tools(b)? {
+        let clipped=match beam.source {
+            .Extruded(src) => ad_clip(src,tool)?
+            .Faceted(src) => ad_poly_clip(src,tool)?
+        }
+        ad_add(mut beam,clipped)?
+    }
+    move beam
+}
+
+priv fn ad_locate(beam:AdBeam,p:XYZ) -> str fails {RectError} {
+    let label=ad_source_position(beam.source,p)?
+    if label=="out" {return label}
+    for d in beam.drills {
+        let u=rx_sub(d.b,d.a)
+        let v=rx_sub(p,d.a)
+        let z=rx_dot(v,d.n)
+        if z< -1e-7 || z>d.h+1e-7 {continue}
+        let t=if rx_square(u)==0.0 {0.0} else {std.num.clamp(rx_dot(v,u)/rx_square(u),0.0,1.0)}
+        let dist=rx_len(rx_sub(rx_sub(v,rx_scale(d.n,z)),rx_scale(u,t)))-d.r
+        if dist< -1e-7 {return "out"}
+        if dist<=1e-7 {label="on"}
+    }
+    label
+}
+
+priv fn ad_query(beam:AdBeam,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="check" {
+        if !(beam.mass.v>0.0 && beam.area>0.0 && std.f64.is_finite(beam.area+beam.mass.v)) {return r#"["invalid drilled section"]"#}
+        return "[]"
+    }
+    if cmd=="area" {return std.json.encode(beam.area)}
+    if cmd=="classify" {
+        let out:Vec<str>=[]
+        for p in points {out.push(ad_locate(beam,p)?)}
+        return std.json.encode(out)
+    }
+    ss_moment_result(beam.mass,cmd)?
+}
+
+

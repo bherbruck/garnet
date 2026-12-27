@@ -1,0 +1,2455 @@
+{
+  "scope": "Garnet local results alongside Springcraft public reports from a different machine. The timing ratios describe recorded observations only. They cannot establish a same-machine speedup, an official leaderboard rank or a comparison with Parasolid.",
+  "suite": "3.1.1",
+  "pinned_public_run": "51198782783-1",
+  "public_suite_commit": "a3d86dc4fd5d0bc3cbc825b92bcbac8c15006269",
+  "local_report": "v94.json",
+  "method": {
+    "site_source": "https://github.com/springcraft-ai/brep-conformance/blob/de0905e7dd0e8b45256702013d571794457d4fcd/site/src/data/results.ts",
+    "headline": "1e-7 plus refusals required or allowed. Refusals are excluded from all timing tables.",
+    "case": "Site caseTime on result 1e-7 with time_ms present. Cases exclude B17 STEP time.",
+    "step": "B17 round trips among those eligible timed cases with step_ms present. The operation named step is a distinct group of test cases.",
+    "summary": "Geometric mean with 0.001 ms floor per timing. Quantiles linearly interpolate sorted, unfloored times at (count - 1) times q. P95 and worst supplement site statistics.",
+    "pairs": "Each pair uses only timed 1e-7 case IDs common to both. STEP pairs require step_ms in both. The public_over_garnet ratio divides the two geometric means.",
+    "slow": "Positive gaps are larger recorded Garnet times. Single-case ratios use raw positive denominators. Total gaps by test sum signed paired differences and reflect case count.",
+    "sums": "Summed case timings overlap under concurrency and are distinct from wall-clock runtime.",
+    "all_eight": "Each row uses the identical intersection of timed passes across all eight kernels. STEP additionally requires that all eight recorded a STEP time.",
+    "operation": "Official flat-report operation labels joined to local case IDs and checked across all reports."
+  },
+  "own_passed": [
+    {
+      "kernel": "Garnet",
+      "version": "0.2.0",
+      "sha256": "08f7c3bbf24483f9ac32ec846ae3481f2b2b2243b2a2ff21d554b393052882f4",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 16,
+        "threads": 5
+      },
+      "verified_by_springcraft": false,
+      "wall_ms": 141884.493594,
+      "cases": 5217,
+      "headline_passes": 5217,
+      "grades": {
+        "1e-7": 4955,
+        "refused-as-allowed": 13,
+        "refused-as-required": 249
+      },
+      "case": {
+        "count": 4955,
+        "geomean_ms": 2.2077300639714683,
+        "q1_ms": 0.4326125,
+        "median_ms": 1.179557,
+        "q3_ms": 11.140350999999999,
+        "p95_ms": 78.07364900000003,
+        "worst_ms": 2396.0756779999997,
+        "sum_ms": 119372.283662
+      },
+      "step": {
+        "count": 3087,
+        "geomean_ms": 1.9026997419570717,
+        "q1_ms": 0.8037460000000001,
+        "median_ms": 1.461006,
+        "q3_ms": 3.7733214999999998,
+        "p95_ms": 29.0738375,
+        "worst_ms": 794.0945350000001,
+        "sum_ms": 24195.823088
+      }
+    },
+    {
+      "kernel": "anvil-brep",
+      "version": "0.2.0",
+      "sha256": "5b992705cdad4118a7b467094ba1fced30f4d43a0615434180757d3808468993",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 1328596.714152,
+      "cases": 5217,
+      "headline_passes": 1333,
+      "grades": {
+        "1e-3": 394,
+        "1e-5": 24,
+        "1e-6": 29,
+        "1e-7": 1231,
+        "fail": 419,
+        "refused": 498,
+        "refused-as-allowed": 5,
+        "refused-as-required": 97,
+        "timeout": 1,
+        "unsupported": 2519
+      },
+      "case": {
+        "count": 1231,
+        "geomean_ms": 802.9431615015759,
+        "q1_ms": 319.69016350000004,
+        "median_ms": 1230.0528450000002,
+        "q3_ms": 2807.9358465,
+        "p95_ms": 18977.2721395,
+        "worst_ms": 124137.878971,
+        "sum_ms": 4874547.831571
+      },
+      "step": null,
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/anvil-brep-5b992705cdad4118.json",
+      "adapter": {
+        "commit": "92988866ebaf0808c4b08eddb54affa457c3941e",
+        "repo": "https://github.com/gntech/brep-conformance-anvilcad"
+      }
+    },
+    {
+      "kernel": "arris",
+      "version": "0.15.0",
+      "sha256": "3eef02b9629cd1839626e511c701d5144dea7d284ffd41be3ce9681d32d6afd3",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 1316262.726857,
+      "cases": 5217,
+      "headline_passes": 2915,
+      "grades": {
+        "1e-7": 2706,
+        "fail": 80,
+        "refused": 721,
+        "refused-as-allowed": 56,
+        "refused-as-required": 153,
+        "timeout": 51,
+        "unsupported": 1450
+      },
+      "case": {
+        "count": 2706,
+        "geomean_ms": 86.01284561187974,
+        "q1_ms": 17.1203705,
+        "median_ms": 79.10904550000001,
+        "q3_ms": 516.56611225,
+        "p95_ms": 11144.189013000001,
+        "worst_ms": 515753.059089,
+        "sum_ms": 10004624.065216
+      },
+      "step": {
+        "count": 1806,
+        "geomean_ms": 37.50316226950209,
+        "q1_ms": 11.4667605,
+        "median_ms": 27.182815,
+        "q3_ms": 114.2113685,
+        "p95_ms": 1659.5419325,
+        "worst_ms": 57692.610152999994,
+        "sum_ms": 778213.222599
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/arris-3eef02b9629cd183.json",
+      "adapter": {
+        "commit": "88e96142822073bd099396609e6cdb592919d9e1",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-arris"
+      }
+    },
+    {
+      "kernel": "cad-kernel",
+      "version": "0.42.1",
+      "sha256": "2fe07d259dafa69eba39363f438fc1b82c468f8bf44f2806624db0b51857f51e",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 685619.6951240001,
+      "cases": 5217,
+      "headline_passes": 3003,
+      "grades": {
+        "1e-7": 2875,
+        "fail": 229,
+        "refused": 439,
+        "refused-as-allowed": 22,
+        "refused-as-required": 106,
+        "timeout": 3,
+        "unsupported": 1543
+      },
+      "case": {
+        "count": 2875,
+        "geomean_ms": 140.19762126675695,
+        "q1_ms": 77.44171800000001,
+        "median_ms": 234.660029,
+        "q3_ms": 530.2563359999999,
+        "p95_ms": 2235.3798657999932,
+        "worst_ms": 489784.154935,
+        "sum_ms": 3743630.115246
+      },
+      "step": {
+        "count": 2166,
+        "geomean_ms": 77.23750672264022,
+        "q1_ms": 37.038696,
+        "median_ms": 82.24168750000001,
+        "q3_ms": 174.701613,
+        "p95_ms": 723.70346575,
+        "worst_ms": 83881.229711,
+        "sum_ms": 1024891.962264
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/cad-kernel-2fe07d259dafa69e.json",
+      "adapter": {
+        "commit": "ebb23ecd9acd03a40b6d94cc64bcb03a2391a281",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-cad-kernel"
+      }
+    },
+    {
+      "kernel": "next.BREP",
+      "version": "0.40.0",
+      "sha256": "8178f79b8aadf66ed85c5eaef512699e20eaa6a3468e8b57e78cf200a5f08b08",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 1046629.223878,
+      "cases": 5217,
+      "headline_passes": 5196,
+      "grades": {
+        "1e-7": 4908,
+        "fail": 3,
+        "refused": 11,
+        "refused-as-allowed": 39,
+        "refused-as-required": 249,
+        "unsupported": 7
+      },
+      "case": {
+        "count": 4908,
+        "geomean_ms": 45.82630299057752,
+        "q1_ms": 11.470635249999999,
+        "median_ms": 44.390245500000006,
+        "q3_ms": 208.17470974999998,
+        "p95_ms": 1608.3476466999984,
+        "worst_ms": 111038.137739,
+        "sum_ms": 2079360.0451180001
+      },
+      "step": {
+        "count": 3064,
+        "geomean_ms": 19.793713917238435,
+        "q1_ms": 5.473177999999999,
+        "median_ms": 13.494537999999999,
+        "q3_ms": 68.45449649999999,
+        "p95_ms": 357.7151739999995,
+        "worst_ms": 23761.137806,
+        "sum_ms": 340936.644012
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/next.BREP-8178f79b8aadf66e.json",
+      "adapter": {
+        "commit": "2f91456f3e6ef6c3a7135ae3f891c831c759377b",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-next-brep"
+      }
+    },
+    {
+      "kernel": "opencascade",
+      "version": "8.0.2",
+      "sha256": "9b1af7bec55b0f7ecd0cd47e7735ed64133e86e3e557cbc4bd3f11b5944b4785",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 1191503.278614,
+      "cases": 5217,
+      "headline_passes": 3727,
+      "grades": {
+        "1e-3": 28,
+        "1e-5": 36,
+        "1e-6": 48,
+        "1e-7": 3559,
+        "crash": 8,
+        "fail": 741,
+        "refused": 170,
+        "refused-as-allowed": 46,
+        "refused-as-required": 122,
+        "timeout": 18,
+        "unsupported": 441
+      },
+      "case": {
+        "count": 3559,
+        "geomean_ms": 67.48452490705263,
+        "q1_ms": 15.6240355,
+        "median_ms": 51.32784300000001,
+        "q3_ms": 266.66444749999994,
+        "p95_ms": 10765.367314599978,
+        "worst_ms": 171913.865374,
+        "sum_ms": 7186673.291687
+      },
+      "step": {
+        "count": 2245,
+        "geomean_ms": 30.070632026718755,
+        "q1_ms": 17.385345,
+        "median_ms": 28.82974,
+        "q3_ms": 52.157096,
+        "p95_ms": 111.55143399999994,
+        "worst_ms": 4964.672785000001,
+        "sum_ms": 100384.077171
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/opencascade-9b1af7bec55b0f7e.json",
+      "adapter": {
+        "commit": "6e073e378703f0f4fdc90475fb53311d39bc9ae0",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-occt"
+      }
+    },
+    {
+      "kernel": "solidcraft",
+      "version": "0.69.1",
+      "sha256": "c527ee7eb35ed220dcb44e0546ca1427aa18c84857ceae1aee4e503fe6bd1bd8",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 1903213.187264,
+      "cases": 5217,
+      "headline_passes": 3792,
+      "grades": {
+        "1e-3": 1,
+        "1e-5": 3,
+        "1e-6": 10,
+        "1e-7": 3596,
+        "fail": 520,
+        "refused": 322,
+        "refused-as-allowed": 33,
+        "refused-as-required": 163,
+        "timeout": 3,
+        "unsupported": 566
+      },
+      "case": {
+        "count": 3596,
+        "geomean_ms": 532.1776131726662,
+        "q1_ms": 121.66747624999999,
+        "median_ms": 743.3773110000001,
+        "q3_ms": 2235.78792025,
+        "p95_ms": 9389.95208925,
+        "worst_ms": 1096980.379934,
+        "sum_ms": 14014885.266034
+      },
+      "step": {
+        "count": 2448,
+        "geomean_ms": 182.48212709602427,
+        "q1_ms": 84.44720149999999,
+        "median_ms": 188.888987,
+        "q3_ms": 410.61308075,
+        "p95_ms": 1282.7038315500001,
+        "worst_ms": 8394.770623,
+        "sum_ms": 922961.348332
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/solidcraft-c527ee7eb35ed220.json",
+      "adapter": {
+        "commit": "1e0f42c3488ba21d980edb1ee45d3594b4a1d96e",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-solidcraft"
+      }
+    },
+    {
+      "kernel": "springrep",
+      "version": "2.6.1",
+      "sha256": "93dabe8f1e7a779d8f430fcc649e633ebbe811d6886d44f6b6ac87b7491590ed",
+      "environment": {
+        "os": "linux",
+        "arch": "x86_64",
+        "cores": 24,
+        "threads": 24,
+        "instance_type": "c7i.metal-24xl",
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "ami_id": "ami-0346507e743a5ffc6",
+        "kernel": "7.0.0-1014-aws"
+      },
+      "verified_by_springcraft": true,
+      "wall_ms": 515641.98407,
+      "cases": 5217,
+      "headline_passes": 5217,
+      "grades": {
+        "1e-7": 4958,
+        "refused-as-allowed": 10,
+        "refused-as-required": 249
+      },
+      "case": {
+        "count": 4958,
+        "geomean_ms": 10.98494160530229,
+        "q1_ms": 1.772122,
+        "median_ms": 9.650526,
+        "q3_ms": 43.304489,
+        "p95_ms": 688.4029885999998,
+        "worst_ms": 55831.50401799999,
+        "sum_ms": 1166085.542485
+      },
+      "step": {
+        "count": 3095,
+        "geomean_ms": 5.109677194871762,
+        "q1_ms": 1.6706874999999999,
+        "median_ms": 2.933812,
+        "q3_ms": 14.865509,
+        "p95_ms": 94.21296579999992,
+        "worst_ms": 2832.509032,
+        "sum_ms": 84991.336462
+      },
+      "url": "https://cdn.springcraft.ai/brep-conformance/reports/51198782783-1/springrep-93dabe8f1e7a779d.json",
+      "adapter": {
+        "commit": "85cb562bb85ca872ea63cfc8dfcd6ce261533275",
+        "repo": "https://github.com/springcraft-ai/brep-conformance-springrep"
+      }
+    }
+  ],
+  "shared_with_garnet": {
+    "anvil-brep": {
+      "case": {
+        "count": 1231,
+        "garnet_geomean_ms": 8.715208391930489,
+        "public_geomean_ms": 802.9431615015759,
+        "public_over_garnet": 92.1312635788526,
+        "garnet_median_ms": 10.554473999999999,
+        "public_median_ms": 1230.0528450000002,
+        "garnet_p95_ms": 259.05468299999995,
+        "public_p95_ms": 18977.2721395,
+        "garnet_lower": 1214,
+        "garnet_higher": 17,
+        "ties": 0,
+        "garnet_sum_ms": 57305.061438,
+        "public_sum_ms": 4874547.831571,
+        "garnet_minus_public_sum_ms": -4817242.770133
+      },
+      "step": null
+    },
+    "arris": {
+      "case": {
+        "count": 2705,
+        "garnet_geomean_ms": 3.029601454818718,
+        "public_geomean_ms": 86.1245078410312,
+        "public_over_garnet": 28.427669158940457,
+        "garnet_median_ms": 4.909935,
+        "public_median_ms": 79.226011,
+        "garnet_p95_ms": 121.72545639999949,
+        "public_p95_ms": 11153.642817199949,
+        "garnet_lower": 2622,
+        "garnet_higher": 83,
+        "ties": 0,
+        "garnet_sum_ms": 83811.646849,
+        "public_sum_ms": 10004621.492063,
+        "garnet_minus_public_sum_ms": -9920809.845214
+      },
+      "step": {
+        "count": 1806,
+        "garnet_geomean_ms": 2.1290849625740416,
+        "public_geomean_ms": 37.50316226950209,
+        "public_over_garnet": 17.614685617882134,
+        "garnet_median_ms": 1.5859855,
+        "public_median_ms": 27.182815,
+        "garnet_p95_ms": 28.96504675,
+        "public_p95_ms": 1659.5419325,
+        "garnet_lower": 1715,
+        "garnet_higher": 91,
+        "ties": 0,
+        "garnet_sum_ms": 11685.797612,
+        "public_sum_ms": 778213.222599,
+        "garnet_minus_public_sum_ms": -766527.424987
+      }
+    },
+    "cad-kernel": {
+      "case": {
+        "count": 2873,
+        "garnet_geomean_ms": 3.7615086135708835,
+        "public_geomean_ms": 140.0684156045964,
+        "public_over_garnet": 37.237297583010545,
+        "garnet_median_ms": 5.559895,
+        "public_median_ms": 233.745927,
+        "garnet_p95_ms": 114.90975400000004,
+        "public_p95_ms": 2237.775847400002,
+        "garnet_lower": 2787,
+        "garnet_higher": 86,
+        "ties": 0,
+        "garnet_sum_ms": 78795.503318,
+        "public_sum_ms": 3742575.741876,
+        "garnet_minus_public_sum_ms": -3663780.238558
+      },
+      "step": {
+        "count": 2164,
+        "garnet_geomean_ms": 2.032302865241038,
+        "public_geomean_ms": 77.14397993930737,
+        "public_over_garnet": 37.95889936422337,
+        "garnet_median_ms": 1.6297655,
+        "public_median_ms": 82.19538700000001,
+        "garnet_p95_ms": 23.90487974999996,
+        "public_p95_ms": 725.5524474499983,
+        "garnet_lower": 2113,
+        "garnet_higher": 51,
+        "ties": 0,
+        "garnet_sum_ms": 11648.774139,
+        "public_sum_ms": 1024318.41876,
+        "garnet_minus_public_sum_ms": -1012669.644621
+      }
+    },
+    "next.BREP": {
+      "case": {
+        "count": 4907,
+        "garnet_geomean_ms": 2.234391824953082,
+        "public_geomean_ms": 45.85268530555311,
+        "public_over_garnet": 20.52132700875592,
+        "garnet_median_ms": 1.210924,
+        "public_median_ms": 44.391940000000005,
+        "garnet_p95_ms": 79.3720165999998,
+        "public_p95_ms": 1608.5685325999993,
+        "garnet_lower": 4641,
+        "garnet_higher": 266,
+        "ties": 0,
+        "garnet_sum_ms": 119300.116885,
+        "public_sum_ms": 2079357.324935,
+        "garnet_minus_public_sum_ms": -1960057.20805
+      },
+      "step": {
+        "count": 3064,
+        "garnet_geomean_ms": 1.9054828651303757,
+        "public_geomean_ms": 19.793713917238435,
+        "public_over_garnet": 10.387767992804346,
+        "garnet_median_ms": 1.45742,
+        "public_median_ms": 13.494537999999999,
+        "garnet_p95_ms": 29.52914289999995,
+        "public_p95_ms": 357.7151739999995,
+        "garnet_lower": 2908,
+        "garnet_higher": 156,
+        "ties": 0,
+        "garnet_sum_ms": 24136.547765,
+        "public_sum_ms": 340936.644012,
+        "garnet_minus_public_sum_ms": -316800.096247
+      }
+    },
+    "opencascade": {
+      "case": {
+        "count": 3559,
+        "garnet_geomean_ms": 2.4460990261789926,
+        "public_geomean_ms": 67.48452490705263,
+        "public_over_garnet": 27.588631606819696,
+        "garnet_median_ms": 1.633013,
+        "public_median_ms": 51.32784300000001,
+        "garnet_p95_ms": 107.2773586999998,
+        "public_p95_ms": 10765.367314599978,
+        "garnet_lower": 3493,
+        "garnet_higher": 66,
+        "ties": 0,
+        "garnet_sum_ms": 98311.026611,
+        "public_sum_ms": 7186673.291687,
+        "garnet_minus_public_sum_ms": -7088362.265075999
+      },
+      "step": {
+        "count": 2245,
+        "garnet_geomean_ms": 1.9554837990093397,
+        "public_geomean_ms": 30.070632026718755,
+        "public_over_garnet": 15.377592001505063,
+        "garnet_median_ms": 1.513773,
+        "public_median_ms": 28.82974,
+        "garnet_p95_ms": 26.12385319999989,
+        "public_p95_ms": 111.55143399999994,
+        "garnet_lower": 2212,
+        "garnet_higher": 33,
+        "ties": 0,
+        "garnet_sum_ms": 13519.184111,
+        "public_sum_ms": 100384.077171,
+        "garnet_minus_public_sum_ms": -86864.89306
+      }
+    },
+    "solidcraft": {
+      "case": {
+        "count": 3595,
+        "garnet_geomean_ms": 2.6743737995982704,
+        "public_geomean_ms": 532.5972594040012,
+        "public_over_garnet": 199.14839858362544,
+        "garnet_median_ms": 2.371524,
+        "public_median_ms": 744.9089420000001,
+        "garnet_p95_ms": 114.87718899999992,
+        "public_p95_ms": 9390.098569099999,
+        "garnet_lower": 3587,
+        "garnet_higher": 8,
+        "ties": 0,
+        "garnet_sum_ms": 105633.398074,
+        "public_sum_ms": 14014853.976817,
+        "garnet_minus_public_sum_ms": -13909220.578743001
+      },
+      "step": {
+        "count": 2448,
+        "garnet_geomean_ms": 1.9985986831124494,
+        "public_geomean_ms": 182.48212709602427,
+        "public_over_garnet": 91.30503719328082,
+        "garnet_median_ms": 1.5083045,
+        "public_median_ms": 188.888987,
+        "garnet_p95_ms": 27.626160350000006,
+        "public_p95_ms": 1282.7038315500001,
+        "garnet_lower": 2445,
+        "garnet_higher": 3,
+        "ties": 0,
+        "garnet_sum_ms": 14726.242732,
+        "public_sum_ms": 922961.348332,
+        "garnet_minus_public_sum_ms": -908235.1056
+      }
+    },
+    "springrep": {
+      "case": {
+        "count": 4950,
+        "garnet_geomean_ms": 2.2091167319113154,
+        "public_geomean_ms": 10.964233577543707,
+        "public_over_garnet": 4.9631752904508195,
+        "garnet_median_ms": 1.179306,
+        "public_median_ms": 9.622137500000001,
+        "garnet_p95_ms": 78.11025900000003,
+        "public_p95_ms": 688.6843582000001,
+        "garnet_lower": 4037,
+        "garnet_higher": 913,
+        "ties": 0,
+        "garnet_sum_ms": 119366.321971,
+        "public_sum_ms": 1165637.59323,
+        "garnet_minus_public_sum_ms": -1046271.2712590001
+      },
+      "step": {
+        "count": 3087,
+        "garnet_geomean_ms": 1.9026997419570717,
+        "public_geomean_ms": 5.084412678529825,
+        "public_over_garnet": 2.672209685223439,
+        "garnet_median_ms": 1.461006,
+        "public_median_ms": 2.929158,
+        "garnet_p95_ms": 29.0738375,
+        "public_p95_ms": 94.32684019999995,
+        "garnet_lower": 2456,
+        "garnet_higher": 631,
+        "ties": 0,
+        "garnet_sum_ms": 24195.823088,
+        "public_sum_ms": 84660.38711,
+        "garnet_minus_public_sum_ms": -60464.56402199999
+      }
+    }
+  },
+  "all_eight_shared_case_count": 943,
+  "all_eight_shared_step_count": 0,
+  "all_eight_shared": {
+    "Garnet": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 9.585852611420803,
+        "q1_ms": 6.037788,
+        "median_ms": 10.758997,
+        "q3_ms": 18.699394499999997,
+        "p95_ms": 128.08214679999966,
+        "worst_ms": 2396.0756779999997,
+        "sum_ms": 33689.413884
+      },
+      "step": null
+    },
+    "anvil-brep": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 1011.0249663216212,
+        "q1_ms": 645.3727035,
+        "median_ms": 1396.654225,
+        "q3_ms": 2985.8127025000003,
+        "p95_ms": 18634.31363419999,
+        "worst_ms": 124137.878971,
+        "sum_ms": 3752650.206591
+      },
+      "step": null
+    },
+    "arris": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 194.63659931027308,
+        "q1_ms": 37.089844,
+        "median_ms": 196.37049100000004,
+        "q3_ms": 1119.1408955,
+        "p95_ms": 9314.332675799991,
+        "worst_ms": 150698.307945,
+        "sum_ms": 2315026.301246
+      },
+      "step": null
+    },
+    "cad-kernel": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 184.47782668647426,
+        "q1_ms": 134.81575300000003,
+        "median_ms": 342.63820200000004,
+        "q3_ms": 616.22152,
+        "p95_ms": 1396.8263684999997,
+        "worst_ms": 38375.641531999994,
+        "sum_ms": 590459.660693
+      },
+      "step": null
+    },
+    "next.BREP": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 54.37978466750122,
+        "q1_ms": 15.924109,
+        "median_ms": 47.526574,
+        "q3_ms": 221.202779,
+        "p95_ms": 917.1387292999998,
+        "worst_ms": 2326.869761,
+        "sum_ms": 194170.65624
+      },
+      "step": null
+    },
+    "opencascade": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 197.04843350289087,
+        "q1_ms": 46.0032245,
+        "median_ms": 164.715958,
+        "q3_ms": 441.2937345,
+        "p95_ms": 20770.8690288,
+        "worst_ms": 97804.423437,
+        "sum_ms": 3087252.980574
+      },
+      "step": null
+    },
+    "solidcraft": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 906.6928565595116,
+        "q1_ms": 254.2001505,
+        "median_ms": 1159.275069,
+        "q3_ms": 2870.4002325,
+        "p95_ms": 9762.638140299998,
+        "worst_ms": 80591.568943,
+        "sum_ms": 2477522.0764140002
+      },
+      "step": null
+    },
+    "springrep": {
+      "case": {
+        "count": 943,
+        "geomean_ms": 15.6157157326178,
+        "q1_ms": 6.374272,
+        "median_ms": 13.304678,
+        "q3_ms": 37.277265,
+        "p95_ms": 357.0723413,
+        "worst_ms": 1223.041145,
+        "sum_ms": 63604.464539
+      },
+      "step": null
+    }
+  },
+  "by_operation": {
+    "booleans": {
+      "garnet": {
+        "case": {
+          "count": 1494,
+          "geomean_ms": 11.567522800653256,
+          "q1_ms": 6.50338225,
+          "median_ms": 10.892211,
+          "q3_ms": 17.55216075,
+          "p95_ms": 114.1610176999999,
+          "worst_ms": 972.9931260000001,
+          "sum_ms": 43890.172492
+        },
+        "step": {
+          "count": 1358,
+          "geomean_ms": 2.188961024633352,
+          "q1_ms": 0.991166,
+          "median_ms": 1.675367,
+          "q3_ms": 3.8731755,
+          "p95_ms": 20.80965805,
+          "worst_ms": 170.650102,
+          "sum_ms": 6874.945161
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 1494,
+          "garnet_geomean_ms": 11.567522800653256,
+          "public_geomean_ms": 22.43726939942153,
+          "public_over_garnet": 1.939677992089579,
+          "garnet_median_ms": 10.892211,
+          "public_median_ms": 14.565666,
+          "garnet_p95_ms": 114.1610176999999,
+          "public_p95_ms": 649.8153183499969,
+          "garnet_lower": 939,
+          "garnet_higher": 555,
+          "ties": 0,
+          "garnet_sum_ms": 43890.172492,
+          "public_sum_ms": 271752.76319800003,
+          "garnet_minus_public_sum_ms": -227862.59070600005
+        },
+        "step": {
+          "count": 1358,
+          "garnet_geomean_ms": 2.188961024633352,
+          "public_geomean_ms": 3.550162228646915,
+          "public_over_garnet": 1.6218480770992998,
+          "garnet_median_ms": 1.675367,
+          "public_median_ms": 2.4996035,
+          "garnet_p95_ms": 20.80965805,
+          "public_p95_ms": 62.637839699999994,
+          "garnet_lower": 958,
+          "garnet_higher": 400,
+          "ties": 0,
+          "garnet_sum_ms": 6874.945161,
+          "public_sum_ms": 16942.770243,
+          "garnet_minus_public_sum_ms": -10067.825082
+        }
+      }
+    },
+    "chamfers": {
+      "garnet": {
+        "case": {
+          "count": 385,
+          "geomean_ms": 0.848600353326945,
+          "q1_ms": 0.43486800000000003,
+          "median_ms": 0.5945,
+          "q3_ms": 1.275674,
+          "p95_ms": 7.162510599999992,
+          "worst_ms": 39.989161,
+          "sum_ms": 727.724906
+        },
+        "step": {
+          "count": 192,
+          "geomean_ms": 0.9165759888619076,
+          "q1_ms": 0.6954072499999999,
+          "median_ms": 0.8824385,
+          "q3_ms": 1.5434972500000002,
+          "p95_ms": 7.093367349999995,
+          "worst_ms": 16.868397,
+          "sum_ms": 341.987084
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 385,
+          "garnet_geomean_ms": 0.848600353326945,
+          "public_geomean_ms": 8.649346883993655,
+          "public_over_garnet": 10.192485603009493,
+          "garnet_median_ms": 0.5945,
+          "public_median_ms": 2.223962,
+          "garnet_p95_ms": 7.162510599999992,
+          "public_p95_ms": 977.4093905999866,
+          "garnet_lower": 356,
+          "garnet_higher": 29,
+          "ties": 0,
+          "garnet_sum_ms": 727.724906,
+          "public_sum_ms": 107668.897138,
+          "garnet_minus_public_sum_ms": -106941.172232
+        },
+        "step": {
+          "count": 192,
+          "garnet_geomean_ms": 0.9165759888619076,
+          "public_geomean_ms": 5.3605783891984595,
+          "public_over_garnet": 5.848482236431453,
+          "garnet_median_ms": 0.8824385,
+          "public_median_ms": 2.154674,
+          "garnet_p95_ms": 7.093367349999995,
+          "public_p95_ms": 529.9687770999999,
+          "garnet_lower": 182,
+          "garnet_higher": 10,
+          "ties": 0,
+          "garnet_sum_ms": 341.987084,
+          "public_sum_ms": 17545.026669,
+          "garnet_minus_public_sum_ms": -17203.039585
+        }
+      }
+    },
+    "constructions": {
+      "garnet": {
+        "case": {
+          "count": 495,
+          "geomean_ms": 49.32933496739136,
+          "q1_ms": 20.246905,
+          "median_ms": 35.148413000000005,
+          "q3_ms": 92.086708,
+          "p95_ms": 736.6154882999997,
+          "worst_ms": 2396.0756779999997,
+          "sum_ms": 68951.007914
+        },
+        "step": {
+          "count": 495,
+          "geomean_ms": 7.738940042137565,
+          "q1_ms": 2.3575195,
+          "median_ms": 9.779546999999999,
+          "q3_ms": 27.926628,
+          "p95_ms": 106.81124159999996,
+          "worst_ms": 794.0945350000001,
+          "sum_ms": 15024.488536
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 495,
+          "garnet_geomean_ms": 49.32933496739136,
+          "public_geomean_ms": 192.43251033506084,
+          "public_over_garnet": 3.900975159350239,
+          "garnet_median_ms": 35.148413000000005,
+          "public_median_ms": 187.457026,
+          "garnet_p95_ms": 736.6154882999997,
+          "public_p95_ms": 2275.8015828,
+          "garnet_lower": 389,
+          "garnet_higher": 106,
+          "ties": 0,
+          "garnet_sum_ms": 68951.007914,
+          "public_sum_ms": 423686.546738,
+          "garnet_minus_public_sum_ms": -354735.538824
+        },
+        "step": {
+          "count": 495,
+          "garnet_geomean_ms": 7.738940042137565,
+          "public_geomean_ms": 18.62674197282308,
+          "public_over_garnet": 2.406885422474239,
+          "garnet_median_ms": 9.779546999999999,
+          "public_median_ms": 24.44815,
+          "garnet_p95_ms": 106.81124159999996,
+          "public_p95_ms": 255.90137529999984,
+          "garnet_lower": 319,
+          "garnet_higher": 176,
+          "ties": 0,
+          "garnet_sum_ms": 15024.488536,
+          "public_sum_ms": 30183.431229,
+          "garnet_minus_public_sum_ms": -15158.942693
+        }
+      }
+    },
+    "fillets": {
+      "garnet": {
+        "case": {
+          "count": 1264,
+          "geomean_ms": 0.5217237740141983,
+          "q1_ms": 0.29682974999999995,
+          "median_ms": 0.48687250000000004,
+          "q3_ms": 0.8418625,
+          "p95_ms": 4.003785049999988,
+          "worst_ms": 81.51938200000001,
+          "sum_ms": 1369.633367
+        },
+        "step": {
+          "count": 492,
+          "geomean_ms": 0.9605545906130918,
+          "q1_ms": 0.73068675,
+          "median_ms": 1.0998225,
+          "q3_ms": 2.15924475,
+          "p95_ms": 7.206484649999999,
+          "worst_ms": 22.874100000000002,
+          "sum_ms": 981.765811
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 1264,
+          "garnet_geomean_ms": 0.5217237740141983,
+          "public_geomean_ms": 11.624778242285254,
+          "public_over_garnet": 22.281480778311042,
+          "garnet_median_ms": 0.48687250000000004,
+          "public_median_ms": 7.42609,
+          "garnet_p95_ms": 4.003785049999988,
+          "public_p95_ms": 467.4436507499971,
+          "garnet_lower": 1248,
+          "garnet_higher": 16,
+          "ties": 0,
+          "garnet_sum_ms": 1369.633367,
+          "public_sum_ms": 277348.13237300003,
+          "garnet_minus_public_sum_ms": -275978.49900600006
+        },
+        "step": {
+          "count": 492,
+          "garnet_geomean_ms": 0.9605545906130918,
+          "public_geomean_ms": 7.2174387905862325,
+          "public_over_garnet": 7.513824681197524,
+          "garnet_median_ms": 1.0998225,
+          "public_median_ms": 3.8717604999999997,
+          "garnet_p95_ms": 7.206484649999999,
+          "public_p95_ms": 62.14157445,
+          "garnet_lower": 475,
+          "garnet_higher": 17,
+          "ties": 0,
+          "garnet_sum_ms": 981.765811,
+          "public_sum_ms": 12285.281395,
+          "garnet_minus_public_sum_ms": -11303.515584
+        }
+      }
+    },
+    "modify": {
+      "garnet": {
+        "case": {
+          "count": 725,
+          "geomean_ms": 0.5502509452170071,
+          "q1_ms": 0.379143,
+          "median_ms": 0.500332,
+          "q3_ms": 0.812575,
+          "p95_ms": 1.9552755999999998,
+          "worst_ms": 15.578191,
+          "sum_ms": 645.107797
+        },
+        "step": {
+          "count": 526,
+          "geomean_ms": 0.8907098140282805,
+          "q1_ms": 0.43171325,
+          "median_ms": 0.841016,
+          "q3_ms": 1.72919525,
+          "p95_ms": 3.0047782499999998,
+          "worst_ms": 14.286812,
+          "sum_ms": 654.389124
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 720,
+          "garnet_geomean_ms": 0.5473251299373093,
+          "public_geomean_ms": 2.0442597214691047,
+          "public_over_garnet": 3.7350006598514023,
+          "garnet_median_ms": 0.49649450000000006,
+          "public_median_ms": 1.4772165,
+          "garnet_p95_ms": 1.961607099999995,
+          "public_p95_ms": 15.919746049999947,
+          "garnet_lower": 671,
+          "garnet_higher": 49,
+          "ties": 0,
+          "garnet_sum_ms": 639.146106,
+          "public_sum_ms": 3310.665721,
+          "garnet_minus_public_sum_ms": -2671.5196149999997
+        },
+        "step": {
+          "count": 526,
+          "garnet_geomean_ms": 0.8907098140282805,
+          "public_geomean_ms": 2.706886524229578,
+          "public_over_garnet": 3.039021779705722,
+          "garnet_median_ms": 0.841016,
+          "public_median_ms": 1.9656265,
+          "garnet_p95_ms": 3.0047782499999998,
+          "public_p95_ms": 27.28176225,
+          "garnet_lower": 499,
+          "garnet_higher": 27,
+          "ties": 0,
+          "garnet_sum_ms": 654.389124,
+          "public_sum_ms": 3006.083242,
+          "garnet_minus_public_sum_ms": -2351.6941180000003
+        }
+      }
+    },
+    "parts": {
+      "garnet": {
+        "case": {
+          "count": 56,
+          "geomean_ms": 2.7101809357263082,
+          "q1_ms": 0.860015,
+          "median_ms": 2.134632,
+          "q3_ms": 9.0888755,
+          "p95_ms": 53.760341999999994,
+          "worst_ms": 113.65708599999999,
+          "sum_ms": 579.96462
+        },
+        "step": {
+          "count": 2,
+          "geomean_ms": 138.86981222338127,
+          "q1_ms": 122.49588375,
+          "median_ms": 147.8126485,
+          "q3_ms": 173.12941325,
+          "p95_ms": 193.38282505,
+          "worst_ms": 198.446178,
+          "sum_ms": 295.625297
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 56,
+          "garnet_geomean_ms": 2.7101809357263082,
+          "public_geomean_ms": 44.99736817265802,
+          "public_over_garnet": 16.603086376813827,
+          "garnet_median_ms": 2.134632,
+          "public_median_ms": 18.113833999999997,
+          "garnet_p95_ms": 53.760341999999994,
+          "public_p95_ms": 3164.48958325,
+          "garnet_lower": 53,
+          "garnet_higher": 3,
+          "ties": 0,
+          "garnet_sum_ms": 579.96462,
+          "public_sum_ms": 43635.497024000004,
+          "garnet_minus_public_sum_ms": -43055.532404000005
+        },
+        "step": {
+          "count": 2,
+          "garnet_geomean_ms": 138.86981222338127,
+          "public_geomean_ms": 2266.6203061138754,
+          "public_over_garnet": 16.32190805059826,
+          "garnet_median_ms": 147.8126485,
+          "public_median_ms": 2323.1479369999997,
+          "garnet_p95_ms": 193.38282505,
+          "public_p95_ms": 2781.5729225,
+          "garnet_lower": 2,
+          "garnet_higher": 0,
+          "ties": 0,
+          "garnet_sum_ms": 295.625297,
+          "public_sum_ms": 4646.2958739999995,
+          "garnet_minus_public_sum_ms": -4350.670577
+        }
+      }
+    },
+    "queries": {
+      "garnet": {
+        "case": {
+          "count": 359,
+          "geomean_ms": 0.3574588513629571,
+          "q1_ms": 0.164717,
+          "median_ms": 0.236316,
+          "q3_ms": 0.520157,
+          "p95_ms": 6.686032199999984,
+          "worst_ms": 39.426099,
+          "sum_ms": 493.89808
+        },
+        "step": {
+          "count": 22,
+          "geomean_ms": 0.8539702329746439,
+          "q1_ms": 0.56992975,
+          "median_ms": 0.8058894999999999,
+          "q3_ms": 1.2330145000000001,
+          "p95_ms": 2.4535321999999997,
+          "worst_ms": 2.8987950000000002,
+          "sum_ms": 22.622075
+        }
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 359,
+          "garnet_geomean_ms": 0.3574588513629571,
+          "public_geomean_ms": 0.5661106230948791,
+          "public_over_garnet": 1.5837085050107234,
+          "garnet_median_ms": 0.236316,
+          "public_median_ms": 0.542882,
+          "garnet_p95_ms": 6.686032199999984,
+          "public_p95_ms": 22.004829099999974,
+          "garnet_lower": 219,
+          "garnet_higher": 140,
+          "ties": 0,
+          "garnet_sum_ms": 493.89808,
+          "public_sum_ms": 1321.366058,
+          "garnet_minus_public_sum_ms": -827.4679780000001
+        },
+        "step": {
+          "count": 22,
+          "garnet_geomean_ms": 0.8539702329746439,
+          "public_geomean_ms": 2.2357656530239227,
+          "public_over_garnet": 2.6180838238776256,
+          "garnet_median_ms": 0.8058894999999999,
+          "public_median_ms": 2.146898,
+          "garnet_p95_ms": 2.4535321999999997,
+          "public_p95_ms": 3.7949784,
+          "garnet_lower": 21,
+          "garnet_higher": 1,
+          "ties": 0,
+          "garnet_sum_ms": 22.622075,
+          "public_sum_ms": 51.498458,
+          "garnet_minus_public_sum_ms": -28.876383
+        }
+      }
+    },
+    "step": {
+      "garnet": {
+        "case": {
+          "count": 177,
+          "geomean_ms": 0.8392171271732153,
+          "q1_ms": 0.16947600000000002,
+          "median_ms": 0.40113,
+          "q3_ms": 1.386868,
+          "p95_ms": 115.27307719999997,
+          "worst_ms": 251.908656,
+          "sum_ms": 2714.7744860000003
+        },
+        "step": null
+      },
+      "shared_springrep": {
+        "case": {
+          "count": 177,
+          "garnet_geomean_ms": 0.8392171271732153,
+          "public_geomean_ms": 2.298768013336851,
+          "public_over_garnet": 2.739181481054763,
+          "garnet_median_ms": 0.40113,
+          "public_median_ms": 0.6440750000000001,
+          "garnet_p95_ms": 115.27307719999997,
+          "public_p95_ms": 1009.8980594,
+          "garnet_lower": 162,
+          "garnet_higher": 15,
+          "ties": 0,
+          "garnet_sum_ms": 2714.7744860000003,
+          "public_sum_ms": 36913.72498,
+          "garnet_minus_public_sum_ms": -34198.950494
+        },
+        "step": null
+      }
+    }
+  },
+  "springrep_slow_cases": {
+    "case": {
+      "longest_garnet": [
+        {
+          "id": "touching-curved-profiles-de339ee0c37b3881",
+          "test": "constructions/curved-profile-touching-itself",
+          "garnet_ms": 2396.0756779999997,
+          "springrep_ms": 536.484928,
+          "delta_ms": 1859.5907499999998,
+          "garnet_over_springrep": 4.46624975455042
+        },
+        {
+          "id": "lofts-92d7c0ed0925e741",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1493.9452,
+          "springrep_ms": 141.90286400000002,
+          "delta_ms": 1352.042336,
+          "garnet_over_springrep": 10.52794255089876
+        },
+        {
+          "id": "lofts-4a7491823c1a61d0",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1474.2660880000003,
+          "springrep_ms": 214.757403,
+          "delta_ms": 1259.5086850000002,
+          "garnet_over_springrep": 6.864797522253518
+        },
+        {
+          "id": "lofts-e9fbc6ad475967e9",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1408.270102,
+          "springrep_ms": 258.472861,
+          "delta_ms": 1149.797241,
+          "garnet_over_springrep": 5.448425403547492
+        },
+        {
+          "id": "lofts-2a9b13415d0ed517",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1390.335493,
+          "springrep_ms": 28.475972,
+          "delta_ms": 1361.859521,
+          "garnet_over_springrep": 48.8248651529788
+        },
+        {
+          "id": "tangent-to-axis-ca367dbd86ffdafb",
+          "test": "constructions/revolve-tangent-to-axis",
+          "garnet_ms": 1326.880231,
+          "springrep_ms": 142.413421,
+          "delta_ms": 1184.4668100000001,
+          "garnet_over_springrep": 9.317101026594958
+        },
+        {
+          "id": "lofts-8e1a3ff5d5c4d569",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1196.2297170000002,
+          "springrep_ms": 43.163195,
+          "delta_ms": 1153.066522,
+          "garnet_over_springrep": 27.714114235519407
+        },
+        {
+          "id": "lofts-166f4c67f07beead",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1187.2721490000001,
+          "springrep_ms": 19.75902,
+          "delta_ms": 1167.5131290000002,
+          "garnet_over_springrep": 60.08760297828537
+        },
+        {
+          "id": "revolutions-3379666f810ae514",
+          "test": "constructions/revolve",
+          "garnet_ms": 1180.218402,
+          "springrep_ms": 145.902035,
+          "delta_ms": 1034.316367,
+          "garnet_over_springrep": 8.089115425977436
+        },
+        {
+          "id": "lofts-8982649afdb54f80",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1132.707882,
+          "springrep_ms": 56.49288,
+          "delta_ms": 1076.215002,
+          "garnet_over_springrep": 20.05045382710175
+        },
+        {
+          "id": "revolutions-9a5c35c97eb14945",
+          "test": "constructions/revolve",
+          "garnet_ms": 1058.5288399999997,
+          "springrep_ms": 186.189353,
+          "delta_ms": 872.3394869999997,
+          "garnet_over_springrep": 5.685227554338188
+        },
+        {
+          "id": "revolutions-ce80c112c5912ffc",
+          "test": "constructions/revolve",
+          "garnet_ms": 1037.337891,
+          "springrep_ms": 440.9914849999999,
+          "delta_ms": 596.346406,
+          "garnet_over_springrep": 2.3522855344928035
+        },
+        {
+          "id": "helices-497d00e416dcafe6",
+          "test": "constructions/helical-sweep",
+          "garnet_ms": 984.871603,
+          "springrep_ms": 569.130889,
+          "delta_ms": 415.740714,
+          "garnet_over_springrep": 1.7304834828601263
+        },
+        {
+          "id": "lofts-2de45810828d4dd0",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 978.06104,
+          "springrep_ms": 45.243872,
+          "delta_ms": 932.817168,
+          "garnet_over_springrep": 21.6175361825796
+        },
+        {
+          "id": "long-chains-27456441dfcb0c78",
+          "test": "booleans/sequences/long-chains",
+          "garnet_ms": 972.9931260000001,
+          "springrep_ms": 283.853232,
+          "delta_ms": 689.1398940000001,
+          "garnet_over_springrep": 3.4278035840719268
+        }
+      ],
+      "largest_absolute_gap": [
+        {
+          "id": "touching-curved-profiles-de339ee0c37b3881",
+          "test": "constructions/curved-profile-touching-itself",
+          "garnet_ms": 2396.0756779999997,
+          "springrep_ms": 536.484928,
+          "delta_ms": 1859.5907499999998,
+          "garnet_over_springrep": 4.46624975455042
+        },
+        {
+          "id": "lofts-2a9b13415d0ed517",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1390.335493,
+          "springrep_ms": 28.475972,
+          "delta_ms": 1361.859521,
+          "garnet_over_springrep": 48.8248651529788
+        },
+        {
+          "id": "lofts-92d7c0ed0925e741",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1493.9452,
+          "springrep_ms": 141.90286400000002,
+          "delta_ms": 1352.042336,
+          "garnet_over_springrep": 10.52794255089876
+        },
+        {
+          "id": "lofts-4a7491823c1a61d0",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1474.2660880000003,
+          "springrep_ms": 214.757403,
+          "delta_ms": 1259.5086850000002,
+          "garnet_over_springrep": 6.864797522253518
+        },
+        {
+          "id": "tangent-to-axis-ca367dbd86ffdafb",
+          "test": "constructions/revolve-tangent-to-axis",
+          "garnet_ms": 1326.880231,
+          "springrep_ms": 142.413421,
+          "delta_ms": 1184.4668100000001,
+          "garnet_over_springrep": 9.317101026594958
+        },
+        {
+          "id": "lofts-166f4c67f07beead",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1187.2721490000001,
+          "springrep_ms": 19.75902,
+          "delta_ms": 1167.5131290000002,
+          "garnet_over_springrep": 60.08760297828537
+        },
+        {
+          "id": "lofts-8e1a3ff5d5c4d569",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1196.2297170000002,
+          "springrep_ms": 43.163195,
+          "delta_ms": 1153.066522,
+          "garnet_over_springrep": 27.714114235519407
+        },
+        {
+          "id": "lofts-e9fbc6ad475967e9",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1408.270102,
+          "springrep_ms": 258.472861,
+          "delta_ms": 1149.797241,
+          "garnet_over_springrep": 5.448425403547492
+        },
+        {
+          "id": "lofts-8982649afdb54f80",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1132.707882,
+          "springrep_ms": 56.49288,
+          "delta_ms": 1076.215002,
+          "garnet_over_springrep": 20.05045382710175
+        },
+        {
+          "id": "revolutions-3379666f810ae514",
+          "test": "constructions/revolve",
+          "garnet_ms": 1180.218402,
+          "springrep_ms": 145.902035,
+          "delta_ms": 1034.316367,
+          "garnet_over_springrep": 8.089115425977436
+        },
+        {
+          "id": "lofts-2de45810828d4dd0",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 978.06104,
+          "springrep_ms": 45.243872,
+          "delta_ms": 932.817168,
+          "garnet_over_springrep": 21.6175361825796
+        },
+        {
+          "id": "revolutions-9a5c35c97eb14945",
+          "test": "constructions/revolve",
+          "garnet_ms": 1058.5288399999997,
+          "springrep_ms": 186.189353,
+          "delta_ms": 872.3394869999997,
+          "garnet_over_springrep": 5.685227554338188
+        },
+        {
+          "id": "stacked-boxes-38d4b84ed42b1c25",
+          "test": "booleans/sequences/stacked-boxes",
+          "garnet_ms": 904.7981670000001,
+          "springrep_ms": 49.158919,
+          "delta_ms": 855.6392480000002,
+          "garnet_over_springrep": 18.40557492730872
+        },
+        {
+          "id": "lofts-77aacb209f5395aa",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 882.7416670000001,
+          "springrep_ms": 32.138659000000004,
+          "delta_ms": 850.6030080000002,
+          "garnet_over_springrep": 27.466661474581127
+        },
+        {
+          "id": "lofts-ef5e2490cd84da48",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 815.292994,
+          "springrep_ms": 38.203456,
+          "delta_ms": 777.0895380000001,
+          "garnet_over_springrep": 21.34081780454627
+        }
+      ],
+      "largest_ratio": [
+        {
+          "id": "random-chains-1dddf8f5a6b24b86",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 103.948934,
+          "springrep_ms": 1.5956409999999996,
+          "delta_ms": 102.353293,
+          "garnet_over_springrep": 65.14556469782364
+        },
+        {
+          "id": "lofts-166f4c67f07beead",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1187.2721490000001,
+          "springrep_ms": 19.75902,
+          "delta_ms": 1167.5131290000002,
+          "garnet_over_springrep": 60.08760297828537
+        },
+        {
+          "id": "lofts-2a9b13415d0ed517",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1390.335493,
+          "springrep_ms": 28.475972,
+          "delta_ms": 1361.859521,
+          "garnet_over_springrep": 48.8248651529788
+        },
+        {
+          "id": "random-chains-ebe088a164e176b2",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 56.47704399999999,
+          "springrep_ms": 1.6510209999999998,
+          "delta_ms": 54.82602299999999,
+          "garnet_over_springrep": 34.207344425055766
+        },
+        {
+          "id": "lofts-5bfd962f6dabde23",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 792.904516,
+          "springrep_ms": 25.124106,
+          "delta_ms": 767.78041,
+          "garnet_over_springrep": 31.55951164988716
+        },
+        {
+          "id": "random-chains-b7d3ad01988b169c",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 170.959464,
+          "springrep_ms": 5.949865999999999,
+          "delta_ms": 165.009598,
+          "garnet_over_springrep": 28.733330128779375
+        },
+        {
+          "id": "lofts-8e1a3ff5d5c4d569",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1196.2297170000002,
+          "springrep_ms": 43.163195,
+          "delta_ms": 1153.066522,
+          "garnet_over_springrep": 27.714114235519407
+        },
+        {
+          "id": "lofts-77aacb209f5395aa",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 882.7416670000001,
+          "springrep_ms": 32.138659000000004,
+          "delta_ms": 850.6030080000002,
+          "garnet_over_springrep": 27.466661474581127
+        },
+        {
+          "id": "lofts-87065ccac0c36375",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 771.2214730000001,
+          "springrep_ms": 30.868259999999996,
+          "delta_ms": 740.3532130000001,
+          "garnet_over_springrep": 24.984287193382464
+        },
+        {
+          "id": "lofts-2de45810828d4dd0",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 978.06104,
+          "springrep_ms": 45.243872,
+          "delta_ms": 932.817168,
+          "garnet_over_springrep": 21.6175361825796
+        },
+        {
+          "id": "lofts-ef5e2490cd84da48",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 815.292994,
+          "springrep_ms": 38.203456,
+          "delta_ms": 777.0895380000001,
+          "garnet_over_springrep": 21.34081780454627
+        },
+        {
+          "id": "lofts-8982649afdb54f80",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 1132.707882,
+          "springrep_ms": 56.49288,
+          "delta_ms": 1076.215002,
+          "garnet_over_springrep": 20.05045382710175
+        },
+        {
+          "id": "separated-bbc62beb34da51de",
+          "test": "booleans/overlap/solids-apart",
+          "garnet_ms": 47.757403000000004,
+          "springrep_ms": 2.419666,
+          "delta_ms": 45.337737000000004,
+          "garnet_over_springrep": 19.737188107780167
+        },
+        {
+          "id": "random-chains-e390f2bd13889b1a",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 148.957011,
+          "springrep_ms": 7.7970320000000015,
+          "delta_ms": 141.159979,
+          "garnet_over_springrep": 19.104322131806047
+        },
+        {
+          "id": "stacked-boxes-38d4b84ed42b1c25",
+          "test": "booleans/sequences/stacked-boxes",
+          "garnet_ms": 904.7981670000001,
+          "springrep_ms": 49.158919,
+          "delta_ms": 855.6392480000002,
+          "garnet_over_springrep": 18.40557492730872
+        }
+      ],
+      "largest_total_gap_by_test": [
+        {
+          "test": "constructions/ruled-loft",
+          "count": 30,
+          "garnet_geomean_ms": 689.5751425009008,
+          "public_geomean_ms": 120.87879565034054,
+          "public_over_garnet": 0.1752945954692423,
+          "garnet_median_ms": 698.5374395,
+          "public_median_ms": 159.58356200000003,
+          "garnet_p95_ms": 1444.5678943,
+          "public_p95_ms": 565.8992953999999,
+          "garnet_lower": 3,
+          "garnet_higher": 27,
+          "ties": 0,
+          "garnet_sum_ms": 23103.297467,
+          "public_sum_ms": 5915.862653,
+          "garnet_minus_public_sum_ms": 17187.434814
+        },
+        {
+          "test": "booleans/sequences/long-chains",
+          "count": 20,
+          "garnet_geomean_ms": 431.88472934068665,
+          "public_geomean_ms": 200.04422551254595,
+          "public_over_garnet": 0.46318892964317726,
+          "garnet_median_ms": 449.812044,
+          "public_median_ms": 209.335055,
+          "garnet_p95_ms": 659.4392040000001,
+          "public_p95_ms": 599.47672635,
+          "garnet_lower": 2,
+          "garnet_higher": 18,
+          "ties": 0,
+          "garnet_sum_ms": 9236.190296,
+          "public_sum_ms": 5103.806324,
+          "garnet_minus_public_sum_ms": 4132.3839720000005
+        },
+        {
+          "test": "booleans/sequences/stacked-boxes",
+          "count": 20,
+          "garnet_geomean_ms": 142.27638774357166,
+          "public_geomean_ms": 43.47148061963622,
+          "public_over_garnet": 0.3055424818486815,
+          "garnet_median_ms": 152.0487345,
+          "public_median_ms": 44.745093,
+          "garnet_p95_ms": 712.3158198500003,
+          "public_p95_ms": 95.21665600000001,
+          "garnet_lower": 0,
+          "garnet_higher": 20,
+          "ties": 0,
+          "garnet_sum_ms": 4243.611548,
+          "public_sum_ms": 983.199967,
+          "garnet_minus_public_sum_ms": 3260.411581
+        },
+        {
+          "test": "constructions/curved-profile-touching-itself",
+          "count": 12,
+          "garnet_geomean_ms": 86.4247495610064,
+          "public_geomean_ms": 67.97428570836331,
+          "public_over_garnet": 0.7865141183936081,
+          "garnet_median_ms": 37.014759500000004,
+          "public_median_ms": 38.257532499999996,
+          "garnet_p95_ms": 1546.2406017999988,
+          "public_p95_ms": 408.4501243999998,
+          "garnet_lower": 5,
+          "garnet_higher": 7,
+          "ties": 0,
+          "garnet_sum_ms": 4188.725214,
+          "public_sum_ms": 1535.343371,
+          "garnet_minus_public_sum_ms": 2653.381843
+        },
+        {
+          "test": "booleans/sequences/random-chains",
+          "count": 40,
+          "garnet_geomean_ms": 237.18487971718483,
+          "public_geomean_ms": 120.3631970474934,
+          "public_over_garnet": 0.5074657254333093,
+          "garnet_median_ms": 259.05468299999995,
+          "public_median_ms": 224.566796,
+          "garnet_p95_ms": 514.7800744,
+          "public_p95_ms": 653.4330161999989,
+          "garnet_lower": 18,
+          "garnet_higher": 22,
+          "ties": 0,
+          "garnet_sum_ms": 11338.623243,
+          "public_sum_ms": 10489.097415,
+          "garnet_minus_public_sum_ms": 849.5258279999998
+        },
+        {
+          "test": "booleans/overlap/solids-apart",
+          "count": 40,
+          "garnet_geomean_ms": 13.98172229646112,
+          "public_geomean_ms": 4.18783281844314,
+          "public_over_garnet": 0.29952195656919267,
+          "garnet_median_ms": 11.801732999999999,
+          "public_median_ms": 5.963175499999999,
+          "garnet_p95_ms": 38.659942699999974,
+          "public_p95_ms": 8.927544549999999,
+          "garnet_lower": 0,
+          "garnet_higher": 40,
+          "ties": 0,
+          "garnet_sum_ms": 672.413152,
+          "public_sum_ms": 197.02172299999998,
+          "garnet_minus_public_sum_ms": 475.391429
+        },
+        {
+          "test": "booleans/touching/cone-at-its-apex-or-along-a-line",
+          "count": 32,
+          "garnet_geomean_ms": 21.139792266186824,
+          "public_geomean_ms": 10.670275664832868,
+          "public_over_garnet": 0.5047483688806164,
+          "garnet_median_ms": 20.08961,
+          "public_median_ms": 10.469124,
+          "garnet_p95_ms": 31.266265299999997,
+          "public_p95_ms": 18.49217035,
+          "garnet_lower": 3,
+          "garnet_higher": 29,
+          "ties": 0,
+          "garnet_sum_ms": 696.5080409999999,
+          "public_sum_ms": 364.132628,
+          "garnet_minus_public_sum_ms": 332.3754129999999
+        },
+        {
+          "test": "constructions/revolve",
+          "count": 40,
+          "garnet_geomean_ms": 194.5432317857785,
+          "public_geomean_ms": 230.0147143763785,
+          "public_over_garnet": 1.182332133916946,
+          "garnet_median_ms": 283.00374949999997,
+          "public_median_ms": 242.61167400000002,
+          "garnet_p95_ms": 1038.3974384499998,
+          "public_p95_ms": 860.2271836999997,
+          "garnet_lower": 18,
+          "garnet_higher": 22,
+          "ties": 0,
+          "garnet_sum_ms": 13310.289964,
+          "public_sum_ms": 12991.711783,
+          "garnet_minus_public_sum_ms": 318.57818099999895
+        },
+        {
+          "test": "booleans/overlap/cone-and-cylinder-coaxial",
+          "count": 30,
+          "garnet_geomean_ms": 19.182962588195,
+          "public_geomean_ms": 8.347598802948953,
+          "public_over_garnet": 0.43515691408823265,
+          "garnet_median_ms": 19.7669275,
+          "public_median_ms": 13.435177,
+          "garnet_p95_ms": 27.954986849999994,
+          "public_p95_ms": 17.570585949999998,
+          "garnet_lower": 3,
+          "garnet_higher": 27,
+          "ties": 0,
+          "garnet_sum_ms": 596.8599790000001,
+          "public_sum_ms": 317.516335,
+          "garnet_minus_public_sum_ms": 279.34364400000004
+        },
+        {
+          "test": "booleans/overlap/solid-inside-solid",
+          "count": 32,
+          "garnet_geomean_ms": 19.766160812960795,
+          "public_geomean_ms": 10.752704263601693,
+          "public_over_garnet": 0.5439955874765057,
+          "garnet_median_ms": 20.119363,
+          "public_median_ms": 9.915008499999999,
+          "garnet_p95_ms": 25.0286268,
+          "public_p95_ms": 18.98297085,
+          "garnet_lower": 2,
+          "garnet_higher": 30,
+          "ties": 0,
+          "garnet_sum_ms": 639.095261,
+          "public_sum_ms": 359.797458,
+          "garnet_minus_public_sum_ms": 279.29780300000004
+        },
+        {
+          "test": "booleans/touching/spheres-at-a-point",
+          "count": 20,
+          "garnet_geomean_ms": 13.740431992466844,
+          "public_geomean_ms": 4.30136823826351,
+          "public_over_garnet": 0.31304461465416256,
+          "garnet_median_ms": 13.8461665,
+          "public_median_ms": 6.411778,
+          "garnet_p95_ms": 18.2105488,
+          "public_p95_ms": 7.37788005,
+          "garnet_lower": 0,
+          "garnet_higher": 20,
+          "ties": 0,
+          "garnet_sum_ms": 279.84062,
+          "public_sum_ms": 97.106829,
+          "garnet_minus_public_sum_ms": 182.733791
+        },
+        {
+          "test": "booleans/tolerance/plane-along-a-nearly-parallel-hole",
+          "count": 3,
+          "garnet_geomean_ms": 74.3084347960849,
+          "public_geomean_ms": 26.168491647606,
+          "public_over_garnet": 0.3521604474568309,
+          "garnet_median_ms": 64.321948,
+          "public_median_ms": 26.136940000000003,
+          "garnet_p95_ms": 97.04762829999999,
+          "public_p95_ms": 27.1702948,
+          "garnet_lower": 0,
+          "garnet_higher": 3,
+          "ties": 0,
+          "garnet_sum_ms": 228.362892,
+          "public_sum_ms": 78.54991700000001,
+          "garnet_minus_public_sum_ms": 149.812975
+        },
+        {
+          "test": "booleans/tolerance/sphere-shaved-by-a-hair",
+          "count": 30,
+          "garnet_geomean_ms": 13.916092134111093,
+          "public_geomean_ms": 9.256027220049045,
+          "public_over_garnet": 0.6651312114670966,
+          "garnet_median_ms": 13.683639999999999,
+          "public_median_ms": 9.2745035,
+          "garnet_p95_ms": 18.206148099999997,
+          "public_p95_ms": 9.3951636,
+          "garnet_lower": 0,
+          "garnet_higher": 30,
+          "ties": 0,
+          "garnet_sum_ms": 421.234377,
+          "public_sum_ms": 277.695184,
+          "garnet_minus_public_sum_ms": 143.539193
+        },
+        {
+          "test": "booleans/overlap/solid-with-a-void",
+          "count": 30,
+          "garnet_geomean_ms": 17.04821678568985,
+          "public_geomean_ms": 12.144545842115692,
+          "public_over_garnet": 0.7123645830401298,
+          "garnet_median_ms": 16.4256035,
+          "public_median_ms": 8.117091,
+          "garnet_p95_ms": 33.22850809999998,
+          "public_p95_ms": 28.263231449999996,
+          "garnet_lower": 10,
+          "garnet_higher": 20,
+          "ties": 0,
+          "garnet_sum_ms": 558.552827,
+          "public_sum_ms": 446.479272,
+          "garnet_minus_public_sum_ms": 112.073555
+        },
+        {
+          "test": "booleans/touching/boxes-face-to-face",
+          "count": 30,
+          "garnet_geomean_ms": 8.948974456964354,
+          "public_geomean_ms": 5.366410607474711,
+          "public_over_garnet": 0.5996676639632614,
+          "garnet_median_ms": 8.7289395,
+          "public_median_ms": 5.233325000000001,
+          "garnet_p95_ms": 12.075757199999998,
+          "public_p95_ms": 6.365777099999999,
+          "garnet_lower": 0,
+          "garnet_higher": 30,
+          "ties": 0,
+          "garnet_sum_ms": 273.159313,
+          "public_sum_ms": 162.258435,
+          "garnet_minus_public_sum_ms": 110.900878
+        }
+      ]
+    },
+    "step": {
+      "longest_garnet": [
+        {
+          "id": "slabs-a6f608e696763673",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 794.0945350000001,
+          "springrep_ms": 34.686021999999994,
+          "delta_ms": 759.4085130000001,
+          "garnet_over_springrep": 22.89379090516636
+        },
+        {
+          "id": "slabs-f9a4dc70afd45eca",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 593.891398,
+          "springrep_ms": 234.092655,
+          "delta_ms": 359.79874299999994,
+          "garnet_over_springrep": 2.53699287574828
+        },
+        {
+          "id": "slabs-36e5a2ff036300af",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 556.544091,
+          "springrep_ms": 187.136442,
+          "delta_ms": 369.407649,
+          "garnet_over_springrep": 2.974001669861822
+        },
+        {
+          "id": "slabs-1a1f06c753a851a8",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 515.9592299999999,
+          "springrep_ms": 23.114972,
+          "delta_ms": 492.8442579999999,
+          "garnet_over_springrep": 22.321430023795827
+        },
+        {
+          "id": "slabs-28858dcc55dc2e56",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 476.21723399999996,
+          "springrep_ms": 91.528167,
+          "delta_ms": 384.68906699999997,
+          "garnet_over_springrep": 5.202958276221133
+        },
+        {
+          "id": "slabs-0b352f8a877ae8f6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 434.60699200000005,
+          "springrep_ms": 56.306467,
+          "delta_ms": 378.30052500000005,
+          "garnet_over_springrep": 7.71859814965837
+        },
+        {
+          "id": "slabs-1ce6ca1b95080303",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 397.543839,
+          "springrep_ms": 68.816088,
+          "delta_ms": 328.727751,
+          "garnet_over_springrep": 5.77690261905036
+        },
+        {
+          "id": "slabs-cd29b2b7a8d864b9",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 359.208579,
+          "springrep_ms": 106.876399,
+          "delta_ms": 252.33218,
+          "garnet_over_springrep": 3.3609719485402945
+        },
+        {
+          "id": "slabs-80652e65b39b97e3",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 273.727524,
+          "springrep_ms": 76.068201,
+          "delta_ms": 197.65932300000003,
+          "garnet_over_springrep": 3.5984487657332664
+        },
+        {
+          "id": "slabs-dc941be8194ce6d6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 243.725463,
+          "springrep_ms": 71.028289,
+          "delta_ms": 172.697174,
+          "garnet_over_springrep": 3.4313858102368195
+        },
+        {
+          "id": "slabs-074946ecc1dc0de1",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 225.404826,
+          "springrep_ms": 47.503065,
+          "delta_ms": 177.90176100000002,
+          "garnet_over_springrep": 4.745058576746574
+        },
+        {
+          "id": "slabs-d64dc80f96564cb6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 221.01797200000001,
+          "springrep_ms": 44.038474,
+          "delta_ms": 176.979498,
+          "garnet_over_springrep": 5.0187472890182345
+        },
+        {
+          "id": "slabs-9062f569de7f1003",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 214.88114,
+          "springrep_ms": 665.5386589999999,
+          "delta_ms": -450.657519,
+          "garnet_over_springrep": 0.32286800637977664
+        },
+        {
+          "id": "touching-curved-profiles-de339ee0c37b3881",
+          "test": "constructions/curved-profile-touching-itself",
+          "garnet_ms": 214.114418,
+          "springrep_ms": 58.08274,
+          "delta_ms": 156.031678,
+          "garnet_over_springrep": 3.686369100355803
+        },
+        {
+          "id": "part-gears-meshing-pinion-and-wheel-8b7a1d2f01630c05",
+          "test": "parts/gears/meshing-pair",
+          "garnet_ms": 198.446178,
+          "springrep_ms": 2832.509032,
+          "delta_ms": -2634.062854,
+          "garnet_over_springrep": 0.07006021013810487
+        }
+      ],
+      "largest_absolute_gap": [
+        {
+          "id": "slabs-a6f608e696763673",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 794.0945350000001,
+          "springrep_ms": 34.686021999999994,
+          "delta_ms": 759.4085130000001,
+          "garnet_over_springrep": 22.89379090516636
+        },
+        {
+          "id": "slabs-1a1f06c753a851a8",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 515.9592299999999,
+          "springrep_ms": 23.114972,
+          "delta_ms": 492.8442579999999,
+          "garnet_over_springrep": 22.321430023795827
+        },
+        {
+          "id": "slabs-28858dcc55dc2e56",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 476.21723399999996,
+          "springrep_ms": 91.528167,
+          "delta_ms": 384.68906699999997,
+          "garnet_over_springrep": 5.202958276221133
+        },
+        {
+          "id": "slabs-0b352f8a877ae8f6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 434.60699200000005,
+          "springrep_ms": 56.306467,
+          "delta_ms": 378.30052500000005,
+          "garnet_over_springrep": 7.71859814965837
+        },
+        {
+          "id": "slabs-36e5a2ff036300af",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 556.544091,
+          "springrep_ms": 187.136442,
+          "delta_ms": 369.407649,
+          "garnet_over_springrep": 2.974001669861822
+        },
+        {
+          "id": "slabs-f9a4dc70afd45eca",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 593.891398,
+          "springrep_ms": 234.092655,
+          "delta_ms": 359.79874299999994,
+          "garnet_over_springrep": 2.53699287574828
+        },
+        {
+          "id": "slabs-1ce6ca1b95080303",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 397.543839,
+          "springrep_ms": 68.816088,
+          "delta_ms": 328.727751,
+          "garnet_over_springrep": 5.77690261905036
+        },
+        {
+          "id": "slabs-cd29b2b7a8d864b9",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 359.208579,
+          "springrep_ms": 106.876399,
+          "delta_ms": 252.33218,
+          "garnet_over_springrep": 3.3609719485402945
+        },
+        {
+          "id": "slabs-80652e65b39b97e3",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 273.727524,
+          "springrep_ms": 76.068201,
+          "delta_ms": 197.65932300000003,
+          "garnet_over_springrep": 3.5984487657332664
+        },
+        {
+          "id": "slabs-074946ecc1dc0de1",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 225.404826,
+          "springrep_ms": 47.503065,
+          "delta_ms": 177.90176100000002,
+          "garnet_over_springrep": 4.745058576746574
+        },
+        {
+          "id": "slabs-d64dc80f96564cb6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 221.01797200000001,
+          "springrep_ms": 44.038474,
+          "delta_ms": 176.979498,
+          "garnet_over_springrep": 5.0187472890182345
+        },
+        {
+          "id": "slabs-dc941be8194ce6d6",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 243.725463,
+          "springrep_ms": 71.028289,
+          "delta_ms": 172.697174,
+          "garnet_over_springrep": 3.4313858102368195
+        },
+        {
+          "id": "touching-curved-profiles-de339ee0c37b3881",
+          "test": "constructions/curved-profile-touching-itself",
+          "garnet_ms": 214.114418,
+          "springrep_ms": 58.08274,
+          "delta_ms": 156.031678,
+          "garnet_over_springrep": 3.686369100355803
+        },
+        {
+          "id": "lofts-e9fbc6ad475967e9",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 152.89739799999998,
+          "springrep_ms": 23.308411,
+          "delta_ms": 129.58898699999997,
+          "garnet_over_springrep": 6.559752099789213
+        },
+        {
+          "id": "lofts-2a9b13415d0ed517",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 129.04144100000002,
+          "springrep_ms": 4.736573,
+          "delta_ms": 124.30486800000003,
+          "garnet_over_springrep": 27.243629729764542
+        }
+      ],
+      "largest_ratio": [
+        {
+          "id": "random-chains-c626e97b00f1178f",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 26.205384000000002,
+          "springrep_ms": 0.59711,
+          "delta_ms": 25.608274,
+          "garnet_over_springrep": 43.887029190601396
+        },
+        {
+          "id": "lofts-166f4c67f07beead",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 107.44250299999999,
+          "springrep_ms": 2.6866239999999997,
+          "delta_ms": 104.755879,
+          "garnet_over_springrep": 39.991641182390985
+        },
+        {
+          "id": "lofts-8e1a3ff5d5c4d569",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 125.09821099999999,
+          "springrep_ms": 3.394351,
+          "delta_ms": 121.70385999999999,
+          "garnet_over_springrep": 36.85482467782501
+        },
+        {
+          "id": "lofts-2a9b13415d0ed517",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 129.04144100000002,
+          "springrep_ms": 4.736573,
+          "delta_ms": 124.30486800000003,
+          "garnet_over_springrep": 27.243629729764542
+        },
+        {
+          "id": "random-chains-b7d3ad01988b169c",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 23.394637,
+          "springrep_ms": 0.916928,
+          "delta_ms": 22.477709,
+          "garnet_over_springrep": 25.51414833007608
+        },
+        {
+          "id": "slabs-ae7fafc62782dc13",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 33.814773,
+          "springrep_ms": 1.361027,
+          "delta_ms": 32.453746,
+          "garnet_over_springrep": 24.84504201606581
+        },
+        {
+          "id": "random-chains-e390f2bd13889b1a",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 22.792796,
+          "springrep_ms": 0.956154,
+          "delta_ms": 21.836641999999998,
+          "garnet_over_springrep": 23.837996808045567
+        },
+        {
+          "id": "slabs-a6f608e696763673",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 794.0945350000001,
+          "springrep_ms": 34.686021999999994,
+          "delta_ms": 759.4085130000001,
+          "garnet_over_springrep": 22.89379090516636
+        },
+        {
+          "id": "slabs-1a1f06c753a851a8",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 515.9592299999999,
+          "springrep_ms": 23.114972,
+          "delta_ms": 492.8442579999999,
+          "garnet_over_springrep": 22.321430023795827
+        },
+        {
+          "id": "random-chains-1dddf8f5a6b24b86",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 11.936625,
+          "springrep_ms": 0.579022,
+          "delta_ms": 11.357603,
+          "garnet_over_springrep": 20.615149338021695
+        },
+        {
+          "id": "lofts-8982649afdb54f80",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 89.24911900000001,
+          "springrep_ms": 4.594356,
+          "delta_ms": 84.654763,
+          "garnet_over_springrep": 19.42581702419229
+        },
+        {
+          "id": "slabs-544093af71c0cd46",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 131.065936,
+          "springrep_ms": 6.871436,
+          "delta_ms": 124.19449999999999,
+          "garnet_over_springrep": 19.074024119558125
+        },
+        {
+          "id": "random-chains-5eeef1a8177fdef1",
+          "test": "booleans/sequences/random-chains",
+          "garnet_ms": 44.49542,
+          "springrep_ms": 2.412861,
+          "delta_ms": 42.082559,
+          "garnet_over_springrep": 18.44093795705596
+        },
+        {
+          "id": "slabs-4cabda0730c11885",
+          "test": "constructions/height-field-slab",
+          "garnet_ms": 76.853999,
+          "springrep_ms": 4.258183,
+          "delta_ms": 72.595816,
+          "garnet_over_springrep": 18.04854300531471
+        },
+        {
+          "id": "lofts-77aacb209f5395aa",
+          "test": "constructions/ruled-loft",
+          "garnet_ms": 77.536656,
+          "springrep_ms": 4.774794,
+          "delta_ms": 72.761862,
+          "garnet_over_springrep": 16.238743702869694
+        }
+      ],
+      "largest_total_gap_by_test": [
+        {
+          "test": "constructions/height-field-slab",
+          "count": 40,
+          "garnet_geomean_ms": 111.15617566407083,
+          "public_geomean_ms": 55.663111307289554,
+          "public_over_garnet": 0.5007649010479732,
+          "garnet_median_ms": 91.681361,
+          "public_median_ms": 69.9221885,
+          "garnet_p95_ms": 558.4114563499999,
+          "public_p95_ms": 421.59471034999973,
+          "garnet_lower": 14,
+          "garnet_higher": 26,
+          "ties": 0,
+          "garnet_sum_ms": 7313.214609,
+          "public_sum_ms": 4893.782706999999,
+          "garnet_minus_public_sum_ms": 2419.4319020000003
+        },
+        {
+          "test": "constructions/ruled-loft",
+          "count": 30,
+          "garnet_geomean_ms": 61.08747121978275,
+          "public_geomean_ms": 13.41455053324157,
+          "public_over_garnet": 0.21959577414783152,
+          "garnet_median_ms": 60.755773000000005,
+          "public_median_ms": 16.3541315,
+          "garnet_p95_ms": 127.2669875,
+          "public_p95_ms": 70.35107064999994,
+          "garnet_lower": 4,
+          "garnet_higher": 26,
+          "ties": 0,
+          "garnet_sum_ms": 2063.703319,
+          "public_sum_ms": 632.761791,
+          "garnet_minus_public_sum_ms": 1430.9415280000003
+        },
+        {
+          "test": "booleans/patterns/hole-grid-one-at-a-time",
+          "count": 6,
+          "garnet_geomean_ms": 83.58050384907229,
+          "public_geomean_ms": 22.771421748791198,
+          "public_over_garnet": 0.27244896477187186,
+          "garnet_median_ms": 80.72684899999999,
+          "public_median_ms": 22.992404999999998,
+          "garnet_p95_ms": 167.0730895,
+          "public_p95_ms": 47.18768375,
+          "garnet_lower": 0,
+          "garnet_higher": 6,
+          "ties": 0,
+          "garnet_sum_ms": 577.007161,
+          "public_sum_ms": 160.005391,
+          "garnet_minus_public_sum_ms": 417.00176999999996
+        },
+        {
+          "test": "constructions/curved-profile-touching-itself",
+          "count": 12,
+          "garnet_geomean_ms": 24.905220694413014,
+          "public_geomean_ms": 8.913652289102002,
+          "public_over_garnet": 0.35790296333738575,
+          "garnet_median_ms": 19.641565999999997,
+          "public_median_ms": 5.5135965,
+          "garnet_p95_ms": 143.0763316499999,
+          "public_p95_ms": 43.09412514999998,
+          "garnet_lower": 2,
+          "garnet_higher": 10,
+          "ties": 0,
+          "garnet_sum_ms": 499.238308,
+          "public_sum_ms": 186.302521,
+          "garnet_minus_public_sum_ms": 312.935787
+        },
+        {
+          "test": "constructions/extrude",
+          "count": 40,
+          "garnet_geomean_ms": 12.986697040071256,
+          "public_geomean_ms": 4.874022732927864,
+          "public_over_garnet": 0.3753088809178166,
+          "garnet_median_ms": 12.35985,
+          "public_median_ms": 4.1264595,
+          "garnet_p95_ms": 29.857977249999994,
+          "public_p95_ms": 39.92147974999998,
+          "garnet_lower": 4,
+          "garnet_higher": 36,
+          "ties": 0,
+          "garnet_sum_ms": 587.858425,
+          "public_sum_ms": 319.755771,
+          "garnet_minus_public_sum_ms": 268.10265400000003
+        },
+        {
+          "test": "booleans/sequences/stacked-boxes",
+          "count": 20,
+          "garnet_geomean_ms": 11.852481814294606,
+          "public_geomean_ms": 6.130406825150475,
+          "public_over_garnet": 0.517225583738668,
+          "garnet_median_ms": 9.8468365,
+          "public_median_ms": 6.2200925,
+          "garnet_p95_ms": 39.107031400000004,
+          "public_p95_ms": 10.2353839,
+          "garnet_lower": 5,
+          "garnet_higher": 15,
+          "ties": 0,
+          "garnet_sum_ms": 303.712709,
+          "public_sum_ms": 128.432477,
+          "garnet_minus_public_sum_ms": 175.280232
+        },
+        {
+          "test": "constructions/profile-drawn-from-another-start",
+          "count": 16,
+          "garnet_geomean_ms": 12.14299413668498,
+          "public_geomean_ms": 6.176088581332003,
+          "public_over_garnet": 0.508613321542628,
+          "garnet_median_ms": 11.796321,
+          "public_median_ms": 5.0130859999999995,
+          "garnet_p95_ms": 26.48733875,
+          "public_p95_ms": 16.154485,
+          "garnet_lower": 2,
+          "garnet_higher": 14,
+          "ties": 0,
+          "garnet_sum_ms": 225.310971,
+          "public_sum_ms": 124.977243,
+          "garnet_minus_public_sum_ms": 100.333728
+        },
+        {
+          "test": "booleans/touching/torus-around-a-cylinder",
+          "count": 14,
+          "garnet_geomean_ms": 10.850006363363022,
+          "public_geomean_ms": 6.029977129545273,
+          "public_over_garnet": 0.5557579348438508,
+          "garnet_median_ms": 14.424414,
+          "public_median_ms": 5.911144,
+          "garnet_p95_ms": 20.599131300000003,
+          "public_p95_ms": 7.905175849999999,
+          "garnet_lower": 3,
+          "garnet_higher": 11,
+          "ties": 0,
+          "garnet_sum_ms": 180.669219,
+          "public_sum_ms": 86.291201,
+          "garnet_minus_public_sum_ms": 94.378018
+        },
+        {
+          "test": "constructions/revolve",
+          "count": 40,
+          "garnet_geomean_ms": 22.139595747264615,
+          "public_geomean_ms": 20.419641880017938,
+          "public_over_garnet": 0.9223132216648906,
+          "garnet_median_ms": 28.821257,
+          "public_median_ms": 24.305461,
+          "garnet_p95_ms": 96.75160515,
+          "public_p95_ms": 80.119892,
+          "garnet_lower": 17,
+          "garnet_higher": 23,
+          "ties": 0,
+          "garnet_sum_ms": 1334.506962,
+          "public_sum_ms": 1249.557183,
+          "garnet_minus_public_sum_ms": 84.94977900000004
+        },
+        {
+          "test": "booleans/overlap/solid-with-a-void",
+          "count": 30,
+          "garnet_geomean_ms": 1.5883220179572928,
+          "public_geomean_ms": 0.838002123312467,
+          "public_over_garnet": 0.5276021573951382,
+          "garnet_median_ms": 1.023006,
+          "public_median_ms": 0.833261,
+          "garnet_p95_ms": 9.956778049999997,
+          "public_p95_ms": 0.860092,
+          "garnet_lower": 0,
+          "garnet_higher": 30,
+          "ties": 0,
+          "garnet_sum_ms": 77.718981,
+          "public_sum_ms": 25.142957,
+          "garnet_minus_public_sum_ms": 52.576024000000004
+        },
+        {
+          "test": "booleans/overlap/cone-and-cylinder-coaxial",
+          "count": 30,
+          "garnet_geomean_ms": 2.4124793475655464,
+          "public_geomean_ms": 1.287508885682186,
+          "public_over_garnet": 0.5336870083391272,
+          "garnet_median_ms": 2.3451265,
+          "public_median_ms": 1.391425,
+          "garnet_p95_ms": 6.1869875499999925,
+          "public_p95_ms": 1.6168641499999996,
+          "garnet_lower": 1,
+          "garnet_higher": 29,
+          "ties": 0,
+          "garnet_sum_ms": 82.580567,
+          "public_sum_ms": 39.44204,
+          "garnet_minus_public_sum_ms": 43.138527
+        },
+        {
+          "test": "booleans/overlap/solid-inside-solid",
+          "count": 32,
+          "garnet_geomean_ms": 1.9369058995798925,
+          "public_geomean_ms": 0.8546161212656589,
+          "public_over_garnet": 0.44122748629709985,
+          "garnet_median_ms": 1.844048,
+          "public_median_ms": 0.846313,
+          "garnet_p95_ms": 3.8100765499999993,
+          "public_p95_ms": 0.9013326500000001,
+          "garnet_lower": 0,
+          "garnet_higher": 32,
+          "ties": 0,
+          "garnet_sum_ms": 67.018139,
+          "public_sum_ms": 27.360369,
+          "garnet_minus_public_sum_ms": 39.657770000000006
+        },
+        {
+          "test": "fillets/rib-radius-exactly-half-width",
+          "count": 9,
+          "garnet_geomean_ms": 2.5094066877833807,
+          "public_geomean_ms": 2.109936594778555,
+          "public_over_garnet": 0.8408109395142773,
+          "garnet_median_ms": 1.4010150000000001,
+          "public_median_ms": 2.110995,
+          "garnet_p95_ms": 11.970325399999998,
+          "public_p95_ms": 2.1277307999999997,
+          "garnet_lower": 5,
+          "garnet_higher": 4,
+          "ties": 0,
+          "garnet_sum_ms": 43.898691,
+          "public_sum_ms": 18.989846999999997,
+          "garnet_minus_public_sum_ms": 24.908844000000002
+        },
+        {
+          "test": "booleans/touching/cone-at-its-apex-or-along-a-line",
+          "count": 32,
+          "garnet_geomean_ms": 3.3409993686141437,
+          "public_geomean_ms": 2.9186845072529892,
+          "public_over_garnet": 0.8735962462823416,
+          "garnet_median_ms": 3.1868610000000004,
+          "public_median_ms": 2.9177400000000002,
+          "garnet_p95_ms": 5.986954849999999,
+          "public_p95_ms": 3.0715881,
+          "garnet_lower": 13,
+          "garnet_higher": 19,
+          "ties": 0,
+          "garnet_sum_ms": 114.596628,
+          "public_sum_ms": 93.446811,
+          "garnet_minus_public_sum_ms": 21.149817
+        },
+        {
+          "test": "booleans/overlap/sphere-and-half-space",
+          "count": 30,
+          "garnet_geomean_ms": 1.1549462289706898,
+          "public_geomean_ms": 1.3585557911215875,
+          "public_over_garnet": 1.1762935425421135,
+          "garnet_median_ms": 0.8491835,
+          "public_median_ms": 1.3590784999999999,
+          "garnet_p95_ms": 4.038932499999992,
+          "public_p95_ms": 1.388512,
+          "garnet_lower": 23,
+          "garnet_higher": 7,
+          "ties": 0,
+          "garnet_sum_ms": 55.888708,
+          "public_sum_ms": 40.760931,
+          "garnet_minus_public_sum_ms": 15.127777000000002
+        }
+      ]
+    }
+  }
+}

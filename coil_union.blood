@@ -1,0 +1,213 @@
+namespace garnet.revolution
+
+/// Union of a screw-carried disk with an oblique cylinder. The two
+/// intersection wires lie on different turns of the spiral. Work in the
+/// unwrapped (rail angle, disk angle) chart of each turn.
+@derive(Copy)
+pub struct CoilRod {
+    pub big:f64,pub section:f64,pub start:f64,pub pitch:f64,
+    pub origin:V,pub axis:V,pub length:f64,pub radius:f64,
+}
+
+priv fn winding_point(h:CoilRod,t:f64,angle:f64) -> V {
+    let radius=h.big+h.section*std.f64.cos(angle)
+    let z=h.start+h.pitch*t/6.283185307179586+h.section*std.f64.sin(angle)
+    V{x:radius*std.f64.cos(t),y:radius*std.f64.sin(t),z}
+}
+
+priv fn perpendicular(p:V,axis:V) -> V {vminus(p,mul(axis,inner3(p,axis)))}
+
+priv fn winding_error(h:CoilRod,t:f64,angle:f64) -> f64 {
+    let q=perpendicular(vminus(winding_point(h,t,angle),h.origin),h.axis)
+    inner3(q,q)-h.radius*h.radius
+}
+
+/// The local minimum of squared distance to the cylinder axis lies
+/// near each radial crossing. Newton's derivative includes the curvature
+/// term in addition to the squared projected speed.
+priv fn closest_winding(h:CoilRod,seed:f64,angle:f64) -> f64 {
+    let t=seed
+    for i in 0..8 {
+        let p=winding_point(h,t,angle)
+        let d=perpendicular(vminus(p,h.origin),h.axis)
+        let v=perpendicular(V{x:-p.y,y:p.x,z:h.pitch/6.283185307179586},h.axis)
+        let a=V{x:-p.x,y:-p.y}
+        t-=inner3(d,v)/(inner3(v,v)+inner3(d,a))
+    }
+    t
+}
+
+priv fn winding_limit(h:CoilRod,seed:f64,mid:f64,side:f64) -> f64 fails {Error} {
+    let a=mid
+    let b=mid+side*3.141592653589793
+    if !(winding_error(h,closest_winding(h,seed,a),a)<0.0 && winding_error(h,closest_winding(h,seed,b),b)>0.0) {
+        fail Error{reason:"coil junction is not a disk"}
+    }
+    for i in 0..54 {
+        let k=0.5*(a+b)
+        if winding_error(h,closest_winding(h,seed,k),k)<0.0 {a=k} else {b=k}
+    }
+    0.5*(a+b)
+}
+
+priv fn winding_root(h:CoilRod,seed:f64,angle:f64,side:f64) -> V fails {Error} {
+    let a=closest_winding(h,seed,angle)
+    let b=a+side*0.62
+    if !(winding_error(h,a,angle)<=1e-10 && winding_error(h,b,angle)>0.0) {
+        fail Error{reason:"coil intersection not bracketed"}
+    }
+    for i in 0..48 {
+        let t=0.5*(a+b)
+        if winding_error(h,t,angle)<0.0 {a=t} else {b=t}
+    }
+    let p=winding_point(h,a,angle)
+    let distance=inner3(vminus(p,h.origin),h.axis)
+    if !(distance>0.0 && distance<h.length) {fail Error{reason:"rod end clips the junction"}}
+    p
+}
+
+/// Use a cosine parameter at the angular extrema to remove the two
+/// square-root endpoints, then interpolate in the Bernstein basis.
+priv fn winding_cut(mut w:Writer,h:CoilRod,seed:f64,mid:f64) -> [u64;2] fails {Error} {
+    let lo=winding_limit(h,seed,mid,-1.0)?
+    let hi=winding_limit(h,seed,mid,1.0)?
+    let p=winding_point(h,closest_winding(h,seed,lo),lo)
+    let q=winding_point(h,closest_winding(h,seed,hi),hi)
+    let a=w.vertex(p)
+    let b=w.vertex(q)
+    let edges:Vec<u64>=[]
+    let n:u64=40
+    let basis=cardinal(8)
+    for side in [1.0f64,-1.0] {
+        let cp:Vec<V>=[]
+        for i in 0..n {
+            let row:Vec<V>=[]
+            for j in 0..=8 {
+                let id=8*i+j
+                let t=3.141592653589793*id.to_f64()/(8*n).to_f64()
+                let angle=0.5*(lo+hi-(hi-lo)*side*std.f64.cos(t))
+                if id==0 {row.push(if side>0.0 {p} else {q})}
+                else if id==8*n {row.push(if side>0.0 {q} else {p})}
+                else {row.push(winding_root(h,seed,angle,side)?)}
+            }
+            let c=interpolating_control(row,basis)
+            for j in 0..8 {cp.push(c[j])}
+        }
+        cp.push(if side>0.0 {q} else {p})
+        let curve=polynomial_curve(mut w,cp,equal_spans(8,n))
+        edges.push(if side>0.0 {w.edge(a,b,curve)} else {w.edge(b,a,curve)})
+    }
+    [edges[0],edges[1]]
+}
+
+priv struct DiskEdges {v:Vec<u64>,e:Vec<u64>}
+
+priv fn winding_disk(mut w:Writer,h:CoilRod,t:f64) -> DiskEdges {
+    let ring:Vec<V>=[]
+    let v:Vec<u64>=[]
+    let e:Vec<u64>=[]
+    for i in 0..4 {
+        let p=winding_point(h,t,1.5707963267948966*i.to_f64())
+        v.push(w.vertex(p))
+        ring.push(p)
+    }
+    let center=rotate_flat(V{x:h.big,z:h.start+h.pitch*t/6.283185307179586},t)
+    let n=rotate_flat(V{y:-1.0},t)
+    for i in 0..4 {
+        let arc=w.circle(center,n,mul(vminus(ring[i],center),1.0/h.section),h.section)
+        e.push(w.edge(v[i],v[(i+1)%4],arc))
+    }
+    DiskEdges{v,e}
+}
+
+priv fn winding_cap(mut w:Writer,h:CoilRod,t:f64,ring:DiskEdges,start:bool) -> u64 fails {Error} {
+    let n=rotate_flat(V{y:if start {-1.0} else {1.0}},t)
+    let p=winding_point(h,t,0.0)
+    let plane=plane_at(mut w,p,V{z:1.0},n)?
+    let edges=signed_ring(mut w,ring.e,start)
+    w.face(edges,plane,true)
+}
+
+priv fn winding_side(mut w:Writer,h:CoilRod,a:DiskEdges,b:DiskEdges,t0:f64,t1:f64,first:u64,cut:[u64]) -> u64 {
+    let n:u64=28
+    let basis=equal_spans(8,n)
+    let x:[f64;8]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0]
+    let y:[f64;8]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0]
+    let points=""
+    let weights=""
+    let path:u64=0
+    for i in 0..9 {
+        let j=(i+2*first)%8
+        let radius=h.big+h.section*x[j]
+        let z=h.start+h.section*y[j]
+        let u=t0/6.283185307179586
+        let v=t1/6.283185307179586
+        let cp=thread_path(ScrewPoint{r:radius,t:u,z:z+u*h.pitch},ScrewPoint{r:radius,t:v,z:z+v*h.pitch},n)
+        if i==0 {
+            let helix=polynomial_curve(mut w,cp,basis)
+            path=w.edge(a.v[first],b.v[first],helix)
+        } else {points.push(",");weights.push(",")}
+        let row:Vec<u64>=[]
+        let wt=""
+        for p in cp {
+            row.push(w.point(p))
+            if !wt.is_empty() {wt.push(",")}
+            wt.push(if j%2==0 {"1."} else {"0.7071067811865476"})
+        }
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let surface=net_surface(mut w,points,weights,circle_basis(),basis)
+    let edge:Vec<u64>=[]
+    w.use_edge(mut edge,path,true)
+    for i in 0..4 {w.use_edge(mut edge,b.e[(first+i)%4],true)}
+    w.use_edge(mut edge,path,false)
+    for i in 0..4 {w.use_edge(mut edge,a.e[(first+3-i)%4],false)}
+    let rim=bound_loop(mut w,edge,true)
+    let wire=signed_ring(mut w,cut,false)
+    let inside=bound_loop(mut w,wire,false)
+    w.record("ADVANCED_FACE('',(#$rim,#$inside),#$surface,.F.)")
+}
+
+pub fn unite_coil_rod(h:CoilRod) -> str fails {Error} {
+    if !(h.section>0.0 && h.pitch>2.0*h.section && h.big>h.radius && h.radius>h.section && h.length>0.0) {
+        fail Error{reason:"invalid screw coil dimensions"}
+    }
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let tau=6.283185307179586
+    let az=std.f64.atan2(h.axis.y,h.axis.x)
+    let one=winding_cut(mut w,h,az+0.5*tau,-0.25*tau)?
+    let two=winding_cut(mut w,h,az+tau,0.25*tau)?
+    let a=winding_disk(mut w,h,0.0)
+    let b=winding_disk(mut w,h,tau)
+    let c=winding_disk(mut w,h,2.0*tau)
+    faces.push(winding_cap(mut w,h,0.0,a,true)?)
+    faces.push(winding_cap(mut w,h,2.0*tau,c,false)?)
+    faces.push(winding_side(mut w,h,a,b,0.0,tau,1,one))
+    faces.push(winding_side(mut w,h,b,c,tau,2.0*tau,3,two))
+    let x=unit(cross(V{z:1.0},h.axis))?
+    let y=cross(h.axis,x)
+    let p=Slice{p:h.origin,x:mul(x,h.radius),y:mul(y,h.radius)}
+    let q=Slice{p:addv(h.origin,mul(h.axis,h.length)),x:p.x,y:p.y}
+    let start=ring_at(mut w,p)?
+    let end=ring_at(mut w,q)?
+    faces.push(pipe_end(mut w,p,start.id,false,false)?)
+    faces.push(pipe_end(mut w,q,end.id,true,false)?)
+    let line=w.line(addv(p.p,p.x),h.axis)?
+    let seam=w.edge(start.vertex,end.vertex,line)
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,start.id,true)
+    w.use_edge(mut loop_ids,seam,true)
+    w.use_edge(mut loop_ids,end.id,false)
+    w.use_edge(mut loop_ids,seam,false)
+    let outer=bound_loop(mut w,loop_ids,true)
+    let e1=signed_ring(mut w,one,true)
+    let e2=signed_ring(mut w,two,true)
+    let hole1=bound_loop(mut w,e1,false)
+    let hole2=bound_loop(mut w,e2,false)
+    let cylinder=round_tube_face(mut w,h.origin,h.axis,x,h.radius)
+    faces.push(face_loops(mut w,[outer,hole1,hole2],cylinder))
+    finish_faces(move w,faces)
+}
+

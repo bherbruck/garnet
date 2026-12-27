@@ -1,0 +1,123 @@
+namespace garnet
+
+priv fn ch_xyz(v:[f64]) -> XYZ { .{x:v[0],y:v[1],z:v[2]} }
+
+priv fn ch_box_mask(s:RectBody,c:Brick,points:[XYZ]) -> Vec<bool> fails {RectError} {
+    let mask:Vec<bool>=Vec.filled(6,false)
+    for point in points {
+        let p=rx_inverse(s.frame,rx_sub(point,s.frame.origin))
+        let found=6u64
+        for k in 0..3 {
+            let a=rx_at(p,k)-rx_at(c.lo,k)
+            let b=rx_at(c.hi,k)-rx_at(p,k)
+            if a< -1.01e-6 || b< -1.01e-6 {fail .Invalid}
+            if a<=1.01e-6 || b<=1.01e-6 {
+                if found!=6 {fail .Invalid}
+                found=k*2+(if b<a {1u64} else {0u64})
+            }
+        }
+        if found==6 {fail .Invalid}
+        mask[found]=true
+    }
+    mask
+}
+
+priv fn ch_box_offset(s:RectBody,c:Brick,d:f64) -> WireSolid fails {RectError} {
+    let f=s.frame
+    let size=rx_scale(rx_sub(c.hi,c.lo),0.5)
+    f.origin=rx_world(s.frame,rx_scale(rx_add(c.lo,c.hi),0.5))
+    let core=XYZ {x:size.x*rx_len(f.x),y:size.y*rx_len(f.y),z:size.z*rx_len(f.z)}
+    f.x=rb_unit(f.x)?
+    f.y=rb_unit(f.y)?
+    f.z=rb_unit(f.z)?
+    if rx_det(f)<0.0 {f.z=rx_scale(f.z,-1.0)}
+    f=rb_frame(f) ?? fail .Unsupported
+    .Blend(.Full(.{f,core,r:d,round:true}))
+}
+
+priv fn change_rect(s:RectBody,cmd:str,points:[XYZ],d:f64,origin:XYZ,pull:XYZ) -> WireSolid fails {RectError} {
+    if s.cells.len()!=1 {fail .Unsupported}
+    let c=s.cells[0]
+    if cmd=="offset" {return ch_box_offset(s,c,d)?}
+    let mask=ch_box_mask(s,c,points)?
+    if cmd=="draft" {return .Change(.Hull(ch_draft(s,c,mask,d,origin,pull)?))}
+    if cmd!="shell" && cmd!="offset_faces" && cmd!="thicken" {fail .Unsupported}
+    let axes=[s.frame.x,s.frame.y,s.frame.z]
+    let lo=rx_array(c.lo)
+    let hi=rx_array(c.hi)
+    let delta=if cmd=="shell" {-d} else {d}
+    for k in 0..3 {
+        // Separation of two coordinate planes in a possibly skew basis.
+        let n=rb_unit(rx_cross(axes[(k+1)%3],axes[(k+2)%3]))?
+        let shift=delta/std.f64.abs(rx_dot(n,axes[k]))
+        if mask[2*k]!=(cmd=="shell") {lo[k]-=shift}
+        if mask[2*k+1]!=(cmd=="shell") {hi[k]+=shift}
+        if lo[k]>=hi[k] {fail .Invalid}
+    }
+    let b=Brick {lo:ch_xyz(lo),hi:ch_xyz(hi)}
+    if cmd=="offset_faces" {return .Rect(from_bricks(s.frame,[b])?)}
+    let made=if delta>0.0 {rx_body(s.frame,[b],[c],.Cut)?} else {rx_body(s.frame,[c],[b],.Cut)?}
+    if made.cells.is_empty() {fail .Invalid}
+    .Rect(move made)
+}
+
+@derive(Copy)
+priv struct ChPlane { n:XYZ,d:f64 }
+
+// Enumerate vertices of a bounded convex intersection. Triple intersections
+// beyond a ridge or apex are discarded against all six half spaces.
+priv fn ch_polyhedron(planes:[ChPlane],center:XYZ) -> ConvexBody fails {RectError} {
+    let vertices:Vec<XYZ>=[]
+    for i in 0..planes.len() {
+        let a=planes[i]
+        for j in (i+1)..planes.len() {
+            let b=planes[j]
+            for k in (j+1)..planes.len() {
+                let c=planes[k]
+                let x=rx_cross(b.n,c.n)
+                let det=rx_dot(a.n,x)
+                if std.f64.abs(det)<1e-14 {continue}
+                let y=rx_cross(c.n,a.n)
+                let z=rx_cross(a.n,b.n)
+                let q=rx_scale(rx_add(rx_scale(x,a.d),rx_add(rx_scale(y,b.d),rx_scale(z,c.d))),1.0/det)
+                let ok=for p in planes {
+                    if rx_dot(p.n,q)>p.d+1e-10 {break false}
+                } else {true}
+                if ok {vertices.push(rx_add(center,q))}
+            }
+        }
+    }
+    if vertices.len()<4 {fail .Invalid}
+    convex_hull(vertices)?
+}
+
+priv fn ch_draft(s:RectBody,c:Brick,mask:[bool],angle:f64,origin:XYZ,pull:XYZ) -> ConvexBody fails {RectError} {
+    let f=s.frame
+    let u=rb_unit(pull)?
+    let center=rx_world(f,rx_scale(rx_add(c.lo,c.hi),0.5))
+    let neutral=rx_dot(u,rx_sub(origin,center))
+    let axes=[f.x,f.y,f.z]
+    let planes:Vec<ChPlane>=[]
+    for k in 0..3 {
+        let normal=rb_unit(rx_cross(axes[(k+1)%3],axes[(k+2)%3]))?
+        if rx_dot(normal,axes[k])<0.0 {normal=rx_scale(normal,-1.0)}
+        for j in 0..2 {
+            let n=if j==0 {rx_scale(normal,-1.0)} else {normal}
+            let d=0.5*rx_dot(normal,axes[k])*(rx_at(c.hi,k)-rx_at(c.lo,k))
+            if mask[k*2+j] {
+                // Rotate about the intersection with the neutral plane.
+                // A linear combination of the two plane equations fixes
+                // that whole line, even for oblique pull directions.
+                let sin=rx_len(rx_cross(n,u))
+                if sin<=1e-12 {fail .Invalid}
+                let b=std.f64.sin(angle)/sin
+                let a=std.f64.cos(angle)-rx_dot(n,u)*b
+                if a<=0.0 {fail .Invalid}
+                n=rx_add(rx_scale(n,a),rx_scale(u,b))
+                d=a*d+b*neutral
+            }
+            planes.push(.{n,d})
+        }
+    }
+    ch_polyhedron(planes,center)?
+}

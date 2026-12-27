@@ -1,0 +1,155 @@
+namespace garnet
+
+// m is the outward normal into the rolling ball. For each angle t
+// about the post, use the normal section spanned by vertical and
+// (cos(t),c*sin(t),0). At angle phi from vertical the contact is
+// C-r*m. Its v distance from the original wall is compared with that
+// of the running wall round. Both circular sections have the same
+// elevation r*(1-cos(phi)), giving a scalar trimming equation.
+priv fn xn_face(g:XnBody,u:f64,phi:f64) -> f64 {
+    let l=pm_width(1.0,g.s*u)
+    let v=(g.radius+g.r)*u-g.gap+g.r*(g.s*std.f64.cos(phi)-g.c*g.c*u*std.f64.sin(phi)/l)
+    if std.f64.cos(phi)<=g.s {return v}
+    v+g.r*(1.0-g.c*std.f64.sin(phi)-g.s*std.f64.cos(phi))
+}
+
+priv fn xn_joint(g:XnBody) -> f64 {
+    let hi=g.gap/g.radius
+    if g.s>=0.0 {return hi}
+    let lo=(g.gap-g.r)/(g.radius+g.r)
+    for _ in 0..52 {
+        let u=0.5*(lo+hi)
+        if xn_face(g,u,std.f64.acos(-g.s*u))<0.0 {lo=u} else {hi=u}
+    }
+    0.5*(lo+hi)
+}
+
+priv fn xn_width(g:XnBody,phi:f64,at:f64) -> f64 {
+    let v=g.r*(g.c*std.f64.sin(phi)+g.s*std.f64.cos(phi)-1.0)
+    if phi>at {return pm_width(g.radius,g.gap+v)}
+    let lo=(g.gap-g.r)/(g.radius+g.r)
+    let hi=g.gap/g.radius
+    for _ in 0..50 {
+        let u=0.5*(lo+hi)
+        if xn_face(g,u,phi)>0.0 {hi=u} else {lo=u}
+    }
+    let u=0.5*(lo+hi)
+    let l=pm_width(1.0,g.s*u)
+    pm_width(1.0,u)*(g.radius+g.r-g.r*std.f64.sin(phi)/l)
+}
+
+// Flux with F=(0,z*tan(lean),z). The untrimmed cylinder and wall,
+// floor and both end plates have F tangent to them. Only the exposed
+// portions of the two rolling skins contribute to the swept volume.
+priv fn xn_post_arc(g:XnBody,t:f64,full:bool) -> XYZ {
+    let u=std.f64.sin(t)
+    let l=pm_width(1.0,g.s*u)
+    let end=std.f64.acos(-g.s*u)
+    let lo=0.0
+    let hi=end
+    if !full {
+        for _ in 0..53 {
+            let m=0.5*(lo+hi)
+            if xn_face(g,u,m)>0.0 {lo=m} else {hi=m}
+        }
+    }
+    let h=(end-lo)/4.0
+    let speed=(g.radius+g.r)*l/g.c
+    let turn=g.c/(l*l)
+    let area= -g.radius*g.r*(1.0+g.s*u)/g.c
+    let v=0.0f64
+    for j in 0..16 {
+        let phi=lo+h*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+        let c=std.f64.cos(phi)
+        let s=std.f64.sin(phi)
+        let da=h*slab_weight(j%8)*g.r*(speed-g.r*turn*s)
+        area+=da
+        v+=da*g.r*(1.0-c)*(c+g.s*u*s/l)
+    }
+    .{x:v,y:area,z:0.0}
+}
+
+// Subdivide at the first and last shared contacts, including the
+// interval where one round trims the other's original supporting face.
+priv fn xn_increment(g:XnBody) -> XYZ {
+    let r=g.r
+    let d=g.gap
+    let c=g.c
+    let s=g.s
+    let pi=std.f64.PI
+    let a=g.radius
+    let joint=xn_joint(g)
+    let at=std.f64.acos(-s*joint)
+    let wall=std.f64.acos(s)
+    let x0=pm_width(a,d)
+    let sweep=0.0
+    let section=0.0
+    let area= -2.0*g.half*r*(1.0-s)/c-(xn_segment(a+r,d-r)-xn_segment(a,d))/c
+    area-=2.0*(g.half-x0)*r*(1.0-s)/c
+    let cuts=[-0.5*pi,std.f64.asin((d-r)/(a+r)),std.f64.asin(joint),std.f64.asin(d/a)]
+    for j in 0..3 {
+        let lo=cuts[j]
+        let span=cuts[j+1]-lo
+        if span<=0.0 {continue}
+        for i in 0..96 {
+            let theta=(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))*pi/24.0
+            let t=lo+span*0.5*(1.0-std.f64.cos(theta))
+            let w=span*std.f64.sin(theta)*pi/24.0*slab_weight(i%8)
+            if j<2 {
+                let q=xn_post_arc(g,t,j==0)
+                area+=w*q.y
+                sweep+=w*q.x
+            } else {
+                let v=a*std.f64.sin(t)-d
+                let phi=wall-std.f64.acos(std.num.clamp(1.0+v/r,-1.0,1.0))
+                area-=w*a*r*(1.0-std.f64.cos(phi))/c
+            }
+        }
+    }
+    let stops=[0.0f64,std.num.min(wall,at),std.num.max(wall,at)]
+    for j in 0..2 {
+        let lo=stops[j]
+        let h=(stops[j+1]-lo)/24.0
+        if h<=0.0 {continue}
+        for i in 0..96 {
+            let phi=lo+h*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+            let w=h*slab_weight(i%8)
+            let width=xn_width(g,phi,at)
+            let sn=std.f64.sin(phi)
+            let cs=std.f64.cos(phi)
+            if phi<wall {
+                let length=2.0*(g.half-width)
+                let flux=w*r*r*(1.0-cs)*(cs-sn*s/c)
+                area+=length*r*w
+                sweep+=length*flux
+                section+=flux
+            } else {area-=2.0*w*r*sn*(width-x0)/c}
+        }
+    }
+    area+=if g.hole {-2.0*section} else {2.0*section}
+    .{x:sweep,y:area,z:0.0}
+}
+
+priv fn xn_blend(base:XgBody,edges:[XYZ],values:[f64]) -> XgBody fails {RectError} {
+    let .Sunk(a)=base.shape else {fail .Unsupported}
+    if a.r!=0.0 || edges.len()!=3 || values.len()!=3 || a.radius<=0.0 {fail .Unsupported}
+    let r=values[0]
+    if !(r>0.0 && r<a.radius && a.radius+2.0*r<a.half &&
+         a.gap+a.radius+2.0*r<a.front*a.c && 2.0*r<a.height) {fail .Unsupported}
+    let mask=0u64
+    let span=pm_width(a.radius,a.gap)
+    for i in 0..3 {
+        if r!=values[i] {fail .Unsupported}
+        let p=pr_local(a.f,edges[i])
+        if std.f64.abs(p.z)>1e-7 {fail .Invalid}
+        if std.f64.abs(p.y)<1e-7 && std.f64.abs(p.x)>span && std.f64.abs(p.x)<a.half {
+            mask|=if p.x<0.0 {1} else {2}
+        } else if p.y<0.0 && std.f64.abs(std.f64.hypot(p.x,a.c*p.y+a.gap)-a.radius)<1e-7 {mask|=4}
+    }
+    if mask!=7 {fail .Unsupported}
+    let g=XnBody{r,..a}
+    let inc=xn_increment(g)
+    if !(inc.x>0.0 && std.f64.is_finite(inc.x+inc.y)) {fail .Unsupported}
+    let volume=base.volume+(if g.hole {-inc.x} else {inc.x})
+    .{shape:.Sunk(g),volume,area:base.area+inc.y}
+}

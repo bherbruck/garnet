@@ -1,0 +1,167 @@
+namespace garnet.revolution
+
+/// Periodic planar carrier motion. The tool frame turns at ratio k in
+/// the stationary frame. In the carrier frame its phase is (k-1)t.
+/// A flat in contact satisfies normal velocity zero. On a constant-x
+/// flat this gives y = D sin(phase)/k; on a constant-y flat it gives
+/// x = -D cos(phase)/k. Corners follow their own trochoids.
+@derive(Copy)
+priv struct Carrier {distance:f64,k:f64,x:f64,y:f64,kind:u64}
+
+priv fn carrier_point(g:Carrier,t:f64) -> V {
+    let phase=(g.k-1.0)*t
+    let x=if g.kind==2 {-g.distance*std.f64.cos(phase)/g.k} else {g.x}
+    let y=if g.kind==1 {g.distance*std.f64.sin(phase)/g.k} else {g.y}
+    addv(rotate_flat(V{x:g.distance},t),rotate_flat(V{x,y},g.k*t))
+}
+
+priv fn carrier_map(p:V,az:f64,side:f64) -> V {rotate_flat(V{x:p.x,y:side*p.y},az)}
+
+priv fn carrier_wall(mut s:PatchShell,mut w:Writer,g:Carrier,t0:f64,t1:f64,a:V,b:V,
+                      az:f64,side:f64,lo:f64,hi:f64,inner:bool) fails {Error} {
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for i in 0..4 {
+        let samples:Vec<V>=[]
+        for j in 0..=8 {
+            let t=t0+(t1-t0)*(i*8+j).to_f64()/32.0
+            samples.push(carrier_map(carrier_point(g,t),az,side))
+        }
+        let row=interpolating_control(samples,basis)
+        for j in 0..8 {cp.push(row[j])}
+    }
+    cp[0]=a
+    cp.push(b)
+    contour_wall(mut s,mut w,cp,equal_spans(8,4),lo,hi,(side>0.0)!=inner)?
+}
+
+/// Sweep a square prism on a carrier through a complete turn. The square
+/// counter-rotates twice per orbit. Twelve repeated sectors suffice.
+/// On the inner boundary adjacent corner trajectories clip each other
+/// on a radial symmetry line.
+pub fn planet_square(distance:f64,a:f64,height:f64) -> str fails {Error} {
+    let step=3.141592653589793/6.0
+    if !(a>0.0 && distance>4.0*a && height>0.0) {fail Error{reason:"square too large for independent planet sectors"}}
+    let corner=Carrier{distance,k:-2.0,x:a,y:a,kind:0}
+    let face=Carrier{kind:1,..corner}
+    let inside=Carrier{x:-a,y:-a,..corner}
+    let split=(1.5707963267948966-std.f64.acos(2.0*a/distance))/3.0
+    let half=step*0.5
+    let lo=0.0
+    let hi=half
+    for i in 0..54 {
+        let mid=(lo+hi)*0.5
+        if carrier_point(inside,mid).y<0.0 {lo=mid} else {hi=mid}
+    }
+    let meet=(lo+hi)*0.5
+    let w=raised(false)
+    let s=PatchShell{}
+    let out:Vec<V>=[]
+    let inn:Vec<V>=[]
+    let top:Vec<V>=[]
+    let core:Vec<V>=[]
+    for i in 0..12 {
+        let angle=step*i.to_f64()
+        let outside=rotate_flat(carrier_point(corner,half),angle)
+        let hole=rotate_flat(carrier_point(inside,half),angle)
+        for side in [1.0f64,-1.0] {
+            let az=if side>0.0 {angle} else {step*((i+1)%12).to_f64()}
+            let origin=rotate_flat(carrier_point(face,0.0),az)
+            let station=carrier_map(carrier_point(corner,split),az,side)
+            let tip=rotate_flat(V{x:carrier_point(inside,meet).x},az)
+            carrier_wall(mut s,mut w,face,0.0,split,origin,station,az,side,0.0,height,false)?
+            carrier_wall(mut s,mut w,corner,split,half,station,outside,az,side,0.0,height,false)?
+            carrier_wall(mut s,mut w,inside,meet,half,tip,hole,az,side,0.0,height,true)?
+            if side>0.0 {out.push(origin);out.push(station);out.push(outside);inn.push(tip);inn.push(hole)}
+            else {out.push(station)}
+        }
+    }
+    for p in out {top.push(z_at(p,height))}
+    for p in inn {core.push(z_at(p,height))}
+    opened_face(mut s,mut w,out,inn,V{z:-1.0})?
+    opened_face(mut s,mut w,top,core,V{z:1.0})?
+    seal_shell(move w,s)?
+}
+
+/// Invert the radius on the receding corner and the advancing flank.
+/// A corner obeys a shifted cosine, the flank a quadratic in sin(phase).
+priv fn carrier_inverse(g:Carrier,r:f64) -> f64 {
+    let d=g.distance
+    let b=g.y
+    if g.kind==0 {
+        let l=std.f64.sqrt(g.x*g.x+b*b)
+        let p=std.f64.atan2(b,-g.x)-std.f64.acos((d*d+l*l-r*r)/(2.0*d*l))
+        return p/(g.k-1.0)
+    }
+    let k=g.k
+    let a=d*d*(2.0*k-1.0)/(k*k)
+    let root=d*(1.0-1.0/k)
+    let c=root*root+b*b-r*r
+    let y=(d*b+std.f64.sqrt(d*d*b*b-a*c))/a
+    (1.5707963267948966-std.f64.acos(y))/(k-1.0)
+}
+
+priv fn carrier_cross(g:Carrier,f:Carrier,r:f64) -> f64 {
+    let a=carrier_point(g,carrier_inverse(g,r))
+    let b=carrier_point(f,carrier_inverse(f,r))
+    cross(b,a).z
+}
+
+/// A four-arm shaper with a 3:2 relative roll. Its six repeated tooth
+/// spaces are not star-shaped. Retain the undercut by following the
+/// entire corner trace until it crosses the exposed flank.
+pub fn cut_by_cross(distance:f64,length:f64,b:f64,r:f64,lo:f64,hi:f64) -> str fails {Error} {
+    let step=3.141592653589793/3.0
+    let corner=Carrier{distance,k:2.5,x:-length,y:b,kind:0}
+    let nose=Carrier{kind:1,..corner}
+    let flank=Carrier{kind:2,..corner}
+    let low=distance*(1.0-1.0/corner.k)
+    let high=r
+    if !(length>low*0.8 && length<distance && b>0.0 && hi>lo && r>low &&
+         carrier_cross(corner,flank,low)>0.0 && carrier_cross(corner,flank,high)<0.0) {
+        fail Error{reason:"undercut contact not bracketed"}
+    }
+    for i in 0..54 {
+        let mid=0.5*(low+high)
+        if carrier_cross(corner,flank,mid)>0.0 {low=mid} else {high=mid}
+    }
+    let crossing=(low+high)*0.5
+    let t0=(1.5707963267948966-std.f64.acos(b*corner.k/distance))/(corner.k-1.0)
+    let t1=carrier_inverse(corner,crossing)
+    let t2=carrier_inverse(flank,crossing)
+    let t3=carrier_inverse(flank,r)
+    let join=carrier_point(corner,t1)
+    let rim=carrier_point(flank,t3)
+    if !(norm(vminus(join,carrier_point(flank,t2)))<1e-9 && std.f64.atan2(rim.y,rim.x)<0.5*step) {
+        fail Error{reason:"adjacent undercuts interfere"}
+    }
+    let w=raised(false)
+    w.position=.Some(AxisMap{o:V{x:-distance},x:V{x:1.0},y:V{y:1.0},z:V{z:1.0}})
+    let s=PatchShell{}
+    let base:Vec<V>=[]
+    let top:Vec<V>=[]
+    for i in 0..6 {
+        let az=step*i.to_f64()
+        let start=rotate_flat(carrier_point(nose,0.0),az)
+        for sign in [-1.0f64,1.0] {
+            let tip=carrier_map(carrier_point(corner,t0),az,sign)
+            let end=carrier_map(join,az,sign)
+            let edge=carrier_map(rim,az,sign)
+            carrier_wall(mut s,mut w,nose,0.0,t0,start,tip,az,sign,lo,hi,false)?
+            carrier_wall(mut s,mut w,corner,t0,t1,tip,end,az,sign,lo,hi,false)?
+            carrier_wall(mut s,mut w,flank,t2,t3,end,edge,az,sign,lo,hi,false)?
+            if sign<0.0 {
+                base.push(z_at(edge,lo));base.push(z_at(end,lo));base.push(z_at(tip,lo));base.push(z_at(start,lo))
+            } else {
+                base.push(z_at(tip,lo));base.push(z_at(end,lo));base.push(z_at(edge,lo))
+                let next=carrier_map(rim,step*((i+1)%6).to_f64(),-1.0)
+                z_strip(mut s,mut w,V{},edge,next,lo,hi,true)?
+            }
+        }
+    }
+    for point in base {top.push(z_at(point,hi))}
+    flat_face(mut s,mut w,base,V{z:-1.0})?
+    flat_face(mut s,mut w,top,V{z:1.0})?
+    seal_shell(move w,s)?
+}
+

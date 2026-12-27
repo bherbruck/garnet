@@ -1,0 +1,120 @@
+namespace garnet
+
+// Project in the radial/height half-plane. Rotational symmetry ensures
+// that keeping the azimuth gives a nearest point in three dimensions.
+@derive(Copy)
+priv struct RbFoot {
+    rho:f64, z:f64, nr:f64, nz:f64, k1:f64, k2:f64, crease:bool, inside:bool
+}
+
+priv fn rb_foot(s:RoundBody,r:f64,z:f64) -> RbFoot {
+    if s.kind==1 || s.kind==3 {
+        let c=if s.kind==1 {0.0} else {s.r}
+        let t=if s.kind==1 {s.r} else {s.h}
+        let d=std.f64.hypot(r-c,z)
+        let u=if d==0.0 {1.0} else {(r-c)/d}
+        let v=if d==0.0 {0.0} else {z/d}
+        let rho=c+t*u
+        let horn=s.kind==3 && rho<=0.0
+        let k=if s.kind==1 {1.0/t} else if horn {0.0} else {u/rho}
+        return .{rho,z:t*v,nr:u,nz:v,k1:1.0/t,k2:k,crease:horn,inside:d<=t}
+    }
+    let h=s.h
+    let delta=s.top-s.r
+    let len=std.f64.hypot(delta,h)
+    let inside=z>=0.0 && z<=h && r>=s.inner && r<=s.r+delta*(z/h)
+    let u=std.num.clamp(((r-s.r)*delta+z*h)/(len*len),0.0,1.0)
+    let rho=s.r+delta*u
+    let w=u*h
+    let k=if rho>0.0 {h/(len*rho)} else {0.0}
+    let foot=RbFoot {rho,z:w,nr:h/len,nz:-delta/len,k1:k,k2:0.0,
+                     crease:w<=1e-9 || h-w<=1e-9,inside}
+    let d=std.f64.hypot(r-rho,z-w)
+    if s.inner>0.0 {
+        let j=std.num.clamp(z,0.0,h)
+        let q=std.f64.hypot(r-s.inner,z-j)
+        if q<d {
+            d=q
+            foot=.{rho:s.inner,z:j,nr:-1.0,nz:0.0,k1:0.0,k2:-1.0/s.inner,
+                   crease:j<=1e-9 || h-j<=1e-9,inside}
+        }
+    }
+    for i in 0..2 {
+        let b=if i==0 {s.r} else {s.top}
+        let y=if i==0 {0.0} else {h}
+        let x=std.num.clamp(r,s.inner,b)
+        let q=std.f64.hypot(r-x,z-y)
+        if q<d {
+            d=q
+            foot=.{rho:x,z:y,nr:0.0,nz:if i==0 {-1.0} else {1.0},k1:0.0,k2:0.0,
+                   crease:x>=b-1e-9 || (s.inner>0.0 && x<=s.inner+1e-9),inside}
+        }
+    }
+    foot
+}
+
+priv fn rb_point(s:RoundBody,cmd:str,p:XYZ) -> str fails { RectError } {
+    let f=s.frame
+    let q=rb_local(f,rx_sub(p,f.origin))
+    let r=std.f64.hypot(q.x,q.y)
+    let foot=rb_foot(s,r,q.z)
+    let distance=std.f64.hypot(r-foot.rho,q.z-foot.z)
+    if !std.f64.is_finite(distance) { fail .Failed }
+    let on=distance<=1.01e-7
+    if cmd=="classify" {
+        if on {return r#""on""#}
+        if foot.inside {return r#""in""#}
+        return r#""out""#
+    }
+    let radial=if r>0.0 {rb_world(f,.{x:q.x/r,y:q.y/r,z:0.0})} else {f.x}
+    if cmd=="closest" {
+        if foot.inside {return std.json.encode(rx_array(p))}
+        let v=rx_add(rx_scale(radial,foot.rho),rx_scale(f.z,foot.z))
+        return std.json.encode(rx_array(rx_add(f.origin,v)))
+    }
+    if foot.crease {return "null"}
+    if cmd=="curvature" {return "[${foot.k1},${foot.k2}]"}
+    if !on {return "null"}
+    std.json.encode(rx_array(rx_add(rx_scale(radial,foot.nr),rx_scale(f.z,foot.nz))))
+}
+
+pub fn round_query(s:RoundBody,cmd:str,points:[XYZ]) -> str fails { RectError } {
+    if s.kind==5 {return rb_band_query(s,cmd,points)?}
+    let m=rb_mass(s)
+    if !std.f64.is_finite(m.vol+m.area) || m.vol<=0.0 || m.area<=0.0 {fail .Failed}
+    match cmd {
+        "check" => {
+            let _=rb_frame(s.frame)?
+            if s.kind<1 || s.kind>4 || s.inner<0.0 || (s.inner>0.0 && (s.kind!=2 || s.inner>=s.r)) ||
+               (s.kind!=1 && s.h<=0.0) || s.r<0.0 || s.top<0.0 || (s.kind==3 && s.r<s.h) {
+                return r#"["invalid rotational section"]"#
+            }
+            "[]"
+        }
+        "volume" => std.json.encode(m.vol)
+        "area" => std.json.encode(m.area)
+        "centroid" => std.json.encode(rx_array(rx_add(s.frame.origin,rx_scale(s.frame.z,m.z))))
+        "inertia" => std.json.encode(rb_inertia(s,m))
+        "betti" => if s.inner>0.0 || (s.kind==3 && s.r>s.h) {"[1,1,0]"} else {"[1,0,0]"}
+        "bounding_box" => std.json.encode(rb_bounds(s))
+        "section_area" => {
+            if points.len()!=2 {fail .Invalid}
+            std.json.encode(rb_section(s,points[0],points[1])?)
+        }
+        "raycast" => {
+            if points.len()!=2 {fail .Invalid}
+            std.json.encode(rb_ray(s,points[0],points[1])?)
+        }
+        _ => {
+            if cmd!="classify" && cmd!="normal" && cmd!="curvature" && cmd!="closest" {fail .Unsupported}
+            let result="["
+            for i in 0..points.len() {
+                if i>0 {result.push(",")}
+                result.push(rb_point(s,cmd,points[i])?)
+            }
+            result.push("]")
+            result
+        }
+    }
+}
+

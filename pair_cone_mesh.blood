@@ -1,0 +1,87 @@
+namespace garnet
+
+// Each curved strip has one ruled side on the cone, bordered by two
+// planar cuts. Triangulate it at common angles. Exact edge samples are
+// reused, in the opposite order, by fans on the convex planar faces.
+priv struct XcTri {
+    mesh:RbMesh=.{positions:[],triangles:[]},
+    points:Vec<XYZ>=[],ids:Vec<u64>=[],centers:Vec<u64>=[]
+}
+priv fn xc_node(mut m:XcTri,f:XcSetup,p:XYZ,weld:bool) -> u64 {
+    let n=m.mesh.positions.len()
+    if weld {
+        for i in 0..m.ids.len() {if rx_len(rx_sub(m.points[i],p))<=15.0*f.eps {return m.ids[i]}}
+        m.ids.push(n)
+        m.points.push(p)
+    }
+    m.mesh.positions.push(rx_array(rx_world(f.f,p)))
+    n
+}
+
+priv fn xc_tri(mut m:XcTri,a:u64,b:u64,c:u64) {
+    if a!=b && b!=c && a!=c {m.mesh.triangles.push([a,b,c])}
+}
+
+priv fn xc_dev(p:XYZ,a:XYZ,b:XYZ) -> f64 {
+    let d=rx_sub(b,a)
+    let x=rx_sub(p,a)
+    let w=rx_dot(d,d)
+    if w==0.0 {return rx_len(x)}
+    rx_len(rx_sub(x,rx_scale(d,std.num.clamp(rx_dot(d,x)/w,0.0,1.0))))
+}
+
+priv fn xc_fan(mut m:XcTri,f:XcSetup,q:XcStrip,lo:f64,hi:f64,a:u64,b:u64,c:u64,d:u64,tol:f64,depth:u64)
+    fails {RectError} {
+    let mid=0.5*(lo+hi)
+    let u=xc_at(f,q.lo,mid)?
+    let v=xc_at(f,q.hi,mid)?
+    let error=std.num.max(xc_dev(u,q.a,q.b),xc_dev(v,q.d,q.c))
+    let r=std.num.max(f.r,f.r+f.s*f.h)
+    if (hi-lo)*(hi-lo)*r>4.0*tol || error>0.4*tol {
+        if depth>24 || m.mesh.triangles.len()>800000 {fail .Unsupported}
+        let low=if a==b {a} else {xc_node(mut m,f,u,false)}
+        let high=if c==d {d} else {xc_node(mut m,f,v,false)}
+        xc_fan(mut m,f,XcStrip{b:u,c:v,..q},lo,mid,a,low,high,d,tol,depth+1)?
+        xc_fan(mut m,f,XcStrip{a:u,d:v,..q},mid,hi,low,b,c,high,tol,depth+1)?
+    } else {
+        xc_tri(mut m,a,b,c)
+        xc_tri(mut m,a,c,d)
+        let bottom=m.centers[q.lo]
+        let top=m.centers[q.hi]
+        xc_tri(mut m,bottom,b,a)
+        xc_tri(mut m,top,d,c)
+    }
+}
+
+priv fn xc_mesh(a:PrimitivePatch,b:PrimitivePatch,tol:f64) -> str fails {RectError} {
+    let f=xc_setup(a,b)
+    let shape=xc_shape(f,true)?
+    let m=XcTri{}
+    for i in 0..8 {
+        let center=rx_zero()
+        let count=0.0f64
+        for e in shape.edges {
+            if i==e.left || i==e.right {
+                center=rx_add(center,xc_eval(e,0.5).p)
+                count+=1.0
+            }
+        }
+        let id=if count==0.0 {0u64} else {xc_node(mut m,f,rx_scale(center,1.0/count),false)}
+        m.centers.push(id)
+    }
+    for e in shape.edges {
+        if e.w!=0.0 || (e.left>=8 && e.right>=8) {continue}
+        let u=xc_node(mut m,f,e.a,true)
+        let v=xc_node(mut m,f,e.b,true)
+        if e.left<8 {let center=m.centers[e.left];xc_tri(mut m,center,u,v)}
+        if e.right<8 {let center=m.centers[e.right];xc_tri(mut m,center,v,u)}
+    }
+    for q in shape.strips {
+        let u=xc_node(mut m,f,q.a,true)
+        let v=xc_node(mut m,f,q.b,true)
+        let w=xc_node(mut m,f,q.c,true)
+        let x=xc_node(mut m,f,q.d,true)
+        xc_fan(mut m,f,q,q.u,q.v,u,v,w,x,tol,0)?
+    }
+    std.json.encode(m.mesh)
+}

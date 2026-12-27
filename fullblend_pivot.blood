@@ -1,0 +1,274 @@
+namespace garnet
+
+// When the second ball is wider than an earlier upright round, a
+// toroidal tube about the old locus would fold. At each depth the wall
+// inset is r*(1-sin(theta)), and the corner radius rho*sin(theta).
+// This lies between the unclipped footprint and the pivoting sphere
+// (r*sin(theta)). At each end it joins the next face tangentially.
+@derive(Copy)
+pub struct PivotBlend {f:Placement,width:XYZ,r:f64,rho:f64,cut:Option<PvBall> = .None}
+
+priv fn pv_build(a:Prism,p:XYZ,r:f64) -> BlendBody fails {RectError} {
+    if a.polygon.len()!=4 || a.treatments.len()!=4 {fail .Unsupported}
+    let i=4u64
+    for j in 0..4 {
+        if a.treatments[j]!=0.0 {
+            if i!=4 || a.treatments[j]<0.0 {fail .Unsupported}
+            i=j
+        }
+    }
+    if i==4 || r<a.treatments[i] {fail .Unsupported}
+    let rho=a.treatments[i]
+    let o=a.polygon[i]
+    let u=rx_sub(a.polygon[(i+1)%4],o)
+    let v=rx_sub(a.polygon[(i+3)%4],o)
+    let x=rx_len(u)
+    let y=rx_len(v)
+    if r>=std.num.min(a.h,std.num.min(x,y)) {fail .Unsupported}
+    if std.f64.abs(rx_dot(u,v))>1e-10*x*y ||
+       rx_len(rx_sub(rx_add(o,rx_add(u,v)),a.polygon[(i+2)%4]))>1e-9 {fail .Unsupported}
+    let high=pr_local(a.f,p).z>0.5*a.h
+    let f=Placement{origin:rx_world(a.f,.{z:if high {a.h} else {0.0},..o}),
+                    x:rx_vector(a.f,rb_unit(u)?),y:rx_vector(a.f,rb_unit(v)?),
+                    z:if high {rx_scale(a.f.z,-1.0)} else {a.f.z}}
+    let q=pr_local(f,p)
+    let hit=std.f64.abs(q.x)<1e-7 && q.y>=rho-1e-7 && q.y<y
+    let alt=std.f64.abs(q.y)<1e-7 && q.x>=rho-1e-7 && q.x<x
+    let end=std.f64.abs(std.f64.hypot(q.x-rho,q.y-rho)-rho)<1e-7 && q.x<=rho && q.y<=rho
+    if std.f64.abs(q.z)>1e-7 || !(hit || alt || end) {fail .Unsupported}
+    .Extended(.Pivot(.{f,width:.{x,y,z:a.h},r,rho}))
+}
+
+priv fn pv_pick(s:PivotBlend,p:XYZ) -> SmoothPick {
+    let cs=std.num.clamp(1.0-p.z/s.r,0.0,1.0)
+    let sn=std.f64.sqrt((1.0-cs)*(1.0+cs))
+    let radius=s.rho*sn
+    let c=s.r*(1.0-sn)+radius
+    let delta=rx_max(rx_zero(),pr_xy(c-p.x,c-p.y))
+    let d=rx_len(delta)
+    let q=SmoothPick {gap: -p.z,n:rx_scale(vc_axis(2),-1.0),k:0.0}
+    if d>0.0 {
+        let u=rx_scale(delta,1.0/d)
+        let a=rx_scale(u, -s.r*sn)
+        a.z=cs*((s.rho-s.r)*(u.x+u.y)-s.rho)
+        let norm=rx_len(a)
+        let gap=(d-radius)*(s.r*sn)/norm
+        if p.z<=0.0 {gap=std.f64.hypot(d,p.z)}
+        q=sm_better(q,.{gap,n:rx_scale(a,1.0/norm),k:0.0})
+    }
+    for i in 0..3 {
+        q=sm_better(q,.{gap:rx_at(p,i)-rx_at(s.width,i),n:vc_axis(i),k:0.0})
+    }
+    if s.cut is .Some(h) {
+        let m=rx_sub(h.center,p)
+        let length=rx_len(m)
+        let n=if length>0.0 {rx_scale(m,1.0/length)} else {rx_zero()}
+        q=sm_better(q,.{gap:h.r-length,n,k:0.0})
+    }
+    q
+}
+
+// Integrate the two moving strips and the quarter-arc patch by its
+// exact metric. At and below the seam the original upright is intact.
+priv fn pv_size(s:PivotBlend) -> XYZ {
+    if s.cut is .Some(h) {return h.size}
+    let x=s.width.x
+    let y=s.width.y
+    let z=s.width.z
+    let r=s.r
+    let rho=s.rho
+    let k=1.0-0.25*std.f64.PI
+    let end=x*y-k*rho*rho
+    let l=z-r
+    let volume=l*end
+    let area=end+(x-r)*(y-r)+l*(2.0*(x+y)-2.0*k*rho)
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let t=g[0]*std.f64.HALF_PI
+        let dt=g[1]*std.f64.HALF_PI
+        let sn=std.f64.sin(t)
+        let cs=std.f64.cos(t)
+        let radius=rho*sn
+        let d=r*(1.0-sn)
+        let dz=r*sn
+        volume+=dz*dt*((x-d)*(y-d)-k*radius*radius)
+        area+=(x+y-2.0*d)*dz*dt+(x+y-2.0*(d+radius))*r*dt
+        for j in 0..16 {
+            let q=pr_gauss(j)
+            let phi=q[0]*std.f64.HALF_PI
+            let slope=cs*((rho-r)*(std.f64.cos(phi)+std.f64.sin(phi))-rho)
+            area+=dt*radius*q[1]*std.f64.HALF_PI*std.f64.hypot(dz,slope)
+        }
+    }
+    pr_xy(volume,area)
+}
+
+priv fn pv_query(s:PivotBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "centroid" | "inertia"=>pr_mass_reply(s.f,pv_moments(s)?,cmd)?
+        "bounding_box"=>std.json.encode(pv_bounds(s)?)
+        "volume"=>std.json.encode(pv_size(s).x)
+        "area"=>std.json.encode(pv_size(s).y)
+        "betti"=>if s.cut is .Some(_) {fail .Unsupported} else {"[1,0,0]"}
+        "raycast"=>std.json.encode(pv_ray(s,points)?)
+        "check"=>{
+            let m=pv_size(s)
+            if !(m.x>0.0 && m.y>0.0 && std.f64.is_finite(m.x+m.y)) {fail .Failed}
+            "[]"
+        }
+        "classify" | "normal"=>{
+            let out:Vec<str>=[]
+            for p in points {
+                let q=pv_pick(s,pr_local(s.f,p))
+                if cmd=="classify" {out.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})}
+                else if q.crease || std.f64.abs(q.gap)>1.01e-7 {out.push("null")}
+                else {out.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let result=std.text.join(out,",")
+            "[$result]"
+        }
+        _=>fail .Unsupported
+    }
+}
+
+
+priv fn pv_ray(s:PivotBlend,points:[XYZ]) -> Vec<f64> fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let o=pr_local(s.f,points[0])
+    let d=rb_local(s.f,rb_unit(points[1])?)
+    let lo=0.0
+    let hi=1e300
+    for i in 0..3 {
+        let a=rx_at(o,i)
+        let b=rx_at(d,i)
+        let w=rx_at(s.width,i)
+        if b==0.0 {
+            if a<0.0 || a>w {return []}
+            continue
+        }
+        let u= -a/b
+        let v=(w-a)/b
+        lo=std.num.max(lo,std.num.min(u,v))
+        hi=std.num.min(hi,std.num.max(u,v))
+    }
+    if lo>hi {return []}
+    // Every upright corner here has rho<=r. The distance to the
+    // moving corner quadrant minus rho*sin(theta) is convex in depth:
+    // sin(theta) is concave and c=r+(rho-r)*sin(theta) is convex.
+    // Taking the maximum with each half-space preserves convexity.
+    // Thus one interior witness brackets both intersections, even
+    // for a chord much shorter than the enclosing box interval.
+    let witness=0.5*(lo+hi)
+    if pv_gap(s,rx_add(o,rx_scale(d,witness)))>=0.0 {
+        let left=lo
+        let right=hi
+        for _ in 0..82 {
+            let a=(left+left+right)/3.0
+            let b=(left+right+right)/3.0
+            if pv_gap(s,rx_add(o,rx_scale(d,a)))<pv_gap(s,rx_add(o,rx_scale(d,b))) {
+                right=b
+            } else {left=a}
+        }
+        witness=0.5*(left+right)
+    }
+    let cuts:Vec<f64>=[]
+    let value=pv_gap(s,rx_add(o,rx_scale(d,witness)))
+    if value>1e-11 {return []}
+    if value>=0.0 {cuts.push(witness)}
+    else {
+        for t in [lo,hi] {
+            let g=pv_gap(s,rx_add(o,rx_scale(d,t)))
+            if g< -1e-11 {continue}
+            if g<=0.0 {cuts.push(t);continue}
+            let a=t
+            let b=witness
+            for _ in 0..56 {
+                let m=0.5*(a+b)
+                if pv_gap(s,rx_add(o,rx_scale(d,m)))>0.0 {a=m} else {b=m}
+            }
+            cuts.push(0.5*(a+b))
+        }
+    }
+    if s.cut is .Some(h) {
+        let q=rx_sub(h.center,o)
+        let shift=rx_dot(q,d)
+        let v=rx_sub(q,rx_scale(d,shift))
+        let gap=h.r*h.r-rx_dot(v,v)
+        if gap>=0.0 {
+            let dist=std.f64.sqrt(gap)
+            rb_hit(mut cuts,shift-dist)
+            rb_hit(mut cuts,shift+dist)
+        }
+    }
+    let hits:Vec<f64>=[]
+    cuts.sort()
+    for t in cuts {
+        let q=pv_pick(s,rx_add(o,rx_scale(d,t)))
+        if std.f64.abs(q.gap)<1e-8 && (hits.is_empty() || t-hits[hits.len()-1]>1e-9) {hits.push(t)}
+    }
+    hits
+}
+
+priv fn pv_gap(s:PivotBlend,p:XYZ) -> f64 {
+    let u=std.num.clamp(p.z/s.r,0.0,1.0)
+    let sn=std.f64.sqrt(u*(2.0-u))
+    let c=s.r+(s.rho-s.r)*sn
+    let x=std.num.max(0.0,c-p.x)
+    let y=std.num.max(0.0,c-p.y)
+    let gap=std.num.max(-p.z,std.f64.hypot(x,y)-s.rho*sn)
+    for i in 0..3 {gap=std.num.max(gap,rx_at(p,i)-rx_at(s.width,i))}
+    gap
+}
+
+priv fn pv_moments(s:PivotBlend) -> PrMoments fails {RectError} {
+    if s.cut is .Some(_) {fail .Unsupported}
+    let m=PrMoments {}
+    let h=s.width.z-s.r
+    let base=pv_foot(s,s.r)
+    for t in [0.21132486540518713f64,0.7886751345948129] {
+        gd_layer(mut m,base,s.r+h*t,0.5*h)?
+    }
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let angle=g[0]*std.f64.HALF_PI
+        let z=s.r*(1.0-std.f64.cos(angle))
+        let dz=s.r*std.f64.sin(angle)*std.f64.HALF_PI*g[1]
+        gd_layer(mut m,pv_foot(s,z),z,dz)?
+    }
+    m
+}
+
+priv fn pv_transform(s:PivotBlend,map:Placement,k:f64) -> BlendBody {
+    let f=ss_place(map,s.f,k)
+    let result=PivotBlend {f,width:rx_scale(s.width,k),r:s.r*k,rho:s.rho*k}
+    if s.cut is .Some(h) {
+        let size=pr_xy(h.size.x*k*k*k,h.size.y*k*k)
+        result.cut=.Some(.{center:rx_scale(h.center,k),r:h.r*k,size})
+    }
+    .Extended(.Pivot(result))
+}
+
+// In each section the support point is on an upper corner, one of
+// the two inset straight walls, or the connecting circular arc. Its
+// signed support is affine in sin(theta); include z for a sinusoid.
+priv fn pv_support(s:PivotBlend,n:XYZ) -> f64 {
+    let x=std.num.min(0.0,n.x)
+    let y=std.num.min(0.0,n.y)
+    let high=(n.x-x)*s.width.x+(n.y-y)*s.width.y
+    let b=(s.rho-s.r)*(x+y)+s.rho*std.f64.hypot(x,y)
+    if n.z>=0.0 {return high+s.rho*(x+y+std.f64.hypot(x,y))+n.z*s.width.z}
+    high+s.r*(x+y+n.z)+std.f64.hypot(b,s.r*n.z)
+}
+
+priv fn pv_bounds(s:PivotBlend) -> Vec<Vec<f64>> fails {RectError} {
+    if s.cut is .Some(_) {fail .Unsupported}
+    let low:Vec<f64>=[]
+    let high:Vec<f64>=[]
+    for i in 0..3 {
+        let n=rb_local(s.f,vc_axis(i))
+        let offset=rx_at(s.f.origin,i)
+        low.push(offset-pv_support(s,rx_scale(n,-1.0)))
+        high.push(offset+pv_support(s,n))
+    }
+    [move low,move high]
+}

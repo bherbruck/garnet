@@ -1,0 +1,66 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "step_sha256": "35bbc56dd949898acee6ab542fc59fecb3d4aa3a2a33b5ffd8088f8a227ad1ef",
+  "rust_mass": {
+    "volume": 11.099319284094506,
+    "area": 35.165282189249425,
+    "centroid": [
+      2.985797128072011,
+      0.08696209850520364,
+      1.3428869035604687
+    ],
+    "inertia": [
+      [
+        25.153939619140377,
+        0.01296950169780653,
+        -0.25342979365430174
+      ],
+      [
+        0.01296950169780653,
+        8.590283043817564,
+        -4.052291328779573
+      ],
+      [
+        -0.25342979365430174,
+        -4.052291328779573,
+        19.749914306951222
+      ]
+    ],
+    "solids": 1,
+    "faces": 24,
+    "by_surface": {
+      "error": "cannot measure: face #1238: a face whose loops bound no region of its surface"
+    }
+  },
+  "open_cascade": {
+    "source": "tc72.step",
+    "ocp": "8.0.1.1",
+    "valid": true,
+    "roots": 1,
+    "excluded_faces": 0,
+    "transferred": 1,
+    "solids": 1,
+    "outward": true,
+    "faces": 24,
+    "edges": 55,
+    "face_types": {
+      "Plane": 7,
+      "BSplineSurface": 17
+    },
+    "edge_types": {
+      "Line": 22,
+      "BSplineCurve": 33
+    },
+    "bounds_mm": [
+      2.1859082726161456,
+      -2.0662478421330683,
+      -0.7956030230144064,
+      3.707951986374066,
+      2.6791963925414675,
+      2.8482775316790705
+    ],
+    "area_mm2": 35.16536677426264,
+    "volume_mm3": 11.099345244181377
+  },
+  "verification": "Re-exported from this binary. STEP is byte-identical to the independently measured file."
+}

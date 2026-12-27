@@ -1,0 +1,38 @@
+namespace garnet
+
+// Only accept the canonical Garnet faceted dialect. Re-encoding validates
+// every orientation, shell ownership, reference, unit and supporting plane.
+pub fn read_poly_step(source:str) -> PolySolid fails { RectError } {
+    let text=source.replace("\r\n","\n")
+    if !text.starts_with(step_preamble()) {fail .Unsupported}
+    let point="=CARTESIAN_POINT('',("
+    let poly="=POLY_LOOP('',("
+    let body=PolySolid {vertices:[],facets:[]}
+    for line in text.lines() {
+        if !line.ends_with("));") {continue}
+        if (try line.find(point)) is .Ok(pos) {
+            let a=line[pos+point.len()..line.len()-3].clone().split(",")
+            if a.len()!=3 {fail .Unsupported}
+            body.vertices.push(.{x:placed_number(a[0])?,y:placed_number(a[1])?,z:placed_number(a[2])?})
+        } else if (try line.find(poly)) is .Ok(pos) {
+            let ids=line[pos+poly.len()..line.len()-3].clone().split(",")
+            if ids.len()<3 || ids.len()>4096 {fail .Unsupported}
+            let f:Vec<u64>=[]
+            for id in ids {f.push(point_ref(id,body.vertices.len()) ?? fail .Invalid)}
+            body.facets.push(move f)
+        }
+    }
+    if body.facets.is_empty() || body.vertices.len()>500000 || body.facets.len()>200000 {fail .Unsupported}
+    let eps=pp_eps(body)*16.0
+    for f in body.facets {
+        let plane=pp_plane(body,f)?
+        for i in f {
+            if pp_side(plane,body.vertices[i],eps)!=0.0 { fail .Unsupported }
+            if !pp_contains(body,f,plane.n,body.vertices[i],eps) {fail .Unsupported}
+        }
+    }
+    if body.step()?!=text {fail .Unsupported}
+    if !(pp_mass(body).v>0.0) {fail .Invalid}
+    body
+}
+

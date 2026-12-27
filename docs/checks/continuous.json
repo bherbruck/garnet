@@ -1,0 +1,134 @@
+{
+  "bloom1": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "surge1": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "ribbon1": {
+    "passed": true,
+    "chords": 1024,
+    "nonadjacent_pairs": 522752,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 8,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "crown1": {
+    "passed": true,
+    "chords": 1024,
+    "nonadjacent_pairs": 522752,
+    "nonadjacent_pairs_tested_after_filter": 28,
+    "chords_per_span": 128,
+    "spans": 8,
+    "max_angular_endpoint_adjustment_mm": 2e-16,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "flare1": {
+    "passed": true,
+    "chords": 1024,
+    "nonadjacent_pairs": 522752,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 8,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "nozzle1": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "cadfs-loft1": {
+    "passed": true,
+    "chords": 1536,
+    "nonadjacent_pairs": 1177344,
+    "nonadjacent_pairs_tested_after_filter": 13,
+    "chords_per_span": 128,
+    "spans": 12,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "cadfs-rescued1": {
+    "passed": true,
+    "chords": 1536,
+    "nonadjacent_pairs": 1177344,
+    "nonadjacent_pairs_tested_after_filter": 14167,
+    "chords_per_span": 128,
+    "spans": 12,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "duct1": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "duct2": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "bloom-socket1": {
+    "passed": true,
+    "chords": 512,
+    "nonadjacent_pairs": 130304,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 4,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  },
+  "vent1": {
+    "passed": true,
+    "chords": 1024,
+    "nonadjacent_pairs": 522752,
+    "nonadjacent_pairs_tested_after_filter": 0,
+    "chords_per_span": 128,
+    "spans": 8,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  }
+}

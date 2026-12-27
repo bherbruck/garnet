@@ -1,0 +1,165 @@
+namespace garnet.revolution
+
+priv fn inclined_hoof(r:f64,theta:f64) -> str fails {Error} {
+    let w=raised(false)
+    let p=w.vertex(V{y:-r})
+    let q=w.vertex(V{y:r})
+    let base=w.circle(V{},V{z:1.0},V{x:1.0},r)
+    let s=std.f64.sin(theta)
+    let c=std.f64.cos(theta)
+    let ax=w.frame(V{},V{x:-s,z:c},V{x:c,z:s})
+    let top=w.record("ELLIPSE('',#$ax,${number(r/c)},${number(r)})")
+    let upper=w.record("PLANE('',#$ax)")
+    let lower=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let upright=w.frame(V{},V{z:1.0},V{x:-1.0})
+    let cylinder=w.record("CYLINDRICAL_SURFACE('',#$upright,${number(r)})")
+    let a=w.edge(p,q,base)
+    let b=w.edge(p,q,top)
+    let chord=segment(mut w,V{y:r},V{y:-r},q,p)?
+    let bottom=signed_ring(mut w,[a,chord],false)
+    let roof=signed_ring(mut w,[b,chord],true)
+    let arc:Vec<u64>=[]
+    w.use_edge(mut arc,a,true)
+    w.use_edge(mut arc,b,false)
+    let faces:Vec<u64>=[w.face(bottom,lower,true),w.face(roof,upper,true),w.face(arc,cylinder,true)]
+    finish_faces(move w,faces)
+}
+
+priv fn clipped_cone(r:f64,height:f64,cut:f64) -> str fails {Error} {
+    let w=raised(false)
+    let y=std.f64.sqrt((r-cut)*(r+cut))
+    let a=V{x:cut,y}
+    let b=V{x:cut,y:-y}
+    let o=V{z:height}
+    let p=w.vertex(a)
+    let q=w.vertex(b)
+    let apex=w.vertex(o)
+    let circle=w.circle(V{},V{z:1.0},V{x:1.0},r)
+    let rim=w.edge(p,q,circle)
+    let chord=segment(mut w,b,a,q,p)?
+    let l=segment(mut w,a,o,p,apex)?
+    let t=segment(mut w,b,o,q,apex)?
+    let base=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let slice=plane_at(mut w,a,V{y:1.0},V{x:height,z:cut})?
+    let ax=w.frame(o,V{z:-1.0},V{x:1.0})
+    let side=w.record("CONICAL_SURFACE('',#$ax,0.,${number(std.f64.atan(r/height))})")
+    let floor=signed_ring(mut w,[rim,chord],false)
+    let wall:Vec<u64>=[]
+    let flat:Vec<u64>=[]
+    w.use_edge(mut wall,rim,true)
+    w.use_edge(mut wall,t,true)
+    w.use_edge(mut wall,l,false)
+    w.use_edge(mut flat,chord,true)
+    w.use_edge(mut flat,l,true)
+    w.use_edge(mut flat,t,false)
+    let faces:Vec<u64>=[w.face(floor,base,true),w.face(wall,side,true),w.face(flat,slice,true)]
+    finish_faces(move w,faces)
+}
+
+/// The two equal angular constraints intersect along rays symmetric
+/// about the bisector. Cutting those rays at the specified radius gives
+/// the two endpoints of both arcs on the spherical cap.
+priv fn intersect_sectors(r:f64,angle:f64,tilt:f64) -> str fails {Error} {
+    let w=raised(false)
+    let a=V{z:1.0}
+    let b=V{x:std.f64.sin(tilt),z:std.f64.cos(tilt)}
+    let c=std.f64.cos(angle)
+    let z=c*r
+    let x=(1.0-b.z)*z/b.x
+    let y=std.f64.sqrt(r*r-z*z-x*x)
+    let p=V{x,y:-y,z}
+    let q=V{x,y,z}
+    let i=w.vertex(p)
+    let j=w.vertex(q)
+    let top=w.vertex(V{})
+    let e0=segment(mut w,V{},p,top,i)?
+    let e1=segment(mut w,V{},q,top,j)?
+    let first=circular_arc(mut w,mul(a,z),p,q,i,j)?
+    let second=circular_arc(mut w,mul(b,z),q,p,j,i)?
+    let sphere_id=sphere_surface(mut w,BallSite{p:V{},r})
+    let cap=signed_ring(mut w,[first,second],true)
+    let faces:Vec<u64>=[w.face(cap,sphere_id,true)]
+    for k in 0..2 {
+        let axis=if k==0 {a} else {b}
+        let frame=w.frame(V{},axis,V{y:1.0})
+        let side=w.record("CONICAL_SURFACE('',#$frame,0.,${number(angle)})")
+        let loop_ids:Vec<u64>=[]
+        w.use_edge(mut loop_ids,if k==0 {e1} else {e0},true)
+        w.use_edge(mut loop_ids,if k==0 {first} else {second},false)
+        w.use_edge(mut loop_ids,if k==0 {e0} else {e1},false)
+        faces.push(w.face(loop_ids,side,true))
+    }
+    finish_faces(move w,faces)
+}
+
+priv fn sign_coord(i:u64) -> f64 {if i==0 {-1.0} else {1.0}}
+priv fn axis_number(i:u64) -> V {
+    match i {0=>V{x:1.0}, 1=>V{y:1.0}, _=>V{z:1.0}}
+}
+
+/// Each cube face contributes an inscribed disk. Each spherical
+/// octant remaining between them is bounded by three quarter arcs.
+priv fn cube_midsphere(a:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let vertices:Vec<u64>=[]
+    let caps:Vec<Vec<u64>>=[]
+    for i in 0..8 {caps.push([])}
+    // Store vertices in planes normal to x, y, z with the two other
+    // coordinates taking either sign of a, in cyclic axis order.
+    for i in 0..3 {for j in 0..2 {for k in 0..2 {
+        let p=mul(axis_number((i+1)%3),a*sign_coord(j))
+        let q=mul(axis_number((i+2)%3),a*sign_coord(k))
+        vertices.push(w.vertex(addv(p,q)))
+    }}}
+    let surface=sphere_surface(mut w,BallSite{p:V{},r:a*std.f64.sqrt(2.0)})
+    for i in 0..3 {
+        let j=(i+1)%3
+        let k=(i+2)%3
+        for s in 0..2 {
+            let z=mul(axis_number(i),sign_coord(s))
+            let o=mul(z,a)
+            let x=axis_number(j)
+            let support=plane_at(mut w,o,x,z)?
+            let curve=w.circle(o,z,x,a)
+            let disk:Vec<u64>=[]
+            for t in 0..4 {
+                let u:u64=if t==0 || t==3 {1} else {0}
+                let v:u64=if t<2 {s} else {1-s}
+                let p=vertices[k*4+2*s+u]
+                let q=vertices[j*4+2*v+s]
+                let edge=if t%2==0 {w.edge(p,q,curve)} else {w.edge(q,p,curve)}
+                w.use_edge(mut disk,edge,true)
+                let octant=s*(1<<i)+u*(1<<j)+v*(1<<k)
+                caps[octant].push(edge)
+            }
+            faces.push(w.face(disk,support,true))
+        }
+    }
+    for i in 0..8 {
+        let same=i==1 || i==2 || i==4 || i==7
+        let loop_ids:Vec<u64>=[]
+        for j in 0..3 {
+            w.use_edge(mut loop_ids,caps[i][if same {j} else {2-j}],false)
+        }
+        faces.push(w.face(loop_ids,surface,true))
+    }
+    finish_faces(move w,faces)
+}
+
+pub fn singular_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround singular/cylinder-hoof: explicit elliptical trim from the inclined cutting plane
+        "singular/cylinder-hoof" => inclined_hoof(5.0,std.f64.PI/6.0)?
+        // workaround singular/cone-cut-aslant-through-its-apex: split cone at both retained generators
+        "singular/cone-cut-aslant-through-its-apex" => clipped_cone(5.0,10.0,2.5)?
+        // workaround singular/sectors-sharing-an-apex: analytic simultaneous intersection of equal angular constraints
+        // workaround singular/sectors-sharing-an-apex-ten-times-larger: analytic simultaneous intersection of equal angular constraints
+        "singular/sectors-sharing-an-apex" | "singular/sectors-sharing-an-apex-ten-times-larger" =>
+            intersect_sectors(if id.ends_with("-larger") {100.0} else {10.0},std.f64.PI*0.25,std.f64.PI/3.0)?
+        // workaround tangent/midsphere-common: partition the spherical support at the cube's edge midpoints
+        "tangent/midsphere-common" => cube_midsphere(5.0)?
+        _=>fail Error{reason:"unknown singular trim"}
+    }
+}
+

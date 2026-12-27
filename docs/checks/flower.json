@@ -1,0 +1,61 @@
+{
+  "source": "flower.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 31,
+  "edges": 68,
+  "face_types": {
+    "Plane": 7,
+    "BSplineSurface": 16,
+    "SurfaceOfExtrusion": 8
+  },
+  "edge_types": {
+    "BSplineCurve": 48,
+    "Line": 20
+  },
+  "bounds_mm": [
+    -24.0000001,
+    -24.0000001,
+    -24.0,
+    24.0000001,
+    24.0000001,
+    24.000000100000268
+  ],
+  "area_mm2": 15475.488096382363,
+  "volume_mm3": 100149.77388097558,
+  "mesh": {
+    "points": 13378,
+    "triangles": 24148,
+    "volume_mm3": 100153.28335186168,
+    "area_mm2": 15474.861358976796,
+    "chord_mm": 0.02,
+    "angle_rad": 0.12
+  },
+  "obj": {
+    "points": 126052,
+    "triangles": 252100,
+    "volume_mm3": 100098.83500544647,
+    "area_mm2": 15346.37784103286,
+    "source": "flower.obj"
+  },
+  "sampled_distance_mm": {
+    "method": "Seed 42 vertices and centroids to triangles, not a Hausdorff bound",
+    "obj_to_mesh": {
+      "samples": 20000,
+      "maximum": 0.23908922972051982,
+      "p95": 0.008682105233603628,
+      "rms": 0.013080330719177417
+    },
+    "mesh_to_obj": {
+      "samples": 20000,
+      "maximum": 0.5244176009488227,
+      "p95": 0.06587797110342766,
+      "rms": 0.03329426924181761
+    }
+  }
+}

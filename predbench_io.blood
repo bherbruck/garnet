@@ -1,0 +1,69 @@
+namespace garnet.robust
+
+priv fn fold_line(line: str) -> str fails { InputError } {
+    let fields = line.split(" ")
+    if fields[0] == "grid" {
+        if fields.len() != 7 { fail .WrongArity }
+        let v = [0i64; 6]
+        for i in 0..6 {
+            v[i] = std.num.parse_i64(fields[i + 1]) catch { _ => fail .BadNumber }
+        }
+        let .Ok(det) = try garnet.orient(v[0], v[1], v[2], v[3], v[4], v[5]) else {
+            return "out"
+        }
+        return "$det"
+    }
+    let kind: Predicate = match fields[0] {
+        "orient2d" => .Orient2d
+        "orient3d" => .Orient3d
+        "incircle" => .Incircle
+        "insphere" => .Insphere
+        _ => fail .UnknownPredicate
+    }
+    let values: Vec<f64> = []
+    for i in 1..fields.len() {
+        let field = fields[i]
+        if field.starts_with("bits=") {
+            let bits = std.num.parse_u64(field[5..field.len()]) catch { _ => fail .BadNumber }
+            values.push(std.f64.from_bits(bits))
+        } else {
+            values.push(std.num.parse_f64(field) catch { _ => fail .BadNumber })
+        }
+    }
+    let result = sign(kind, values)?
+    "$result"
+}
+
+/// Process one space-delimited query per line. Buffer results until every
+/// row has passed validation so an invalid batch publishes no partial data.
+pub fn command(path: str) -> u8 needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed } {
+    let input = std.sys.Fs.read_text(path)?
+    if input.len() > 16777216 {
+        std.sys.Stdio.eprintln("Predicate input exceeds 16 MiB")
+        return 1
+    }
+    let output = ""
+    let number: u64 = 0
+    for row in input.lines() {
+        number += 1
+        let text = row.trim()
+        if text.is_empty() { continue }
+        let result = fold_line(text) catch {
+            e => {
+                std.sys.Stdio.eprintln("Predicate line $number - $e")
+                return 1
+            }
+        }
+        output.push(result)
+        output.push("\n")
+    }
+    std.sys.Stdio.write_out(output)?
+    0
+}
+
+test "grid and binary64 command formats" {
+    assert fold_line("grid -500000 -500000 500000 -500000 500000 500000")? == "1000000000000"
+    assert fold_line("grid 0 0 0 0 0 500001")? == "out"
+    assert fold_line("orient2d 0 0 bits=1 0 0 bits=1")? == "1"
+}

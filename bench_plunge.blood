@@ -1,0 +1,60 @@
+namespace garnet.revolution
+
+// A stopped axial translation of a transverse cylinder. At each y the
+// contact rims are at heights ±sqrt(R²-y²) relative to the axis. Clip
+// the upper arc on the stock roof, retaining two cylindrical cheeks.
+priv fn pl_point(t:f64,v:f64,right:bool) -> V {
+    let rise=std.f64.sqrt(0.91)
+    let k=0.3/rise
+    let zc=8.0*rise-5.0
+    let h=2.0*std.f64.cos(t)
+    let zmax=if right {zc-h} else {zc+h}
+    let z=std.num.min(4.0,zmax)*v
+    let x=if right {16.4} else {8.4}
+    V{x:x+k*(z-zmax),y:2.0*std.f64.sin(t),z}
+}
+
+priv fn pl_ceiling(t:f64,x:f64) -> V {
+    let z=8.0*std.f64.sqrt(0.91)-5.0+2.0*std.f64.cos(t)
+    V{x,y:2.0*std.f64.sin(t),z}
+}
+
+priv fn pl_cut() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let q=SlideTool{}
+    let blank=sd_plate(mut s,mut w,q,0.0,0.0)?
+    let stop=8.0*std.f64.sqrt(0.91)-5.0
+    let t=std.f64.acos((4.0-stop)/2.0)
+    let phi=std.f64.HALF_PI
+    let angles:[f64;4]=[-phi,-t,t,phi]
+    for i in 0..3 {
+        let a=angles[i]
+        let b=angles[i+1]
+        for side in 0..2 {
+            sp_patch(mut s,mut w,2,1,side==0) { u,v =>
+                pl_point(sp_blend(a,b,u),v,side==1)
+            }?
+        }
+        if i!=1 {
+            sp_patch(mut s,mut w,2,1,true) { u,v =>
+                pl_ceiling(sp_blend(a,b,u),8.4+8.0*v)
+            }?
+        }
+    }
+    let right:[V;6]=[pl_point(-phi,1.0,true),pl_ceiling(-t,16.4),pl_ceiling(t,16.4),
+        pl_point(phi,1.0,true),pl_point(t,1.0,true),pl_point(-t,1.0,true)]
+    let plane=plane_at(mut w,right[0],V{y:1.0},V{x:-1.0})?
+    tb_loop(mut s,mut w,right,plane)?
+    let l:[V;4]=[pl_point(-phi,0.0,false),pl_point(-phi,1.0,false),pl_point(-phi,1.0,true),pl_point(-phi,0.0,true)]
+    let r:[V;4]=[pl_point(phi,0.0,false),pl_point(phi,0.0,true),pl_point(phi,1.0,true),pl_point(phi,1.0,false)]
+    tb_plane(mut s,mut w,l)?
+    tb_plane(mut s,mut w,r)?
+    let top:[V;4]=[pl_point(-t,1.0,false),pl_ceiling(-t,16.4),pl_ceiling(t,16.4),pl_point(t,1.0,false)]
+    let bottom:Vec<V>=[]
+    for i in 0..4 {bottom.push(pl_point(angles[3-i],0.0,false))}
+    for i in 0..4 {bottom.push(pl_point(angles[i],0.0,true))}
+    sp_end(mut s,mut w,blank,bottom,false)?
+    sp_end(mut s,mut w,sd_level(blank,4.0),top,true)?
+    seal_shell(move w,s)?
+}

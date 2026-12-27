@@ -1,0 +1,152 @@
+namespace garnet
+
+priv struct ImSurface {u:ImBasis,v:ImBasis,grid:Vec<ImH>}
+
+priv fn im_surface(file:Map<u64,StepEntity>,g:StepEntity) -> ImSurface fails {RectError} {
+    let implicit=g.kind=="BEZIER_SURFACE" || g.kind=="UNIFORM_SURFACE" || g.kind=="QUASI_UNIFORM_SURFACE"
+    let complex=g.kind=="" && g.args.contains("B_SPLINE_SURFACE(")
+    if !complex && !implicit && g.kind!="B_SPLINE_SURFACE_WITH_KNOTS" {fail .Unsupported}
+    let data=if complex {im_subtype(g.args,"B_SPLINE_SURFACE(")?} else {im_list(g.args)?}
+    let offset=if complex {0u64} else {1u64}
+    if data.len()<offset+7 {fail .Invalid}
+    let rows=im_list(data[offset+2])?
+    if rows.is_empty() {fail .Invalid}
+    let n=rows.len()
+    let m=im_list(rows[0])?.len()
+    if n*m!=g.refs.len() || m==0 {fail .Invalid}
+    let knots:Vec<str>=[]
+    if implicit {knots=["","",g.kind.clone(),g.kind.clone()]}
+    else if complex {knots=im_subtype(g.args,"B_SPLINE_SURFACE_WITH_KNOTS(")?}
+    else {
+        if data.len()!=13 {fail .Invalid}
+        for i in 8..12 {knots.push(data[i].clone())}
+    }
+    if knots.len()<4 {fail .Invalid}
+    let u=im_basis(data[offset],knots[0],knots[2],n)?
+    let v=im_basis(data[offset+1],knots[1],knots[3],m)?
+    let wr:Vec<str>=[]
+    if g.args.contains("RATIONAL_B_SPLINE_SURFACE(") {
+        let w=im_subtype(g.args,"RATIONAL_B_SPLINE_SURFACE(")?
+        if w.len()!=1 {fail .Invalid}
+        wr=im_list(w[0])?
+        if wr.len()!=n {fail .Invalid}
+    }
+    let grid:Vec<ImH>=[]
+    for i in 0..n {
+        if im_list(rows[i])?.len()!=m {fail .Invalid}
+        let weights:Vec<str>=[]
+        if !wr.is_empty() {
+            weights=im_list(wr[i])?
+            if weights.len()!=m {fail .Invalid}
+        }
+        for j in 0..m {
+            let w=if wr.is_empty() {1.0} else {step_number(weights[j],0) ?? fail .Invalid}
+            grid.push(im_control(file,g.refs[i*m+j],w)?)
+        }
+    }
+    .{u:move u,v:move v,grid:move grid}
+}
+
+// A non-rational tensor product with separable, nondecreasing controls
+// on two independent lines covers a planar parallelogram. Repeated rows
+// can stall a parameter derivative but cannot fold the patch back.
+priv fn im_flat(s:ImSurface,ring:[u64],points:[XYZ],sense:f64) -> XYZ fails {RectError} {
+    let n=s.u.count
+    let m=s.v.count
+    let a=s.grid[0].p
+    let x=rx_sub(s.grid[(n-1)*m].p,a)
+    let y=rx_sub(s.grid[m-1].p,a)
+    let z=rb_unit(rx_cross(x,y))?
+    for i in 0..n {
+        let u=rx_sub(s.grid[i*m].p,a)
+        if rx_len(rx_cross(u,rb_unit(x)?))>1e-9 {fail .Unsupported}
+        if i>0 && rx_dot(rx_sub(s.grid[i*m].p,s.grid[(i-1)*m].p),x)<0.0 {fail .Unsupported}
+        for j in 0..m {
+            let v=rx_sub(s.grid[j].p,a)
+            if rx_len(rx_cross(v,rb_unit(y)?))>1e-9 {fail .Unsupported}
+            if j>0 && rx_dot(rx_sub(s.grid[j].p,s.grid[j-1].p),y)<0.0 {fail .Unsupported}
+            let c=s.grid[i*m+j]
+            if c.w!=1.0 || !sr_near(c.p,rx_add(a,rx_add(u,v))) {fail .Unsupported}
+        }
+    }
+    // Clamped ends attain the corners. A uniform higher degree patch
+    // without endpoint multiplicity generally covers a smaller domain.
+    if (s.u.degree>1 && (s.u.knots[0]!=s.u.knots[s.u.degree] ||
+                        s.u.knots[s.u.count]!=s.u.knots[s.u.count+s.u.degree])) ||
+       (s.v.degree>1 && (s.v.knots[0]!=s.v.knots[s.v.degree] ||
+                        s.v.knots[s.v.count]!=s.v.knots[s.v.count+s.v.degree])) {fail .Unsupported}
+    for id in ring {
+        let d=rx_sub(points[id],a)
+        let det=rx_dot(rx_cross(x,y),z)
+        let u=rx_dot(rx_cross(d,y),z)/det
+        let v=rx_dot(rx_cross(x,d),z)/det
+        if u< -1e-10 || v< -1e-10 || u>1.0+1e-10 || v>1.0+1e-10 || std.f64.abs(rx_dot(d,z))>1e-9 {fail .Unsupported}
+    }
+    rx_scale(z,sense)
+}
+
+priv fn im_poly(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> PolySolid fails {RectError} {
+    if report.solids!=1 || report.shells!=1 || report.euler!=2 || report.faces!=report.loops ||
+       report.vertices>2048 || report.faces<4 {fail .Unsupported}
+    let units=im_units(file)?
+    if units.mm!=1.0 {fail .Unsupported}
+    let points:Vec<XYZ>=[]
+    let facets:Vec<Vec<u64>>=[]
+    let map:Map<u64,u64>=Map.new()
+    let normals:Vec<XYZ>=[]
+    let first=0u64
+    while first<uses.len() {
+        let end=first
+        let ring:Vec<u64>=[]
+        while end<uses.len() && uses[end].face==uses[first].face {
+            let use=uses[end]
+            let a=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+            let b=ar_xyz(file,use.end,"CARTESIAN_POINT")?
+            let .Some(e)=file.get_view(use.edge) else {fail .Invalid}
+            let line=require_entity(file,e.refs[2],"LINE",2) ?? fail .Unsupported
+            let vec=require_entity(file,line.refs[1],"VECTOR",1) ?? fail .Invalid
+            let p=ar_xyz(file,line.refs[0],"CARTESIAN_POINT")?
+            let d=rb_unit(ar_xyz(file,vec.refs[0],"DIRECTION")?)?
+            if ar_radius(vec,1)?<=0.0 || rx_len(rx_cross(rx_sub(a,p),d))>units.tol ||
+               rx_len(rx_cross(rx_sub(b,p),d))>units.tol ||
+               (rx_dot(rx_sub(b,a),d)>0.0)!=(use.forward==(e.sense is .Some(true))) {fail .Unsupported}
+            if map.lookup(use.start) is .Some(k) {ring.push(k)}
+            else {
+                map.insert(use.start,points.len())
+                ring.push(points.len())
+                points.push(a)
+            }
+            end+=1
+        }
+        if ring.len()<3 {fail .Invalid}
+        let .Some(geom)=file.get_view(uses[first].surface) else {fail .Invalid}
+        let .Some(face)=file.get_view(uses[first].face) else {fail .Invalid}
+        let sense=if face.sense is .Some(true) {1.0} else {-1.0}
+        let normal=if geom.kind=="PLANE" {
+            sr_normal(file,uses[first])?
+        } else {
+            let surface=im_surface(file,geom)?
+            im_flat(surface,ring,points,sense)?
+        }
+        let o=points[ring[0]]
+        for i in 0..ring.len() {
+            let a=points[ring[i]]
+            let b=points[ring[(i+1)%ring.len()]]
+            let c=points[ring[(i+2)%ring.len()]]
+            if std.f64.abs(rx_dot(rx_sub(a,o),normal))>1e-8 ||
+               rx_dot(rx_cross(rx_sub(b,a),rx_sub(c,b)),normal)<=0.0 {fail .Unsupported}
+        }
+        normals.push(normal)
+        facets.push(move ring)
+        first=end
+    }
+    if facets.len()!=report.faces || points.len()!=report.vertices {fail .Unsupported}
+    for i in 0..facets.len() {
+        let a=points[facets[i][0]]
+        for p in points {
+            if rx_dot(rx_sub(p,a),normals[i])>1e-8 {fail .Unsupported}
+        }
+    }
+    .{vertices:move points,facets:move facets}
+}
+

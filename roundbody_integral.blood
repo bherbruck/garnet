@@ -1,0 +1,78 @@
+namespace garnet
+
+// Integrate an oblique plane section of a right circular frustum.
+// The plane cuts the disk at height z in a chord of length
+// 2 sqrt((R(z) - x(z)) (R(z) + x(z))). Both factors are affine.
+// Clip to their common nonnegative interval before quadrature.
+priv fn rb_strip_integral(a:f64,b:f64,c:f64,d:f64) -> f64 fails {RectError} {
+    let lo=0.0
+    let hi=1.0
+    for i in 0..2 {
+        let x=if i==0 {a} else {c}
+        let y=if i==0 {b} else {d}
+        if x<=0.0 && y<=0.0 {return 0.0}
+        if x<0.0 {lo=std.num.max(lo,x/(x-y))}
+        if y<0.0 {hi=std.num.min(hi,x/(x-y))}
+    }
+    if hi<=lo {return 0.0}
+    // Cosine substitution removes square-root endpoint singularities.
+    // Composite Simpson with refinement guards near-degenerate intervals.
+    let width=hi-lo
+    let y0=std.num.max(0.0,a+(b-a)*lo)
+    let y1=std.num.max(0.0,a+(b-a)*hi)
+    let z0=std.num.max(0.0,c+(d-c)*lo)
+    let z1=std.num.max(0.0,c+(d-c)*hi)
+    let old= -1.0
+    let count=16u64
+    for _ in 0..10 {
+        let h=std.f64.PI/count.to_f64()
+        let sum=0.0
+        for i in 1..count {
+            let theta=h*i.to_f64()
+            let v=0.5*(1.0-std.f64.cos(theta))
+            let y=(1.0-v)*y0+v*y1
+            let z=(1.0-v)*z0+v*z1
+            let w=if i%2==0 {2.0} else {4.0}
+            sum+=w*std.f64.sin(theta)*std.f64.sqrt(y*z)
+        }
+        let estimate=width*h*sum/6.0
+        if std.f64.abs(estimate-old)<=1e-10*std.num.max(estimate,1e-13) {return estimate}
+        old=estimate
+        count*=2
+    }
+    fail .Failed
+}
+
+priv fn rb_frustum_section(r:f64,t:f64,h:f64,d:f64,q:f64,z:f64) -> f64 fails {RectError} {
+    if r==t {return rb_cyl_section(r,h,d,q,z)}
+    let a=d/q
+    let b=(d-h*z)/q
+    2.0*h*rb_strip_integral(r-a,t-b,r+a,t+b)?/q
+}
+
+priv fn rb_spun_area(s:RoundBody,bands:[RbBand],o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let n=rb_unit(normal)?
+    let d=rx_dot(n,rx_sub(o,s.frame.origin))
+    let z=rx_dot(n,s.frame.z)
+    let q=rx_len(rx_cross(n,s.frame.z))
+    let area=0.0
+    for b in bands {
+        let h=b.hi-b.lo
+        if q<=1e-13 {
+            let w=d/z
+            if w>=b.lo-1e-11 && w<=b.hi+1e-11 {
+                let u=(w-b.lo)/h
+                let outer=rb_radius(b.a,b.b,u)
+                let inner=rb_radius(b.i,b.j,u)
+                area=std.num.max(area,std.f64.PI*rb_sqdiff(outer,inner))
+            }
+        } else {
+            let offset=d-b.lo*z
+            let outer=rb_frustum_section(b.a,b.b,h,offset,q,z)?
+            let inner=rb_frustum_section(b.i,b.j,h,offset,q,z)?
+            area+=std.num.max(0.0,outer-inner)
+        }
+    }
+    area
+}
+

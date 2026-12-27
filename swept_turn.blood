@@ -1,0 +1,271 @@
+namespace garnet
+
+// A periodic meridian cut at a plane perpendicular to the axis gives
+// an annulus. Store the retained parameter interval, optional rounds,
+// and any plate covering the plane, all in the original placement.
+@derive(Copy)
+priv struct AjEnd {t:f64,r:f64,s:f64=0.0,d:f64=0.0,round:bool=false}
+priv struct AjTurn {
+    level:f64,side:f64,ends:Vec<AjEnd>,plate:Option<PrimitivePatch> = .None,
+    trace:Vec<XYZ>=[],joins:Vec<SwEdge>=[]
+}
+priv fn aj_disk(s:SweptBody,b:PrimitivePatch) -> XYZ fails {RectError} {
+    if b.kind!=0 {fail .Unsupported}
+    let p=rb_local(b.f,rx_sub(s.frame.origin,b.f.origin))
+    let w=rb_local(b.f,s.frame.z)
+    let ans=rx_zero()
+    for i in 0..3 {
+        let a=rx_at(b.lo,i)-rx_at(p,i)
+        let c=rx_at(b.hi,i)-rx_at(p,i)
+        let z=rx_at(w,i)
+        if std.f64.abs(z)<1e-10 {
+            ans.z=if ans.z==0.0 {std.num.min(-a,c)} else {std.num.min(ans.z,std.num.min(-a,c))}
+            if ans.z<s.section.high.x {fail .Unsupported}
+        } else if std.f64.abs(z)>1.0-1e-10 {
+            ans.x=std.num.min(a/z,c/z)
+            ans.y=std.num.max(a/z,c/z)
+        } else {fail .Unsupported}
+    }
+    ans
+}
+priv fn aj_level(a:SwSpline,left:f64,right:f64,y:f64) -> f64 {
+    let lo=left
+    let hi=right
+    let sign=swlt_at(a,lo).p.y>y
+    for _ in 0..44 {
+        let mid=0.5*(lo+hi)
+        if (swlt_at(a,mid).p.y>y)==sign {lo=mid} else {hi=mid}
+    }
+    (lo+hi)*0.5
+}
+priv fn aj_clip(a:SwSpline,level:f64,side:f64) -> AjTurn fails {RectError} {
+    let roots:Vec<AjEnd>=[]
+    for i in a.degree..a.ctrl.len() {
+        let start=a.knots[i]
+        let step=(a.knots[i+1]-start)/16.0
+        for j in 0..16 {
+            let t=start+step*j.to_f64()
+            let next=t+step
+            if (swlt_at(a,t).p.y>level)!=(swlt_at(a,next).p.y>level) {
+                let root=aj_level(a,t,next,level)
+                let e=swlt_at(a,root)
+                if std.f64.abs(e.t.y)<1e-7 {fail .Unsupported}
+                roots.push(AjEnd{t:root,r:e.p.x})
+            }
+        }
+    }
+    if roots.len()!=2 {fail .Unsupported}
+    if swlt_at(a,roots[0].t).t.y*side<0.0 {
+        let first=roots[0]
+        roots[0]=roots[1]
+        roots[1]=AjEnd{t:first.t+a.knots[a.ctrl.len()]-a.knots[a.degree],r:first.r}
+    }
+    .{level,side,ends:move roots}
+}
+priv fn aj_tangent(c:SwJet) -> XYZ fails {RectError} {rb_unit(.{x:c.t.y,y:-c.t.x,z:0.0})?}
+priv fn aj_contact(a:SwSpline,h:AjTurn,index:u64,conv:f64,mut joins:Vec<SwEdge>) -> XYZ fails {RectError} {
+    let edge=h.ends[index]
+    let r=edge.s
+    if r==0.0 {return .{x:edge.r,y:h.level,z:edge.t}}
+    let origin=XYZ{x:edge.r,y:h.level,z:0.0}
+    let dir=if index==0 {1.0} else {-1.0}
+    let dt=dir*(h.ends[1].t-h.ends[0].t)/200.0
+    let lo=edge.t
+    let hi=edge.t
+    let found=false
+    for i in 0..100 {
+        hi+=dt
+        let q=swlt_at(a,hi)
+        let gap=if edge.round {h.side*(q.p.y-h.level-conv*r*aj_tangent(q)?.y)-r} else {rx_len(rx_sub(q.p,origin))-edge.d}
+        if gap>=0.0 {
+            found=true
+            break
+        }
+        lo=hi
+    }
+    if !found {fail .Unsupported}
+    for _ in 0..46 {
+        let mid=0.5*(lo+hi)
+        let q=swlt_at(a,mid)
+        let gap=if edge.round {h.side*(q.p.y-h.level-conv*r*aj_tangent(q)?.y)-r} else {rx_len(rx_sub(q.p,origin))-edge.d}
+        if gap>0.0 {hi=mid} else {lo=mid}
+    }
+    let q=swlt_at(a,hi)
+    let x=edge.r-dir*h.side*conv*r
+    if edge.round {
+        let center=rx_sub(q.p,rx_scale(aj_tangent(q)?,conv*r))
+        x=center.x
+        let start= -h.side*std.f64.PI*0.5
+        let angle=std.f64.atan2(q.p.y-center.y,q.p.x-center.x)-start
+        if angle>std.f64.PI {angle-=2.0*std.f64.PI}
+        if angle< -std.f64.PI {angle+=2.0*std.f64.PI}
+        if angle*dir*conv<=0.0 {fail .Unsupported}
+        joins.push(SwEdge{arc:.Some(SwArc{center:[center.x,center.y],radius:r,start:if index==0 {start} else {start+angle},sweep:dir*angle})})
+    } else {
+        let p:Vec<f64>=[x,h.level]
+        let v:Vec<f64>=[q.p.x,q.p.y]
+        if index==0 {joins.push(SwEdge{line:[move p,move v]})}
+        else {joins.push(SwEdge{line:[move v,move p]})}
+    }
+    .{x,y:h.level,z:hi}
+}
+
+priv fn aj_form(s:SweptBody,a:SwSpline,move h:AjTurn) -> WireSolid fails {RectError} {
+    let x=im_nodes()
+    let w=im_weights()
+    let conv=if h.plate is .Some(_) {-1.0} else {1.0}
+    let joins:Vec<SwEdge>=[]
+    let left=aj_contact(a,h,0,conv,mut joins)?
+    let right=aj_contact(a,h,1,conv,mut joins)?
+    if !(left.z<right.z && h.side*(left.x-right.x)>0.0) {fail .Unsupported}
+    let platearea=std.f64.PI*std.f64.abs(left.x*left.x-right.x*right.x)
+    let volume=0.0
+    let area=conv*platearea
+    if h.plate is .Some(b) {
+        let support=aj_disk(s,b)?
+        if std.num.max(left.x,right.x)>=support.z {fail .Unsupported}
+        volume+=b.volume
+        area+=b.area
+    }
+    let trace:Vec<XYZ>=[]
+    let p=swlt_at(a,left.z).p
+    p.z=left.z
+    trace.push(p)
+    let period=a.knots[a.ctrl.len()]-a.knots[a.degree]
+    for cycle in 0..2 {
+        for i in a.degree..a.ctrl.len() {
+            let lo=std.num.max(left.z,a.knots[i]+cycle.to_f64()*period)
+            let hi=std.num.min(right.z,a.knots[i+1]+cycle.to_f64()*period)
+            if lo>=hi {continue}
+            let step=(hi-lo)/16.0
+            for j in 0..64 {
+                let t=lo+step*((2*(j/8)+1).to_f64()+(if j%8<4 {x[j%4]} else {-x[j%4]}))
+                let c=swlt_at(a,t)
+                let weight=std.f64.PI*step*w[j%4]*c.p.x
+                volume+=weight*c.p.x*c.t.y
+                area+=2.0*weight*rx_len(c.t)
+            }
+            for j in 1..17 {
+                let t=lo+j.to_f64()*step
+                let v=swlt_at(a,t).p
+                v.z=t
+                trace.push(v)
+            }
+        }
+    }
+    for e in joins {
+        for j in 0..16 {
+            let t=0.25*((2*(j/8)+1).to_f64()+(if j%8<4 {x[j%4]} else {-x[j%4]}))
+            let c=sw_jet(e,0,t)?
+            let weight=std.f64.PI*0.25*w[j%4]*c.p.x
+            volume+=weight*c.p.x*c.t.y
+            area+=2.0*weight*rx_len(c.t)
+        }
+    }
+    if !(volume>0.0 && area>0.0) {fail .Unsupported}
+    joins.push(SwEdge{line:[[right.x,h.level],[left.x,h.level]]})
+    h.joins=move joins
+    h.trace=move trace
+    let b=s.clone()
+    b.volume=volume
+    b.area=area
+    b.turned=.Some(move h)
+    b.mode="turned_slice"
+    .Swept(move b)
+}
+priv fn aj_turn_boolean(s:SweptBody,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if s.profile.len()!=1 || s.profile[0].len()!=1 || s.zone is .Some(_) || s.section.low.x<=0.0 {fail .Unsupported}
+    let box=patch(b)?
+    let lim=aj_disk(s,box)?
+    let .Some(a)=s.profile[0][0].spline else {fail .Unsupported}
+    if s.turned is .Some(band) {
+        if cmd!="union" || band.plate is .Some(_) {fail .Unsupported}
+        let level=if band.side>0.0 {lim.y} else {lim.x}
+        if std.f64.abs(level-band.level)>1e-7 {fail .Unsupported}
+        let h=band.clone()
+        h.plate=.Some(box)
+        return aj_form(s,a,move h)?
+    }
+    if cmd!="intersection" || s.mode!="revolve" || std.f64.abs(s.angle-2.0*std.f64.PI)>1e-10 {fail .Unsupported}
+    let keep_low=lim.x<s.section.low.y
+    if !keep_low && lim.y<s.section.high.y {fail .Unsupported}
+    let h=if keep_low {aj_clip(a,lim.y,-1.0)?} else {aj_clip(a,lim.x,1.0)?}
+    aj_form(s,a,move h)?
+}
+priv fn aj_turn_blend(s:SweptBody,edges:[XYZ],values:[f64],round:bool,other:f64) -> WireSolid fails {RectError} {
+    let .Some(b)=s.turned else {fail .Unsupported}
+    let .Some(a)=s.profile[0][0].spline else {fail .Unsupported}
+    let h=b.clone()
+    if edges.len()!=values.len() || edges.is_empty() {fail .Unsupported}
+    for i in 0..edges.len() {
+        let q=rb_local(s.frame,rx_sub(edges[i],s.frame.origin))
+        let rho=std.f64.hypot(q.x,q.y)
+        let j:u64=if std.f64.abs(rho-h.ends[0].r)<1e-6 {0} else {1}
+        let e=h.ends[j]
+        if std.f64.abs(q.z-h.level)+std.f64.abs(e.r-rho)>1e-6 || e.s>0.0 || values[i]<=0.0 {fail .Unsupported}
+        h.ends[j]=AjEnd{s:values[i],d:if other>0.0 {other} else {values[i]},round,..e}
+    }
+    aj_form(s,a,move h)?
+}
+priv fn aj_turn_two(s:SweptBody,line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<PrRequest>(line) ?? fail .Invalid
+    let edge=wire_vector(r.edge)?
+    let plane=std.f64.abs(rx_dot(s.frame.z,rx_sub(edge,wire_vector(r.face)?)))<1e-6
+    let values=[if plane {r.d1} else {r.d2}]
+    aj_turn_blend(s,[edge],values,false,if plane {r.d2} else {r.d1})?
+}
+priv fn aj_turn_loc(a:SwSpline,h:AjTurn,p:XYZ,q:XYZ) -> str fails {RectError} {
+    if h.plate is .Some(stock) {
+        let gap=patch_distance(stock,p)
+        if gap< -1e-7 {return "in"}
+        if gap<=1e-7 {
+            let line=h.joins[h.joins.len()-1].line
+            if std.f64.abs(q.y-h.level)<1e-7 && (q.x-line[0][0])*(q.x-line[1][0])<0.0 {return "in"}
+            return "on"
+        }
+    }
+    if h.side*(q.y-h.level)< -1e-7 {return "out"}
+    let inside=false
+    let prev=h.trace[0]
+    for i in 1..h.trace.len() {
+        let v=h.trace[i]
+        if (prev.y>q.y)!=(v.y>q.y) {
+            let hit=swlt_at(a,aj_level(a,prev.z,v.z,q.y)).p
+            if std.f64.abs(hit.x-q.x)<1e-7 {return "on"}
+            if hit.x>q.x {inside= !inside}
+        }
+        prev=v
+    }
+    for edge in h.joins {
+        if edge.arc is .Some(c) {
+            if sw_arc_hit(c,q.x,q.y,mut inside) {return "on"}
+        } else {
+            let v=sw_xy(edge.line[0])?
+            let u=sw_xy(edge.line[1])?
+            let t=rx_sub(u,v)
+            let r=rx_sub(q,v)
+            let d=std.num.clamp(rx_dot(r,t)/rx_dot(t,t),0.0,1.0)
+            if rx_len(rx_sub(r,rx_scale(t,d)))<1e-7 {return "on"}
+            if (v.y>q.y)!=(u.y>q.y) && q.x<v.x+t.x*(q.y-v.y)/t.y {inside= !inside}
+        }
+    }
+    if inside {"in"} else {"out"}
+}
+priv fn aj_turn_query(s:SweptBody,h:AjTurn,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if h.trace.len()<3 || !(s.volume>0.0 && s.area>0.0) {r#"["invalid meridian"]"#} else {"[]"}
+        "classify"=>{
+            let .Some(a)=s.profile[0][0].spline else {fail .Unsupported}
+            let out:Vec<str>=[]
+            for p in points {
+                let q=rb_local(s.frame,rx_sub(p,s.frame.origin))
+                out.push(aj_turn_loc(a,h,p,.{x:std.f64.hypot(q.x,q.y),y:q.z,z:0.0})?)
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+

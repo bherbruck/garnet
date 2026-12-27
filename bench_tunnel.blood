@@ -1,0 +1,125 @@
+namespace garnet.revolution
+
+priv fn tb_loop(mut s:PatchShell,mut w:Writer,p:[V],support:u64) fails {Error} {
+    let ring:Vec<u64>=[]
+    for i in 0..p.len() {
+        sp_link(mut s,mut w,mut ring,p[i],p[(i+1)%p.len()],[],bezier_basis(2),true)?
+    }
+    s.faces.push(w.face(ring,support,true))
+}
+
+priv fn tb_plane(mut s:PatchShell,mut w:Writer,p:[V]) fails {Error} {
+    let u=vminus(p[1],p[0])
+    let n=cross(u,vminus(p[p.len()-1],p[0]))
+    let support=plane_at(mut w,p[0],u,n)?
+    tb_loop(mut s,mut w,p,support)?
+}
+
+priv fn tb_curve(control:(f64)->V) -> Vec<V> {
+    let samples:Vec<V>=[]
+    for i in 0..=10 {samples.push(control(i.to_f64()/10.0))}
+    interpolating_control(samples,cardinal(10))
+}
+
+priv fn tb_reverse(p:V,end:bool) -> V {
+    if end {V{x:p.x,y:-p.y,z:13.0-p.z}} else {p}
+}
+
+// At the outer flat of a rectangular cutter the corner at y=-d
+// re-enters the initial position at angle 2 atan(d/b). Until then its
+// lower edge generates a small triangular helicoidal face. Its last edge
+// lies on the flat at x=b, along the graph z=2+2k atan(y/b).
+priv fn tb_end(mut s:PatchShell,mut w:Writer,k:f64,t:f64,end:bool) fails {Error} {
+    let a=tb_reverse(V{x:2.5,z:2.0},end)
+    let b=tb_reverse(V{x:2.5,y:0.5,z:2.0},end)
+    let c=tb_reverse(V{x:3.5,y:0.5,z:2.0},end)
+    let d=tb_reverse(V{x:3.5,z:2.0},end)
+    let e=tb_reverse(V{x:3.5,y:-0.5,z:2.0},end)
+    let f=tb_reverse(V{x:2.5,y:-0.5,z:2.0},end)
+    let ah=tb_reverse(V{x:2.5,z:3.0},end)
+    let eh=tb_reverse(V{x:3.5,y:-0.5,z:3.0},end)
+    let fh=tb_reverse(V{x:2.5,y:-0.5,z:3.0},end)
+    let g=tb_reverse(V{x:3.5,y:0.5,z:2.0+2.0*k*t},end)
+    let net=sp_surface(1,1) { u,v =>
+        tb_reverse(rotate_flat(V{x:3.5,y:0.5*(u-1.0),z:2.0+k*2.0*t*v},2.0*t*v),end)
+    }
+    let bs=bezier_basis(11)
+    let support=polynomial_patch(mut w,net,11,bs,bs)
+    let diagonal=tb_curve { u =>
+        let y=0.5*u
+        tb_reverse(V{x:3.5,y,z:2.0+2.0*k*std.f64.atan2(y,3.5)},end)
+    }
+    let outer=tb_curve { v =>
+        let phi=2.0*t*v
+        tb_reverse(rotate_flat(V{x:3.5,y:-0.5,z:2.0+k*phi},phi),end)
+    }
+    let ring:Vec<u64>=[]
+    sp_link(mut s,mut w,mut ring,e,d,[],bs,true)?
+    sp_use(mut s,mut w,mut ring,diagonal,bs,true)?
+    sp_use(mut s,mut w,mut ring,outer,bs,false)?
+    s.faces.push(w.face(ring,support,true))
+    tb_plane(mut s,mut w,[d,c,g])?
+    tb_plane(mut s,mut w,[b,c,d,e,f,a])?
+    tb_plane(mut s,mut w,[a,f,fh,ah])?
+    tb_plane(mut s,mut w,[f,e,eh,fh])?
+}
+
+priv fn tb_hole(mut w:Writer) -> u64 fails {Error} {
+    let s=PatchShell{}
+    let k=2.0/std.f64.PI
+    let t=std.f64.atan2(0.5,3.5)
+    let total=4.0*std.f64.PI
+    sp_patch(mut s,mut w,1,10,true) { u,v =>
+        let theta=total*v
+        sp_point(2.5,theta,2.0+u+k*theta)
+    }?
+    for j in 0..2 {
+        let end=j==1
+        sp_patch(mut s,mut w,1,10,false) { u,v =>
+            let theta=total*v
+            tb_reverse(rotate_flat(V{x:2.5,y:0.5*u,z:2.0+k*theta},theta),end)
+        }?
+        sp_patch(mut s,mut w,1,10,false) { u,v =>
+            let theta=total*v
+            tb_reverse(rotate_flat(V{x:2.5+u,y:0.5,z:2.0+k*theta},theta),end)
+        }?
+        tb_end(mut s,mut w,k,t,end)?
+    }
+    // One unwrapped support for the outer cylindrical band. Its two
+    // generating corner edges overlap. Keep their union, with the short
+    // vertical steps at the two ends of the band.
+    let r=std.f64.sqrt(12.5)
+    let net=sp_surface(11,1) { u,v =>
+        let theta=sp_blend(-t,total+t,u)
+        sp_point(r,theta,sp_blend(2.0-k*t,3.0+k*t,v)+k*theta)
+    }
+    let support=polynomial_patch(mut w,net,11,equal_spans(10,11),bezier_basis(11))
+    let e=V{x:3.5,y:-0.5,z:2.0}
+    let g=V{x:3.5,y:0.5,z:2.0+2.0*k*t}
+    let c=V{x:3.5,y:0.5,z:2.0}
+    let h=V{x:3.5,y:-0.5,z:3.0}
+    let p:[V;8]=[e,g,c,tb_reverse(h,true),tb_reverse(e,true),tb_reverse(g,true),tb_reverse(c,true),h]
+    tb_loop(mut s,mut w,p,support)?
+    for sense in s.senses {if sense!=2 {fail Error{reason:"unpaired tunnel boundary"}}}
+    w.record("CLOSED_SHELL('',(${refs(s.faces)}))")
+}
+
+priv fn tb_shell(move w:Writer,faces:[u64],inside:u64) -> str {
+    let stock=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let hole=w.record("ORIENTED_CLOSED_SHELL('',*,#$inside,.F.)")
+    let solid=w.record("BREP_WITH_VOIDS('Garnet',#$stock,(#$hole))")
+    sd_components(move w,[solid])
+}
+
+priv fn tb_tunnel(tilt:bool,scale:f64) -> str fails {Error} {
+    let w=raised(false)
+    if tilt {w.position=.Some(thread_frame())}
+    let faces:Vec<u64>=[]
+    let rims=oval_side(mut w,[parallel(5.0*scale,0.0),parallel(5.0*scale,20.0*scale)],bezier_basis(2),mut faces,true)?
+    planar_cap(mut w,mut faces,rims[0],0.0,false)
+    planar_cap(mut w,mut faces,rims[1],20.0*scale,true)
+    if scale!=1.0 {w.position=.Some(AxisMap{o:V{},x:V{x:scale},y:V{y:scale},z:V{z:scale}})}
+    let inside=tb_hole(mut w)?
+    tb_shell(move w,faces,inside)
+}
+

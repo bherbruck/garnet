@@ -1,0 +1,26 @@
+{
+  "sphere": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "tools/brep.py:184: UserWarning: 1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.\n  shape = dress(shape, edges, rim or chamfer, \"chamfer\" if bevel else \"rim\", bevel, spline_rim=kind == \"spline\")\nbrep: feature 4 (tool3): seam blend failed at 1.5 mm on 4 contours",
+    "elapsed": 11.3624619001057
+  },
+  "box": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "tools/brep.py:184: UserWarning: 1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.\n  shape = dress(shape, edges, rim or chamfer, \"chamfer\" if bevel else \"rim\", bevel, spline_rim=kind == \"spline\")\nbrep: feature 4 (tool3): seam blend failed at 1.5 mm on 4 contours",
+    "elapsed": 10.413099499884993
+  },
+  "radial": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "tools/brep.py:184: UserWarning: 0.8 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.\n  shape = dress(shape, edges, rim or chamfer, \"chamfer\" if bevel else \"rim\", bevel, spline_rim=kind == \"spline\")\nbrep: feature 2 (rib1): rim failed BRepCheck",
+    "elapsed": 1.1564536998048425
+  },
+  "inverse": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "tools/brep.py:184: UserWarning: 1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.\n  shape = dress(shape, edges, rim or chamfer, \"chamfer\" if bevel else \"rim\", bevel, spline_rim=kind == \"spline\")\nbrep: feature 3 (tool3): seam blend failed at 1.5 mm on 2 contours",
+    "elapsed": 4.69653860013932
+  }
+}

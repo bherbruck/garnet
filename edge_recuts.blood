@@ -1,0 +1,128 @@
+namespace garnet
+
+// Rebuild an extruded profile after replacing trimmed spans. All
+// queries continue to use the regular analytic extrusion machinery.
+priv fn xk_line(a:XYZ,b:XYZ) -> SwEdge {
+    .{line:[[a.x,a.y],[b.x,b.y]]}
+}
+priv fn xk_arc(c:XYZ,r:f64,angle:f64,sweep:f64) -> SwEdge {
+    .{arc:.Some(.{center:[c.x,c.y],radius:r,start:angle,sweep})}
+}
+priv fn xk_make(f:Placement,h:f64,move profile:Vec<Vec<SwEdge>>) -> WireSolid fails {RectError} {
+    let section=sw_profile(profile,0.0,0.0)?
+    let volume=h*section.area
+    let area=2.0*section.area+h*section.perimeter
+    .Swept(SweptBody{frame:f,height:h,mode:"extrude",angle:0.0,rise:0.0,scale:1.0,
+                     volume,area,profile:move profile,section:move section})
+}
+
+// A half-cylinder has two vertical seams. Distances on the cylindrical
+// face are chord lengths in the normal section, not arc lengths.
+priv fn xk_half(s:SweptBody,line:str) -> WireSolid fails {RectError} {
+    if s.mode!="extrude" || s.clip is .Some(_) || !s.lips.is_empty() ||
+       s.profile.len()!=1 || s.profile[0].len()!=2 {fail .Unsupported}
+    let i=if s.profile[0][0].arc is .Some(_) {0u64} else {1u64}
+    let .Some(a)=s.profile[0][i].arc else {fail .Unsupported}
+    if std.f64.abs(a.sweep-std.f64.PI)>1e-12 || s.profile[0][1-i].line.len()!=2 {fail .Unsupported}
+    let q=std.json.decode<PrRequest>(line) ?? fail .Invalid
+    let p=pr_local(s.frame,wire_vector(q.edge)?)
+    let face=pr_local(s.frame,wire_vector(q.face)?)
+    if p.z<=0.0 || p.z>=s.height || face.z<=0.0 || face.z>=s.height {fail .Unsupported}
+    let c=sw_xy(a.center)?
+    let axis=pr_xy(std.f64.cos(a.start),std.f64.sin(a.start))
+    let v=xg_perp(axis)
+    let mark=rx_sub(p,c)
+    let point=rx_sub(face,c)
+    let side=if rx_dot(axis,mark)>0.0 {1.0} else {-1.0}
+    let r=a.radius
+    if std.f64.abs(rx_dot(axis,mark)-side*r)>1e-7 || std.f64.abs(rx_dot(v,mark))>1e-7 {fail .Unsupported}
+    let flat=std.f64.abs(rx_dot(point,v))<1e-7 && std.f64.abs(rx_dot(point,axis))<r
+    let wall=rx_dot(point,v)>1e-7 && std.f64.abs(std.f64.hypot(point.x,point.y)-r)<1e-7
+    if !flat && !wall {fail .Invalid}
+    let d=if flat {q.d1} else {q.d2}
+    let chord=if flat {q.d2} else {q.d1}
+    if !(d>0.0 && d<2.0*r && chord>0.0 && chord<2.0*r) {fail .Invalid}
+    let turn=2.0*std.f64.asin(chord/(2.0*r))
+    let lip=rx_add(c,rx_scale(axis,side*(r-d)))
+    let other=rx_add(c,rx_scale(axis,-side*r))
+    let u=rx_add(rx_scale(axis,side*std.f64.cos(turn)),rx_scale(v,std.f64.sin(turn)))
+    let rim=rx_add(c,rx_scale(u,r))
+    let arc=xk_arc(c,r,a.start+(if side>0.0 {turn} else {0.0}),std.f64.PI-turn)
+    let ring:Vec<SwEdge>=if side>0.0 {[xk_line(other,lip),xk_line(lip,rim),move arc]} else {[xk_line(lip,other),move arc,xk_line(rim,lip)]}
+    xk_make(s.frame,s.height,[move ring])?
+}
+
+priv fn xk_key_ring(r:f64,left:f64,half:f64,bottom:f64,top:f64) -> Vec<SwEdge> fails {RectError} {
+    // Each contact center lies on the line displaced toward the opening
+    // and on the concentric circle offset inward by the fillet radius.
+    let bx=pm_width(r-bottom,half+bottom)
+    let tx=pm_width(r-top,half+top)
+    if bx<=left || tx<=left || left<=0.0 {fail .Unsupported}
+    let a=std.f64.atan2(half+bottom,bx)
+    let b=std.f64.atan2(half+top,tx)
+    let p=pr_xy(left,-half)
+    let q=pr_xy(left,half)
+    let ring:Vec<SwEdge>=[xk_line(q,p),xk_line(p,pr_xy(bx,-half))]
+    let pi=std.f64.PI
+    if bottom>0.0 {ring.push(xk_arc(pr_xy(bx,-half-bottom),bottom,0.5*pi,-a-0.5*pi))}
+    ring.push(xk_arc(rx_zero(),r,-a,a+b-2.0*pi))
+    if top>0.0 {ring.push(xk_arc(pr_xy(tx,half+top),top,b,-b-0.5*pi))}
+    ring.push(xk_line(pr_xy(tx,half),q))
+    ring
+}
+
+priv fn xk_bore(pair:PairBody,b:RectBody) -> WireSolid fails {RectError} {
+    if pair.op!=.Cut || pair.a.kind!=0 || pair.b.kind!=2 || pair.blend>0.0 || b.cells.len()!=1 {fail .Unsupported}
+    let box=pair.a
+    let tool=pair.b
+    if rx_len(rx_sub(box.f.z,tool.f.z))>1e-12 {fail .Unsupported}
+    let o=pr_local(box.f,tool.f.origin)
+    if o.z>box.lo.z || o.z+tool.h<box.hi.z {fail .Unsupported}
+    let f=Placement{origin:rx_world(box.f,XYZ{z:box.lo.z,..o}),..box.f}
+    let mapped=rx_map(f,b)?
+    if mapped.len()!=1 {fail .Unsupported}
+    let k=mapped[0]
+    let h=box.hi.z-box.lo.z
+    let r=tool.r
+    let a=k.hi.y
+    let lo=rx_sub(box.lo,o)
+    let hi=rx_sub(box.hi,o)
+    if std.f64.abs(k.lo.z)>1e-9 || std.f64.abs(k.hi.z-h)>1e-9 ||
+       std.f64.abs(k.lo.y+a)>1e-9 || !(a>0.0 && a<r && k.hi.x>r && k.hi.x<hi.x &&
+       lo.x< -r && hi.x>r && lo.y< -r && hi.y>r) {fail .Unsupported}
+    let p=pr_xy(lo.x,lo.y)
+    let q=pr_xy(hi.x,lo.y)
+    let u=pr_xy(hi.x,hi.y)
+    let v=pr_xy(lo.x,hi.y)
+    let outside:Vec<SwEdge>=[xk_line(p,q),xk_line(q,u),xk_line(u,v),xk_line(v,p)]
+    let inside=xk_key_ring(r,k.lo.x,a,0.0,0.0)?
+    xk_make(f,h,[move outside,move inside])?
+}
+
+priv fn xk_blend(s:SweptBody,edges:[XYZ],values:[f64]) -> WireSolid fails {RectError} {
+    if s.mode!="extrude" || s.clip is .Some(_) || !s.lips.is_empty() || s.profile.len()!=2 ||
+       s.profile[1].len()!=4 || edges.len()!=values.len() || edges.is_empty() {fail .Unsupported}
+    let loop_edges=s.profile[1].view_of()
+    let .Some(a)=loop_edges[2].arc else {fail .Unsupported}
+    if rx_len(sw_xy(a.center)?)>1e-10 || loop_edges[0].line.len()!=2 {fail .Unsupported}
+    let key=sw_xy(loop_edges[0].line[0])?
+    let r=a.radius
+    let half=key.y
+    if !(half>0.0 && half<r) {fail .Unsupported}
+    let original=xk_key_ring(r,key.x,half,0.0,0.0)?
+    for i in 0..4 {
+        if !sw_same_edge(loop_edges[i],original[i])? {fail .Unsupported}
+    }
+    let x=pm_width(r,half)
+    let sizes=[0.0f64,0.0]
+    for i in 0..edges.len() {
+        let p=pr_local(s.frame,edges[i])
+        if !(p.z>0.0 && p.z<s.height) || std.f64.abs(p.x-x)>1e-7 || std.f64.abs(std.f64.abs(p.y)-half)>1e-7 {fail .Unsupported}
+        let j=if p.y<0.0 {0u64} else {1u64}
+        if !(values[i]>0.0 && values[i]<(r-half)*0.5) || sizes[j]!=0.0 {fail .Invalid}
+        sizes[j]=values[i]
+    }
+    let hole=xk_key_ring(r,key.x,half,sizes[0],sizes[1])?
+    let bounds=s.profile[0].clone()
+    xk_make(s.frame,s.height,[move bounds,move hole])?
+}

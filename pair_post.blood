@@ -1,0 +1,195 @@
+namespace garnet
+
+// A rectangular post entering a hemisphere. The four base corners
+// must lie strictly inside the ball; the top is beyond its pole.
+@derive(Copy)
+priv struct XpPost { f:Placement,lo:XYZ,hi:XYZ,r:f64 }
+
+priv fn xp_post(a:PrimitivePatch,b:PrimitivePatch) -> Option<XpPost> {
+    if !((a.kind==0 && b.kind==1) || (a.kind==1 && b.kind==0)) {return .None}
+    let box=if a.kind==0 {a} else {b}
+    let ball=if a.kind==1 {a} else {b}
+    let c=rx_world(box.f,rx_scale(rx_add(box.lo,box.hi),0.5))
+    let delta=rx_sub(c,ball.f.origin)
+    let h=rx_scale(rx_sub(box.hi,box.lo),0.5)
+    let r=ball.r
+    for k in 0..3 {
+        let i=(k+1)%3
+        let j=(k+2)%3
+        let u=bx_axis(box.f,k)
+        let x=bx_axis(box.f,i)
+        let z=if rx_dot(u,delta)>0.0 {u} else {rx_scale(u,-1.0)}
+        let f=Placement{origin:ball.f.origin,x,y:rx_cross(z,x),z}
+        let p=rb_local(f,delta)
+        let w=XYZ{x:rx_at(h,i),y:rx_at(h,j),z:rx_at(h,k)}
+        let lo=rx_sub(p,w)
+        let hi=rx_add(p,w)
+        if lo.z<0.0 || hi.z<=r {continue}
+        let far=std.f64.hypot(std.f64.abs(p.x)+w.x,std.f64.abs(p.y)+w.y)
+        if far<0.95*pm_width(r,lo.z) {return .Some(.{f,lo,hi,r})}
+    }
+    .None
+}
+
+priv fn xp_height(f:XpPost,x:f64,y:f64) -> f64 {pm_width(f.r,std.f64.hypot(x,y))}
+
+priv fn xp_side(r:f64,d:f64,x:f64) -> f64 {
+    let a=pm_width(r,d)
+    let z=pm_width(a,x)
+    0.5*(x*z+a*a*std.f64.atan2(x,z))
+}
+
+// Integrate a column in closed form along z; composite Gauss quadrature
+// over the rectangle only handles the smooth spherical graph and 1/z.
+priv fn xp_integral(f:XpPost) -> XIntegral {
+    let q=XIntegral{}
+    let h=f.lo.z
+    let x0=f.lo.x
+    let x1=f.hi.x
+    let y0=f.lo.y
+    let y1=f.hi.y
+    let r=f.r
+    q.b=(x1-x0)*(y1-y0)
+    for x in [x0,x1] {q.b+=xp_side(r,x,y1)-xp_side(r,x,y0)-h*(y1-y0)}
+    for y in [y0,y1] {q.b+=xp_side(r,y,x1)-xp_side(r,y,x0)-h*(x1-x0)}
+    let nodes:Vec<f64>=[]
+    let weights:Vec<f64>=[]
+    for i in 0..8 {
+        for s in [-1.0f64,1.0] {
+            nodes.push((2.0*i.to_f64()+1.0+s*0.3399810435848563)/16.0)
+            weights.push(0.6521451548625461/16.0)
+            nodes.push((2.0*i.to_f64()+1.0+s*0.8611363115940526)/16.0)
+            weights.push(0.3478548451374538/16.0)
+        }
+    }
+    for i in 0..nodes.len() {
+        let x=x0+(x1-x0)*nodes[i]
+        for j in 0..nodes.len() {
+            let y=y0+(y1-y0)*nodes[j]
+            let z=xp_height(f,x,y)
+            let w=(x1-x0)*(y1-y0)*weights[i]*weights[j]
+            let dv=w*(z-h)
+            let dz=0.5*dv*(z+h)
+            q.a+=w*r/z
+            q.v+=dv
+            q.x+=x*dv
+            q.y+=y*dv
+            q.z+=dz
+            q.xx+=x*x*dv
+            q.yy+=y*y*dv
+            q.zz+=dv*(z*z+h*z+h*h)/3.0
+            q.xy+=x*y*dv
+            q.xz+=x*dz
+            q.yz+=y*dz
+        }
+    }
+    q
+}
+
+priv fn xp_mesh(f:XpPost,tol:f64) -> str fails {RectError} {
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let v=rx_sub(f.hi,f.lo)
+    let count=std.f64.ceil(std.f64.hypot(v.x,v.y)/std.f64.sqrt(0.1*f.r*tol))
+    if !(count<500.0) {fail .Unsupported}
+    let n=std.num.max(count.to_u64(),20u64)
+    let pole=rx_scale(rx_add(f.lo,f.hi),0.5)
+    pole.z=f.lo.z
+    mesh.positions.push(rx_array(rx_world(f.f,pole)))
+    for i in 0..=n {
+        for j in 0..=n {
+            let x=f.lo.x+v.x*i.to_f64()/n.to_f64()
+            let y=f.lo.y+v.y*j.to_f64()/n.to_f64()
+            let id=mesh.positions.len()
+            mesh.positions.push(rx_array(rx_world(f.f,.{x,y,z:xp_height(f,x,y)})))
+            if i>0 && j>0 {
+                x_link(mut mesh,id-n-2,id-1,id)
+                x_link(mut mesh,id-n-2,id,id-n-1)
+            }
+        }
+    }
+    let rim:Vec<u64>=[]
+    for i in 0..n {rim.push(1+i*(n+1))}
+    for j in 0..n {rim.push(1+n*(n+1)+j)}
+    for i in 0..n {rim.push(1+(n-i)*(n+1)+n)}
+    for j in 0..n {rim.push(1+n-j)}
+    let base=mesh.positions.len()
+    for i in rim {
+        let t=mesh.positions[i].view_of()
+        let p=rb_local(f.f,rx_sub(XYZ{x:t[0],y:t[1],z:t[2]},f.f.origin))
+        p.z=f.lo.z
+        mesh.positions.push(rx_array(rx_world(f.f,p)))
+    }
+    for i in 0..rim.len() {
+        let j=(i+1)%rim.len()
+        x_link(mut mesh,base+i,base+j,rim[j])
+        x_link(mut mesh,base+i,rim[j],rim[i])
+        x_link(mut mesh,0,base+j,base+i)
+    }
+    std.json.encode(mesh)
+}
+
+priv fn xp_step(f:XpPost,common:bool) -> str fails {RectError} {
+    let w=BxWriter{text:step_preamble()}
+    let p=f.f
+    let ax=bxw_ax(mut w,p.origin,p.x,p.y)
+    let sphere=bxw_add(mut w,"SPHERICAL_SURFACE('',#$ax,${placed_real(f.r)})")
+    let faces:Vec<u64>=[]
+    let z=if common {f.lo.z} else {f.hi.z}
+    let section=BxSlice{f:p,lo:f.lo,hi:f.hi,ball:false,r:f.r,start:f.lo.z,stop:f.hi.z}
+    let rim=bxw_latitude(mut w,section,z,true)
+    let mid:Vec<u64>=[]
+    let uprights:Vec<u64>=[]
+    for i in 0..4 {
+        let c=rb_local(p,rx_sub(rim.points[i],p.origin))
+        c.z=xp_height(f,c.x,c.y)
+        let v=bxw_vertex(mut w,rx_world(p,c))
+        mid.push(v)
+        let line=bxw_line(mut w,rim.points[i],p.z)
+        let a=if common {rim.nodes[i]} else {v}
+        let b=if common {v} else {rim.nodes[i]}
+        uprights.push(bxw_edge(mut w,a,b,line))
+    }
+    let seam:Vec<u64>=[]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let d=bx_dir(p,i)
+        let n=rx_cross(d,p.z)
+        let t=rx_dot(n,rx_sub(rim.points[i],p.origin))
+        let o=rx_add(p.origin,rx_scale(n,t))
+        let arc=bxw_circle(mut w,o,rx_scale(n,-1.0),p.z,pm_width(f.r,t))
+        let edge=bxw_edge(mut w,mid[i],mid[j],arc)
+        seam.push(edge)
+        let surface=bxw_plane(mut w,o,n,d)
+        let lo=if common {rim.edges[i]} else {edge}
+        let hi=if common {edge} else {rim.edges[i]}
+        xb_quad(mut w,mut faces,surface,lo,uprights[j],hi,uprights[i],true)
+    }
+    let plate=bxw_plane(mut w,rx_add(p.origin,rx_scale(p.z,z)),if common {rx_scale(p.z,-1.0)} else {p.z},p.x)
+    let ring=bxw_ring(mut w,rim.edges,!common,true)
+    faces.push(bxw_face(mut w,ring,0,plate,true))
+    let cut=bxw_ring(mut w,seam,common,common)
+    if common {faces.push(bxw_face(mut w,cut,0,sphere,true))}
+    else {
+        // Locate the poles on the equator of the post, leaving the
+        // trimmed hemisphere free of meridian seams through the cut.
+        let belt=bxw_latitude(mut w,section,0.0,false)
+        let cap=bxw_ring(mut w,belt.edges,true,true)
+        let base=bxw_ring(mut w,belt.edges,false,true)
+        faces.push(bxw_face(mut w,cap,cut,sphere,true))
+        faces.push(bxw_face(mut w,base,0,sphere,true))
+    }
+    let id=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "post trimmed to a spherical crown has a circular arc on each side" {
+    let f=rb_origin_frame()
+    let ball=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
+    f.origin=.{x:-1.0,y:-1.0,z:2.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:2.0,y:2.0,z:5.0})?)
+    let q=crossed(ball,box,"intersection")?
+    assert q.volume<12.0 && q.volume>11.0
+    let step=pair_step(crossed(box,ball,"union")?)?
+    assert step.contains("SPHERICAL_SURFACE") && inspect_advanced(step)?.euler==2
+}

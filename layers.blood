@@ -1,0 +1,225 @@
+namespace garnet
+
+/// Boundary in world millimetres. Horizontal arcs belong to the one coaxial
+/// circular support. Straight walls of the other operand are vertical.
+pub struct LayerBody { frame:Placement, solid:PolySolid, radius:f64, ball:bool=false }
+
+@derive(Copy)
+priv struct LayLine { n:XYZ, d:f64 }
+@derive(Copy)
+priv struct LayBand { distance:f64, line:LayLine }
+priv struct LayTile { ring:Vec<u64>, filled:Vec<bool> }
+
+priv fn ly_origin() -> LayLine { .{n:rx_zero(),d:0.0} }
+
+priv fn ly_xy(x:f64,y:f64) -> XYZ { .{x,y,z:0.0} }
+
+priv fn ly_levels(mut values:Vec<f64>,eps:f64) -> Vec<f64> {
+    values.sort_by { (a:f64,b:f64) -> Ordering =>
+        if a<b {.Less} else if a>b {.Greater} else {.Equal}
+    }
+    let out:Vec<f64>=[]
+    for x in values {
+        if out.is_empty() || x-out[out.len()-1]>eps {out.push(x)}
+    }
+    out
+}
+
+priv fn ly_direction(t:f64) -> XYZ {ly_xy(std.f64.cos(t),std.f64.sin(t))}
+
+priv fn ly_event(mut events:Vec<f64>,p:XYZ) {
+    let a=std.f64.atan2(p.y,p.x)
+    let turn=2.0*std.f64.PI
+    let v=if a<0.0 {a+turn} else {a}
+    if v>1e-13 && v<turn-1e-13 {events.push(v)}
+}
+
+// Consecutive event rays delimit sectors with fixed radial order. Changes
+// can occur only at line-line or circle-line intersections or at a ray
+// parallel to a line. Also split at radius extrema to avoid ambiguous
+// straight chords with both endpoints on the circle.
+priv fn ly_angles(lines:[LayLine],r:f64,eps:f64) -> Vec<f64> {
+    let angles:Vec<f64>=[0.0,std.f64.HALF_PI,std.f64.PI,3.0*std.f64.HALF_PI,2.0*std.f64.PI]
+    for i in 0..lines.len() {
+        let a=lines[i]
+        let u=a.n
+        let v=ly_xy(-u.y,u.x)
+        ly_event(mut angles,u)
+        ly_event(mut angles,v)
+        ly_event(mut angles,rx_scale(u,-1.0))
+        ly_event(mut angles,rx_scale(v,-1.0))
+        if a.d<r {
+            let h=std.f64.sqrt((r-a.d)*(r+a.d))
+            let p=rx_scale(u,a.d)
+            ly_event(mut angles,rx_add(p,rx_scale(v,h)))
+            ly_event(mut angles,rx_sub(p,rx_scale(v,h)))
+        }
+        for j in 0..i {
+            let b=lines[j]
+            let det=rx_dot(v,b.n)
+            if std.f64.abs(det)<1e-13 {continue}
+            let t=(b.d-a.d*rx_dot(u,b.n))/det
+            let p=rx_add(rx_scale(u,a.d),rx_scale(v,t))
+            if rx_len(p)>eps {ly_event(mut angles,p)}
+        }
+    }
+    ly_levels(mut angles,1.0e-13)
+}
+
+priv fn ly_radius(line:LayLine,dir:XYZ) -> f64 {
+    if line.n.x==0.0 && line.n.y==0.0 {return line.d}
+    line.d/rx_dot(line.n,dir)
+}
+
+priv fn ly_point(mut pts:Vec<XYZ>,line:LayLine,dir:XYZ,eps:f64) -> u64 fails {RectError} {
+    let radius=ly_radius(line,dir)
+    if !std.f64.is_finite(radius) || radius< -eps {fail .Failed}
+    pp_id(mut pts,rx_scale(dir,radius),eps)
+}
+
+priv fn ly_tile(mut pts:Vec<XYZ>,a:LayLine,b:LayLine,u:XYZ,v:XYZ,eps:f64) -> Vec<u64> fails {RectError} {
+    let i=ly_point(mut pts,a,u,eps)?
+    let j=ly_point(mut pts,b,u,eps)?
+    let k=ly_point(mut pts,b,v,eps)?
+    let l=ly_point(mut pts,a,v,eps)?
+    let ids:Vec<u64>=[i]
+    if j!=i {ids.push(j)}
+    if k!=j {ids.push(k)}
+    if l!=k && l!=i {ids.push(l)}
+    if ids.len()<3 {fail .Unsupported}
+    ids
+}
+
+priv fn ly_wall(mut lines:Vec<LayLine>,plane:PolyPlane,eps:f64) fails {RectError} {
+    if std.f64.abs(plane.n.z)>1.0-1e-13 {return}
+    if std.f64.abs(plane.n.z)>1e-12 {fail .Unsupported}
+    let n=placed_unit(ly_xy(plane.n.x,plane.n.y))?
+    let d=rx_dot(n,plane.p)
+    if d<0.0 {n=rx_scale(n,-1.0);d= -d}
+    if d<=eps {d=0.0}
+    for q in lines {
+        if rx_len(rx_cross(n,q.n))<=1e-13 && std.f64.abs(d-q.d)<=eps &&
+           (d==0.0 || rx_dot(n,q.n)>0.0) {return}
+    }
+    lines.push(.{n,d})
+}
+
+priv fn ly_tiles(s:PolySolid,r:f64,height:f64,op:Op,flip:bool,z:[f64],
+                 mut pts:Vec<XYZ>,eps:f64) -> Vec<LayTile> fails {RectError} {
+    let extent=r
+    for p in s.vertices {extent=std.num.max(extent,std.f64.hypot(p.x,p.y))}
+    let lines:Vec<LayLine>=[]
+    for f in s.facets {ly_wall(mut lines,pp_plane(s,f)?,eps)?}
+    if lines.len()>36 || z.len()>100 {fail .Unsupported}
+    let angles=ly_angles(lines,r,eps)
+    let tiles:Vec<LayTile>=[]
+    for i in 1..angles.len() {
+        let u=ly_direction(angles[i-1])
+        let v=ly_direction(angles[i])
+        let mid=ly_direction((angles[i-1]+angles[i])*0.5)
+        let bands:Vec<LayBand>=[]
+        bands.push(.{distance:0.0,line:ly_origin()})
+        bands.push(.{distance:r,line:.{n:rx_zero(),d:r}})
+        for line in lines {
+            if line.d==0.0 || rx_dot(mid,line.n)<=1e-14 {continue}
+            let dist=ly_radius(line,mid)
+            if dist<=extent+eps {bands.push(.{distance:dist,line})}
+        }
+        bands.sort_by { (a:LayBand,b:LayBand) -> Ordering =>
+            if a.distance<b.distance {.Less} else if a.distance>b.distance {.Greater} else {.Equal}
+        }
+        for j in 1..bands.len() {
+            let lo=bands[j-1]
+            let hi=bands[j]
+            let rho=(lo.distance+hi.distance)*0.5
+            let sample=rx_scale(mid,rho)
+            let used:Vec<bool>=[]
+            let active=false
+            for k in 1..z.len() {
+                sample.z=(z[k-1]+z[k])*0.5
+                let inside=pp_location(s,sample,eps,rx_zero())?==1
+                let tool=rho<r && sample.z>0.0 && sample.z<height
+                let keep=if flip {combine(op,tool,inside)} else {combine(op,inside,tool)}
+                used.push(keep)
+                if keep {active=true}
+            }
+            if active {
+                let ring=ly_tile(mut pts,lo.line,hi.line,u,v,eps)?
+                tiles.push(.{ring:move ring,filled:move used})
+                if tiles.len()>20000 {fail .Unsupported}
+            }
+        }
+    }
+    tiles
+}
+
+// Material tiles share all corners. Reverse half edges in each horizontal
+// slab cancel. Only the unpaired edges sweep a wall between adjacent levels.
+priv fn ly_boundary(pts:[XYZ],z:[f64],tiles:[LayTile]) -> PolySolid fails {RectError} {
+    let s=PolySolid {vertices:[],facets:[]}
+    let n=pts.len()
+    for level in z {
+        for p in pts {s.vertices.push(.{x:p.x,y:p.y,z:level})}
+    }
+    for k in 0..(z.len()-1) {
+        let base=k*n
+        let directed:Set<HalfEdge>=Set.new()
+        let edges:Vec<HalfEdge>=[]
+        for tile in tiles {
+            if !tile.filled[k] {continue}
+            let size=tile.ring.len()
+            let bottom:Vec<u64>=[]
+            let top:Vec<u64>=[]
+            for i in 0..size {
+                let a=base+tile.ring[i]
+                let b=base+tile.ring[(i+1)%size]
+                let edge=HalfEdge {source:a,target:b}
+                if !directed.insert(edge) {fail .Failed}
+                edges.push(edge)
+                top.push(a+n)
+                bottom.push(base+tile.ring[size-1-i])
+            }
+            if k==0 || !tile.filled[k-1] {s.facets.push(move bottom)}
+            if k+1==tile.filled.len() || !tile.filled[k+1] {s.facets.push(move top)}
+        }
+        for edge in edges {
+            let a=edge.source
+            let b=edge.target
+            if !directed.contains(HalfEdge {source:b,target:a}) {s.facets.push([a,b,b+n,a+n])}
+        }
+    }
+    pp_unpinch(mut s)?
+    s
+}
+
+priv fn ly_to_local(s:PolySolid,f:Placement) -> PolySolid fails {RectError} {
+    let p=f.origin
+    let inverse=Placement {origin:rb_local(f,rx_scale(p,-1.0)),
+        x:.{x:f.x.x,y:f.y.x,z:f.z.x},y:.{x:f.x.y,y:f.y.y,z:f.z.y},z:.{x:f.x.z,y:f.y.z,z:f.z.z}}
+    s.transformed(inverse)?
+}
+
+priv fn ly_build(poly:PolySolid,tool:RoundBody,cmd:str,flip:bool) -> LayerBody fails { RectError } {
+    if tool.kind==1 {return lg_build(poly,tool,cmd,flip)?}
+    if tool.kind!=2 || tool.inner!=0.0 {fail .Unsupported}
+    let op:Op=match cmd {"union"=>.Union,"intersection"=>.Common,"difference"=>.Cut,_=>fail .Invalid}
+    let f=tool.frame
+    f.y=rx_cross(f.z,f.x)
+    let body=ly_to_local(poly,f)?
+    let eps=std.num.max(pp_eps(body),1e-13*std.num.max(tool.r,tool.h))
+    let levels:Vec<f64>=[0.0,tool.h]
+    for p in body.vertices {levels.push(p.z)}
+    let z=ly_levels(mut levels,eps)
+    let pts:Vec<XYZ>=[]
+    let tiles=ly_tiles(body,tool.r,tool.h,op,flip,z,mut pts,eps)?
+    let local=ly_boundary(pts,z,tiles)?
+    let solid=local.transformed(f)?
+    LayerBody {frame:f,solid:move solid,radius:tool.r}
+}
+
+pub fn layer_boolean(a:WireSolid,b:WireSolid,cmd:str) -> LayerBody fails { RectError } {
+    if a is .Round(tool) {return ly_build(pp_boundary(b)?,tool,cmd,true)?}
+    if b is .Round(tool) {return ly_build(pp_boundary(a)?,tool,cmd,false)?}
+    fail .Unsupported
+}
+

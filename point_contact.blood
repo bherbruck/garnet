@@ -1,0 +1,117 @@
+namespace garnet
+
+// Two strictly convex loops may touch at a single vertex. Extrusion keeps
+// two oriented shells and two separate half-edge fans there. No material
+// is added to close a fictitious gap between them.
+pub struct ContactPrisms {a:Prism,b:Prism,seam:XYZ}
+
+priv fn pc_split(f:Placement,profile:[Vec<SketchEdge>],h:f64) -> ContactPrisms fails {RectError} {
+    if profile.len()!=1 || h<=0.0 {fail .Unsupported}
+    let ring=profile[0].view_of()
+    if ring.len()<6 || ring.len()>512 {fail .Unsupported}
+    for i in 0..ring.len() {
+        let x=ring[i].line.view_of()
+        if x.len()!=2 || x[0].len()!=2 {continue}
+        for j in (i+3)..ring.len() {
+            let y=ring[j].line.view_of()
+            if ring.len()-(j-i)<3 || y.len()!=2 || y[0].len()!=2 {continue}
+            if x[0][0]!=y[0][0] || x[0][1]!=y[0][1] {continue}
+            let seam=pr_xy(x[0][0],x[0][1])
+            let other:Vec<SketchEdge>=[]
+            for k in j..ring.len() {other.push(ring[k].clone())}
+            for k in 0..i {other.push(ring[k].clone())}
+            let a=pr_from_arcs(f,ring[i..j],h)?
+            let b=pr_from_arcs(f,other,h)?
+            // A strict separator through the shared vertex on the
+            // untrimmed polygons is also valid for all inward rounds.
+            let direction=rx_sub(pr_local(f,a.center),pr_local(f,b.center))
+            for p in a.polygon {
+                let v=rx_sub(p,seam)
+                if rx_len(v)>1e-10 && rx_dot(v,direction)<=1e-12 {fail .Unsupported}
+            }
+            for p in b.polygon {
+                let v=rx_sub(p,seam)
+                if rx_len(v)>1e-10 && rx_dot(v,direction)>= -1e-12 {fail .Unsupported}
+            }
+            return .{a:move a,b:move b,seam}
+        }
+    }
+    fail .Unsupported
+}
+
+priv fn pc_blend(p:ContactPrisms,edges:[XYZ],values:[f64],round:bool) -> ContactPrisms fails {RectError} {
+    if edges.len()!=values.len() || edges.is_empty() {fail .Invalid}
+    let left=p.a.treatments.clone()
+    let right=p.b.treatments.clone()
+    for i in 0..edges.len() {
+        let q=pr_local(p.a.f,edges[i])
+        if q.z<=0.0 || q.z>=p.a.h {fail .Unsupported}
+        let xy=pr_xy(q.x,q.y)
+        if rx_len(rx_sub(xy,p.seam))<=1e-7 {fail .Invalid}
+        let d=if round {values[i]} else {-values[i]}
+        let matches=0u64
+        for j in 0..p.a.polygon.len() {
+            if rx_len(rx_sub(p.a.polygon[j],xy))<=1e-7 {
+                if left[j]!=0.0 {fail .Invalid}
+                left[j]=d
+                matches+=1
+            }
+        }
+        for j in 0..p.b.polygon.len() {
+            if rx_len(rx_sub(p.b.polygon[j],xy))<=1e-7 {
+                if right[j]!=0.0 {fail .Invalid}
+                right[j]=d
+                matches+=1
+            }
+        }
+        if matches!=1 {fail .Invalid}
+    }
+    .{a:pr_body(p.a.f,p.a.h,p.a.polygon,left)?,b:pr_body(p.b.f,p.b.h,p.b.polygon,right)?,seam:p.seam}
+}
+
+priv fn pc_export(s:ContactPrisms) -> str fails {RectError} {
+    let w=SwcFile{data:step_preamble()}
+    let f=blend_frame(s.a.f)
+    let a=pt_embed(mut w,garnet.revolution.polygon_step(f,s.a.path,s.a.h) ?? fail .Failed)?
+    let b=pt_embed(mut w,garnet.revolution.polygon_step(f,s.b.path,s.b.h) ?? fail .Failed)?
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$a,#$b),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn pc_query(s:ContactPrisms,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let aa=s.a.area
+    let ab=s.b.area
+    let h=s.a.h
+    let mean=rx_scale(rx_add(rx_scale(s.a.center,aa),rx_scale(s.b.center,ab)),1.0/(aa+ab))
+    match cmd {
+        "check"=>if aa>0.0 && ab>0.0 && h>0.0 && s.b.h==h {"[]"} else {r#"["invalid prism shell"]"#}
+        "volume"=>std.json.encode(h*(aa+ab))
+        "area"=>std.json.encode(2.0*(aa+ab)+h*(s.a.perimeter+s.b.perimeter))
+        "centroid"=>std.json.encode(rx_array(mean))
+        "inertia"=>{
+            let output=s.a.inertia.clone()
+            let delta=rx_sub(s.a.center,s.b.center)
+            let reduced=h*aa*ab/(aa+ab)
+            for i in 0..3 {
+                for j in 0..3 {
+                    let diag=if i==j {rx_square(delta)} else {0.0}
+                    output[i][j]+=s.b.inertia[i][j]+reduced*(diag-rx_at(delta,i)*rx_at(delta,j))
+                }
+            }
+            std.json.encode(output)
+        }
+        "classify"=>{
+            let out:Vec<str>=[]
+            for q in points {
+                let a=pr_location(s.a,q)?
+                let b=pr_location(s.b,q)?
+                if a=="in" || b=="in" {out.push("in")}
+                else if a=="on" || b=="on" {out.push("on")}
+                else {out.push("out")}
+            }
+            std.json.encode(out)
+        }
+        "write_step"=>std.json.encode(pc_export(s)?)
+        _=>fail .Unsupported
+    }
+}

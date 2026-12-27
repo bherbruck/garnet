@@ -1,0 +1,139 @@
+namespace garnet
+
+/// Cartesian integer micrometres. Both domain endpoints are included.
+@derive(Copy, Eq, Show)
+pub struct Point { pub x: i64, pub y: i64, pub z: i64 }
+
+/// A zero-based, outward-oriented, planar face.
+@derive(Copy, Eq, Show)
+pub struct Quad { pub a: u64, pub b: u64, pub c: u64, pub d: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Op { Union, Cut, Common, Xor }
+
+@derive(Copy, Show)
+pub enum Instruction { Block { lo: Point, hi: Point }, Combine(Op) }
+
+@derive(Copy, Show)
+pub enum ModelError {
+    BadBounds, OutsideDomain, BadExpression, TooManyInstructions,
+    GridLimit, WorkLimit, FaceLimit, InvalidFace, VolumeMismatch, SeveralShells
+}
+
+priv fn in_domain(p: Point) -> bool {
+    p.x >= -500000 && p.x <= 500000 &&
+    p.y >= -500000 && p.y <= 500000 &&
+    p.z >= -500000 && p.z <= 500000
+}
+
+priv fn below(a: Point, b: Point) -> bool {
+    a.x < b.x && a.y < b.y && a.z < b.z
+}
+
+priv fn unique(move xs: Vec<i64>) -> Vec<i64> {
+    xs.sort()
+    let out: Vec<i64> = []
+    for x in xs {
+        if out.is_empty() || out[out.len() - 1] != x { out.push(x) }
+    }
+    out
+}
+
+priv struct Grid {
+    priv xs: Vec<i64>, priv ys: Vec<i64>, priv zs: Vec<i64>,
+    priv nx: u64, priv ny: u64, priv nz: u64,
+    priv filled: Vec<bool>, priv volume: i64
+}
+
+priv fn combine(op: Op, a: bool, b: bool) -> bool {
+    match op {
+        .Union => a || b
+        .Cut => a && !b
+        .Common => a && b
+        .Xor => a != b
+    }
+}
+
+/// The minimum corner represents the whole open cell, using half-open intervals.
+priv fn inside(code: [Instruction], p: Point, mut stack: Vec<bool>) -> bool {
+    let n: u64 = 0
+    for ins in code {
+        match ins {
+            .Block { lo, hi } => {
+                stack[n] = lo.x <= p.x && lo.y <= p.y && lo.z <= p.z && below(p, hi)
+                n += 1
+            }
+            .Combine(op) => {
+                n -= 1
+                let result = combine(op, stack[n - 1], stack[n])
+                stack[n - 1] = result
+            }
+        }
+    }
+    stack[0]
+}
+
+priv fn partition(code: [Instruction]) -> Grid fails { ModelError } {
+    if code.len() > 1023 { fail .TooManyInstructions }
+    let xs: Vec<i64> = []
+    let ys: Vec<i64> = []
+    let zs: Vec<i64> = []
+    let depth: u64 = 0
+    for ins in code {
+        match ins {
+            .Block { lo, hi } => {
+                if !below(lo, hi) { fail .BadBounds }
+                if !in_domain(lo) || !in_domain(hi) { fail .OutsideDomain }
+                xs.push(lo.x)
+                xs.push(hi.x)
+                ys.push(lo.y)
+                ys.push(hi.y)
+                zs.push(lo.z)
+                zs.push(hi.z)
+                depth += 1
+            }
+            .Combine(_) => {
+                if depth < 2 { fail .BadExpression }
+                depth -= 1
+            }
+        }
+    }
+    if depth != 1 { fail .BadExpression }
+    let x = unique(move xs)
+    let y = unique(move ys)
+    let z = unique(move zs)
+    let nx = x.len() - 1
+    let ny = y.len() - 1
+    let nz = z.len() - 1
+    let count = nx * ny * nz
+    if count > 1000000 { fail .GridLimit }
+    if count * code.len() > 50000000 { fail .WorkLimit }
+    let filled = Vec.with_capacity<bool>(count)
+    let stack = Vec.filled<bool>(code.len(), false)
+    let volume: i64 = 0
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                let p = Point { x: x[i], y: y[j], z: z[k] }
+                let active = inside(code, p, mut stack)
+                filled.push(active)
+                if active {
+                    volume += (x[i + 1] - p.x) * (y[j + 1] - p.y) * (z[k + 1] - p.z)
+                }
+            }
+        }
+    }
+    Grid { xs: move x, ys: move y, zs: move z, nx, ny, nz, filled: move filled, volume }
+}
+
+test "all boolean operations agree with membership in two element sets" {
+    // The four input pairs occur at the four positions of the truth table.
+    for i in 0..4 {
+        let a = i >= 2
+        let b = i % 2 == 1
+        assert combine(.Union, a, b) == (i != 0)
+        assert combine(.Common, a, b) == (i == 3)
+        assert combine(.Cut, a, b) == (i == 2)
+        assert combine(.Xor, a, b) == (i == 1 || i == 2)
+    }
+}

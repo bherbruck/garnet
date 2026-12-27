@@ -1,0 +1,124 @@
+namespace garnet
+
+@derive(Copy)
+priv struct ChHalf {n:XYZ,d:f64}
+
+priv fn ch_ring_half(t:PrimitivePatch,b:PrimitivePatch) -> Option<ChHalf> {
+    if b.kind!=0 {return .None}
+    let c=rb_local(b.f,rx_sub(t.f.origin,b.f.origin))
+    let half:Option<ChHalf>=.None
+    for k in 0..3 {
+        let n=bx_axis(b.f,k)
+        let bound=xr_support(t,n)
+        let a=rx_at(b.lo,k)-rx_at(c,k)
+        let z=rx_at(c,k)-rx_at(b.hi,k)
+        if a<= -bound && z<= -bound {continue}
+        if (a> -bound && z> -bound) || half is .Some(_) {return .None}
+        half=.Some(.{n:if a>z {n} else {rx_scale(n,-1.0)},d:std.num.max(a,z)})
+    }
+    half
+}
+
+// Integrate a circular cap in every radial plane. In the disk's local
+// (u,v) coordinates the clip is u >= q and the Jacobian is R + a*u - b*v.
+// Include all moments through degree three to recover the inertia tensor.
+priv fn ch_ring_slice(mut out:PtSkin,t:PrimitivePatch,half:ChHalf,radial:XYZ,w:f64) {
+    let r=t.h
+    let x=rx_dot(radial,half.n)
+    let y=rx_dot(t.f.z,half.n)
+    let scale=std.f64.hypot(x,y)
+    if scale<1e-15 {return}
+    let cutoff=(half.d-t.r*x)/scale
+    if cutoff>=r {return}
+    let a=x/scale
+    let b=y/scale
+    let q=std.num.max(-r,cutoff)
+    let l=std.f64.sqrt((r-q)*(r+q))
+    let theta=std.f64.atan2(l,q)
+    let area=theta*r*r-q*l
+    let sx=2.0*l*l*l/3.0
+    let xx=0.25*(theta*r*r*r*r+q*l*(r*r-2.0*q*q))
+    let yy=(area*r*r-xx)/3.0
+    let xxx=sx*(r*r-0.6*l*l)
+    let xyy=(sx*r*r-xxx)/3.0
+    let center=rx_scale(radial,t.r)
+    let u=rx_add(rx_scale(radial,a),rx_scale(t.f.z,b))
+    let v=rx_sub(rx_scale(t.f.z,a),rx_scale(radial,b))
+    let mass=w*(t.r*area+a*sx)
+    let fx=w*(t.r*sx+a*xx)
+    let fy= -w*b*yy
+    let xy= -w*b*xyy
+    let first=rx_add(rx_scale(u,fx),rx_scale(v,fy))
+    out.m.v+=mass
+    out.m.first=rx_add(out.m.first,rx_add(rx_scale(center,mass),first))
+    dyad(mut out.m,center,mass-fx-fy)
+    dyad(mut out.m,rx_add(center,u),fx)
+    dyad(mut out.m,rx_add(center,v),fy)
+    dyad(mut out.m,u,w*(t.r*xx+a*xxx)-fx-xy)
+    dyad(mut out.m,v,w*(t.r*yy+a*xyy)-fy-xy)
+    dyad(mut out.m,rx_add(u,v),xy)
+    out.a+=2.0*w*r*(theta*t.r+a*l)
+    out.b+=2.0*w*l*(t.r+a*q)/scale
+}
+
+priv fn ch_ring_half_mass(t:PrimitivePatch,half:ChHalf) -> PtSkin {
+    let out=PtSkin {m:moments(t.f.origin),emit:false,mesh:.{positions:[],triangles:[]}}
+    let pi=std.f64.PI
+    let nz=rx_dot(half.n,t.f.z)
+    let horizontal=rx_sub(half.n,rx_scale(t.f.z,nz))
+    let nx=rx_len(horizontal)
+    let u=if nx<1e-14 {t.f.x} else {rx_scale(horizontal,1.0/nx)}
+    let v=rx_cross(t.f.z,u)
+    let knots:Vec<f64>=[0.0,pi]
+    // Split at both cap transitions (d-R*x)^2 = r^2*(x^2+nz^2).
+    let a=(t.r-t.h)*(t.r+t.h)
+    let disc=t.h*std.f64.sqrt(half.d*half.d+a*nz*nz)
+    let den=half.d*t.r
+    if nx>1e-14 {
+        for sign in [-1.0f64,1.0] {
+            let root=if a>0.0 {(den+sign*disc)/a}
+                else if std.f64.abs(den)>1e-14 {(half.d*half.d-t.h*t.h*nz*nz)/(2.0*den)} else {0.0}
+            if root> -nx && root<nx {
+                xt_insert(mut knots,std.f64.atan2(std.f64.sqrt((nx-root)*(nx+root)),root))
+            }
+        }
+    }
+    for i in 1..knots.len() {
+        let width=knots[i]-knots[i-1]
+        if width<=1e-15 {continue}
+        for j in 0..6 {for k in 0..16 {
+            let g=ch_gauss(k)
+            let angle=(j.to_f64()+g.x)*pi/6.0
+            let phi=knots[i-1]+width*0.5*(1.0-std.f64.cos(angle))
+            let w=g.y*width*pi*std.f64.sin(angle)/12.0
+            let x=rx_scale(u,std.f64.cos(phi))
+            let y=rx_scale(v,std.f64.sin(phi))
+            ch_ring_slice(mut out,t,half,rx_add(x,y),w)
+            ch_ring_slice(mut out,t,half,rx_sub(x,y),w)
+        }}
+    }
+    move out
+}
+
+
+test "ring cut conserves volume and first moments across an inclined plane" {
+    let torus=patch(.Round(round_make("torus",rb_origin_frame(),6.0,2.0)?))?
+    let n=rb_unit(.{x:1.0,y:3.0,z:0.5})?
+    let a=ch_ring_half_mass(torus,.{n,d:1.5})
+    let b=ch_ring_half_mass(torus,.{n:rx_scale(n,-1.0),d:-1.5})
+    assert std.f64.abs(a.m.v+b.m.v-torus.volume)<1e-8
+    assert std.f64.abs(a.a+b.a-torus.area)<1e-8
+    assert rx_len(rx_add(a.m.first,b.m.first))<1e-7
+    assert std.f64.abs(a.b-b.b)<1e-7
+}
+
+test "ring cut axial bisection and exterior tangency" {
+    let frame=rb_origin_frame()
+    let torus=patch(.Round(round_make("torus",frame,6.0,2.0)?))?
+    let half=ch_ring_half_mass(torus,.{n:frame.z,d:0.0})
+    let touch=ch_ring_half_mass(torus,.{n:frame.x,d:8.0})
+    assert std.f64.abs(half.m.v-0.5*torus.volume)<1e-8
+    assert std.f64.abs(half.b-48.0*std.f64.PI)<1e-8
+    assert touch.m.v==0.0
+}
+

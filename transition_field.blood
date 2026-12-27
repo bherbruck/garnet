@@ -1,0 +1,166 @@
+namespace garnet.field
+
+@derive(Copy)
+priv struct SectionBox { x0:f64, x1:f64, y0:f64, y1:f64 }
+
+priv struct TransitionBlock {
+    first:u64, stop:u64,
+    lower:SectionBox, upper:SectionBox,
+}
+
+// The final endpoint belongs to both neighboring blocks. The last edge
+// ends at point zero, completing the periodic loop.
+priv fn section_box(points:[garnet.loft.P], first:u64, stop:u64) -> SectionBox {
+    let p = points[first]
+    let bounds = SectionBox { x0:p.x, x1:p.x, y0:p.y, y1:p.y }
+    for i in (first+1)..=stop {
+        let q = points[if i == points.len() { 0 } else { i }]
+        bounds.x0 = std.num.min(bounds.x0,q.x)
+        bounds.x1 = std.num.max(bounds.x1,q.x)
+        bounds.y0 = std.num.min(bounds.y0,q.y)
+        bounds.y1 = std.num.max(bounds.y1,q.y)
+    }
+    bounds
+}
+
+priv fn transition_blocks(t:Tool) -> Vec<TransitionBlock> fails { DesignError } {
+    let blocks:Vec<TransitionBlock> = []
+    if t.kind != "transition" { return blocks }
+    let n = t.inlet.len()
+    if n < 3 || t.outlet.len() != n || !(t.neck >= 0.0 && t.collar >= 0.0 &&
+        t.height-t.neck-t.collar > 0.0) {
+        fail invalid(t.id,"transition requires two matching rings and positive blend height")
+    }
+    let first:u64 = 0
+    while first < n {
+        let stop = std.num.min(first+10,n)
+        blocks.push(.{
+            first,stop,
+            lower:section_box(t.inlet,first,stop),
+            upper:section_box(t.outlet,first,stop)
+        })
+        first = stop
+    }
+    blocks
+}
+
+priv fn section_fraction(t:Tool, z:f64) -> f64 {
+    let v = std.num.clamp((z + 0.5*t.height - t.neck)/(t.height-t.neck-t.collar),0.0,1.0)
+    std.num.clamp(v*v*v*(10.0+v*(-15.0+6.0*v)),0.0,1.0)
+}
+
+// Exact planar distance to the interpolated chord loop, up to rounding.
+// On a sloping wall this supplies a signed field for Boolean evaluation,
+// not the shortest three-dimensional distance to the underlying surface.
+priv fn transition_distance(t:Tool, p:V, blocks:[TransitionBlock]) -> f64 {
+    let s = section_fraction(t,p.z)
+    let r = 1.0-s
+    let inside = false
+    let best = 1e36
+    let n = t.inlet.len()
+    for block in blocks {
+        // Interpolating the two boxes encloses every interpolated chord
+        // because r and s are nonnegative and sum to one.
+        let x0 = r*block.lower.x0+s*block.upper.x0
+        let x1 = r*block.lower.x1+s*block.upper.x1
+        let y0 = r*block.lower.y0+s*block.upper.y0
+        let y1 = r*block.lower.y1+s*block.upper.y1
+        let dx = std.num.max(0.0,std.num.max(x0-p.x,p.x-x1))
+        let dy = std.num.max(0.0,std.num.max(y0-p.y,p.y-y1))
+        let j = block.first
+        if dx*dx+dy*dy > best {
+            // A rightward ray can still cross a distant block. If the
+            // block lies wholly to the right, crossing parity telescopes
+            // to the XOR of its first and last endpoint classifications.
+            if p.x < x0 && p.y >= y0 && p.y < y1 {
+                let k = if block.stop == n { 0 } else { block.stop }
+                let first = r*t.inlet[j].y+s*t.outlet[j].y
+                let last = r*t.inlet[k].y+s*t.outlet[k].y
+                if (first > p.y) != (last > p.y) { inside = !inside }
+            }
+            continue
+        }
+        let ax = r*t.inlet[j].x+s*t.outlet[j].x
+        let ay = r*t.inlet[j].y+s*t.outlet[j].y
+        for i in j..block.stop {
+            let k = if i+1 == n { 0 } else { i+1 }
+            let bx = r*t.inlet[k].x+s*t.outlet[k].x
+            let by = r*t.inlet[k].y+s*t.outlet[k].y
+            let ex = bx-ax
+            let ey = by-ay
+            let u = p.x-ax
+            let v = p.y-ay
+            if (ay > p.y) != (by > p.y) {
+                if (u*ey < v*ex) == (ey > 0.0) { inside = !inside }
+            }
+            let along = u*ex+v*ey
+            let len2 = ex*ex+ey*ey
+            if along >= len2 {
+                u = p.x-bx
+                v = p.y-by
+            } else if along > 0.0 {
+                let f = along/len2
+                u -= f*ex
+                v -= f*ey
+            }
+            best = std.num.min(best,u*u+v*v)
+            ax = bx
+            ay = by
+        }
+    }
+    let d = std.f64.sqrt(best)
+    if inside { -d } else { d }
+}
+
+test "transition culling preserves crossings, quintic height and both end sections" {
+    let t = Tool {
+        id:"ramp", kind:"transition", op:"base", center:.{x:0.0,y:0.0,z:0.0},
+        x:.{x:1.0,y:0.0,z:0.0}, y:.{x:0.0,y:1.0,z:0.0}, z:.{x:0.0,y:0.0,z:1.0},
+        length:12.0, width:8.0, height:20.0, neck:4.0, collar:4.0,
+        amplitude:0.0, rim:0.0, blend:0.0, chamfer:0.0, edge:"both"
+    }
+    // The four sides of a square fall in separate blocks. Near the
+    // bottom edge, the distant right side still determines the sign.
+    for k in 0..4 {
+        for i in 0..10 {
+            let u = i.to_f64()*0.4-2.0
+            let x = if k == 0 { u } else if k == 1 { 2.0 } else if k == 2 { -u } else { -2.0 }
+            let y = if k == 0 { -2.0 } else if k == 1 { u } else if k == 2 { 2.0 } else { -u }
+            t.inlet.push(.{x,y})
+            t.outlet.push(.{x:2.0*x+2.0,y:2.0*y})
+        }
+    }
+    let blocks = transition_blocks(t)?
+    let path = CornerPath { edges:[], blocks:move blocks }
+    let heights = [-9.0f64,-3.0,0.0,3.0,9.0,11.0]
+    let fractions = [0.0f64,0.103515625,0.5,0.896484375,1.0,1.0]
+    for i in 0..heights.len() {
+        let z = heights[i]
+        let s = fractions[i]
+        let h = 2.0+2.0*s
+        for x in [-3.0f64,-1.0,0.0,3.0,7.0] {
+            let p = V { x,y:0.25-h,z }
+            let exact = product(product(std.f64.abs(x-2.0*s)-h,-0.25),std.f64.abs(z)-10.0)
+            assert std.f64.abs(prism(t,p,100.0,path)-exact) < 1e-12
+        }
+    }
+}
+
+test "an oblique transition cutter removes material at its wider port only" {
+    let h = History { features:[
+        .{id:"blank",op:"base",length:20.0,width:20.0,height:20.0},
+        .{id:"passage",op:"cut",kind:"transition",axis:.{x:0.0,y:3.0,z:4.0},
+          lower:.{kind:"box",length:4.0,width:4.0},
+          upper:.{kind:"box",length:8.0,width:8.0},
+          height:8.0,neck:2.0,collar:2.0,blend:0.4}
+    ] }
+    let plan = resolve(h)?
+    let paths = corner_paths(plan)?
+    // Local coordinates (3,0,-5) and (3,0,5) on the straight extensions.
+    let grid = Lattice { origin:.{x:3.0,y:-3.0,z:-4.0},nx:1,ny:1,nz:1,pitch:1.0,band:4.0 }
+    let low = surface_samples(plan,grid,paths)
+    grid.origin = .{x:3.0,y:3.0,z:4.0}
+    let high = surface_samples(plan,grid,paths)
+    assert std.f64.abs(low[0]+1.0) < 1e-12
+    assert std.f64.abs(high[0]-1.0) < 1e-12
+}

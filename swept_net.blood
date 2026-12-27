@@ -1,0 +1,248 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SwRibbon {left:u64,right:u64}
+priv struct SwPanel {tracks:Vec<Vec<XYZ>>,sides:Vec<SwRibbon>}
+priv struct SwNet {panels:Vec<SwPanel>,mass:Moments,area:f64}
+
+@derive(Copy)
+priv struct SwBreak {r:SwCorner,t:f64}
+priv fn swx_index(mut ids:Vec<SwCorner>,c:SwCorner) -> u64 {
+    for i in 0..ids.len() {
+        let d=ids[i]
+        if (c.a==d.a && c.b==d.b) || (c.a==d.b && c.b==d.a) {return i}
+    }
+    ids.push(c)
+    ids.len()-1
+}
+priv fn swx_inside(s:[SwSupport],y:[f64],p:XYZ,lo:u64,hi:u64) -> bool {
+    for j in lo/4..hi/4 {
+        let k=j*4
+        let z=rx_dot(s[k].n,p)
+        let v=rx_dot(s[k+1].n,p)
+        if z>=s[k].base && z<=s[k+2].base && v>=swx_offset(s[k+3],y) && v<=swx_offset(s[k+1],y) {return true}
+    }
+    false
+}
+// Split each oriented edge at its crossings. A pair of support lines
+// defines a vertex trajectory throughout this open interval of x.
+priv fn swx_sides(s:[SwSupport],a:u64,y:[f64],op:str,mut ids:Vec<SwCorner>) -> Vec<SwRibbon> fails {RectError} {
+    let sides:Vec<SwRibbon>=[]
+    for i in 0..s.len() {
+        let l=if i<a {a} else {0u64}
+        let h=if i<a {s.len()} else {a}
+        let start=swx_pair(if i%4==0 {i+3} else {i-1})
+        let end=swx_pair(i)
+        let p=swx_point(s,start,y)
+        let q=swx_point(s,end,y)
+        let d=rx_sub(q,p)
+        let cuts:Vec<SwBreak>=[.{r:start,t:0.0},.{r:end,t:1.0}]
+        for j in l..h {
+            let denom=rx_dot(s[j].n,d)
+            if std.f64.abs(denom)<1e-14 {continue}
+            let t=(swx_offset(s[j],y)-rx_dot(s[j].n,p))/denom
+            if t<=1e-12 || t>=1.0-1e-12 {continue}
+            let b=swx_point(s,swx_pair(j),y)
+            let c=swx_point(s,swx_pair(if j%4==0 {j+3} else {j-1}),y)
+            let u=sw_mix(p,q,t)
+            if rx_dot(rx_sub(u,b),rx_sub(u,c))<=0.0 {cuts.push(.{t,r:.{a:i,b:j}})}
+        }
+        cuts.sort_by {(x:SwBreak,v:SwBreak)->Ordering=>if x.t<v.t {.Less} else if x.t>v.t {.Greater} else {.Equal}}
+        for j in 1..cuts.len() {
+            let mid=sw_mix(p,q,0.5*(cuts[j-1].t+cuts[j].t))
+            let inside=swx_inside(s,y,mid,l,h)
+            let reverse=op=="difference" && i>=a
+            if (op=="intersection" || reverse)!=inside {continue}
+            let left=swx_index(mut ids,cuts[j-1].r)
+            let right=swx_index(mut ids,cuts[j].r)
+            if left==right {fail .Unsupported}
+            sides.push(if reverse {SwRibbon{left:right,right:left}} else {SwRibbon{left,right}})
+        }
+    }
+    for k in 0..ids.len() {
+        let n=0u64
+        let m=0u64
+        for side in sides {if side.left==k {n+=1};if side.right==k {m+=1}}
+        if n!=1 || m!=1 {fail .Unsupported}
+    }
+    sides
+}
+// Inverse of the degree-eight Bernstein collocation matrix at the
+// Chebyshev-Lobatto points (1 - cos(i*pi/8))/2.
+priv fn swx_nodes() -> Vec<f64> { [0.0,0.03806023374435663,0.1464466094067262,0.3086582838174551,0.49999999999999994,0.6913417161825448,0.8535533905932737,0.9619397662556434,1.0] }
+priv fn swx_inverse() -> Vec<Vec<f64>> {
+    [[1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],
+     [-4.375,6.5685355922720445,-1.7071067811865503,0.8099572022108887,-0.5000000000000011,0.3616156730429233,-0.29289321881345326,0.25989153247414565,-0.12500000000000028],
+     [9.750000000000002,-18.25275486114714,14.22828282092097,-7.581239029125379,4.8571428571428665,-3.5700287570240254,2.914574321936197,-2.595977352703485,1.2500000000000016],
+     [-12.767857142857155,25.51152560426031,-25.112909700267444,23.097992094142587,-17.0714285714286,13.306068923678351,-11.17280458544691,10.08441337791885,-4.875000000000008],
+     [10.21428571428573,-20.917649971602646,22.40000000000006,-24.79663574268314,27.200000000000053,-24.796635742683147,22.400000000000034,-20.91764997160264,10.214285714285722],
+     [-4.875000000000012,10.084413377918862,-11.17280458544693,13.30606892367836,-17.07142857142862,23.097992094142604,-25.11290970026743,25.511525604260306,-12.76785714285715],
+     [1.2500000000000042,-2.59597735270349,2.914574321936204,-3.570028757024029,4.857142857142872,-7.581239029125386,14.22828282092096,-18.25275486114713,9.749999999999998],
+     [-0.12500000000000042,0.2598915324741459,-0.2928932188134537,0.36161567304292347,-0.5000000000000014,0.809957202210889,-1.7071067811865481,6.568535592272044,-4.374999999999998],
+     [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0]]
+}
+
+// A degree-eight polynomial representation over x. Endpoint square-root
+// singularities are regularized in the interpolation variable before
+// splitting. Check the interpolant independently at off-node parameters.
+priv fn swx_bern(t:f64) -> Vec<f64> {
+    let q=1.0-t
+    let s=q*q
+    let v=t*t
+    let a=s*s
+    let b=v*v
+    [a*a,8.0*t*a*s*q,28.0*v*a*s,56.0*t*v*a*q,70.0*b*a,56.0*b*t*q*s,28.0*b*v*s,8.0*b*v*t*q,b*b]
+}
+priv fn swx_eval(track:[XYZ],bern:[f64]) -> XYZ {
+    let q=rx_zero()
+    for k in 0..9 {q=rx_add(q,rx_scale(track[k],bern[k]))}
+    q
+}
+priv fn swx_curve(track:[XYZ],t:f64) -> XYZ {swx_eval(track,swx_bern(t))}
+priv fn swx_ease(t:f64,left:bool,right:bool) -> f64 {
+    if left && right {t*t*(3.0-2.0*t)} else if left {t*t} else if right {t*(2.0-t)} else {t}
+}
+priv fn swx_tangent(c:SwCubic,u:f64) -> bool {
+    let j=swc_at(c,u)
+    std.f64.abs(j.t.x*j.p.z-j.t.z*j.p.x)<1e-10
+}
+priv struct SwDomain {
+    lanes:Vec<SwRail>, faces:Vec<SwSupport>, ids:Vec<SwCorner>, sides:Vec<SwRibbon>, nodes:Vec<f64>, inv:Vec<Vec<f64>>
+}
+priv fn swx_fit(d:SwDomain,lo:f64,hi:f64,depth:u64,mut out:Vec<SwPanel>) fails {RectError} {
+    if out.len()>=2048 || depth==0 {fail .Unsupported}
+    let left=false
+    let right=false
+    for r in d.lanes {
+        if std.f64.abs(r.lo-lo)<1e-12 && swx_tangent(r.curve,0.0) {left=true}
+        if std.f64.abs(r.hi-hi)<1e-12 && swx_tangent(r.curve,1.0) {right=true}
+    }
+    let xs:Vec<f64>=[]
+    let ys:Vec<Vec<f64>>=[]
+    for t in d.nodes {
+        let x=lo+(hi-lo)*swx_ease(t,left,right)
+        xs.push(x)
+        ys.push(swx_y(d.lanes,x))
+    }
+    let values:Vec<Vec<f64>>=[]
+    for i in 0..9 {
+        let y=Vec.filled(d.lanes.len()+1,0.0f64)
+        for k in 0..9 {
+            for j in 1..y.len() {y[j]+=d.inv[i][k]*ys[k][j]}
+        }
+        values.push(move y)
+    }
+    let fit=true
+    for j in 0..8 {
+        let t=0.5*(d.nodes[j]+d.nodes[j+1])
+        let x=lo+(hi-lo)*swx_ease(t,left,right)
+        let bern=swx_bern(t)
+        for k in 1..d.lanes.len()+1 {
+            let y=0.0
+            for i in 0..9 {y+=bern[i]*values[i][k]}
+            if std.f64.abs(y-swx_value(d.lanes[k-1],x))>2e-8 {fit=false;break}
+        }
+        if !fit {break}
+    }
+    if !fit {
+        let mid=0.5*(lo+hi)
+        swx_fit(d,lo,mid,depth-1,mut out)?
+        swx_fit(d,mid,hi,depth-1,mut out)?
+        return
+    }
+    let tracks:Vec<Vec<XYZ>>=[]
+    for id in d.ids {
+        let pts:Vec<XYZ>=[]
+        for j in 0..9 {
+            let x=0.0
+            for i in 0..9 {x+=d.inv[j][i]*xs[i]}
+            let p=swx_point(d.faces,id,values[j])
+            pts.push(.{x,..p})
+        }
+        tracks.push(move pts)
+    }
+    out.push(.{tracks:move tracks,sides:d.sides.clone()})
+}
+priv fn swx_panels(a:SwStock,b:SwStock,op:str) -> Vec<SwPanel> fails {RectError} {
+    let steps:Vec<f64>=[]
+    for r in a.rails {steps.push(r.lo);steps.push(r.hi)}
+    for r in b.rails {steps.push(r.lo);steps.push(r.hi)}
+    steps.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    let out:Vec<SwPanel>=[]
+    for k in 1..steps.len() {
+        let lo=steps[k-1]
+        let hi=steps[k]
+        if hi-lo<1e-11 {continue}
+        let mid=0.5*(lo+hi)
+        let lanes:Vec<SwRail>=[]
+        let s:Vec<SwSupport>=[]
+        swx_active(mut lanes,mut s,a,mid)?
+        let split=s.len()
+        swx_active(mut lanes,mut s,b,mid)?
+        if (split==0 && op!="union") || (split==s.len() && op=="intersection") {continue}
+        let cuts=swx_events(s,split,lanes,lo,hi)
+        for j in 1..cuts.len() {
+            let l=cuts[j-1]
+            let r=cuts[j]
+            if r-l<1e-11 {continue}
+            let ids:Vec<SwCorner>=[]
+            let edges=swx_sides(s,split,swx_y(lanes,0.5*(l+r)),op,mut ids)?
+            if edges.is_empty() {continue}
+            let d=SwDomain {lanes:lanes.clone(),faces:s.clone(),ids:move ids,sides:move edges,nodes:swx_nodes(),inv:swx_inverse()}
+            swx_fit(d,l,r,28,mut out)?
+        }
+    }
+    if out.is_empty() {fail .Unsupported}
+    swx_compact(out)
+}
+// Successive intervals can be cut by an event in the other stock
+// without changing any boundary. Rejoin collinear rails if their
+// control polygons lie on the merged segment and the cyclic incidence
+// matches. This avoids extremely thin flat faces near projected tangencies.
+priv fn swx_extend(mut a:SwPanel,b:SwPanel) -> bool {
+    if a.tracks.len()!=b.tracks.len() || a.sides.len()!=b.sides.len() {return false}
+    if std.f64.abs(a.tracks[0][8].x-b.tracks[0][0].x)>1e-11 {return false}
+    let match_id:Vec<u64>=[]
+    for u in a.tracks {
+        let id=b.tracks.len()
+        for i in 0..b.tracks.len() {
+            if rx_len(rx_sub(u[8],b.tracks[i][0]))<=1e-10 {
+                if id<b.tracks.len() {return false}
+                id=i
+            }
+        }
+        if id==b.tracks.len() {return false}
+        match_id.push(id)
+        let start=u[0]
+        let d=rx_sub(b.tracks[id][8],start)
+        let h=rx_len(d)
+        for k in 0..9 {
+            if rx_len(rx_cross(rx_sub(u[k],start),d))>1e-10*h ||
+               rx_len(rx_cross(rx_sub(b.tracks[id][k],start),d))>1e-10*h {return false}
+        }
+    }
+    for s in a.sides {
+        let present=false
+        for t in b.sides {
+            if match_id[s.left]==t.left && match_id[s.right]==t.right {present=true;break}
+        }
+        if !present {return false}
+    }
+    for i in 0..a.tracks.len() {
+        let p=a.tracks[i][0]
+        let q=b.tracks[match_id[i]][8]
+        for k in 1..8 {a.tracks[i][k]=sw_mix(p,q,k.to_f64()/8.0)}
+        a.tracks[i][8]=q
+    }
+    true
+}
+priv fn swx_compact(rows:[SwPanel]) -> Vec<SwPanel> {
+    let out:Vec<SwPanel>=[]
+    for row in rows {
+        let n=out.len()
+        if n>0 && swx_extend(mut out[n-1],row) {continue}
+        out.push(row.clone())
+    }
+    out
+}
+

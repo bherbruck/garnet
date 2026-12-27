@@ -1,0 +1,199 @@
+namespace garnet.revolution
+
+// Bevel generating cut for intersecting perpendicular shafts. In the
+// material frame of the tooth the angular velocity is
+//    (1, k sin t, k cos t)
+// where k is the gear ratio. A face with normal N contributes where
+// N.(omega cross P) = 0. This is linear on the tooth's outer section.
+// Carry its characteristic through both rotations, then intersect the
+// resulting ray with the back and front cones. Mirror the other flank.
+@derive(Copy)
+priv struct BvTooth {
+    outer:f64,inner:f64,ratio:f64,slope:f64,half:f64,depth:f64,
+    tip:f64,bore:f64,g:V,d:V,turn:f64
+}
+@derive(Copy)
+priv struct BvRun {kind:u64,lo:f64,hi:f64}
+
+priv fn bv_edge(b:BvTooth,kind:u64,u:f64) -> V {
+    let x=if kind==1 {u} else {b.depth}
+    let w=if kind==0 {u} else {b.half-x*b.slope}
+    addv(addv(mul(b.g,b.outer),mul(b.d,x)),V{y:w})
+}
+priv fn bv_speed(b:BvTooth,kind:u64,t:f64,u:f64) -> f64 {
+    let n=if kind==0 {vminus(b.d,mul(b.g,b.depth/b.outer))}
+          else {vminus(addv(V{y:1.0},mul(b.d,b.slope)),mul(b.g,b.half/b.outer))}
+    let omega=V{x:1.0,y:b.ratio*std.f64.sin(t),z:b.ratio*std.f64.cos(t)}
+    inner3(n,cross(omega,bv_edge(b,kind,u)))
+}
+priv fn bv_contact(b:BvTooth,kind:u64,t:f64) -> f64 {
+    if kind==2 {return 0.0}
+    let a=bv_speed(b,kind,t,0.0)
+    a/(a-bv_speed(b,kind,t,1.0))
+}
+priv fn bv_direction(b:BvTooth,kind:u64,t:f64) -> V {
+    let p=bv_edge(b,kind,bv_contact(b,kind,t))
+    let s=std.f64.sin(t)
+    let c=std.f64.cos(t)
+    let q=V{x:p.x,y:p.y*c-p.z*s,z:p.y*s+p.z*c}
+    let v=rotate_flat(q,t*b.ratio)
+    let r=hypot(v.x,v.y)
+    mul(v,b.outer/(b.g.x*r+b.g.z*v.z))
+}
+priv fn bv_height(b:BvTooth,p:V) -> f64 {
+    b.d.x*hypot(p.x,p.y)+b.d.z*p.z
+}
+priv fn bv_corner(b:BvTooth,u:f64) -> f64 {
+    let lo= -b.turn
+    let hi=0.0f64
+    for i in 0..55 {
+        let m=0.5*(lo+hi)
+        if bv_height(b,bv_direction(b,2,m))<u {lo=m} else {hi=m}
+    }
+    0.5*(lo+hi)
+}
+
+// The undercut is the intersection of the advancing flank and a
+// previous position of the tip corner. Clipping at the end of the
+// flank instead would leave a folded sheet under that corner.
+priv fn bv_runs(b:BvTooth) -> Vec<BvRun> fails {Error} {
+    let lo=0.0f64
+    let hi=0.5*b.turn
+    for i in 0..55 {
+        let t=0.5*(lo+hi)
+        if bv_height(b,bv_direction(b,1,t))>b.tip {lo=t} else {hi=t}
+    }
+    let lip=0.5*(lo+hi)
+    lo=0.0
+    hi=lip
+    for i in 0..55 {
+        let t=0.5*(lo+hi)
+        let p=bv_direction(b,1,t)
+        let q=bv_direction(b,2,bv_corner(b,bv_height(b,p)))
+        if p.y<q.y {lo=t} else {hi=t}
+    }
+    let flank=0.5*(lo+hi)
+    let cut=bv_direction(b,1,flank)
+    let corner=bv_corner(b,bv_height(b,cut))
+    lo=0.0
+    hi=0.5*b.turn
+    let w=b.half-b.depth*b.slope
+    for i in 0..55 {
+        let t=0.5*(lo+hi)
+        if bv_contact(b,0,t)<w {lo=t} else {hi=t}
+    }
+    let root=0.5*(lo+hi)
+    if norm(vminus(bv_direction(b,0,root),bv_direction(b,2,root)))>1e-10 ||
+       norm(vminus(cut,bv_direction(b,2,corner)))>1e-10 ||
+       std.f64.abs(bv_height(b,bv_direction(b,1,lip))-b.tip)>1e-10 ||
+       bv_contact(b,1,lip)< -b.depth || bv_contact(b,1,flank)>b.depth {
+        fail Error{reason:"bevel profile trim is outside tooth"}
+    }
+    [BvRun{kind:1,lo:lip,hi:flank},BvRun{kind:2,lo:corner,hi:root},BvRun{kind:0,lo:root,hi:0.0}]
+}
+priv fn bv_at(b:BvTooth,r:BvRun,t:f64,side:f64) -> V {
+    let p=bv_direction(b,r.kind,sp_blend(r.lo,r.hi,t))
+    V{y:p.y*side,..p}
+}
+
+// Fit each smooth spherical envelope span with degree ten Beziers in
+// one direction only. The radial generators stay straight, as required
+// by the common apex of all the moving planes.
+priv fn bv_wall(mut sh:PatchShell,mut w:Writer,b:BvTooth,r:BvRun,side:f64) fails {Error} {
+    let n=if r.kind==0 {1u64} else {3u64}
+    let samples:Vec<V>=[]
+    for i in 0..=10*n {samples.push(bv_at(b,r,i.to_f64()/(10*n).to_f64(),side))}
+    let outer=sp_controls(samples,10,n,cardinal(10))
+    let inner:Vec<V>=[]
+    let net:Vec<V>=[]
+    for p in outer {
+        let q=mul(p,b.inner/b.outer)
+        inner.push(q)
+        net.push(q)
+        net.push(p)
+    }
+    let along=equal_spans(10,n)
+    let across=bezier_basis(2)
+    let ids:Vec<u64>=[]
+    let k=n*10
+    if side<0.0 {
+        sp_use(mut sh,mut w,mut ids,inner,along,true)?
+        sp_link(mut sh,mut w,mut ids,inner[k],outer[k],[],across,true)?
+        sp_use(mut sh,mut w,mut ids,outer,along,false)?
+        sp_link(mut sh,mut w,mut ids,inner[0],outer[0],[],across,false)?
+    } else {
+        sp_link(mut sh,mut w,mut ids,inner[0],outer[0],[],across,true)?
+        sp_use(mut sh,mut w,mut ids,outer,along,true)?
+        sp_link(mut sh,mut w,mut ids,inner[k],outer[k],[],across,false)?
+        sp_use(mut sh,mut w,mut ids,inner,along,false)?
+    }
+    let patch=polynomial_patch(mut w,net,2,along,across)
+    sh.faces.push(w.face(ids,patch,side<0.0))
+}
+
+priv fn bv_meridian(p:V) -> Node {node(hypot(p.x,p.y),p.z)}
+priv fn bv_cone(mut sh:PatchShell,mut w:Writer,points:[V],a:V,b:V,q:u64,forward:bool) fails {Error} {
+    let n=points.len()
+    let ids:Vec<u64>=[]
+    let chord=bezier_basis(2)
+    for j in 0..n {
+        let i=if forward {j} else {n-1-j}
+        let p=points[i]
+        let t=points[(i+1)%n]
+        if std.f64.abs(p.z-t.z)<1e-10 {
+            let radius=hypot(p.x,p.y)
+            if ge_cross(p,t)>0.0 {sp_link(mut sh,mut w,mut ids,p,t,[],chord,forward,radius)?}
+            else {sp_link(mut sh,mut w,mut ids,t,p,[],chord,!forward,radius)?}
+        } else {sp_link(mut sh,mut w,mut ids,p,t,[],chord,forward)?}
+    }
+    let base=Plane{o:V{},z:V{z:1.0},x:sp_point(1.0,(q.to_f64()+2.5)*std.f64.HALF_PI,0.0)}
+    let surf=w.skin(base,bv_meridian(a),bv_meridian(b),base)
+    sh.faces.push(w.face(ids,surf.id,surf.same))
+}
+
+// A quarter-turn split keeps every analytic cone trim clear of its
+// parametric seam. Adjacent sectors share the same radial generators.
+priv fn bv_rim(b:BvTooth,path:[BvRun],s:f64,i:u64,tip:bool) -> V {
+    if tip && (i==0 || i==4) {return mul(bv_at(b,path[0],0.0,if i==0 {1.0} else {-1.0}),s/b.outer)}
+    let p=addv(mul(b.g,s),mul(b.d,if tip {b.tip*s/b.outer} else {b.bore}))
+    rotate_flat(p,(i%4).to_f64()*std.f64.HALF_PI)
+}
+pub fn straight_bevel() -> str fails {Error} {
+    let k=1.0/std.f64.sqrt(5.0)
+    let outer=15.0*std.f64.sqrt(5.0)
+    let b=BvTooth{outer,inner:outer-10.0,ratio:0.5,slope:std.f64.tan(std.f64.PI/9.0),
+                  half:std.f64.HALF_PI,depth:2.5,tip:-2.0,bore:6.0,
+                  g:V{x:2.0*k,z:k},d:V{x:-k,z:2.0*k},turn:std.f64.PI/3.0}
+    let w=raised(false)
+    let sh=PatchShell{}
+    let path=bv_runs(b)?
+    for side in [-1.0f64,1.0] {for run in path {bv_wall(mut sh,mut w,b,run,side)?}}
+    for q in 0..4 {
+        for s in [b.inner,b.outer] {
+            let t0=bv_rim(b,path,s,q,true)
+            let t1=bv_rim(b,path,s,q+1,true)
+            let u0=bv_rim(b,path,s,q,false)
+            let u1=bv_rim(b,path,s,q+1,false)
+            let rim:Vec<V>=[t0,t1]
+            if q==3 {
+                for run in path {rim.push(mul(bv_at(b,run,1.0,-1.0),s/b.outer))}
+            }
+            rim.push(u1)
+            rim.push(u0)
+            if q==0 {
+                for j in 0..3 {rim.push(mul(bv_at(b,path[2-j],1.0,1.0),s/b.outer))}
+            }
+            if s==b.outer {bv_cone(mut sh,mut w,rim,t0,u0,q,true)?}
+            else {bv_cone(mut sh,mut w,rim,u0,t0,q,false)?}
+        }
+        for tip in [true,false] {
+            let a=bv_rim(b,path,b.inner,q,tip)
+            let c=bv_rim(b,path,b.inner,q+1,tip)
+            let e=bv_rim(b,path,b.outer,q+1,tip)
+            let d=bv_rim(b,path,b.outer,q,tip)
+            if tip {bv_cone(mut sh,mut w,[a,c,e,d],a,d,q,true)?}
+            else {bv_cone(mut sh,mut w,[a,c,e,d],d,a,q,false)?}
+        }
+    }
+    seal_shell(move w,sh)?
+}

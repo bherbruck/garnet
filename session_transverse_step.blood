@@ -1,0 +1,85 @@
+namespace garnet
+
+priv fn tp_add_cylinder(mut w:BxWriter,f:Placement,h:f64,r:f64) -> u64 {
+    let p=bxw_point(mut w,f.origin)
+    let z=bxw_dir(mut w,f.z)
+    let axis=bxw_add(mut w,"AXIS1_PLACEMENT('',#$p,#$z)")
+    bxw_add(mut w,"RIGHT_CIRCULAR_CYLINDER('',#$axis,${placed_real(h)},${placed_real(r)})")
+}
+
+priv fn tp_expression(s:TiledPlate,t:TpAxis) -> str {
+    let w=BxWriter {text:"",n:10000000}
+    let b=s.base
+    let f=b.f
+    let axis=bxw_ax(mut w,f.origin,f.z,f.x)
+    let current=bxw_add(mut w,"BLOCK('',#$axis,${placed_real(b.w)},${placed_real(b.d)},${placed_real(b.h)})")
+    for d in s.disks {
+        let g=f
+        g.origin=rx_world(f,dp_c(d))
+        let hole=tp_add_cylinder(mut w,g,b.h,d.r)
+        current=bxw_add(mut w,"BOOLEAN_RESULT('',.DIFFERENCE.,#$current,#$hole)")
+    }
+    let bar=tp_add_cylinder(mut w,tp_rod(s,t).f,t.x1-t.x0,t.r)
+    let op=if s.op==.Union {"UNION"} else if s.op==.Common {"INTERSECTION"} else {"DIFFERENCE"}
+    let flip=s.flip && s.op==.Cut
+    let left=if flip {bar} else {current}
+    let right=if flip {current} else {bar}
+    let tree=bxw_add(mut w,"BOOLEAN_RESULT('',.${op}.,#$left,#$right)")
+    let body=bxw_add(mut w,"CSG_SOLID('',#$tree)")
+    let shape=bxw_add(mut w,"CSG_SHAPE_REPRESENTATION('',(#$body),#14)")
+    let _=bxw_add(mut w,"SHAPE_REPRESENTATION_RELATIONSHIP('alternate representation','',#24,#$shape)")
+    move w.text
+}
+
+priv fn tp_step(s:TiledPlate,t:TpAxis) -> str fails {RectError} {
+    let mesh=tp_mesh(s,t,0.005)?
+    let text=sj_facets(mesh)?
+    let expression=tp_expression(s,t)
+    text.replace("Orthogonal solid","Transverse bores and faceted approximation").replace("ENDSEC;\nEND-ISO-10303-21;","${expression}ENDSEC;\nEND-ISO-10303-21;")
+}
+
+priv fn tp_read(source:str) -> WireSolid fails {RectError} {
+    let text=source.replace("\r\n","\n")
+    let pre=step_preamble().replace("Orthogonal solid","Transverse bores and faceted approximation")
+    if !text.starts_with(pre) || (!text.contains("#24=FACETED_BREP_SHAPE_REPRESENTATION(") && !text.contains("#24=SHAPE_REPRESENTATION(")) {fail .Unsupported}
+    let at=text.find("#10000001=") ?? fail .Unsupported
+    let tail="ENDSEC;\nEND-ISO-10303-21;\n"
+    if !text.ends_with(tail) || at+tail.len()>=text.len() {fail .Invalid}
+    let file=sj_expression_file(text[at..text.len()-tail.len()].clone())?
+    let stock=require_entity(file,10000005,"BLOCK",1) ?? fail .Invalid
+    let f=ar_frame(file,stock.refs[0])?
+    let b=BoreBasis{f,w:ar_radius(stock,3)?,d:ar_radius(stock,2)?,h:ar_radius(stock,1)?}
+    let tools:Vec<u64>=[]
+    let last:u64=0
+    for i in 10000006..(10000001+file.len()) {
+        let .Some(e)=file.get_view(i) else {break}
+        if e.kind=="RIGHT_CIRCULAR_CYLINDER" {tools.push(i)}
+        if e.kind=="BOOLEAN_RESULT" {last=i}
+    }
+    if tools.len()<2 || tools.len()>256 || last==0 {fail .Unsupported}
+    let final=tools.pop() ?? fail .Invalid
+    let bar=require_entity(file,final,"RIGHT_CIRCULAR_CYLINDER",1) ?? fail .Invalid
+    let axis=require_entity(file,bar.refs[0],"AXIS1_PLACEMENT",2) ?? fail .Invalid
+    let c=pr_local(f,ar_xyz(file,axis.refs[0],"CARTESIAN_POINT")?)
+    let t=TpAxis{x0:c.x,x1:c.x+ar_radius(bar,2)?,y:c.y,z:c.z,r:ar_radius(bar,1)?}
+    let list:Vec<BoreDisk>=[]
+    for i in tools {
+        let e=require_entity(file,i,"RIGHT_CIRCULAR_CYLINDER",1) ?? fail .Invalid
+        let ax=require_entity(file,e.refs[0],"AXIS1_PLACEMENT",2) ?? fail .Invalid
+        let point=pr_local(f,ar_xyz(file,ax.refs[0],"CARTESIAN_POINT")?)
+        list.push(.{x:point.x,y:point.y,r:ar_radius(e,1)?})
+    }
+    let root=require_entity(file,last,"BOOLEAN_RESULT",2) ?? fail .Invalid
+    let op:Op=if root.args.contains(".UNION.") {.Union} else if root.args.contains(".INTERSECTION.") {.Common}
+              else if root.args.contains(".DIFFERENCE.") {.Cut} else {fail .Invalid}
+    let s=tp_build(b,list,t,op,root.refs[0]==final)?
+    let expected=sj_expression_file(tp_expression(s,t))?
+    if expected.len()!=file.len() {fail .Invalid}
+    for id in expected.keys_view() {
+        let x=expected.get_view(id) ?? fail .Failed
+        let y=file.get_view(id) ?? fail .Invalid
+        if x.kind!=y.kind || x.refs.len()!=y.refs.len() || !ar_parameters(x.args,y.args) {fail .Invalid}
+        for j in 0..x.refs.len() {if x.refs[j]!=y.refs[j] {fail .Invalid}}
+    }
+    .Tiled(move s)
+}

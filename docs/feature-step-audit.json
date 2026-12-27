@@ -1,0 +1,2440 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "passed": 74,
+  "total": 74,
+  "checks": [
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "df9af56bd93037c211f895c8d55307b1f06a9ee883905ed1c470b6a5a833293f",
+      "source": "base.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        30.0,
+        12.0
+      ],
+      "area_mm2": 4080.0,
+      "volume_mm3": 14399.999999999998
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "da4a72fbb2d1fe1ab4bf5c5630b52711e9cb9edc3d32e6ebf1f591239c6e27bc",
+      "source": "diagonal.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 7
+      },
+      "edge_types": {
+        "Line": 15
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        30.0,
+        12.0
+      ],
+      "area_mm2": 4035.8822509939087,
+      "volume_mm3": 14304.0
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "8b69d696c624ee9640388069879bd382b61ee92193c0bd814b5a14c9957ba4dd",
+      "source": "joined.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 47,
+      "edges": 95,
+      "face_types": {
+        "Plane": 47
+      },
+      "edge_types": {
+        "Line": 95
+      },
+      "bounds_mm": [
+        0.0,
+        -3.552713678800501e-15,
+        0.0,
+        44.22253967444162,
+        34.22253967444162,
+        12.0
+      ],
+      "area_mm2": 4170.282250993909,
+      "volume_mm3": 14455.199999999999
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "2b84022cf6e18c01b41a30cc9dc9a2b5a4f3ae223dc952bc923ca98ddc979206",
+      "source": "keyway.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        8.0,
+        10.0,
+        -1.0,
+        16.0,
+        16.0,
+        29.0
+      ],
+      "area_mm2": 936.0,
+      "volume_mm3": 1440.0
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "c4e894d99e0530e4b6e08666f38a4472f403e679776365c0546c101f7fbed4d5",
+      "source": "lug.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        36.72720779386422,
+        26.727207793864213,
+        3.0,
+        44.22253967444162,
+        34.22253967444162,
+        9.0
+      ],
+      "area_mm2": 177.60000000000014,
+      "volume_mm3": 151.20000000000016
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "1eecab0fe4d06c680011f3849c020663e8bee5ff749af2b6c2cbbc9412522e28",
+      "source": "machined.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 111,
+      "edges": 223,
+      "face_types": {
+        "Plane": 111
+      },
+      "edge_types": {
+        "Line": 223
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        44.22253967444162,
+        34.22253967444162,
+        12.0
+      ],
+      "area_mm2": 4410.282250993907,
+      "volume_mm3": 13879.200000000006
+    },
+    {
+      "category": "feature history",
+      "passed": true,
+      "sha256": "1eecab0fe4d06c680011f3849c020663e8bee5ff749af2b6c2cbbc9412522e28",
+      "source": "result.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 111,
+      "edges": 223,
+      "face_types": {
+        "Plane": 111
+      },
+      "edge_types": {
+        "Line": 223
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        44.22253967444162,
+        34.22253967444162,
+        12.0
+      ],
+      "area_mm2": 4410.282250993907,
+      "volume_mm3": 13879.200000000006
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "0a08987e5bb1d461d2c7bce0c354f1a412c27f3f40cfa5cadb0bbdeafce7e89c",
+      "source": "boolean-block-drilled-through-aslant.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 2,
+        "BSplineCurve": 1
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        -1e-07,
+        10.0,
+        10.0,
+        10.0000001
+      ],
+      "area_mm2": 731.9468914507713,
+      "volume_mm3": 717.2566611769184
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "166c184c8e85eb44f1d8504745f249e4ab16cdbcd16c120a681de69abe6b0f90",
+      "source": "boolean-ring-of-holes-freeing-its-core.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 2,
+      "outward": true,
+      "faces": 17,
+      "edges": 39,
+      "face_types": {
+        "Cylinder": 13,
+        "Plane": 4
+      },
+      "edge_types": {
+        "Circle": 26,
+        "Line": 13
+      },
+      "bounds_mm": [
+        -30.0,
+        -30.0,
+        0.0,
+        30.0,
+        30.0,
+        5.0
+      ],
+      "area_mm2": 4332.590310936628,
+      "volume_mm3": 5693.395633148445
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "23fccffe3bb7b6913ffd4881f8ce49f6107ab211912a19147d6db50ec8cfe4c4",
+      "source": "edit-ball-flat-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 20,
+      "face_types": {
+        "Sphere": 8
+      },
+      "edge_types": {
+        "Degenerate": 8,
+        "Circle": 12
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        -5.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "area_mm2": 314.1592653589794,
+      "volume_mm3": 523.598775598299
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "8e370a6152223713e917a8f02441085098ffe8b20abe175e4eb19df950f43f09",
+      "source": "edit-ball-on-plate-root-bevel-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 20,
+      "edges": 40,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4,
+        "Sphere": 8
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 24,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0,
+        -2.0,
+        8.0,
+        8.0,
+        3.9999999999999996
+      ],
+      "area_mm2": 552.9203070318035,
+      "volume_mm3": 485.89966375522135
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "8e370a6152223713e917a8f02441085098ffe8b20abe175e4eb19df950f43f09",
+      "source": "edit-ball-on-plate-root-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 20,
+      "edges": 40,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4,
+        "Sphere": 8
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 24,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0,
+        -2.0,
+        8.0,
+        8.0,
+        3.9999999999999996
+      ],
+      "area_mm2": 552.9203070318035,
+      "volume_mm3": 485.89966375522135
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1e6baaaf4c8f900ca67e5d2345241add3e860b2cb56958562535dc64815a22b8",
+      "source": "edit-bearing-bore-moved-through-rim.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 4,
+      "edges": 6,
+      "face_types": {
+        "Cylinder": 2,
+        "Plane": 2
+      },
+      "edge_types": {
+        "Circle": 4,
+        "Line": 2
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        0.0,
+        9.5,
+        10.0,
+        6.0
+      ],
+      "area_mm2": 983.3401435199468,
+      "volume_mm3": 1609.9552180107312
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "8dd14cdb29090b5b023231b377515d95c9a7644b58d5f791cc0c55af0b755598",
+      "source": "edit-blind-bore-floor-bevel-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 15,
+      "face_types": {
+        "Plane": 7,
+        "BSplineSurface": 1
+      },
+      "edge_types": {
+        "Line": 12,
+        "BSplineCurve": 1,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        0.0,
+        10.0,
+        10.0,
+        10.0000001
+      ],
+      "area_mm2": 1750.7964464837323,
+      "volume_mm3": 3698.4071064401496
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "8dd14cdb29090b5b023231b377515d95c9a7644b58d5f791cc0c55af0b755598",
+      "source": "edit-blind-bore-floor-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 15,
+      "face_types": {
+        "Plane": 7,
+        "BSplineSurface": 1
+      },
+      "edge_types": {
+        "Line": 12,
+        "BSplineCurve": 1,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        0.0,
+        10.0,
+        10.0,
+        10.0000001
+      ],
+      "area_mm2": 1750.7964464837323,
+      "volume_mm3": 3698.4071064401496
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "22ee1174768260b5d4e8a161415832f454e6a0585362961fec79d3483d1864b6",
+      "source": "edit-block-bevel-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "22ee1174768260b5d4e8a161415832f454e6a0585362961fec79d3483d1864b6",
+      "source": "edit-block-edge-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1f8f27e7b5add9246a9b0eb9b71255f9b1c43d842dc91d1a6916cc2b97dd3a1a",
+      "source": "edit-block-end-moved-into-its-hole.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 24,
+      "edges": 46,
+      "face_types": {
+        "Plane": 20,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 38,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        0.0,
+        -1.7763568394002505e-15,
+        0.0,
+        28.0,
+        30.000000000000004,
+        10.0
+      ],
+      "area_mm2": 2824.642762917076,
+      "volume_mm3": 8201.831643717262
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "c61bbd0ee37c29cc62b8484526faf72528df81361d3225d11f05fc7bd51e6717",
+      "source": "edit-block-top-moved-up.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 32,
+      "edges": 64,
+      "face_types": {
+        "Plane": 24,
+        "Cylinder": 8
+      },
+      "edge_types": {
+        "Line": 48,
+        "Circle": 16
+      },
+      "bounds_mm": [
+        0.0,
+        -1.7763568394002505e-15,
+        0.0,
+        40.0,
+        30.0,
+        16.0
+      ],
+      "area_mm2": 4985.575191894877,
+      "volume_mm3": 17943.362938564078
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "82752f264a7cc425dabc0f82092e43746de9a173e1fdec2c24a1aa61ff64ad0a",
+      "source": "edit-block-two-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "5c3aa7fa5ac1a26bdb94e107514f914b64e65e1f28f245ff4f2a830a977b5e1e",
+      "source": "edit-boss-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0,
+        -4.0,
+        8.0,
+        8.0,
+        0.0
+      ],
+      "area_mm2": 603.1857894892402,
+      "volume_mm3": 804.2477193189869
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d633d404bd76906c7f0e09fd05536d3370631831cef17532655e516b62b83da2",
+      "source": "edit-boss-root-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 20,
+      "edges": 36,
+      "face_types": {
+        "Plane": 12,
+        "Cylinder": 8
+      },
+      "edge_types": {
+        "Line": 20,
+        "Circle": 16
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0,
+        -4.0,
+        8.0,
+        8.0,
+        8.0
+      ],
+      "area_mm2": 753.9822368615502,
+      "volume_mm3": 1030.4423903774518
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "c916bf7c91968c4f9e07e93bddda546657fb48553e0c669c5b0b8156e07f4536",
+      "source": "edit-box-every-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        16.0,
+        12.0
+      ],
+      "area_mm2": 1504.0,
+      "volume_mm3": 3840.0
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "source": "edit-countersink-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 13,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1100.5309649148735,
+      "volume_mm3": 1874.336293856408
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "a1d8351da4b247e60cb6759c869a86555292e7f9d4f6835b8443f8b1bcd8d1c7",
+      "source": "edit-cube-corner-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        10.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 600.0,
+      "volume_mm3": 999.9999999999998
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "source": "edit-cylinder-both-rims-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        10.0
+      ],
+      "area_mm2": 603.1857894892403,
+      "volume_mm3": 1130.9733552923256
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "source": "edit-cylinder-rim-bevel-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        10.0
+      ],
+      "area_mm2": 603.1857894892403,
+      "volume_mm3": 1130.9733552923256
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "source": "edit-cylinder-rim-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        10.0
+      ],
+      "area_mm2": 603.1857894892403,
+      "volume_mm3": 1130.9733552923256
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "b005935dc23aaac6dc2592cb9f4d233ad7502fad77e4c6255341ea6d82618d3f",
+      "source": "edit-domed-post-cap-turned-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 24,
+      "face_types": {
+        "Plane": 4,
+        "Cylinder": 4,
+        "Sphere": 4
+      },
+      "edge_types": {
+        "Line": 8,
+        "Circle": 12,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -4.0,
+        -4.0,
+        0.0,
+        4.0,
+        4.0,
+        8.0
+      ],
+      "area_mm2": 263.8937829015426,
+      "volume_mm3": 356.04716740684324
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "b005935dc23aaac6dc2592cb9f4d233ad7502fad77e4c6255341ea6d82618d3f",
+      "source": "edit-domed-post-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 24,
+      "face_types": {
+        "Plane": 4,
+        "Cylinder": 4,
+        "Sphere": 4
+      },
+      "edge_types": {
+        "Line": 8,
+        "Circle": 12,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -4.0,
+        -4.0,
+        0.0,
+        4.0,
+        4.0,
+        8.0
+      ],
+      "area_mm2": 263.8937829015426,
+      "volume_mm3": 356.04716740684324
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "fc8eeb052e526d747754c4346b9a78704357f1d0662e8704a40e6ba00b1ccabb",
+      "source": "edit-double-frustum-ridge-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 28,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 8
+      },
+      "edge_types": {
+        "Line": 16,
+        "Circle": 12
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        8.0
+      ],
+      "area_mm2": 263.19348306896165,
+      "volume_mm3": 368.6135380212025
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "fc8eeb052e526d747754c4346b9a78704357f1d0662e8704a40e6ba00b1ccabb",
+      "source": "edit-double-frustum-turned-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 28,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 8
+      },
+      "edge_types": {
+        "Line": 16,
+        "Circle": 12
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        8.0
+      ],
+      "area_mm2": 263.19348306896165,
+      "volume_mm3": 368.6135380212025
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "source": "edit-drilled-block-hole-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "source": "edit-drilled-block-holes-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1d8a666c11820d4d7a3c36dc7162f38892b1feebf0254b79f48ad609ffe0a507",
+      "source": "edit-flat-cone-foot-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 16,
+      "face_types": {
+        "Plane": 4,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 8,
+        "Circle": 4,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -6.5,
+        -6.5,
+        0.0,
+        6.5,
+        6.5,
+        3.5000000000000004
+      ],
+      "area_mm2": 283.4837335013116,
+      "volume_mm3": 154.85433788319688
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "2767661a9c3b4221306a0b8b7e56449b512eb9b5cc2824790d126d9e603937a7",
+      "source": "edit-frustum-flat-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        20.0
+      ],
+      "area_mm2": 713.184684481755,
+      "volume_mm3": 1319.4689145077127
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "source": "edit-frustum-rim-bevel-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        6.000000000000002
+      ],
+      "area_mm2": 331.0416671496403,
+      "volume_mm3": 395.840674352314
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "source": "edit-frustum-rim-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        6.000000000000002
+      ],
+      "area_mm2": 331.0416671496403,
+      "volume_mm3": 395.840674352314
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "2767661a9c3b4221306a0b8b7e56449b512eb9b5cc2824790d126d9e603937a7",
+      "source": "edit-frustum-ring-groove-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        20.0
+      ],
+      "area_mm2": 713.184684481755,
+      "volume_mm3": 1319.4689145077127
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "0b4c7b6e33cf82f9bb758a5af9a32828bc754ff7d39275d627b28d98d9f99ce9",
+      "source": "edit-half-torus-both-rims-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 24,
+      "face_types": {
+        "Plane": 4,
+        "Torus": 8
+      },
+      "edge_types": {
+        "Circle": 20,
+        "Line": 4
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0000001,
+        0.0,
+        8.0,
+        8.0000001,
+        2.0000001000000003
+      ],
+      "area_mm2": 387.6669529984547,
+      "volume_mm3": 236.8705056261446
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "febbedba56ee5c4f377f8c4b072d129c4232548fd7e3c14a5fa6207a17bfe4ef",
+      "source": "edit-half-torus-flat-moved-down.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 32,
+      "face_types": {
+        "Plane": 4,
+        "Torus": 12
+      },
+      "edge_types": {
+        "Circle": 28,
+        "Line": 4
+      },
+      "bounds_mm": [
+        -14.0,
+        -14.0,
+        -2.0000000000000013,
+        14.0,
+        14.0,
+        4.000000099999999
+      ],
+      "area_mm2": 1488.0696501990772,
+      "volume_mm3": 2540.8274529819414
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "0b4c7b6e33cf82f9bb758a5af9a32828bc754ff7d39275d627b28d98d9f99ce9",
+      "source": "edit-half-torus-outer-rim-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 24,
+      "face_types": {
+        "Plane": 4,
+        "Torus": 8
+      },
+      "edge_types": {
+        "Circle": 20,
+        "Line": 4
+      },
+      "bounds_mm": [
+        -8.0,
+        -8.0000001,
+        0.0,
+        8.0,
+        8.0000001,
+        2.0000001000000003
+      ],
+      "area_mm2": 387.6669529984547,
+      "volume_mm3": 236.8705056261446
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "fe0811efeb1c3c52e8e7d82c5d259c7aade5999cf5989cbf2e4ef0f986b83d0c",
+      "source": "edit-hemisphere-rim-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 16,
+      "face_types": {
+        "Plane": 4,
+        "Sphere": 4
+      },
+      "edge_types": {
+        "Line": 4,
+        "Circle": 8,
+        "Degenerate": 4
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        5.0
+      ],
+      "area_mm2": 235.6194490192345,
+      "volume_mm3": 261.79938779914943
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "source": "edit-hole-both-rim-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 13,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1100.5309649148735,
+      "volume_mm3": 1874.336293856408
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "source": "edit-hole-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "source": "edit-hole-rim-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 13,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1100.5309649148735,
+      "volume_mm3": 1874.336293856408
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "196b2f67100515c4afd8991c6fd9c08d7da5c51dda3c6f99606a711afb555911",
+      "source": "edit-hole-widened.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 13,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        30.0,
+        8.0
+      ],
+      "area_mm2": 3563.9822971502576,
+      "volume_mm3": 8368.495679792799
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "09eb20441ff7dd1b5047215cc05008231c30fe749109f5b6ae3293d5a11fb295",
+      "source": "edit-holes-widened-until-merged.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 8,
+      "edges": 18,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 2
+      },
+      "edge_types": {
+        "Line": 14,
+        "Circle": 4
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        30.0,
+        8.0
+      ],
+      "area_mm2": 3576.3510454792586,
+      "volume_mm3": 7862.467521335557
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "f3e38edec0dcae6c95969912d682022c10999ad4f3854428e5a2e323edcb7304",
+      "source": "edit-hub-keyway-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 4,
+      "edges": 6,
+      "face_types": {
+        "Cylinder": 2,
+        "Plane": 2
+      },
+      "edge_types": {
+        "Circle": 4,
+        "Line": 2
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        0.0,
+        10.0,
+        10.0,
+        20.0
+      ],
+      "area_mm2": 2287.07945181337,
+      "volume_mm3": 5277.875658030854
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "789edc9ff2fef8a7a95eeeb8d89057f1565cd886d8cbb4a264286cfcd8b60ee9",
+      "source": "edit-l-block-inside-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 14,
+      "edges": 28,
+      "face_types": {
+        "Plane": 14
+      },
+      "edge_types": {
+        "Line": 28
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        15.0,
+        8.0
+      ],
+      "area_mm2": 860.0,
+      "volume_mm3": 1200.0000000000002
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "06843c71f83ff3224cf7d5ca2b608cc7e9500159dfb4fc901de277c85c996b2b",
+      "source": "edit-l-block-riser-moved.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 14,
+      "edges": 28,
+      "face_types": {
+        "Plane": 14
+      },
+      "edge_types": {
+        "Line": 28
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        20.0,
+        30.0
+      ],
+      "area_mm2": 4600.0,
+      "volume_mm3": 18000.0
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "92d1e3b006931cfdade070040d83e96af1c0e493633acbe6a186f8209f17ae19",
+      "source": "edit-l-block-step-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        15.0,
+        8.0
+      ],
+      "area_mm2": 1160.0,
+      "volume_mm3": 2399.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d3bab1ef0b903cb357d9ca61ae3a82f28cad1d0c866f1591387f723f5eb2e44c",
+      "source": "edit-open-slot-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "41d1a3a036bd3a23e5d2c7c9af3b1d3c54c5f3628c88f18ba41ad346f9bb0038",
+      "source": "edit-radial-boss-deleted-from-torus.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 32,
+      "face_types": {
+        "Torus": 16
+      },
+      "edge_types": {
+        "Circle": 32
+      },
+      "bounds_mm": [
+        -19.0,
+        -19.0,
+        -4.0000001,
+        19.0,
+        19.0,
+        4.0000001
+      ],
+      "area_mm2": 2368.705056261446,
+      "volume_mm3": 4737.41011252289
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "0cea224bc6f7c19c5ef9b1bbf1c86fd0cb10952e40db59c47f6681df129e5637",
+      "source": "edit-rounded-block-top-moved-up.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 7,
+      "edges": 15,
+      "face_types": {
+        "Plane": 6,
+        "Cylinder": 1
+      },
+      "edge_types": {
+        "Line": 13,
+        "Circle": 2
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        40.0,
+        30.0,
+        16.0
+      ],
+      "area_mm2": 4584.632726156542,
+      "volume_mm3": 19122.743338823053
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "c87df35b4002b3ab12af3d5b01e68f100ccf18a27ea911534b6cd778010e4e4f",
+      "source": "edit-rounded-box-top-rim-chain-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 10,
+      "edges": 24,
+      "face_types": {
+        "Cylinder": 4,
+        "Plane": 6
+      },
+      "edge_types": {
+        "Circle": 8,
+        "Line": 16
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        12.0,
+        8.0
+      ],
+      "area_mm2": 935.3451151369263,
+      "volume_mm3": 1858.1946710584502
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "source": "edit-rounded-frustum-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -6.0,
+        -6.0,
+        0.0,
+        6.0,
+        6.0,
+        6.000000000000002
+      ],
+      "area_mm2": 331.0416671496403,
+      "volume_mm3": 395.840674352314
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "574ea09fb3a0ce126fa70312cc15c6b66770bb0e684692556c595d75efaaf79e",
+      "source": "edit-rounded-frustum-top-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 20,
+      "edges": 36,
+      "face_types": {
+        "Plane": 8,
+        "Torus": 8,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 24
+      },
+      "bounds_mm": [
+        -5.072949116875158,
+        -5.072949116875158,
+        0.0,
+        5.072949116875158,
+        5.072949116875158,
+        6.0
+      ],
+      "area_mm2": 263.7960439253556,
+      "volume_mm3": 352.10191529835714
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "3d68805289187e1afc7a26cfef836b8ddb39829e24b89d42ff5bb82cef9be6a4",
+      "source": "edit-shaft-flat-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 3,
+      "edges": 3,
+      "face_types": {
+        "Cylinder": 1,
+        "Plane": 2
+      },
+      "edge_types": {
+        "Circle": 2,
+        "Line": 1
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974486,
+      "volume_mm3": 1570.7963267948967
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "source": "edit-shaft-open-keyway-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974485,
+      "volume_mm3": 1570.7963267948965
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "source": "edit-shaft-ring-groove-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974485,
+      "volume_mm3": 1570.7963267948965
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "source": "edit-shaft-round-groove-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974485,
+      "volume_mm3": 1570.7963267948965
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "69632ac89257a5cdf8851df2c9f5a160ba961c2cba619dee3ffa4db06e850a12",
+      "source": "edit-shaft-shoulder-moved-into-groove.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 24,
+      "edges": 44,
+      "face_types": {
+        "Plane": 12,
+        "Cylinder": 8,
+        "Torus": 4
+      },
+      "edge_types": {
+        "Line": 20,
+        "Circle": 24
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        -10.0,
+        10.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1567.1264849869374,
+      "volume_mm3": 4091.929081679477
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "3d68805289187e1afc7a26cfef836b8ddb39829e24b89d42ff5bb82cef9be6a4",
+      "source": "edit-shaft-two-flats-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 3,
+      "edges": 3,
+      "face_types": {
+        "Cylinder": 1,
+        "Plane": 2
+      },
+      "edge_types": {
+        "Circle": 2,
+        "Line": 1
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974486,
+      "volume_mm3": 1570.7963267948967
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "source": "edit-shaft-v-groove-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 12,
+      "edges": 20,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4
+      },
+      "edge_types": {
+        "Line": 12,
+        "Circle": 8
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        20.0
+      ],
+      "area_mm2": 785.3981633974485,
+      "volume_mm3": 1570.7963267948965
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "d3bab1ef0b903cb357d9ca61ae3a82f28cad1d0c866f1591387f723f5eb2e44c",
+      "source": "edit-side-notch-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 6,
+      "edges": 12,
+      "face_types": {
+        "Plane": 6
+      },
+      "edge_types": {
+        "Line": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        0.0,
+        20.0,
+        10.0,
+        10.0
+      ],
+      "area_mm2": 1000.0,
+      "volume_mm3": 1999.9999999999995
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "937f2b211ed2b8884cc163cec524dd4ba4d0fdf307b5b8d5f178a038ca95ecc7",
+      "source": "edit-tube-bore-ring-groove-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 32,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 8
+      },
+      "edge_types": {
+        "Circle": 16,
+        "Line": 16
+      },
+      "bounds_mm": [
+        -10.0,
+        -10.0,
+        0.0,
+        10.0,
+        10.0,
+        20.0
+      ],
+      "area_mm2": 2287.0794518133694,
+      "volume_mm3": 5277.875658030851
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "91c75e0880202a6f51e6e605a3f3f7018e0d4ac84dd6640acc81d0f04033442c",
+      "source": "edit-turned-post-cone-turned-rounds-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 28,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 16,
+        "Circle": 12
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        10.0
+      ],
+      "area_mm2": 389.55748904513433,
+      "volume_mm3": 634.6017160251381
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "91c75e0880202a6f51e6e605a3f3f7018e0d4ac84dd6640acc81d0f04033442c",
+      "source": "edit-turned-post-round-deleted.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 16,
+      "edges": 28,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 4,
+        "Cone": 4
+      },
+      "edge_types": {
+        "Line": 16,
+        "Circle": 12
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        10.0
+      ],
+      "area_mm2": 389.55748904513433,
+      "volume_mm3": 634.6017160251381
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "875a958785f639d47ec55d3b55110b24b84a29c549213a7d88866fc983a811f5",
+      "source": "fillet-l-prism-convex-edges.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 37,
+      "edges": 83,
+      "face_types": {
+        "Plane": 8,
+        "Cylinder": 17,
+        "Sphere": 10,
+        "Torus": 2
+      },
+      "edge_types": {
+        "Line": 35,
+        "Circle": 36,
+        "Degenerate": 12
+      },
+      "bounds_mm": [
+        0.0,
+        0.0,
+        -1e-07,
+        9.0,
+        7.0,
+        5.0000001
+      ],
+      "area_mm2": 198.60735976900781,
+      "volume_mm3": 177.42388661870996
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "aaf4d95e24b2576b4fb31f1f4f89b1f129b28b743d9be25865c65e7efaa4a253",
+      "source": "integration-nist-ctc-01.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 143,
+      "edges": 396,
+      "face_types": {
+        "Plane": 56,
+        "Cylinder": 79,
+        "Cone": 8
+      },
+      "edge_types": {
+        "Line": 240,
+        "Circle": 134,
+        "Degenerate": 8,
+        "BSplineCurve": 14
+      },
+      "bounds_mm": [
+        -400.0000001,
+        -225.0,
+        -100.0,
+        400.0000001,
+        225.0,
+        50.0
+      ],
+      "area_mm2": 807080.8005001391,
+      "volume_mm3": 14644822.62734217
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "7474c727783572143a124c7e4386249e464cf1dd6f0dbbf9f101fb35967b7724",
+      "source": "integration-nist-ctc-04.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 715,
+      "edges": 1763,
+      "face_types": {
+        "Cylinder": 353,
+        "Plane": 88,
+        "Cone": 220,
+        "Sphere": 22,
+        "Torus": 32
+      },
+      "edge_types": {
+        "Circle": 865,
+        "Line": 780,
+        "Degenerate": 110,
+        "BSplineCurve": 8
+      },
+      "bounds_mm": [
+        -250.0,
+        0.0,
+        -100.60393397527353,
+        250.0,
+        780.0,
+        30.0
+      ],
+      "area_mm2": 1022497.0966202256,
+      "volume_mm3": 17519780.209105924
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "8b70522d63d2a55992e6d02921ce3465507e82429414989d40626e8b959b525a",
+      "source": "integration-nist-ctc-05.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 309,
+      "edges": 802,
+      "face_types": {
+        "Cylinder": 172,
+        "Plane": 64,
+        "Cone": 52,
+        "Torus": 13,
+        "Sphere": 4,
+        "BSplineSurface": 4
+      },
+      "edge_types": {
+        "BSplineCurve": 34,
+        "Line": 357,
+        "Circle": 367,
+        "Degenerate": 44
+      },
+      "bounds_mm": [
+        -263.5250001,
+        -279.4,
+        -5.329070518200751e-15,
+        263.5250001,
+        279.4,
+        482.59999999999997
+      ],
+      "area_mm2": 861242.8958394927,
+      "volume_mm3": 12694909.23356039
+    },
+    {
+      "category": "direct edits",
+      "passed": true,
+      "sha256": "748351fc9c55b250c8e1bb3c78da78863e0be62df4ef73a98b1c47f5cdd4dbac",
+      "source": "tangent-bore-a-micron-from-the-wall.step",
+      "ocp": "8.0.1.1",
+      "valid": true,
+      "roots": 1,
+      "excluded_faces": 0,
+      "transferred": 1,
+      "solids": 1,
+      "outward": true,
+      "faces": 4,
+      "edges": 6,
+      "face_types": {
+        "Cylinder": 2,
+        "Plane": 2
+      },
+      "edge_types": {
+        "Circle": 4,
+        "Line": 2
+      },
+      "bounds_mm": [
+        -5.0,
+        -5.0,
+        0.0,
+        5.0,
+        5.0,
+        10.0
+      ],
+      "area_mm2": 622.0353454107792,
+      "volume_mm3": 282.7433388230814
+    }
+  ]
+}

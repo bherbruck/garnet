@@ -1,0 +1,187 @@
+namespace garnet
+
+priv fn pt_build(frame:Placement,move profile:Vec<Vec<SwEdge>>,move tracks:Vec<PathTrack>) -> WireSolid fails {RectError} {
+    if tracks.is_empty() || profile.len()!=1 {fail .Unsupported}
+    let section=sw_profile(profile,0.0,0.0)?
+    let center=de_xy(section.mx/section.area,section.my/section.area)
+    let edges=pt_segments(profile[0],center)?
+    let mass=moments(frame.origin)
+    let area=pt_measure(tracks,edges,mut mass)?
+    let volume=mass.v
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:move mass}
+    .Swept(.{frame,mode:"sweep_path",height:0.0,rise:0.0,angle:0.0,scale:1.0,section:move section,
+             profile:move profile,area,volume,pipe:.Some(move pipe)})
+}
+
+priv fn pt_interpolate(q:PathTrack,inverse:[Vec<f64>]) -> PathTrack {
+    let track=PathTrack{o:[],x:[],y:[]}
+    for v in inverse {
+        track.o.push(swx_eval(q.o,v))
+        track.x.push(swx_eval(q.x,v))
+        track.y.push(swx_eval(q.y,v))
+    }
+    track
+}
+
+priv fn pt_bend(f:Placement,r:f64,angle:f64) -> Placement {
+    let cosine=std.f64.cos(angle)
+    let sine=std.f64.sin(angle)
+    let x=rx_sub(rx_scale(f.x,cosine),rx_scale(f.z,sine))
+    let z=rx_cross(x,f.y)
+    .{origin:rx_add(f.origin,rx_scale(rx_sub(f.x,x),r)),x,y:f.y,z}
+}
+
+pub fn path_planar(line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<SwRequest>(line) ?? fail .Invalid
+    let p=std.json.decode<SwPath>(line) ?? fail .Invalid
+    let f=sw_axis(r.frame)?
+    if p.path.is_empty() || p.path.len()>64 || r.profile.len()!=1 {fail .Unsupported}
+    let section=sw_profile(r.profile,0.0,0.0)?
+    let center=de_xy(section.mx/section.area,section.my/section.area)
+    let nodes=swx_nodes()
+    let inverse=swx_inverse()
+    let tracks:Vec<PathTrack>=[]
+    let total=0.0f64
+    let frame=f
+    for leg in p.path {
+        if leg.arc is .Some(c) {
+            total+=c.angle
+            if !(c.radius>section.high.x && c.angle>0.0 && total<2.0*std.f64.PI) {fail .Unsupported}
+            let n=std.f64.ceil(c.angle*2.0).to_u64()
+            for j in 0..n {
+                let q=PathTrack{o:[],x:[],y:[]}
+                for u in nodes {
+                    let g=pt_bend(frame,c.radius,c.angle*(j.to_f64()+u)/n.to_f64())
+                    q.o.push(rx_world(g,center))
+                    q.x.push(g.x)
+                    q.y.push(g.y)
+                }
+                tracks.push(pt_interpolate(q,inverse))
+            }
+            frame=pt_bend(frame,c.radius,c.angle)
+        } else {
+            if !(leg.line>0.0) {fail .Invalid}
+            let row=PathTrack{o:[],x:[],y:[]}
+            let mid=rx_world(frame,center)
+            for i in 0..9 {
+                row.o.push(rx_add(mid,rx_scale(frame.z,leg.line*i.to_f64()/8.0)))
+                row.x.push(frame.x)
+                row.y.push(frame.y)
+            }
+            tracks.push(move row)
+            frame.origin=rx_add(frame.origin,rx_scale(frame.z,leg.line))
+        }
+    }
+    pt_build(f,move r.profile,move tracks)?
+}
+
+// A positive turn acts on (radius, axial height) pairs. Traverse the
+// moving section backwards so its positive normal follows the sweep.
+pub fn path_helix(line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<SwRequest>(line) ?? fail .Invalid
+    if r.profile.len()!=1 || !(r.angle>0.0 && r.angle<=64.0*std.f64.PI) {fail .Unsupported}
+    let f=sw_axis(r.frame)?
+    let section=sw_profile(r.profile,0.0,0.0)?
+    let center=de_xy(section.mx/section.area,section.my/section.area)
+    if !(section.low.x>0.0) {fail .Unsupported}
+    if r.angle>2.0*std.f64.PI {sw_check_turns(section,2.0*std.f64.PI*std.f64.abs(r.rise))?}
+    let tracks=pt_helical(f,center,r.angle,r.rise)
+    let .Swept(body)=pt_build(f,move r.profile,move tracks)? else {fail .Unsupported}
+    // Keep the original generator for analytical clipping between complete turns.
+    .Swept(.{rise:r.rise,angle:r.angle,..body.clone()})
+}
+
+priv fn pt_helical(f:Placement,center:XYZ,angle:f64,rise:f64) -> Vec<PathTrack> {
+    let nodes=swx_nodes()
+    let inverse=swx_inverse()
+    let tracks:Vec<PathTrack>=[]
+    let n=std.f64.ceil(2.0*angle).to_u64()
+    for j in 0..n {
+        let q=PathTrack{o:[],x:[],y:[]}
+        for u in nodes {
+            let theta=angle*(1.0-(j.to_f64()+u)/n.to_f64())
+            let x=rx_add(rx_scale(f.x,std.f64.cos(theta)),rx_scale(f.y,std.f64.sin(theta)))
+            let delta=rx_add(rx_scale(x,center.x),rx_scale(f.z,center.y+theta*rise))
+            q.o.push(rx_add(f.origin,delta))
+            q.x.push(x)
+            q.y.push(f.z)
+        }
+        tracks.push(pt_interpolate(q,inverse))
+    }
+    tracks
+}
+
+priv fn pt_clearance(b:PrimitivePatch,p:XYZ) -> f64 {
+    let q=pr_local(b.f,p)
+    if b.kind==2 {
+        let r=std.num.max(0.0,std.f64.hypot(q.x,q.y)-b.r)
+        let z=std.num.max(0.0,std.num.max(-q.z,q.z-b.h))
+        return std.f64.hypot(r,z)
+    }
+    if b.kind==1 {return std.num.max(0.0,rx_len(q)-b.r)}
+    rx_len(rx_sub(q,rx_min(b.hi,rx_max(b.lo,q))))
+}
+
+// Minimize distance on the image of each parameter brick. Include
+// both cap interiors by allowing the radial coordinate to vary.
+priv fn pt_minimum(pipe:PathPipe,b:PrimitivePatch) -> f64 {
+    let best=1e100f64
+    for row in pipe.tracks {
+        for edge in pipe.edges {
+            let p=rx_zero()
+            let d=1e100f64
+            for i in 0..5 {
+                let u=i.to_f64()*0.25
+                let f=pt_frame(row,u)
+                for j in 0..5 {
+                    let v=j.to_f64()*0.25
+                    let c=pt_edge(edge,v).p
+                    for w in [0.0f64,0.5,1.0] {
+                        let k=pt_clearance(b,rx_world(f,rx_scale(c,w)))
+                        if k<d {d=k;p=.{x:u,y:v,z:w}}
+                    }
+                }
+            }
+            if d==0.0 {return d}
+            if d>best+0.5 {continue}
+            let step=0.125f64
+            for i in 0..64 {
+                let q=p
+                let before=d
+                for axis in [bench_frame().x,bench_frame().y,bench_frame().z] {
+                    for sign in [-1.0f64,1.0f64] {
+                        let a=rx_add(q,rx_scale(axis,step*sign))
+                        if a.x<0.0 || a.x>1.0 || a.y<0.0 || a.y>1.0 || a.z<0.0 || a.z>1.0 {continue}
+                        let f=pt_frame(row,a.x)
+                        let point=rx_world(f,rx_scale(pt_edge(edge,a.y).p,a.z))
+                        let k=pt_clearance(b,point)
+                        if k<d {d=k;p=a}
+                    }
+                }
+                if d==before {step*=0.5}
+                if step<1e-11 {break}
+            }
+            best=std.num.min(best,d)
+        }
+    }
+    best
+}
+
+priv fn pt_separation(s:SweptBody,b:PrimitivePatch,cmd:str) -> str fails {RectError} {
+    let .Some(pipe)=s.pipe else {fail .Unsupported}
+    if !pipe.caps.is_empty() || pipe.clip is .Some(_) || b.kind>2 {fail .Unsupported}
+    let volume=if pt_enclosed(pipe,b) {s.volume} else if swrad_half(pipe,b) is .Some(hit) {hit.m.v} else {pt_cells(pipe,.Some(b),0.005,false)?.m.v}
+    let gap=if volume>0.0 {0.0} else {pt_minimum(pipe,b)}
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd=="interference" {return "{\"gap\":$gap,\"volume\":$volume}"}
+    fail .Unsupported
+}
+
+pub fn pt_revolve(s:SweptBody) -> WireSolid fails {RectError} {
+    if s.mode!="revolve" || s.section.low.x< -1e-10 || s.profile.len()!=1 || s.zone is .Some(_) {fail .Unsupported}
+    let center=de_xy(s.section.mx/s.section.area,s.section.my/s.section.area)
+    let tracks=pt_helical(s.frame,center,s.angle,0.0)
+    pt_build(s.frame,s.profile.clone(),move tracks)?
+}
+
+

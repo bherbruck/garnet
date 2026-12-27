@@ -1,0 +1,59 @@
+{
+  "source": "cadfs-rescued.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 38,
+  "edges": 84,
+  "face_types": {
+    "BSplineSurface": 36,
+    "Plane": 2
+  },
+  "edge_types": {
+    "BSplineCurve": 84
+  },
+  "bounds_mm": [
+    -17.000000099994036,
+    -25.000000100000012,
+    -1.000000010334731e-07,
+    934.0000001000006,
+    17.00000010000001,
+    76.00000010000002
+  ],
+  "area_mm2": 122421.0923236791,
+  "volume_mm3": 876981.7657488999,
+  "mesh": {
+    "points": 22583,
+    "triangles": 42716,
+    "volume_mm3": 876962.1053467445,
+    "area_mm2": 122422.42341266293,
+    "chord_mm": 0.02,
+    "angle_rad": 0.12
+  },
+  "obj": {
+    "points": 29280,
+    "triangles": 58556,
+    "volume_mm3": 876979.482677917,
+    "area_mm2": 122420.05953141199,
+    "source": "cadfs-rescued.obj"
+  },
+  "sampled_distance_mm": {
+    "method": "Seed 42 vertices and centroids to triangles, not a Hausdorff bound",
+    "obj_to_mesh": {
+      "samples": 20000,
+      "maximum": 0.05953780117763252,
+      "p95": 0.0147521902028668,
+      "rms": 0.007806727764589484
+    },
+    "mesh_to_obj": {
+      "samples": 20000,
+      "maximum": 0.06544480941506721,
+      "p95": 0.032597732849120306,
+      "rms": 0.013001404782402885
+    }
+  }
+}

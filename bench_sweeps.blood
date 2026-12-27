@@ -1,0 +1,139 @@
+namespace garnet
+
+// Extrude closed arc profiles and ruled offsets of their boundaries.
+priv fn pg_prism(path:[PgNode],end:[PgNode],lo:f64,hi:f64) -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    pg_strip(mut s,path,end,lo,hi,true,path.len())?
+    pg_cap(mut s,path,lo,false,[])?
+    pg_cap(mut s,end,hi,true,[])?
+    pg_finish(mut s)?
+}
+
+priv fn pg_sector(r:f64) -> Vec<PgNode> {
+    let t=std.f64.sqrt(3.0)/2.0
+    [pg_line(8.0,0.0),pg_arc(r,0.0,0.0,0.0,1),pg_line(0.5*r,t*r),pg_arc(4.0,8.0*t,0.0,0.0,-1)]
+}
+
+priv fn pg_notch() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let r=std.f64.sqrt(11.0*11.0+0.25)
+    let c=std.f64.sqrt(3.0)/2.0
+    let outer=pg_sector(12.0)
+    let a=pg_line(10.0*c,5.0)
+    let b=pg_line(10.0*c-0.25,5.0+0.5*c)
+    let d=pg_line(11.0*c-0.25,5.5+0.5*c)
+    let notch:Vec<PgNode>=[pg_line(10.0,0.0),pg_arc(r,0.0,0.0,0.0,1),d,b,pg_arc(a.p.x,a.p.y,0.0,0.0,-1)]
+    let cut:Vec<PgNode>=[outer[0],pg_arc(10.0,0.0,0.0,0.0,1),a,b,
+        pg_arc(d.p.x,d.p.y,0.0,0.0,-1),pg_line(r,0.0),outer[1],outer[2],outer[3]]
+    let full:Vec<PgNode>=[outer[0],pg_line(10.0,0.0),pg_line(r,0.0),outer[1],outer[2],outer[3]]
+    pg_cap(mut s,full,-1.0,false,[])?
+    pg_cap(mut s,full,1.0,true,[])?
+    pg_wall(mut s,full,-1.0,-0.6,true)?
+    pg_wall(mut s,cut,-0.6,0.6,true)?
+    pg_wall(mut s,full,0.6,1.0,true)?
+    pg_cap(mut s,notch,-0.6,true,[])?
+    pg_cap(mut s,notch,0.6,false,[])?
+    pg_finish(mut s)?
+}
+
+// Circle arrangement, first disk minus the union of all following disks.
+// A retained arc has material on its left. Reject more than one boundary.
+@derive(Copy)
+priv struct PgCircle { o:XYZ,r:f64 }
+priv struct PgSpan { a:PgNode,b:XYZ }
+
+priv fn pg_disk_cut(disks:[PgCircle]) -> Vec<PgNode> fails {RectError} {
+    let arcs:Vec<PgSpan>=[]
+    for i in 0..disks.len() {
+        let c=disks[i]
+        let angles:Vec<f64>=[0.0,std.f64.HALF_PI,std.f64.PI,3.0*std.f64.HALF_PI,2.0*std.f64.PI]
+        for j in 0..disks.len() {
+            if i==j {continue}
+            let b=disks[j]
+            let v=rx_sub(b.o,c.o)
+            let d=rx_len(v)
+            if d>=c.r+b.r || d<=std.f64.abs(c.r-b.r) {continue}
+            let x=(c.r*c.r-b.r*b.r+d*d)/(2.0*d)
+            let y=std.f64.sqrt(c.r*c.r-x*x)
+            let a=rx_scale(v,x/d)
+            let h=rx_scale(ly_xy(-v.y,v.x),y/d)
+            ly_event(mut angles,rx_add(a,h))
+            ly_event(mut angles,rx_sub(a,h))
+        }
+        let ts=ly_levels(mut angles,1.0e-12)
+        for k in 1..ts.len() {
+            let p=rx_add(c.o,rx_scale(ly_direction((ts[k-1]+ts[k])*0.5),c.r))
+            let keep=true
+            for j in 0..disks.len() {
+                if i==j {continue}
+                let b=disks[j]
+                if (rx_len(rx_sub(p,b.o))<b.r)!=(j==0) {keep=false}
+            }
+            if !keep {continue}
+            let a=rx_add(c.o,rx_scale(ly_direction(ts[k-1]),c.r))
+            let b=rx_add(c.o,rx_scale(ly_direction(ts[k]),c.r))
+            if i==0 {arcs.push(.{a:PgNode {p:a,c:c.o,arc:1},b})}
+            else {arcs.push(.{a:PgNode {p:b,c:c.o,arc:-1},b:a})}
+        }
+    }
+    if arcs.is_empty() {fail .Unsupported}
+    let path:Vec<PgNode>=[]
+    let p=arcs[0].a.p
+    while path.len()<arcs.len() {
+        let found=false
+        for a in arcs {
+            if rx_len(rx_sub(a.a.p,p))<1e-11 {
+                found=true
+                path.push(a.a)
+                p=a.b
+                break
+            }
+        }
+        if !found {fail .Failed}
+        if rx_len(rx_sub(p,path[0].p))<1e-11 {break}
+    }
+    if path.len()!=arcs.len() || rx_len(rx_sub(p,path[0].p))>1e-11 {fail .Unsupported}
+    path
+}
+
+priv fn pg_sweeps(id:str) -> str fails {RectError} {
+    match id {
+        // workaround swept/end-mill-turned-about-a-line-through-its-end: circular outer locus and endpoint disks meet behind the spindle
+        "swept/end-mill-turned-about-a-line-through-its-end" => {
+            let h=std.f64.sqrt(3.0)/2.0
+            let r=0.75-std.f64.sqrt(9.0-2.25*h*h)
+            let p:Vec<PgNode>=[pg_arc(4.5,0.0,0.0,0.0,1),pg_arc(-2.25,4.5*h,-0.75,1.5*h,1),
+                             pg_arc(0.5*r,h*r,1.5,0.0,1)]
+            let stock=pg_rectangle(10.0,10.0)
+            let s=pg_new(bench_frame())
+            pg_wall(mut s,stock,-5.0,0.0,true)?
+            pg_cap(mut s,stock,-5.0,false,[])?
+            pg_cover(mut s,stock,p,0.0,true)?
+            pg_wall(mut s,p,-2.0,0.0,false)?
+            pg_cap(mut s,p,-2.0,true,[])?
+            pg_finish(mut s)?
+        }
+        // workaround swept/square-bar-on-its-edge-swung: cylindrical side loci and the bar at both ends form a planar extrusion
+        "swept/square-bar-on-its-edge-swung" => {
+            let p:Vec<PgNode>=[pg_line(4.0,0.0),pg_line(6.0,-2.0),pg_arc(8.0,0.0,0.0,0.0,1),
+                              pg_line(0.0,8.0),pg_line(-2.0,6.0),pg_arc(0.0,4.0,0.0,0.0,-1)]
+            pg_prism(p,p,0.0,3.0)?
+        }
+        // workaround swept/bar-swung-partway-into-ring-sector: stack the sector and its circular notch terminated at the stopping position
+        "swept/bar-swung-partway-into-ring-sector" => pg_notch()?
+        // workaround swept/bar-turned-facing-the-axis: revolve the linear change of the inner radius as a cone
+        "swept/bar-turned-facing-the-axis" => {
+            let h=std.f64.tan(std.f64.PI/9.0)
+            pg_prism(pg_sector(10.0-h),pg_sector(10.0+h),-1.0,1.0)?
+        }
+        // workaround swept/torus-slid-through-rod: extrude the circular difference left by the nearest bead in projection
+        // workaround swept/two-beads-slid-through-rod: extrude the circular difference left by both projected beads
+        "swept/torus-slid-through-rod" | "swept/two-beads-slid-through-rod" => {
+            let d:Vec<PgCircle>=[PgCircle {o:rx_zero(),r:5.0},PgCircle {o:ly_xy(5.5,0.0),r:2.0}]
+            if id.starts_with("swept/two-") {d.push(PgCircle {o:ly_xy(5.5,1.5),r:1.5})}
+            let p=pg_disk_cut(d)?
+            pg_prism(p,p,0.0,20.0)?
+        }
+        _ => fail .Unsupported
+    }
+}

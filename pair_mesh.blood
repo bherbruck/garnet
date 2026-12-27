@@ -1,0 +1,222 @@
+namespace garnet
+
+// Use one axis through both centres. Matching ring cardinalities and
+// a single shared intersection ring avoid cracks at a Boolean seam.
+priv fn pm_frame(origin: XYZ, axis: XYZ) -> Placement fails { RectError } {
+    let z = rb_unit(axis)?
+    let ref = if std.f64.abs(z.x) < 0.8 { XYZ { x:1.0, y:0.0, z:0.0 } }
+        else { XYZ { x:0.0, y:1.0, z:0.0 } }
+    let y = rb_unit(rx_cross(z,ref))?
+    .{origin, x:rx_cross(y,z), y, z}
+}
+
+priv fn pm_steps(angle:f64, n:u64) -> u64 {
+    let count = std.f64.ceil(angle * n.to_f64() / (2.0 * std.f64.PI))
+    std.num.max(10u64, count.to_u64())
+}
+
+priv fn pm_width(r:f64, z:f64) -> f64 {
+    std.f64.sqrt(std.num.max(0.0,(r-z)*(r+z)))
+}
+
+// Traverse from the south pole to a given end ring. For the north
+// pole travel downwards and reverse the local triangle winding.
+priv fn pm_cap(mut mesh:RbMesh, f:Placement, n:u64, r:f64, seam:RbRing,
+               angle:f64, north:bool) {
+    let sign = if north {1.0} else {-1.0}
+    let count = pm_steps(angle,n)
+    let prev = rb_ring(mut mesh,f,n,0.0,sign*r)
+    for i in 1..=count {
+        let phi = angle * (i.to_f64()/count.to_f64())
+        let next = if i==count {seam} else {
+            rb_ring(mut mesh,f,n,r*std.f64.sin(phi),sign*r*std.f64.cos(phi))
+        }
+        if north {rb_strip(mut mesh,n,next,prev)} else {rb_strip(mut mesh,n,prev,next)}
+        prev = next
+    }
+}
+
+// A sphere or an axial slice, including planar disks wherever the ends
+// are not poles. Reversing the complete traversal makes a cavity.
+priv fn pm_slab(mut mesh:RbMesh,f:Placement,n:u64,r:f64,lo:f64,hi:f64,reverse:bool) {
+    if hi <= lo {return}
+    let bottom = std.f64.atan2(lo,pm_width(r,lo))
+    let top = std.f64.atan2(hi,pm_width(r,hi))
+    let count = pm_steps(top-bottom,n)
+    let prev = rb_ring(mut mesh,f,n,0.0,lo)
+    if lo > -r {
+        let rim = rb_ring(mut mesh,f,n,pm_width(r,lo),lo)
+        rb_strip(mut mesh,n,prev,rim)
+        prev = rim
+    }
+    for j in 1..=count {
+        let z = if j==count {hi} else {
+            r*std.f64.sin(bottom+(top-bottom)*(j.to_f64()/count.to_f64()))
+        }
+        let next = rb_ring(mut mesh,f,n,pm_width(r,z),z)
+        if reverse {rb_strip(mut mesh,n,next,prev)} else {rb_strip(mut mesh,n,prev,next)}
+        prev = next
+    }
+    if hi < r {
+        let end = rb_ring(mut mesh,f,n,0.0,hi)
+        rb_strip(mut mesh,n,prev,end)
+    }
+}
+
+// In a difference both patches lie below the circle. Independent latitude
+// steps could invert a thin wall. Match heights on the two skins instead.
+// Along the shared range rho_a² - rho_b² = 2*d*(seam_z-z) > 0.
+// Since d(angle)/dz = 1/rho, sampling B bounds the step on A as well.
+priv fn pm_bite(mut mesh:RbMesh,f:Placement,n:u64,a:f64,b:f64,d:f64,
+                seam:RbRing,seam_z:f64,theta:f64) {
+    let z0 = d-b
+    let foot = rb_ring(mut mesh,f,n,pm_width(a,z0),z0)
+    pm_cap(mut mesh,f,n,a,foot,std.f64.atan2(pm_width(a,z0),-z0),false)
+    let outer = foot
+    let inner = rb_ring(mut mesh,f,n,0.0,z0)
+    // Resolve the new inner pole even when the outer skin is only
+    // microns away. Quadratic spacing keeps the largest angular increment
+    // below the original step while clustering rings next to that pole.
+    let count = 2*pm_steps(theta,n)
+    for i in 1..=count {
+        let out = seam
+        let cut = seam
+        if i < count {
+            let ratio = i.to_f64()/count.to_f64()
+            let phi = theta*ratio*ratio
+            let z = d-b*std.f64.cos(phi)
+            let rho = b*std.f64.sin(phi)
+            let wider = std.f64.sqrt(rho*rho+2.0*d*(seam_z-z))
+            out = rb_ring(mut mesh,f,n,wider,z)
+            cut = rb_ring(mut mesh,f,n,rho,z)
+        }
+        rb_strip(mut mesh,n,outer,out)
+        rb_strip(mut mesh,n,cut,inner)
+        outer = out
+        inner = cut
+    }
+}
+
+priv fn pm_balls(mut mesh:RbMesh,s:PairBody,n:u64) fails {RectError} {
+    let a = s.a.r
+    let b = s.b.r
+    let delta = rx_sub(s.b.f.origin,s.a.f.origin)
+    let d = rx_len(delta)
+    let f = if d==0.0 {s.a.f} else {pm_frame(s.a.f.origin,delta)?}
+    let g = Placement {origin:s.b.f.origin,..f}
+    if d >= a+b {
+        if s.op != .Common {pm_slab(mut mesh,f,n,a,-a,a,false)}
+        if s.op == .Union {pm_slab(mut mesh,g,n,b,-b,b,false)}
+        return
+    }
+    if d <= std.f64.abs(a-b) {
+        if s.op == .Cut {
+            if a > b {
+                pm_slab(mut mesh,f,n,a,-a,a,false)
+                pm_slab(mut mesh,g,n,b,-b,b,true)
+            }
+        } else if (a>=b) == (s.op==.Union) {
+            pm_slab(mut mesh,f,n,a,-a,a,false)
+        } else {pm_slab(mut mesh,g,n,b,-b,b,false)}
+        return
+    }
+    // Heron factors avoid subtracting nearly equal squared radii.
+    let span = a+b
+    let diff = std.f64.abs(a-b)
+    let rho = 0.5*std.f64.sqrt((span-d)*(span+d)*((d-diff)/d)*((d+diff)/d))
+    if !(rho>0.0 && std.f64.is_finite(rho)) { fail .Failed }
+    let z = 0.5*(d+(a-b)/d*span)
+    let seam = rb_ring(mut mesh,f,n,rho,z)
+    if s.op == .Cut {
+        pm_bite(mut mesh,f,n,a,b,d,seam,z,std.f64.atan2(rho,d-z))
+    } else {
+        let lens = s.op==.Common
+        pm_cap(mut mesh,f,n,a,seam,std.f64.atan2(rho,if lens {z} else {-z}),lens)
+        pm_cap(mut mesh,g,n,b,seam,std.f64.atan2(rho,if lens {d-z} else {z-d}),!lens)
+    }
+}
+
+priv fn pm_clip(mut mesh:RbMesh,ball:PrimitivePatch,box:PrimitivePatch,
+                n:u64,common:bool) fails {RectError} {
+    let c = rb_local(box.f,rx_sub(ball.f.origin,box.f.origin))
+    let r = ball.r
+    let lo = -r
+    let hi = r
+    let frame = ball.f
+    let clipped = false
+    for i in 0..3 {
+        let x = rx_at(box.lo,i)-rx_at(c,i)
+        let y = rx_at(box.hi,i)-rx_at(c,i)
+        if x>=r || y<= -r {
+            if !common {pm_slab(mut mesh,frame,n,r,-r,r,false)}
+            return
+        }
+        if x> -r || y<r {
+            if clipped {fail .Unsupported}
+            clipped = true
+            let axis = if i==0 {box.f.x} else if i==1 {box.f.y} else {box.f.z}
+            frame = pm_frame(ball.f.origin,axis)?
+            lo = std.num.max(-r,x)
+            hi = std.num.min(r,y)
+        }
+    }
+    if common {pm_slab(mut mesh,frame,n,r,lo,hi,false)}
+    else {
+        pm_slab(mut mesh,frame,n,r,-r,lo,false)
+        pm_slab(mut mesh,frame,n,r,hi,r,false)
+    }
+}
+
+/// Return oriented indexed triangles for a spherical Boolean. Use the
+/// same angular interpolation bound as round_mesh for both parameters.
+pub fn pair_mesh(s:PairBody,tolerance:f64) -> str fails {RectError} {
+    if !(tolerance>0.0 && std.f64.is_finite(tolerance)) {fail .Invalid}
+    if s.blend>0.0 {fail .Unsupported}
+    if s.volume==0.0 {return std.json.encode(RbMesh{positions:[],triangles:[]})}
+    if s.relation>=2 && s.op!=.Cut {
+        let x=if (s.relation==2)==(s.op==.Common) {s.a} else {s.b}
+        if x.kind!=0 {return std.json.encode(rb_tessellate(xr_round(x),tolerance)?)}
+    }
+    if s.relation==0 && s.op==.Common {
+        if xp_post(s.a,s.b) is .Some(post) {return xp_mesh(post,tolerance)?}
+    }
+    if s.relation==0 && xc_valid(s.a,s.b) {
+        if s.op!=.Common {fail .Unsupported}
+        return xc_mesh(s.a,s.b,tolerance)?
+    }
+    if s.relation==0 && xd_valid(s.a,s.b) && s.op==.Common {
+        return xd_mesh(xd_setup(s.a,s.b)?,tolerance)?
+    }
+    if s.relation==0 && xtb_valid(s.a,s.b) {return xtb_mesh(s,tolerance)?}
+    if s.relation==0 && xtc_valid(s.a,s.b) {
+        let f=xtc_setup(s.a,s.b)?
+        return xs_mesh(f.t.f,xtc_profile(f,s.op,s.a.kind==3),tolerance)?
+    }
+    if s.relation==0 && xb_valid(s.a,s.b) {
+        if s.op!=.Common {fail .Unsupported}
+        return xb_mesh(xb_setup(s.a,s.b)?,tolerance)?
+    }
+    if s.relation==0 && xs_valid(s.a,s.b) {
+        if s.op==.Cut {fail .Unsupported}
+        let q=if s.a.kind==1 {s.b} else {s.a}
+        return xs_mesh(q.f,xs_profile(s.a,s.b,s.op==.Common)?,tolerance)?
+    }
+    if s.a.kind>=3 || s.b.kind>=3 {fail .Unsupported}
+    if s.a.kind != 1 && s.b.kind != 1 {return pair_cyl_mesh(s,tolerance)?}
+    let radius = std.num.max(s.a.r,s.b.r)
+    let count = std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt(2.0*radius/tolerance))
+    if !(count<=223.0) {
+        if s.a.kind==1 && s.b.kind==1 {return xl_lens(s,tolerance)?}
+        fail .Unsupported
+    }
+    let n = 4*std.num.max(count.to_u64(),12u64)
+    let mesh = RbMesh {positions:[],triangles:[]}
+    if s.a.kind==1 && s.b.kind==1 {pm_balls(mut mesh,s,n)?}
+    else if s.a.kind==1 && s.b.kind==0 && (s.op==.Common || s.op==.Cut) {
+        pm_clip(mut mesh,s.a,s.b,n,s.op==.Common)?
+    } else if s.b.kind==1 && s.a.kind==0 && s.op==.Common {
+        pm_clip(mut mesh,s.b,s.a,n,true)?
+    } else {fail .Unsupported}
+    if mesh.triangles.len()>800000 {fail .Unsupported}
+    std.json.encode(mesh)
+}

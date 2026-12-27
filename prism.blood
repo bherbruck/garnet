@@ -1,0 +1,364 @@
+namespace garnet
+
+/// Strictly convex profile and extrusion expressed in a rigid frame.
+/// Adjacent corner treatments trim a common straight edge from opposite
+/// ends. At full consumption only the tangent arcs remain.
+pub struct Prism {
+    f:Placement, h:f64, polygon:Vec<XYZ>, path:Vec<garnet.revolution.Node>,
+    area:f64, perimeter:f64, center:XYZ, inertia:Vec<Vec<f64>>, treatments:Vec<f64>
+}
+pub enum BlendBody { Prism(Prism), Full(FullBlend), Rim(RimBlend), Extended(ExtendedBlend) }
+
+priv fn pr_xy(x:f64,y:f64) -> XYZ {.{x,y,z:0.0}}
+priv fn pr_local(f:Placement,p:XYZ) -> XYZ {rb_local(f,rx_sub(p,f.origin))}
+priv fn pr_triangle(mut m:Moments,f:Placement,a:XYZ,b:XYZ,h:f64) {
+    let v=0.5*rx_cross(a,b).z*h
+    let x=rx_vector(f,a)
+    let y=rx_vector(f,b)
+    let z=rx_add(x,y)
+    lump(mut m,rx_add(m.refpoint,rx_scale(z,1.0/3.0)),v)
+    dyad(mut m,x,v/12.0)
+    dyad(mut m,y,v/12.0)
+    dyad(mut m,z,-v/36.0)
+}
+
+priv fn pr_body(f:Placement,h:f64,p:[XYZ],sizes:[f64]) -> Prism fails {RectError} {
+    if h<=0.0 || p.len()<3 {fail .Invalid}
+    if p.len()>512 || std.f64.abs(rx_det(f)-1.0)>1e-10 {fail .Unsupported}
+    let n=p.len()
+    let starts:Vec<XYZ>=[]
+    let ends:Vec<XYZ>=[]
+    let centers:Vec<XYZ>=[]
+    let corners:Vec<XYZ>=[]
+    for i in 0..n {
+        let a=p[i]
+        let u=rb_unit(rx_sub(a,p[(i+n-1)%n]))?
+        let v=rb_unit(rx_sub(p[(i+1)%n],a))?
+        for j in 0..n {
+            if i!=j && (i+1)%n!=j && rx_cross(v,rx_sub(p[j],a)).z<=1e-12 {fail .Unsupported}
+        }
+        let r=std.f64.abs(sizes[i])
+        let turn=rx_cross(u,v).z
+        let cosine=rx_dot(u,v)
+        let tangent=if cosine<0.0 {(1.0-cosine)/turn} else {turn/(1.0+cosine)}
+        let setback=if sizes[i]>0.0 {r*tangent} else {r}
+        let start=rx_sub(a,rx_scale(u,setback))
+        starts.push(start)
+        ends.push(rx_add(a,rx_scale(v,setback)))
+        centers.push(rx_add(start,rx_scale(pr_xy(-u.y,u.x),r)))
+        corners.push(a)
+    }
+    let path:Vec<garnet.revolution.Node>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        let t=rx_dot(rx_sub(starts[j],ends[i]),rb_unit(rx_sub(p[j],p[i]))?)
+        if t < -1e-10 {fail .Invalid}
+        let a=starts[i]
+        let c=centers[i]
+        if sizes[i]!=0.0 {
+            if sizes[i]>0.0 {path.push(garnet.revolution.arc(a.x,a.y,c.x,c.y,1))}
+            else {path.push(garnet.revolution.node(a.x,a.y))}
+        }
+        if t>1e-12 {path.push(garnet.revolution.node(ends[i].x,ends[i].y))}
+    }
+    pr_loop(f,h,move path,move corners,sizes)?
+}
+
+priv fn pr_loop(f:Placement,h:f64,move path:Vec<garnet.revolution.Node>,move corners:Vec<XYZ>,sizes:[f64])
+    -> Prism fails {RectError} {
+    let m=moments(rx_add(f.origin,rx_scale(f.z,0.5*h)))
+    let perimeter=0.0
+    // Each arc equals two signed triangles plus a positive sector. The
+    // sector's second moments follow by integrating cos² and sin² about
+    // its bisector. No chordal approximation enters the mass properties.
+    for i in 0..path.len() {
+        let l=path[i]
+        let next=path[(i+1)%path.len()]
+        let a=pr_xy(l.r,l.z)
+        let b=pr_xy(next.r,next.z)
+        if l.arc==0 {
+            pr_triangle(mut m,f,a,b,h)
+            perimeter+=rx_len(rx_sub(b,a))
+        } else {
+            let c=pr_xy(l.cr,l.cz)
+            let x=rx_sub(a,c)
+            let y=rx_sub(b,c)
+            let r=rx_len(x)
+            let theta=std.f64.atan2(rx_cross(x,y).z,rx_dot(x,y))
+            if theta<=0.0 || std.f64.abs(rx_len(y)-r)>1e-9 {fail .Failed}
+            pr_triangle(mut m,f,a,c,h)
+            pr_triangle(mut m,f,c,b,h)
+            let axis=rx_vector(f,rb_unit(rx_add(x,y))?)
+            let width=4.0*r*std.f64.sin(theta*0.5)/(3.0*theta)
+            let v=0.5*theta*r*r*h
+            let k=std.f64.sin(theta)/theta
+            let d=rx_add(rx_vector(f,c),rx_scale(axis,width))
+            lump(mut m,rx_add(m.refpoint,d),v)
+            dyad(mut m,axis,v*(r*r*0.25*(1.0+k)-width*width))
+            dyad(mut m,rx_cross(f.z,axis),v*(r*r*0.25*(1.0-k)))
+            perimeter+=r*theta
+        }
+    }
+    if !(m.v>0.0 && std.f64.is_finite(m.v)) {fail .Invalid}
+    let v=m.v
+    let mean=rx_scale(m.first,1.0/v)
+    dyad(mut m,mean,-v)
+    dyad(mut m,f.z,v*h*h/12.0)
+    let q=m.second.view_of()
+    let inertia:Vec<Vec<f64>>=[[q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]]
+    let center=rx_add(m.refpoint,mean)
+    let treatments:Vec<f64>=[]
+    for v0 in sizes {treatments.push(v0)}
+    Prism{f,h,polygon:move corners,path:move path,area:v/h,perimeter,center,inertia:move inertia,treatments:move treatments}
+}
+
+pub fn solid_extrude(frame:Placement,profile:[Vec<SketchEdge>],height:f64) -> WireSolid fails {RectError} {
+    if profile.len()==1 {
+        let n=profile[0].len()
+        for item in profile[0] {
+            if item.arc is .Some(_) {return .Blend(.Prism(pr_from_arcs(frame,profile[0],height)?))}
+        }
+        let polygon:Vec<XYZ>=[]
+        let oblique=false
+        for i in 0..n {
+            let e=profile[0][i].line.view_of()
+            let t=profile[0][(i+1)%n].line.view_of()
+            if e.is_empty() || t.is_empty() {fail .Unsupported}
+            if e.len()!=2 || e[0].len()!=2 || e[1].len()!=2 || t[0].len()!=2 {fail .Invalid}
+            if e[1][0]!=t[0][0] || e[1][1]!=t[0][1] {fail .Invalid}
+            polygon.push(pr_xy(e[0][0],e[0][1]))
+            if e[0][0]!=e[1][0] && e[0][1]!=e[1][1] {oblique=true}
+        }
+        if oblique {return .Blend(.Prism(pr_body(frame,height,polygon,Vec.filled<f64>(n,0.0))?))}
+    }
+    .Rect(rect_extrude(frame,profile,height)?)
+}
+
+priv fn pr_round(f:Placement,h:f64,p:[XYZ],previous:[f64],edges:[XYZ],values:[f64],rounded:bool) -> BlendBody fails {RectError} {
+    let sizes:Vec<f64>=[]
+    for prior in previous {sizes.push(prior)}
+    for i in 0..edges.len() {
+        let a=pr_local(f,edges[i])
+        if a.z<=0.0 || a.z>=h {fail .Unsupported}
+        let found=false
+        for j in 0..p.len() {
+            if std.f64.hypot(a.x-p[j].x,a.y-p[j].y)<=1e-7 {
+                let d=if rounded {values[i]} else {-values[i]}
+                if previous[j]!=0.0 || (sizes[j]!=0.0 && sizes[j]!=d) {fail .Invalid}
+                sizes[j]=d
+                found=true
+                break
+            }
+        }
+        if !found {fail .Unsupported}
+    }
+    if (try pr_body(f,h,p,sizes)) is .Ok(output) {return .Prism(move output)}
+    // A pair of equal rounds can bridge a short intermediate flat.
+    if rounded && edges.len()==2 && values[0]==values[1] {
+        for old in previous {if old!=0.0 {fail .Unsupported}}
+        for i in 0..p.len() {
+            let j=(i+1)%p.len()
+            if sizes[i]==0.0 || sizes[j]==0.0 {continue}
+            let incoming=rb_unit(rx_sub(p[i],p[(i+p.len()-1)%p.len()]))?
+            let outgoing=rb_unit(rx_sub(p[(j+1)%p.len()],p[j]))?
+            // Opposing parallel supports cannot swallow a face by
+            // extrapolation when the ball exceeds their separation.
+            if rx_dot(incoming,outgoing)<0.0 && std.f64.abs(rx_cross(incoming,outgoing).z)<1e-12 &&
+               2.0*sizes[i]>std.f64.abs(rx_cross(incoming,rx_sub(p[j],p[i])).z) {fail .Invalid}
+            let a=rx_scale(rx_add(p[(i+p.len()-1)%p.len()],p[i]),0.5)
+            let b=rx_scale(rx_add(p[j],p[(j+1)%p.len()]),0.5)
+            let base=pr_body(f,h,p,previous)?
+            return pr_face_fillet(base,[a,b],sizes[i])?
+        }
+    }
+    if rounded && edges.len()==1 {for old in previous {if old>0.0 {fail .Unsupported}}}
+    fail .Invalid
+}
+
+pub fn edge_blend_many(s:WireSolid,cmd:str,edges:[XYZ],values:[f64]) -> BlendBody fails {RectError} {
+    if edges.is_empty() || values.len()!=edges.len() {fail .Invalid}
+    let equal=true
+    for v in values {
+        if !(v>0.0) {fail .Invalid}
+        if v!=values[0] {equal=false}
+    }
+    let round=cmd=="fillet" || cmd=="fillet_radii"
+    let mode=if round {"fillet"} else {"chamfer"}
+    if edges.len()==1 {
+        if s is .Slab(a) {
+            if (try fh_plane(a,edges[0],values[0],round)) is .Ok(body) {return move body}
+            return fk_make(a,rx_len(a.f.y),false,edges[0],values[0],round)?
+        }
+        if s is .Height(q) {
+            if (try sd_blend(q,edges[0],values[0],round)) is .Ok(body) {return move body}
+            if (try fk_cut(q,edges[0],values[0],round)) is .Ok(body) {return move body}
+        }
+    }
+    if s is .Height(q) {return fh_blend(q,edges,values,round)?}
+    if s is .Pair(pair) {return pf_make(pair,cmd,edges,values,0.0)?}
+    if s is .Swept(a) {
+        if a.mode=="revolve" {return gd_turn(a,edges,values,round)?}
+        if a.patches is .Some(_) && edges.len()==1 {return fc_vertical(a,edges,round,values[0],values[0])?}
+        if equal && a.profile.len()==1 {
+            for edge in a.profile[0] {
+                if edge.conic is .Some(_) || edge.spline is .Some(_) {
+                    return oc_blend(a,edges,values[0],values[0],round)?
+                }
+            }
+        }
+        if a.profile.len()==2 {return rc_through(a,edges,values,round)?}
+        return sk_swept(a,edges,values,round)?
+    }
+    if s is .Round(a) {
+        if equal {return .Rim(rim_blend(a,cmd,edges,values[0])?)}
+        return .Rim(rim_blends(a,cmd,edges,values)?)
+    }
+    if s is .Blend(b) {
+        if b is .Extended(old) {
+            if old is .Elbow(e) && round {return flr_select(e,edges,values)?}
+            if old is .Neck(n) && edges.len()==1 && round {return nw_round(n,edges[0],values[0])?}
+            if old is .Holes(h) && equal {return fj_edges(h,edges,.None,round,values[0],values[0])?}
+            if old is .Deck(d) {return fh_more(d,edges,values,round)?}
+            if old is .Wall(w) && equal {return fc_treat(w,edges,.None,round,values[0],values[0])?}
+            if old is .Recess(a) {
+                if a.r!=0.0 {return rq_next(a,edges,values,round)?}
+                return rc_alter(a.b,a.p,a.boss,edges,values,round)?
+            }
+            if old is .Turn(a) {return gd_turn(a,edges,values,round)?}
+            if old is .Sketch(p) {return sk_cut(p.f,p.h,p.path,edges,values,round)?}
+            if old is .Caps(c) {return pr_more_caps(c,edges,values,round)?}
+            fail .Unsupported
+        }
+        if b is .Prism(a) {
+            for edge in edges {
+                let q=pr_local(a.f,edge)
+                if std.f64.abs(q.z)<=1e-8 || std.f64.abs(a.h-q.z)<=1e-8 {
+                    if round && edges.len()==1 {
+                        if (try pv_build(a,edges[0],values[0])) is .Ok(body) {return move body}
+                    }
+                    return pr_cap_blend(a,edges,values,round) catch {
+                        RectError.Unsupported => return sk_reblend(a,edges,values,round)?
+                        RectError.Invalid => fail .Invalid
+                        RectError.Failed => fail .Failed
+                    }
+                }
+            }
+            return pr_round(a.f,a.h,a.polygon,a.treatments,edges,values,round) catch {
+                RectError.Unsupported => return sk_reblend(a,edges,values,round)?
+                RectError.Invalid => fail .Invalid
+                RectError.Failed => fail .Failed
+            }
+        }
+        if b is .Rim(old) {
+            if old.rounded!=round {fail .Unsupported}
+            let d=rim_blends(old.stock,cmd,edges,values)?
+            let stock=old.stock
+            let wall=stock.r-stock.inner
+            if d.low*old.low>0.0 || d.high*old.high>0.0 ||
+               d.bore_high*old.bore_high>0.0 || d.bore_low*old.bore_low>0.0 {fail .Unsupported}
+            let low=d.low+old.low
+            let high=d.high+old.high
+            let bore_high=d.bore_high+old.bore_high
+            let bore_low=d.bore_low+old.bore_low
+            if low+high>stock.h || bore_low+bore_high>stock.h || low+bore_low>wall || high+bore_high>wall {fail .Invalid}
+            return .Rim(.{stock,rounded:round,low,high,bore_low,bore_high})
+        }
+        fail .Unsupported
+    }
+    let .Rect(a)=s else {fail .Unsupported}
+    if a.cells.len()!=1 {
+        if (try sk_rect(a,edges,values,round)) is .Ok(body) {return move body}
+        if round && edges.len()==1 {
+            if (try gd_pocket(a,edges,values,round)) is .Ok(body) {return move body}
+            if (try ride_find(a,edges[0],values[0])) is .Ok(body) {return move body}
+        }
+        return gd_pocket(a,edges,values,round)?
+    }
+    if edges.len()==3 {
+        if (try vc_corner(a,edges,values,0.0)) is .Ok(solid) {
+            if round {return .Extended(.Corner(solid))}
+            return vc_bevel(a,solid)?
+        }
+    }
+    if edges.len()==12 && equal {return .Full(full_blend(a,mode,edges,values[0])?)}
+    let b=a.cells[0]
+    let e=rx_sub(b.hi,b.lo)
+    let v=pr_local(a.frame,edges[0])
+    let axes=[a.frame.x,a.frame.y,a.frame.z]
+    for i in 0..3 {
+        if rx_at(v,i)<=rx_at(b.lo,i)+1e-8 || rx_at(v,i)>=rx_at(b.hi,i)-1e-8 {continue}
+        let j=(i+1)%3
+        let k=(i+2)%3
+        let frame=Placement{origin:rx_world(a.frame,b.lo),x:axes[j],y:axes[k],z:axes[i]}
+        let x=rx_at(e,j)
+        let y=rx_at(e,k)
+        let p=[rx_zero(),pr_xy(x,0.0),pr_xy(x,y),pr_xy(0.0,y)]
+        return pr_round(frame,rx_at(e,i),p,Vec.filled<f64>(4,0.0),edges,values,round) catch {
+            RectError.Unsupported => return sk_rect(a,edges,values,round)?
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+    }
+    fail .Invalid
+}
+pub fn edge_blend(s:WireSolid,cmd:str,edges:[XYZ],value:f64) -> BlendBody fails {RectError} {
+    edge_blend_many(s,cmd,edges,Vec.filled(edges.len(),value))?
+}
+
+priv fn pr_location(a:Prism,p:XYZ) -> str fails {RectError} {
+    let q=pr_local(a.f,p)
+    let gap=std.num.max(std.num.max(-q.z,q.z-a.h),pr_gap(a,pr_xy(q.x,q.y))?)
+    if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"}
+}
+
+priv fn pr_gap(a:Prism,sample:XYZ) -> f64 fails {RectError} {
+    let gap= -1e300
+    for i in 0..a.path.len() {
+        let t=a.path[i]
+        let end=a.path[(i+1)%a.path.len()]
+        let x=pr_xy(t.r,t.z)
+        let y=pr_xy(end.r,end.z)
+        if t.arc==0 {
+            gap=std.num.max(gap,rx_cross(rx_sub(sample,x),rb_unit(rx_sub(y,x))?).z)
+        } else {
+            let c=pr_xy(t.cr,t.cz)
+            let u=rx_sub(x,c)
+            let v=rx_sub(y,c)
+            let d=rx_sub(sample,c)
+            let r=rx_len(u)
+            let projection=if rx_cross(u,d).z>=0.0 && rx_cross(d,v).z>=0.0 {rx_len(d)}
+                           else {std.num.max(rx_dot(u,d),rx_dot(v,d))/r}
+            gap=std.num.max(gap,projection-r)
+        }
+    }
+    gap
+}
+
+pub fn blend_query(s:BlendBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if s is .Extended(a) {return extended_query(a,cmd,points,tol)?}
+    if s is .Rim(a) {return rim_query(a,cmd,points,tol)?}
+    if s is .Full(a) {return full_query(a,cmd,points,tol)?}
+    let .Prism(a)=s else {fail .Unsupported}
+    match cmd {
+        "normal"=>de_prism_normal(a,points)?
+        "closest"=>de_prism_closest(a,points)?
+        "volume"=>std.json.encode(a.area*a.h)
+        "area"=>std.json.encode(2.0*a.area+a.perimeter*a.h)
+        "centroid"=>std.json.encode(rx_array(a.center))
+        "inertia"=>std.json.encode(a.inertia)
+        "check"=>if a.path.len()<2 || a.perimeter<=0.0 || a.area<=0.0 {r#"["degenerate section"]"#} else {"[]"}
+        "classify"=>{
+            let answers:Vec<str>=[]
+            for p in points {answers.push(pr_location(a,p)?)}
+            std.json.encode(answers)
+        }
+        "write_step"=>{
+            let f=a.f
+            let g=garnet.revolution.AxisMap{o:pair_origin(f.origin),x:pair_origin(f.x),y:pair_origin(f.y),z:pair_origin(f.z)}
+            let file=garnet.revolution.polygon_step(g,a.path,a.h) catch {_=>fail .Failed}
+            std.json.encode(file)
+        }
+        _=>fail .Unsupported
+    }
+}
+

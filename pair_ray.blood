@@ -1,0 +1,186 @@
+namespace garnet
+
+// A convex primitive occupies one signed interval of a line. Keep both
+// endpoints through trimming, even if the ray starts inside the primitive.
+// A nonpositive interval denotes an empty crossing set. Isolated tangencies
+// may be omitted by the raycast protocol.
+@derive(Copy)
+priv struct PairSpan { lo:f64 = 0.0, hi:f64 = 0.0 }
+
+priv fn pair_slab(s:PairSpan,p:f64,v:f64,lo:f64,hi:f64) -> PairSpan {
+    if v==0.0 {
+        if p<lo || p>hi { return .{} }
+        return s
+    }
+    let a=(lo-p)/v
+    let b=(hi-p)/v
+    .{lo:std.num.max(s.lo,std.num.min(a,b)),hi:std.num.min(s.hi,std.num.max(a,b))}
+}
+
+// Intersect the full line with a ball, or its XY projection with a disk.
+// Use the perpendicular distance and chord half-width instead of subtracting
+// two large squared distances when a ray starts far outside the solid.
+priv fn pair_chord(p:XYZ,d:XYZ,r:f64) -> PairSpan {
+    let speed=std.f64.hypot(std.f64.hypot(d.x,d.y),d.z)
+    if speed==0.0 {
+        if std.f64.hypot(p.x,p.y)>r { return .{} }
+        return .{lo:-std.f64.INFINITY,hi:std.f64.INFINITY}
+    }
+    let axis=XYZ {x:d.x/speed,y:d.y/speed,z:d.z/speed}
+    let t= -rx_dot(p,axis)
+    let q=rx_cross(p,axis)
+    let gap=std.f64.hypot(std.f64.hypot(q.x,q.y),q.z)
+    if gap>=r { return .{} }
+    let half=std.f64.sqrt((r-gap)*(r+gap))
+    // Near a face the smaller root may be lost by subtraction. Recover it
+    // from the product of the roots, including zero for a boundary origin.
+    if std.f64.abs(std.f64.abs(t)-half)<0.25*half {
+        let rho=std.f64.hypot(std.f64.hypot(p.x,p.y),p.z)
+        let far=if t>0.0 {t+half} else {t-half}
+        let near=(rho-r)*((rho+r)/far)
+        return .{lo:std.num.min(near,far)/speed,hi:std.num.max(near,far)/speed}
+    }
+    .{lo:(t-half)/speed,hi:(t+half)/speed}
+}
+
+priv fn pair_line(a:PrimitivePatch,origin:XYZ,unit:XYZ) -> PairSpan {
+    let p=rb_local(a.f,rx_sub(origin,a.f.origin))
+    let d=rb_local(a.f,unit)
+    if a.kind==1 { return pair_chord(p,d,a.r) }
+    if a.kind==2 {
+        let wall=pair_chord(.{x:p.x,y:p.y,z:0.0},.{x:d.x,y:d.y,z:0.0},a.r)
+        return pair_slab(wall,p.z,d.z,0.0,a.h)
+    }
+    let span=PairSpan{lo:-std.f64.INFINITY,hi:std.f64.INFINITY}
+    for i in 0..3 {
+        span=pair_slab(span,rx_at(p,i),rx_at(d,i),rx_at(a.lo,i),rx_at(a.hi,i))
+    }
+    span
+}
+
+priv fn pair_emit(mut hits:Vec<f64>,s:PairSpan) {
+    if s.lo<s.hi {
+        rb_hit(mut hits,s.lo)
+        rb_hit(mut hits,s.hi)
+    }
+}
+
+// Nonconvex and conical surfaces use all real forward roots, then
+// discard events hidden behind the boundary of the second primitive.
+priv fn xr_events(mut hits:Vec<f64>,s:PairBody,first:bool,p:XYZ,d:XYZ) fails {RectError} {
+    let x=if first {s.a} else {s.b}
+    let y=if first {s.b} else {s.a}
+    let events:Vec<f64>=[]
+    if x.kind==0 {pair_emit(mut events,pair_line(x,p,d))}
+    else {events=rb_ray(xr_round(x),p,d)?}
+    let inside=s.op==.Common || (s.op==.Cut && !first)
+    for t in events {
+        let dist=patch_distance(y,rx_add(p,rx_scale(d,t)))
+        if (inside && dist>0.0) || (!inside && dist<0.0) {continue}
+        let i=hits.len()
+        hits.push(t)
+        while i>0 && hits[i-1]>t {hits[i]=hits[i-1];i-=1}
+        hits[i]=t
+    }
+}
+
+/// Distinct forward crossings of a regularized Boolean of two convex solids.
+/// The line parameter is world distance in mm, regardless of direction scale.
+pub fn pair_ray(s:PairBody,origin:XYZ,direction:XYZ) -> Vec<f64> fails { RectError } {
+    if !(std.f64.is_finite(origin.x) && std.f64.is_finite(origin.y) && std.f64.is_finite(origin.z)) { fail .Invalid }
+    let m=std.num.max(std.f64.abs(direction.x),std.num.max(std.f64.abs(direction.y),std.f64.abs(direction.z)))
+    if !(m>0.0 && std.f64.is_finite(m)) { fail .Invalid }
+    let unit=rb_unit(.{x:direction.x/m,y:direction.y/m,z:direction.z/m})?
+    let hits:Vec<f64>=[]
+    if s.volume==0.0 { return hits }
+    if s.a.kind>=3 || s.b.kind>=3 {
+        xr_events(mut hits,s,true,origin,unit)?
+        xr_events(mut hits,s,false,origin,unit)?
+        let distinct:Vec<f64>=[]
+        for t in hits {
+            if distinct.is_empty() || t-distinct[distinct.len()-1]>1e-13*(1.0+t) {distinct.push(t)}
+        }
+        return distinct
+    }
+    let a=pair_line(s.a,origin,unit)
+    let b=pair_line(s.b,origin,unit)
+    let common=PairSpan{lo:std.num.max(a.lo,b.lo),hi:std.num.min(a.hi,b.hi)}
+    if s.op==.Common {
+        pair_emit(mut hits,common)
+    } else if s.op==.Cut {
+        if common.lo<common.hi {
+            pair_emit(mut hits,.{lo:a.lo,hi:common.lo})
+            pair_emit(mut hits,.{lo:common.hi,hi:a.hi})
+        } else { pair_emit(mut hits,a) }
+    } else if a.lo>=a.hi {
+        pair_emit(mut hits,b)
+    } else if b.lo>=b.hi {
+        pair_emit(mut hits,a)
+    } else if common.lo<=common.hi {
+        // Opposed caps that meet inside a union leave no exposed face.
+        pair_emit(mut hits,.{lo:std.num.min(a.lo,b.lo),hi:std.num.max(a.hi,b.hi)})
+    } else if a.lo<b.lo {
+        pair_emit(mut hits,a)
+        pair_emit(mut hits,b)
+    } else {
+        pair_emit(mut hits,b)
+        pair_emit(mut hits,a)
+    }
+    hits
+}
+
+test "pair ray trims hidden spherical faces and keeps distances in mm" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=rx_scale(f.x,3.0)
+    let a=WireSolid.Round(round_make("sphere",f,2.0,0.0)?)
+    let b=WireSolid.Round(round_make("sphere",g,2.0,0.0)?)
+    let p=rx_scale(f.x,-1000000.0)
+    let d=rx_scale(f.x,1e200)
+    let joined=crossed(a,b,"union")?
+    let u=pair_ray(joined,p,d)?
+    assert u.len()==2 && u[0]==999998.0 && u[1]==1000005.0
+    let i=pair_ray(crossed(a,b,"intersection")?,p,d)?
+    assert i.len()==2 && i[0]==1000001.0 && i[1]==1000002.0
+    let c=pair_ray(crossed(a,b,"difference")?,f.origin,f.x)?
+    assert c.len()==1 && c[0]==1.0
+    assert pair_ray(joined,p,f.y)?.is_empty()
+    let start=pair_ray(joined,rx_scale(f.x,-2.0),.{x:-1.0,y:5.0,z:0.0})?
+    assert start.len()==1 && start[0]==0.0
+    assert (try pair_ray(joined,p,rx_zero())) is .Err(.Invalid)
+}
+
+test "pair ray trims both coplanar caps of a through hole" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:5.0,y:5.0,z:0.0}
+    let stock=WireSolid.Rect(rect_box(f,.{x:10.0,y:10.0,z:8.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,8.0)?)
+    let cut=crossed(stock,tool,"difference")?
+    let side=pair_ray(cut,.{x:-5.0,y:5.0,z:3.0},rx_scale(f.x,0.125))?
+    assert side.len()==4 && side[0]==5.0 && side[1]==8.0 && side[2]==12.0 && side[3]==15.0
+    assert pair_ray(cut,.{x:5.0,y:5.0,z:-5.0},f.z)?.is_empty()
+    let cap=pair_ray(cut,.{x:1.0,y:5.0,z:8.0},f.z)?
+    assert cap.len()==1 && cap[0]==0.0
+    let tube=bx_slice(cut.a,cut.b)?
+    let wall=ss_bore_foot(tube,.{x:7.3,y:5.0,z:4.0})
+    assert !wall.ambiguous && wall.point.x==7.0
+    assert ss_pair_curvature(cut,wall.point) is .Some(_)
+    assert ss_bore_foot(tube,.{x:8.5,y:5.0,z:4.0}).ambiguous
+    assert ss_pair_curvature(cut,.{x:7.0,y:5.0,z:8.0}) is .None
+}
+
+test "pair ray clips perpendicular cylinders in their individual frames" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-5.0},x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:rx_scale(f.x,-5.0),x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",f,2.0,10.0)?)
+    let b=WireSolid.Round(round_make("cylinder",g,2.0,10.0)?)
+    let p=rx_scale(f.z,-8.0)
+    let cut=pair_ray(crossed(a,b,"difference")?,p,f.z)?
+    assert cut.len()==4 && cut[0]==3.0 && cut[1]==6.0 && cut[2]==10.0 && cut[3]==13.0
+    let core=pair_ray(crossed(a,b,"intersection")?,p,f.z)?
+    assert core.len()==2 && core[0]==6.0 && core[1]==10.0
+}

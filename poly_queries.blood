@@ -1,0 +1,187 @@
+namespace garnet
+
+@derive(Copy)
+priv struct PolyMass { v:f64, area:f64, center:XYZ }
+
+priv fn pp_mass(s:PolySolid) -> PolyMass {
+    let o=if s.vertices.is_empty() {rx_zero()} else {s.vertices[0]}
+    let area=0.0
+    let vol=0.0
+    let moment=rx_zero()
+    for f in s.facets {
+        let a=rx_sub(s.vertices[f[0]],o)
+        for j in 2..f.len() {
+            let b=rx_sub(s.vertices[f[j-1]],o)
+            let c=rx_sub(s.vertices[f[j]],o)
+            let n=rx_cross(rx_sub(b,a),rx_sub(c,a))
+            let v=rx_dot(a,n)/6.0
+            area+=0.5*rx_len(n)
+            vol+=v
+            moment=rx_add(moment,rx_scale(rx_add(rx_add(a,b),c),v/4.0))
+        }
+    }
+    let center=if vol==0.0 {o} else {rx_add(o,rx_scale(moment,1.0/vol))}
+    .{v:vol,area,center}
+}
+
+priv fn pp_inertia(s:PolySolid,o:XYZ) -> Vec<Vec<f64>> {
+    let m=Vec.filled<f64>(9,0.0)
+    for f in s.facets {
+        let a=rx_sub(s.vertices[f[0]],o)
+        for j in 2..f.len() {
+            let b=rx_sub(s.vertices[f[j-1]],o)
+            let c=rx_sub(s.vertices[f[j]],o)
+            let total=rx_add(rx_add(a,b),c)
+            let v=rx_dot(a,rx_cross(b,c))/120.0
+            for i in 0..3 {
+                for k in 0..3 {
+                    m[i*3+k]+=v*(rx_at(a,i)*rx_at(a,k)+rx_at(b,i)*rx_at(b,k)+
+                                  rx_at(c,i)*rx_at(c,k)+rx_at(total,i)*rx_at(total,k))
+                }
+            }
+        }
+    }
+    [[m[4]+m[8],-m[1],-m[2]],[-m[3],m[0]+m[8],-m[5]],[-m[6],-m[7],m[0]+m[4]]]
+}
+
+// Require one reverse mate per edge. Traverse each connected component
+// independently so a vertex-only contact cannot fuse separate shells.
+priv fn pp_shells(s:PolySolid) -> Vec<Vec<u64>> fails {RectError} {
+    let directed:Map<HalfEdge,u64>=Map.new()
+    for i in 0..s.facets.len() {
+        let f=s.facets[i]
+        let _=pp_plane(s,f)?
+        for j in 0..f.len() {
+            let edge=HalfEdge {source:f[j],target:f[(j+1)%f.len()]}
+            if edge.source==edge.target || directed.contains(edge) {fail .Unsupported}
+            directed.insert(edge,i)
+        }
+    }
+    let seen=Vec.filled(s.facets.len(),false)
+    let groups:Vec<Vec<u64>>=[]
+    for first in 0..s.facets.len() {
+        if seen[first] {continue}
+        let frontier:Vec<u64>=[first]
+        seen[first]=true
+        let k:u64=0
+        while k<frontier.len() {
+            let f=s.facets[frontier[k]]
+            k+=1
+            for j in 0..f.len() {
+                let edge=HalfEdge {source:f[(j+1)%f.len()],target:f[j]}
+                let .Some(next)=directed.lookup(edge) else {fail .Unsupported}
+                if !seen[next] {
+                    seen[next]=true
+                    frontier.push(next)
+                }
+            }
+        }
+        groups.push(move frontier)
+    }
+    groups
+}
+
+pub fn PolySolid.step(s:PolySolid) -> str fails {RectError} {
+    let groups=pp_shells(s)?
+    if groups.is_empty() {fail .Unsupported}
+    if groups.len()==1 {return placed_facets(s.vertices,s.facets)?}
+    for g in groups {
+        let o=s.vertices[s.facets[g[0]][0]]
+        let sum=0.0
+        for index in g {
+            let f=s.facets[index]
+            let a=rx_sub(s.vertices[f[0]],o)
+            for j in 2..f.len() {
+                let b=rx_sub(s.vertices[f[j-1]],o)
+                let c=rx_sub(s.vertices[f[j]],o)
+                sum+=rx_dot(a,rx_cross(b,c))
+            }
+        }
+        if !(sum>0.0) {fail .Unsupported}
+    }
+    placed_compound(s.vertices,s.facets,groups)?
+}
+
+priv fn pp_mesh(s:PolySolid) -> str {
+    let mesh=WireMesh {positions:[],triangles:[]}
+    for p in s.vertices {mesh.positions.push(rx_array(p))}
+    for f in s.facets {
+        for j in 2..f.len() {mesh.triangles.push([f[0],f[j-1],f[j]])}
+    }
+    std.json.encode(mesh)
+}
+
+priv fn pp_nearest(body:PolySolid,p:XYZ) -> XYZ fails { RectError } {
+    if body.vertices.is_empty() {fail .Invalid}
+    let near=body.vertices[0]
+    let dist=rx_square(rx_sub(near,p))
+    for f in body.facets {
+        let plane=pp_plane(body,f)?
+        let gap=rx_dot(rx_sub(p,plane.p),plane.n)
+        if gap*gap>=dist { continue }
+        let foot=rx_sub(p,rx_scale(plane.n,gap))
+        if pp_contains(body,f,plane.n,foot,0.0) {
+            near=foot
+            dist=gap*gap
+        } else {
+            for i in 0..f.len() {
+                let a=body.vertices[f[i]]
+                let b=body.vertices[f[(i+1)%f.len()]]
+                let hit=rx_clamp_segment(a,b,p)
+                let d=rx_square(rx_sub(hit,p))
+                if d<dist {near=hit;dist=d}
+            }
+        }
+    }
+    near
+}
+
+pub fn poly_query(body:PolySolid,cmd:str,points:[XYZ],tolerance:f64) -> str fails { RectError } {
+    let mass=pp_mass(body)
+    match cmd {
+        "section" | "section_area" => pp_section(body,points[0],points[1],cmd=="section_area")?
+        "raycast" => std.json.encode(pp_ray(body,points[0],points[1])?)
+        "betti" => std.json.encode(pp_betti(body)?)
+        "normal" | "curvature" => pp_normals(body,points,cmd=="curvature")?
+        "volume" => std.json.encode(mass.v)
+        "area" => std.json.encode(mass.area)
+        "centroid" => if mass.v==0.0 {"null"} else {std.json.encode(rx_array(mass.center))}
+        "inertia" => std.json.encode(pp_inertia(body,mass.center))
+        "mesh" => {
+            if tolerance<=0.0 {fail .Invalid}
+            pp_mesh(body)
+        }
+        "check" => {
+            if (try pp_shells(body)) is .Err {return r#"["unpaired polyhedral edge"]"#}
+            if !body.vertices.is_empty() && !(mass.v>0.0) {return r#"["nonpositive volume"]"#}
+            "[]"
+        }
+        "write_step" => std.json.encode(body.step()?)
+        "bounding_box" => {
+            if body.vertices.is_empty() {fail .Invalid}
+            let lo=body.vertices[0]
+            let hi=lo
+            for p in body.vertices {lo=rx_min(lo,p);hi=rx_max(hi,p)}
+            let pair:Vec<Vec<f64>>=[rx_array(lo),rx_array(hi)]
+            std.json.encode(pair)
+        }
+        "classify" => {
+            let words:Vec<str>=[]
+            for p in points {
+                let c=pp_location(body,p,1e-7,rx_zero())?
+                words.push(if c==0 {"out"} else if c==1 {"in"} else {"on"})
+            }
+            std.json.encode(words)
+        }
+        "closest" => {
+            let out:Vec<Vec<f64>>=[]
+            for p in points {
+                let v=if pp_location(body,p,pp_eps(body),rx_zero())?==0 {pp_nearest(body,p)?} else {p}
+                out.push(rx_array(v))
+            }
+            std.json.encode(out)
+        }
+        _ => fail .Unsupported
+    }
+}
+

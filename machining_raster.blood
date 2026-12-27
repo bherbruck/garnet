@@ -1,0 +1,114 @@
+namespace garnet.machining
+
+// Finite straight cuts by a vertical ball-end mill. Only the lower
+// hemisphere can be exposed. The shank is assumed to clear the blank.
+pub struct Raster {
+    pub length:f64,pub width:f64,pub bottom:f64,pub radius:f64,
+    pub pitch:f64,pub advance:f64,pub start:f64,pub heights:Vec<Vec<f64>>
+}
+@derive(Copy)
+priv struct Hit {z:f64,metric:f64}
+
+priv fn track(s:Raster,j:u64,x:f64,y:f64) -> Hit {
+    let d=y-s.pitch*j.to_f64()
+    let rr=s.radius*s.radius-d*d
+    let i=std.num.min(s.heights[j].len()-3,((x-s.start)/s.advance).to_u64())
+    let row=s.heights[j].view_of()
+    let best=Hit{z:1e20,metric:0.0}
+    // An extremum projects to its line or to an endpoint. All
+    // farther legs are excluded by advance > radius.
+    for k in i-1..i+2 {
+        let u=x-(s.start+k.to_f64()*s.advance)
+        let slope=(row[k+1]-row[k])/s.advance
+        let t=std.num.max(0.0,std.num.min(s.advance,u-slope*std.f64.sqrt(rr/(1.0+slope*slope))))
+        let h=rr-(t-u)*(t-u)
+        if h<=0.0 {continue}
+        let root=std.f64.sqrt(h)
+        let z=row[k]+t*slope+s.radius-root
+        if z<best.z {best=.{z,metric:s.radius/root}}
+    }
+    best
+}
+
+priv fn ridge(s:Raster,j:u64,x:f64) -> f64 {
+    let lo=s.pitch*j.to_f64()
+    let hi=lo+s.pitch
+    for k in 0..35 {
+        let y=0.5*(lo+hi)
+        if track(s,j,x,y).z<track(s,j+1,x,y).z {lo=y} else {hi=y}
+    }
+    0.5*(lo+hi)
+}
+
+priv fn section(s:Raster,x:f64,q:[Node]) -> P {
+    let z=0.0f64
+    let a=0.0f64
+    let lo=0.0f64
+    for j in 0..s.heights.len() {
+        let hi=if j+1==s.heights.len() {s.width} else {ridge(s,j,x)}
+        for p in q {
+            let h=track(s,j,x,lo+p.u*(hi-lo))
+            z+=h.z*(hi-lo)*p.w
+            a+=h.metric*(hi-lo)*p.w
+        }
+        lo=hi
+    }
+    .{x:z-s.bottom*s.width,y:a,z:track(s,0,x,0.0).z+track(s,s.heights.len()-1,x,s.width).z-2.0*s.bottom}
+}
+
+priv fn row_points(s:Raster,x:f64,n:u64) -> Vec<P> {
+    let row:Vec<P>=[]
+    let lo=0.0f64
+    for j in 0..s.heights.len() {
+        let hi=if j+1==s.heights.len() {s.width} else {ridge(s,j,x)}
+        for k in 0..n {
+            let y=lo+(hi-lo)*k.to_f64()/n.to_f64()
+            row.push(.{x,y,z:track(s,j,x,y).z})
+        }
+        lo=hi
+    }
+    row.push(.{x,y:s.width,z:track(s,s.heights.len()-1,x,s.width).z})
+    row
+}
+
+pub fn raster_cut(s:Raster,resolution:u64) -> ChartBody fails {Error} {
+    let r=s.radius
+    let dy=s.pitch
+    if !(dy<r && 2.0*dy>=r && r<s.advance && s.start<= -s.advance && s.heights.len()>1 &&
+         (s.heights.len()-1).to_f64()*dy==s.width && resolution>0 && s.length>0.0) {fail Error{reason:"Unsupported pass spacing"}}
+    // If neighbouring paths differ vertically by less than the
+    // transverse sagitta, each wins on its own centre line. Heights
+    // increase strictly away from a pass, so each ridge is unique.
+    let limit=r-std.f64.sqrt(r*r-dy*dy)
+    for j in 0..s.heights.len() {
+        if s.heights[j].len()<((s.length-s.start)/s.advance).to_u64()+2 {fail Error{reason:"Insufficient cutter overrun"}}
+        if s.heights[j].len()!=s.heights[0].len() {fail Error{reason:"Irregular station count"}}
+        for i in 0..s.heights[j].len() {
+            let z=s.heights[j][i]
+            if !(z>s.bottom && z+limit<0.0) || (j>0 && std.f64.abs(z-s.heights[j-1][i])>=limit) {fail Error{reason:"Crossed or clipped mill strips"}}
+        }
+    }
+    let body=ChartBody{area:s.width*s.length}
+    let q=gauss(2)
+    for u in gauss(resolution) {
+        let v=section(s,s.length*u.u,q)
+        body.volume+=s.length*u.w*v.x
+        body.area+=s.length*u.w*(v.y+v.z)
+    }
+    body.area+=section(s,0.0,q).x+section(s,s.length,q).x
+    let base=P{x:s.length*0.5,y:s.width*0.5,z:s.bottom}
+    let low=row_points(s,0.0,4)
+    let last=low.len()-1
+    for j in 0..last {skirt(mut body,low[j+1],low[j],base)?}
+    let count=std.f64.ceil(s.length*2.0).to_u64()
+    for i in 1..count+1 {
+        let high=row_points(s,s.length*i.to_f64()/count.to_f64(),4)
+        for j in 0..last {quad(mut body,low[j],high[j],high[j+1],low[j+1])?}
+        skirt(mut body,low[0],high[0],base)?
+        skirt(mut body,high[last],low[last],base)?
+        low=move high
+    }
+    for j in 0..last {skirt(mut body,low[j],low[j+1],base)?}
+    body
+}
+

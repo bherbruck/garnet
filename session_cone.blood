@@ -1,0 +1,75 @@
+namespace garnet
+
+// Half the angle occupied on the boundary of disk a by disk b.
+priv fn ss_disk_angle(a:f64,b:f64,d:f64) -> f64 {
+    if a<=0.0 || d>=a+b || d+b<=a {return 0.0}
+    if d+a<=b {return std.f64.PI}
+    std.f64.acos(std.num.clamp((d*d+(a-b)*(a+b))/(2.0*d*a),-1.0,1.0))
+}
+
+// At an axial coordinate z the sphere and frustum cut parallel disks
+// with fixed transverse offset d. Integrate their lens area for volume.
+// The surface Jacobians per radian per unit height are R on a sphere
+// and r(z) * hypot(1,r') on the cone. End disks contribute separately.
+pub fn ss_conic_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    if !xs_valid(a,b) {fail .Unsupported}
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let p=pr_local(q.f,s.f.origin)
+    let d=std.f64.hypot(p.x,p.y)
+    if d<=0.0 {fail .Unsupported}
+    let slope=(q.top-q.r)/q.h
+    let scale=std.f64.hypot(1.0,slope)
+    let lo=std.num.max(0.0,p.z-s.r)
+    let hi=std.num.min(q.h,p.z+s.r)
+    if lo>=hi {return Overlap{}}
+    let knots:Vec<f64>=[lo,hi]
+    // A tangency lies on one of two lines x = radius(z) +/- d.
+    // Solve (z-c)^2 + x^2 = R^2 by orthogonal projection.
+    for shift in [d,-d] {
+        let h=(q.r+shift+slope*p.z)/scale
+        let mid=p.z-h*(slope/scale)
+        let span=pm_width(s.r,h)/scale
+        for t in [mid-span,mid+span] {
+            if lo<t && t<hi {xt_insert(mut knots,t)}
+        }
+    }
+    let cap=rb_disk_overlap(q.r,pm_width(s.r,p.z),d)+rb_disk_overlap(q.top,pm_width(s.r,p.z-q.h),d)
+    let sphere=0.0
+    let cone=cap
+    let volume=0.0
+    for k in 1..knots.len() {
+        let half=(knots[k]-knots[k-1])*0.5
+        for j in 0..128 {
+            let step=std.f64.PI/32.0
+            let t=step*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let z=knots[k-1]+half*(1.0-std.f64.cos(t))
+            let w=step*slab_weight(j%8)*half*std.f64.sin(t)
+            let r=xs_radius(q,z)
+            let u=pm_width(s.r,z-p.z)
+            volume+=w*rb_disk_overlap(r,u,d)
+            sphere+=2.0*w*s.r*ss_disk_angle(u,r,d)
+            cone+=2.0*w*scale*r*ss_disk_angle(r,u,d)
+        }
+    }
+    if !(volume>=0.0 && std.f64.is_finite(volume+sphere+cone)) {fail .Failed}
+    if a.kind==1 {Overlap {v:volume,a:sphere,b:cone}}
+    else {Overlap {v:volume,a:cone,b:sphere}}
+}
+
+
+// Viviani's solid. In polar coordinates about the ball's centre the
+// cutter reaches 2 cos(t) for |t| <= pi/2. Integrating the vertical
+// chord gives 16/3 (pi - 4/3). The two spherical patches together
+// have area 8 (pi - 2). The cylinder contributes int 4 sin(t/2) dt.
+test "off-axis disk quadrature agrees with Viviani solid" {
+    let f=rb_origin_frame()
+    let a=patch(.Round(round_make("sphere",f,2.0,0.0)?))?
+    f.origin=XYZ{x:1.0,y:0.0,z:-3.0}
+    let b=patch(.Round(round_make("cylinder",f,1.0,6.0)?))?
+    let q=ss_conic_overlap(a,b)?
+    assert std.f64.abs(q.v-(16.0/3.0)*(std.f64.PI-4.0/3.0))<1e-9
+    assert std.f64.abs(q.a-8.0*(std.f64.PI-2.0))<1e-9
+    assert std.f64.abs(q.b-16.0)<1e-9
+}
+

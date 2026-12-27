@@ -1,0 +1,102 @@
+namespace garnet
+
+priv fn pr_read_loop(file:Map<u64,StepEntity>,uses:[EdgeUse],f:Placement,h:f64,z:f64) -> Prism fails {RectError} {
+    let corners:Vec<XYZ>=[]
+    let sizes:Vec<f64>=[]
+    let count=0u64
+    for e in uses {
+        if !e.forward {continue}
+        let a=pr_local(f,ar_xyz(file,e.start,"CARTESIAN_POINT")?)
+        if std.f64.abs(a.z-z)>1e-9 {continue}
+        let b=pr_local(f,ar_xyz(file,e.end,"CARTESIAN_POINT")?)
+        if std.f64.abs(b.z-z)>1e-9 {continue}
+        count+=1
+        let curve=require_entity(file,e.edge,"EDGE_CURVE",3) ?? fail .Unsupported
+        let .Some(item)=file.get_view(curve.refs[2]) else {fail .Invalid}
+        if item.kind=="LINE" {continue}
+        if item.kind!="CIRCLE" || item.refs.len()!=1 {fail .Unsupported}
+        let c=pr_local(f,ar_frame(file,item.refs[0])?.origin)
+        let u=rb_unit(pr_xy(a.x-c.x,a.y-c.y))?
+        let v=rb_unit(pr_xy(b.x-c.x,b.y-c.y))?
+        let radius=ar_radius(item,1)?
+        let den=1.0+rx_dot(u,v)
+        if den<=1e-12 || radius<=0.0 || rx_cross(u,v).z<=0.0 {fail .Unsupported}
+        corners.push(rx_add(pr_xy(c.x,c.y),rx_scale(rx_add(u,v),radius/den)))
+        sizes.push(radius)
+    }
+    if corners.len()<3 || corners.len()>128 {fail .Unsupported}
+    let shaft=pr_body(f,h,corners,sizes) ?? fail .Unsupported
+    if shaft.path.len()!=count {fail .Unsupported}
+    shaft
+}
+
+// A rolled prism has one planar end at each axial extreme and at
+// most two interior rings. Recover the tangent polygon from a waist
+// ring, then require an isomorphic oriented trim and support graph.
+pub fn read_extended(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> BlendBody fails {RectError} {
+    if uses.len()<6 || uses.len()>4096 {fail .Unsupported}
+    if uses.len()==30 {if (try fh_read(file,uses)) is .Ok(q) {return move q}}
+    if uses.len()==6 {if (try oc_read(file,uses)) is .Ok(body) {return move body}}
+    if (try pr_restore(file,uses)) is .Ok(body) {return .Prism(move body)}
+    if uses.len()<20 {fail .Unsupported}
+    let floor=require_entity(file,uses[0].surface,"PLANE",1) ?? fail .Unsupported
+    let lid=require_entity(file,uses[uses.len()-1].surface,"PLANE",1) ?? fail .Unsupported
+    let f=ar_frame(file,lid.refs[0])?
+    let g=ar_frame(file,floor.refs[0])?
+    let h=rx_dot(rx_sub(f.origin,g.origin),f.z)
+    if h<=0.0 || rx_dot(f.z,g.z)> -0.9999999999 {fail .Unsupported}
+    f.origin=g.origin
+    let levels:Vec<f64>=[0.0,h]
+    let curved=false
+    for e in uses {
+        let z=pr_local(f,ar_xyz(file,e.start,"CARTESIAN_POINT")?).z
+        let found=false
+        for level in levels {
+            if std.f64.abs(z-level)<1e-9 {found=true;break}
+        }
+        if !found {
+            if levels.len()>=4 || z<0.0 || z>h {fail .Unsupported}
+            levels.push(z)
+        }
+        let .Some(surface)=file.get_view(e.surface) else {fail .Invalid}
+        if surface.kind=="TOROIDAL_SURFACE" || surface.kind=="SPHERICAL_SURFACE" {curved=true}
+    }
+    levels.sort()
+    for i in 0..2 {
+        if i==1 && levels.len()<3 {continue}
+        if i==0 && levels.len()>3 {continue}
+        let z=levels[i]
+        let shaft=pr_read_loop(file,uses,f,h,z) ?? continue
+        for j in 0..2 {
+            if j==1 && levels.len()<3 {continue}
+            let last=levels[levels.len()-1-j]
+            if last<z || (z==0.0 && last==h) {continue}
+            for flip in 0..4 {
+                let low=if flip%2==0 {z} else {-z}
+                let high=if flip/2==0 {h-last} else {last-h}
+                if (low>0.0 || high>0.0)!=curved {continue}
+                let text=garnet.revolution.cap_step(blend_frame(f),shaft.path,h,low,high) ?? continue
+                if ar_matches(file,text) {return pr_caps(shaft,[low,high])?}
+            }
+        }
+    }
+    if levels.len()==4 && std.f64.abs(levels[1]+levels[2]-h)<1e-9 {return ga_read(file,uses,f,h,levels[1])?}
+    if levels.len()==3 {
+        if (try rc_read(file,uses,f,h,levels[1])) is .Ok(body) {return move body}
+        return gd_read(file,uses,f,h,levels[1])?
+    }
+    fail .Unsupported
+}
+
+test "a recovered rolling box has identical area and volume" {
+    let s=FullBlend {f:rb_origin_frame(),core:fb_ones(4.0),r:1.0,round:true}
+    let text=full_step(s)?
+    let file=parse_step(text)?
+    let uses:Vec<EdgeUse>=[]
+    let _=inspect_records(file,mut uses,true)?
+    let .Extended(.Caps(body))=read_extended(file,uses)? else {assert false;return}
+    let mass=pr_cap_mass(body)
+    assert std.f64.abs(mass[0]-fb_mass(s).vol)<1e-8
+    assert std.f64.abs(mass[1]-fb_mass(s).area)<1e-8
+}
+

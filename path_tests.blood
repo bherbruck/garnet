@@ -1,0 +1,45 @@
+namespace garnet
+
+test "CSG solid model operands preserve trims and placements" {
+    let f=bench_frame()
+    f.origin=.{x:2.0,y:1.0,z:-3.0}
+    let parts:Vec<WireSolid>=[.Rect(rect_box(f,.{x:2.0,y:3.0,z:4.0})?),
+      .Round(round_make("cylinder",f,1.0,2.0)?),
+      .Round(round_make("sphere",f,1.0,0.0)?),
+      .Round(round_make("torus",f,4.0,1.0)?)]
+    for shape in parts {
+        let p=patch(shape)?
+        let w=SwcFile{data:"DATA;\n"}
+        let id=pt_brep_primitive(mut w,p)?
+        w.data.push("ENDSEC;\n")
+        let graph=parse_step(w.data)?
+        let q=pt_read_primitive(graph,id)?
+        assert p.kind==q.kind && std.f64.abs(p.volume-q.volume)<1e-10
+        assert sr_near(p.f.origin,q.f.origin) && sr_near(p.f.x,q.f.x)
+    }
+}
+
+test "closed sweep collapses the axis and retains an off-axis rail" {
+    let center=pr_xy(1.0,0.0)
+    let tracks=pt_helical(bench_frame(),center,2.0*std.f64.PI,0.0)
+    let pole=pr_xy(-1.0,2.0)
+    assert pt_closed(tracks)
+    assert pt_fixed(tracks,pole)
+    assert !pt_fixed(tracks,pr_xy(-0.99999,2.0))
+    let screw=pt_helical(bench_frame(),center,2.0*std.f64.PI,0.01)
+    assert !pt_fixed(screw,pole)
+}
+
+test "convex containment checks complete control rows" {
+    let tracks=pt_helical(bench_frame(),pr_xy(2.0,0.0),std.f64.PI,0.0)
+    let a=pr_xy(0.0,-0.1)
+    let b=pr_xy(0.2,0.0)
+    let c=pr_xy(0.0,0.1)
+    let edges:Vec<PathSegment>=[.{a,b,c,w:1.0},.{a:c,b:pr_xy(-0.2,0.0),c:a,w:1.0}]
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:moments(rx_zero())}
+    let ball=patch(.Round(round_make("sphere",bench_frame(),3.0,0.0)?))?
+    assert pt_enclosed(pipe,ball)
+    pipe.edges[0].b=pr_xy(2.0,0.0)
+    assert !pt_enclosed(pipe,ball)
+}
+

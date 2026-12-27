@@ -1,0 +1,136 @@
+namespace garnet.revolution
+
+// In the tooth frame let F(t) be a fixed world point's distance
+// (up to a constant factor) from a selected tool plane. The inverse
+// placement and its derivatives give F, F', F'' and the station s.
+priv fn hp_inverse(h:HpTool,p:V,t:f64) -> V {
+    let b=hp_origin(h)
+    hp_section(h,addv(b,hp_roll(vminus(rotate_flat(p,-h.rate*t),b),-t)))
+}
+
+priv fn hp_jet(h:HpTool,p:V,t:f64,plane:str) -> V {
+    let z=rotate_flat(p,-h.rate*t)
+    let a=h.rate
+    let u=hp_xyz(a*z.y,-a*z.x+z.z,h.offset-z.y)
+    let v=hp_xyz(-a*a*z.x,-a*a*z.y-z.y+h.offset,2.0*a*z.x-z.z)
+    let du=hp_section(h,hp_roll(u,-t))
+    let dv=hp_section(h,hp_roll(v,-t))
+    hp_xyz(hp_plane(h,du,plane),hp_plane(h,dv,plane),0.0)
+}
+
+// Trim an edge sweep by another pose on the same side of the tooth.
+// At roll t the edge satisfies F(t)=0. At t+d impose F(t+d)=0 plus
+// either tangency to the flank or incidence on a stop. Divide out
+// the ubiquitous root d=0. Within 0.02 rad of a coalescence, compute
+// the divided differences as integrals of F' and x*F'' on [0,1].
+priv fn hp_residual(h:HpTool,f:str,s:f64,stop:str,a:f64,d:f64) -> V {
+    let plane=if f=="LD" || f=="RD" {"D"} else if f.starts_with("L") {"L"} else {"R"}
+    let k=hp_contact(h,f,s,a)
+    let p=hp_pose(h,k.point,k.t)
+    let z=hp_inverse(h,p,k.t+d)
+    let r=V{}
+    if std.f64.abs(d)>0.02 {
+        r.x=hp_plane(h,z,plane)/d
+        r.y=(hp_jet(h,p,k.t+d,plane).x-r.x)/d
+    } else {
+        let nodes:[f64;3]=[0.1127016653792583,0.5,0.8872983346207417]
+        let weights:[f64;3]=[5.0/18.0,8.0/18.0,5.0/18.0]
+        for i in 0..3 {
+            let w=hp_jet(h,p,k.t+d*nodes[i],plane)
+            r.x+=weights[i]*w.x
+            r.y+=weights[i]*w.y*nodes[i]
+        }
+    }
+    if !stop.is_empty() {r.y=z.x-hp_stop(h,stop)}
+    r
+}
+
+priv fn hp_pair(h:HpTool,f:str,s:f64,stop:str,guess:f64,gap:f64) -> V fails {Error} {
+    let a=guess
+    let d=gap
+    let e=5.0e-6
+    for i in 0..18 {
+        let r=hp_residual(h,f,s,stop,a,d)
+        if norm(r)<2.0e-11 {
+            let k=hp_contact(h,f,s,a)
+            let t=k.t+d
+            let p=hp_pose(h,k.point,k.t)
+            let q=hp_inverse(h,p,t)
+            let b=if stop=="Ln" {q.y/(h.tip*q.x)}
+                else if stop.is_empty() {t} else {q.z/(h.half*q.x-h.slope*q.y)}
+            return hp_xyz(a,b,d)
+        }
+        let x=vminus(hp_residual(h,f,s,stop,a+e,d),hp_residual(h,f,s,stop,a-e,d))
+        let y=vminus(hp_residual(h,f,s,stop,a,d+e),hp_residual(h,f,s,stop,a,d-e))
+        let det=x.x*y.y-x.y*y.x
+        if !(std.f64.abs(det)>1.0e-18) {fail Error{reason:"singular roll trim $f"}}
+        a-=2.0*e*(r.x*y.y-r.y*y.x)/det
+        d-=2.0*e*(x.x*r.y-x.y*r.x)/det
+    }
+    fail Error{reason:"lost roll trim $f at $s"}
+}
+
+// These seeds describe the active contact branches. The points and
+// times themselves are roots, independent of the placement of seeds.
+priv fn hp_rn(h:HpTool,s:f64) -> V fails {Error} {
+    let x=s-23.5
+    hp_pair(h,"Rn",s,"",0.62+0.26*x+0.026*x*x,-0.06+0.28*x)?
+}
+
+priv fn hp_lf(h:HpTool,s:f64) -> V fails {Error} {
+    let x=s-31.25
+    hp_pair(h,"Lf",s,"",1.0-0.4*x,-1.08+0.28*x)?
+}
+
+priv fn hp_dn(h:HpTool,s:f64) -> V fails {Error} {
+    let x=s-24.0
+    hp_pair(h,"LD",s,"Dn",-0.45+0.55*x,-0.03-0.78*x)?
+}
+
+priv fn hp_df(h:HpTool,s:f64) -> V fails {Error} {
+    hp_pair(h,"RD",s,"Df",0.17,0.27)?
+}
+
+// The swept profile changes when a contact reaches an end of a
+// finite edge, the blank's lower cone, or a cusp of the envelope.
+priv fn hp_event(h:HpTool,i:u64,s:f64) -> f64 fails {Error} {
+    match i {
+        1 => {
+            let u=hp_pair(h,"LU",s,"Ln",0.33,-0.69)?
+            hp_touch(h,"Ln",s,u.y,"L")
+        }
+        2 => hp_rn(h,s)?.z
+        3 => hp_touch(h,"Ln",s,-1.0,"D")
+        4 => hp_bottom(h,"LD",s,hp_dn(h,s)?.x)
+        5 => hp_rn(h,s)?.x-1.0
+        6 => hp_touch(h,"Ln",s,-1.0,"L")
+        7 => hp_bottom(h,"Ln",s,-1.0)
+        8 => hp_bottom(h,"LD",s,hp_tangent(h,"LD",s,-0.65,"L")?)
+        9 => hp_lf(h,s)?.x-1.0
+        10 => hp_bottom(h,"RD",s,hp_tangent(h,"RD",s,0.47,"R")?)
+        11 => hp_bottom(h,"Rf",s,-1.0)
+        12 => hp_touch(h,"Rf",s,-1.0,"R")
+        _ => hp_bottom(h,"RD",s,hp_df(h,s)?.x)
+    }
+}
+
+priv fn hp_partition(h:HpTool) -> Vec<f64> fails {Error} {
+    let brackets:[f64;14]=[23.55,23.67,23.8,24.1,24.65,24.84,25.0,25.6,26.7,31.5,32.35,33.2,33.47,33.54]
+    let starts:[f64;13]=[23.55,23.68,23.9,24.54,24.70,24.85,25.3,26.0,31.25,32.15,33.0,33.3,33.5]
+    let pos:Vec<f64>=[h.base-10.0]
+    for i in 1..14 {
+        let l=starts[i-1]
+        let r=brackets[i]
+        let a=hp_event(h,i,l)?
+        if !(a*hp_event(h,i,r)?<0.0) {fail Error{reason:"missing tooth event $i"}}
+        for j in 0..47 {
+            let k=0.5*(l+r)
+            let b=hp_event(h,i,k)?
+            if b*a>0.0 {l=k} else {r=k}
+        }
+        pos.push(0.5*(l+r))
+    }
+    pos.push(h.base)
+    pos
+}
+

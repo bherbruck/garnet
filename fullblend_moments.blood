@@ -1,0 +1,93 @@
+namespace garnet
+
+@derive(Copy)
+priv struct PrMoments {
+    v:f64=0.0, x:f64=0.0, y:f64=0.0, z:f64=0.0, xx:f64=0.0, xy:f64=0.0,
+    yy:f64=0.0, xz:f64=0.0, yz:f64=0.0, zz:f64=0.0
+}
+
+priv fn pr_mass_reply(f:Placement,m:PrMoments,cmd:str) -> str fails {RectError} {
+    if !(m.v>0.0 && std.f64.is_finite(m.v)) {fail .Failed}
+    let c=XYZ{x:m.x/m.v,y:m.y/m.v,z:m.z/m.v}
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_world(f,c)))}
+    let t=moments(f.origin)
+    dyad(mut t,f.x,m.xx-m.xy-m.xz)
+    dyad(mut t,f.y,m.yy-m.xy-m.yz)
+    dyad(mut t,f.z,m.zz-m.xz-m.yz)
+    dyad(mut t,rx_add(f.x,f.y),m.xy)
+    dyad(mut t,rx_add(f.x,f.z),m.xz)
+    dyad(mut t,rx_add(f.y,f.z),m.yz)
+    dyad(mut t,rx_vector(f,c),-m.v)
+    let a=t.second.view_of()
+    let out:Vec<Vec<f64>>=[[a[4]+a[8],-a[1],-a[2]],[-a[3],a[0]+a[8],-a[5]],[-a[6],-a[7],a[0]+a[4]]]
+    std.json.encode(out)
+}
+
+// Divergence theorem on a horizontal section. A homogeneous monomial
+// of degree k integrates as its boundary integral against p dot n/(k+2).
+priv fn pr_density(mut m:PrMoments,x:f64,y:f64,z:f64,w:f64) {
+    m.v+=w/2.0
+    m.x+=x*w/3.0
+    m.y+=y*w/3.0
+    m.z+=z*w/2.0
+    m.xx+=x*x*w/4.0
+    m.xy+=x*y*w/4.0
+    m.yy+=y*y*w/4.0
+    m.xz+=x*z*w/3.0
+    m.yz+=y*z*w/3.0
+    m.zz+=z*z*w/2.0
+}
+
+priv fn pr_gauss(i:u64) -> Vec<f64> {
+    let x=[0.09501250983763744f64,0.2816035507792589,0.4580167776572274,0.6178762444026438,
+        0.755404408355003,0.8656312023878318,0.9445750230732326,0.9894009349916499]
+    let w=[0.1894506104550685f64,0.1826034150449236,0.16915651939500254,0.14959598881657673,
+        0.12462897125553387,0.09515851168249278,0.06225352393864789,0.027152459411754095]
+    [0.5*(1.0+(if i<8 {-x[i]} else {x[i-8]})),0.5*w[i%8]]
+}
+
+priv fn pr_layer(mut m:PrMoments,a:Prism,z:f64,d:f64,weight:f64) {
+    for k in 0..a.path.len() {
+        let p=a.path[k]
+        let q=a.path[(k+1)%a.path.len()]
+        let arc=p.arc!=0
+        let factor=if arc {1.0-d/std.f64.hypot(p.r-p.cr,p.z-p.cz)} else {1.0}
+        let count=if arc {16u64} else {2u64}
+        for i in 0..count {
+            let gauss=if arc {pr_gauss(i)} else {[]}
+            let t=if arc {gauss[0]} else if i==0 {0.21132486540518713} else {0.7886751345948129}
+            let c=if arc {gauss[1]} else {0.5}
+            let sample=rim_eval(p,q,t)
+            let x=sample.r-d*sample.nr
+            let y=sample.z-d*sample.nz
+            let w=(x*sample.nr+y*sample.nz)*sample.speed*factor*weight*c
+            pr_density(mut m,x,y,z,w)
+        }
+    }
+}
+
+priv fn pr_cap_moments(s:CapBlend) -> PrMoments {
+    let m=PrMoments {}
+    let lo=std.f64.abs(s.low)
+    let h=s.shaft.h-lo-std.f64.abs(s.high)
+    if h>0.0 {
+        for u in [0.21132486540518713f64,0.7886751345948129] {pr_layer(mut m,s.shaft,lo+h*u,0.0,h/2.0)}
+    }
+    for k in 0..2 {
+        let cap=if k==0 {s.low} else {s.high}
+        if cap==0.0 {continue}
+        let r=std.f64.abs(cap)
+        for i in 0..16 {
+            let pair=pr_gauss(i)
+            let a=std.f64.HALF_PI*pair[0]
+            let t=if cap>0.0 {r*(1.0-std.f64.cos(a))} else {r*pair[0]}
+            let d=if cap>0.0 {r*(1.0-std.f64.sin(a))} else {r-t}
+            let dz=if cap>0.0 {r*std.f64.HALF_PI*std.f64.sin(a)} else {r}
+            let z=if k==0 {t} else {s.shaft.h-t}
+            if k==0 {pr_layer(mut m,s.bottom,z,d,dz*pair[1])}
+            else {pr_layer(mut m,s.top,z,d,dz*pair[1])}
+        }
+    }
+    m
+}
+

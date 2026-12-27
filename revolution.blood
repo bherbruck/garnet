@@ -1,0 +1,513 @@
+namespace garnet.revolution
+
+@derive(Copy, std.Json)
+pub struct V { pub x:f64 = 0.0, pub y:f64 = 0.0, pub z:f64 = 0.0 }
+
+/// Cartesian meridian point. The outgoing span is a line or an arc about
+/// (cr,cz), with arc=1 for counterclockwise and -1 for clockwise in (r,z).
+@derive(Copy, std.Json)
+pub struct Node {
+    pub r:f64, pub z:f64,
+    pub arc:i64 = 0, pub cr:f64 = 0.0, pub cz:f64 = 0.0,
+}
+
+/// The profile is closed implicitly, with material on the left.
+/// A positive sweep in degrees turns reference around the axis.
+@derive(std.Json)
+pub struct Body {
+    pub profile: Vec<Node>,
+    pub origin: V = V {},
+    pub axis: V = V {z:1.0},
+    pub reference: V = V {x:1.0},
+    pub sweep: f64 = 360.0,
+    /// Optional pole direction for spherical faces, independent of sweep axis.
+    pub sphere_axis: Option<V> = .None,
+}
+
+@derive(Show)
+pub struct Error { pub reason:str }
+
+priv fn addv(a:V, b:V) -> V { .{x:a.x+b.x, y:a.y+b.y, z:a.z+b.z} }
+priv fn mul(a:V, s:f64) -> V { .{x:a.x*s, y:a.y*s, z:a.z*s} }
+priv fn cross(a:V, b:V) -> V {
+    .{ x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x }
+}
+priv fn norm(a:V) -> f64 { std.f64.sqrt(a.x*a.x+a.y*a.y+a.z*a.z) }
+priv fn unit(a:V) -> V fails { Error } {
+    let m = norm(a)
+    if !(m > 1e-14 && m < 1e100) { fail Error {reason:"invalid axis or direction"} }
+    mul(a,1.0/m)
+}
+priv fn hypot(a:f64, b:f64) -> f64 { std.f64.sqrt(a*a+b*b) }
+priv fn number(x:f64) -> str {
+    if x == 0.0 { return "0." }
+    let s = "$x".replace("e","E")
+    if !s.contains(".") {
+        if s.contains("E") { return s.replace("E",".E") }
+        s.push(".")
+    }
+    s
+}
+priv fn xyz(p:V) -> str { "(${number(p.x)},${number(p.y)},${number(p.z)})" }
+priv fn flag(b:bool) -> str { if b { ".T." } else { ".F." } }
+
+pub struct Writer { pub data:str, pub id:u64, pub position:Option<AxisMap> = .None }
+@derive(Copy)
+pub struct AxisMap {pub o:V,pub x:V,pub y:V,pub z:V}
+priv fn local_map(p:V,f:Option<AxisMap>,translate:bool) -> V {
+    let .Some(a)=f else {return p}
+    let d=addv(addv(mul(a.x,p.x),mul(a.y,p.y)),mul(a.z,p.z))
+    if translate {addv(d,a.o)} else {d}
+}
+pub fn Writer.record(mut w:Writer, value:str) -> u64 {
+    w.id += 1
+    w.data.push("#${w.id}=$value;\n")
+    w.id
+}
+pub fn Writer.point(mut w:Writer, p:V) -> u64 { let q=local_map(p,w.position,true); w.record("CARTESIAN_POINT('',${xyz(q)})") }
+pub fn Writer.direction(mut w:Writer, p:V) -> u64 { let q=local_map(p,w.position,false); w.record("DIRECTION('',${xyz(q)})") }
+pub fn Writer.frame(mut w:Writer, o:V, z:V, x:V) -> u64 {
+    let a = w.point(o)
+    let b = w.direction(z)
+    let c = w.direction(x)
+    w.record("AXIS2_PLACEMENT_3D('',#$a,#$b,#$c)")
+}
+pub fn Writer.vertex(mut w:Writer, p:V) -> u64 {
+    let c = w.point(p)
+    w.record("VERTEX_POINT('',#$c)")
+}
+pub fn Writer.edge(mut w:Writer, a:u64, b:u64, curve:u64) -> u64 {
+    w.record("EDGE_CURVE('',#$a,#$b,#$curve,.T.)")
+}
+pub fn Writer.circle(mut w:Writer, o:V, z:V, x:V, radius:f64) -> u64 {
+    let ax = w.frame(o,z,x)
+    w.record("CIRCLE('',#$ax,${number(radius)})")
+}
+pub fn Writer.line(mut w:Writer, p:V, v:V) -> u64 fails { Error } {
+    let pt = w.point(p)
+    let dir = w.direction(unit(v)?)
+    let vec = w.record("VECTOR('',#$dir,1.)")
+    w.record("LINE('',#$pt,#$vec)")
+}
+pub fn refs(ids:[u64]) -> str {
+    let s = ""
+    for id in ids {
+        if !s.is_empty() { s.push(",") }
+        s.push("#$id")
+    }
+    s
+}
+pub fn Writer.use_edge(mut w:Writer, mut loop_ids:Vec<u64>, id:u64, forward:bool) {
+    if id != 0 { loop_ids.push(w.record("ORIENTED_EDGE('',*,*,#$id,${flag(forward)})")) }
+}
+pub fn Writer.face(mut w:Writer, ids:[u64], surface:u64, same:bool) -> u64 {
+    let ring = w.record("EDGE_LOOP('',(${refs(ids)}))")
+    let outer = w.record("FACE_OUTER_BOUND('',#$ring,.T.)")
+    w.record("ADVANCED_FACE('',(#$outer),#$surface,${flag(same)})")
+}
+
+pub fn header() -> str {
+    let s = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Solid of revolution'),'2;1');\n"
+    s.push("FILE_NAME('turn.step','1970-01-01T00:00:00',('Garnet'),('Garnet'),'Garnet','Garnet','');\n")
+    s.push("FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n")
+    s.push("#1=APPLICATION_CONTEXT('automotive design');\n")
+    s.push("#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n")
+    s.push("#3=PRODUCT_CONTEXT('',#1,'mechanical');\n")
+    s.push("#4=PRODUCT('Garnet','Garnet','',(#3));\n")
+    s.push("#5=PRODUCT_DEFINITION_FORMATION('1','',#4);\n")
+    s.push("#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n")
+    s.push("#7=PRODUCT_DEFINITION('design','',#5,#6);\n")
+    s.push("#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n")
+    s.push("#9=SHAPE_DEFINITION_REPRESENTATION(#8,#15);\n")
+    s.push("#10=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n")
+    s.push("#11=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($$,.RADIAN.));\n")
+    s.push("#12=(NAMED_UNIT(*) SI_UNIT($$,.STERADIAN.) SOLID_ANGLE_UNIT());\n")
+    s.push("#13=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-9),#10,'distance_accuracy_value','');\n")
+    s.push("#14=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13))\n")
+    s.push("GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12)) REPRESENTATION_CONTEXT('','3D'));\n")
+    s
+}
+
+priv struct Plane { o:V, z:V, x:V }
+priv fn Plane.position(f:Plane, r:f64, z:f64) -> V {
+    addv(f.o,addv(mul(f.z,z),mul(f.x,r)))
+}
+priv fn Plane.turned(f:Plane, angle:f64) -> Plane {
+    let u = std.f64.cos(angle)
+    let v = std.f64.sin(angle)
+    if std.f64.abs(u) < 1e-15 { u = 0.0 }
+    if std.f64.abs(v) < 1e-15 { v = 0.0 }
+    let x = addv(mul(f.x,u),mul(cross(f.z,f.x),v))
+    Plane { x, z:f.z, o:f.o }
+}
+
+@derive(Copy)
+priv struct Skin { id:u64, same:bool }
+
+pub fn Writer.skin(mut w:Writer, f:Plane, a:Node, b:Node, pole:Plane) -> Skin {
+    if a.arc != 0 {
+        let center = f.position(0.0,a.cz)
+        let ax = if a.cr==0.0 { w.frame(center,pole.z,pole.x) } else { w.frame(center,f.z,f.x) }
+        let radius = number(hypot(a.r-a.cr,a.z-a.cz))
+        let id = if a.cr == 0.0 {
+            w.record("SPHERICAL_SURFACE('',#$ax,$radius)")
+        } else {
+            w.record("TOROIDAL_SURFACE('',#$ax,${number(a.cr)},$radius)")
+        }
+        return Skin { id, same:a.arc>0 }
+    }
+    if a.r == 0.0 && b.r == 0.0 { return Skin { id:0, same:true } }
+    let up = b.z > a.z
+    let expanding = b.r > a.r
+    let z = if a.z!=b.z && a.r!=b.r && expanding!=up { mul(f.z,-1.0) } else { f.z }
+    let ax = w.frame(f.position(0.0,a.z),z,f.x)
+    if a.z == b.z {
+        return Skin { id:w.record("PLANE('',#$ax)"), same:!expanding }
+    }
+    let id = if a.r == b.r {
+        w.record("CYLINDRICAL_SURFACE('',#$ax,${number(a.r)})")
+    } else {
+        let angle = std.f64.atan(std.f64.abs((b.r-a.r)/(b.z-a.z)))
+        w.record("CONICAL_SURFACE('',#$ax,${number(a.r)},${number(angle)})")
+    }
+    Skin { id, same:up }
+}
+
+pub fn Writer.generator(mut w:Writer, f:Plane, a:Node, b:Node) -> u64 fails { Error } {
+    if a.arc == 0 {
+        return w.line(f.position(a.r,a.z),addv(mul(f.x,b.r-a.r),mul(f.z,b.z-a.z)))?
+    }
+    let radius = hypot(a.r-a.cr,a.z-a.cz)
+    let normal = mul(cross(f.x,f.z),a.arc.to_f64())
+    w.circle(f.position(a.cr,a.cz),normal,f.x,radius)
+}
+
+priv fn validate(body:Body) fails { Error } {
+    let n = body.profile.len()
+    if n < 2 || n > 4096 || !(body.sweep > 0.0 && body.sweep <= 360.0) ||
+        !(norm(body.origin)<1e100) { fail Error {reason:"invalid profile, placement or sweep"} }
+    let area = 0.0
+    for i in 0..n {
+        let a = body.profile[i]
+        let b = body.profile[(i+1)%n]
+        if !(a.r>=0.0 && a.r<1e100 && std.f64.abs(a.z)<1e100) || (a.r==b.r && a.z==b.z) {
+            fail Error {reason:"invalid or collapsed meridian span"}
+        }
+        area += a.r*b.z-b.r*a.z
+        if a.arc != 0 {
+            let q = hypot(a.r-a.cr,a.z-a.cz)
+            let other = hypot(b.r-a.cr,b.z-a.cz)
+            if !(a.cr>=0.0 && q>0.0 && q<1e100 && std.f64.abs(other-q)<=1e-10*q) ||
+                (a.arc!=1 && a.arc!= -1) {
+                fail Error {reason:"invalid meridian arc"}
+            }
+            let k = (a.r-a.cr)*(b.z-a.cz)-(a.z-a.cz)*(b.r-a.cr)
+            let d = (a.r-a.cr)*(b.r-a.cr)+(a.z-a.cz)*(b.z-a.cz)
+            let sign = a.arc.to_f64()
+            let angle = std.f64.atan2(sign*k,d)
+            if angle < 0.0 { angle += 6.283185307179586 }
+            area += sign*(q*q*angle-sign*k)
+        }
+    }
+    if !(area>0.0) { fail Error {reason:"use counterclockwise meridian order"} }
+}
+
+pub fn write_shell(mut w:Writer, body:Body) -> u64 fails { Error } {
+    validate(body)?
+    let z = unit(body.axis)?
+    let x = unit(cross(cross(z,body.reference),z))?
+    let start = Plane { o:body.origin, z, x }
+    let pole = start
+    if body.sphere_axis is .Some(axis) {
+        let d = unit(axis)?
+        let refdir = if std.f64.abs(d.y)<0.999 { V{y:1.0} } else { V{x:1.0} }
+        pole = Plane {o:body.origin,z:d,x:unit(cross(cross(d,refdir),d))?}
+    }
+    let n = body.profile.len()
+    let full = body.sweep == 360.0
+    let sectors: u64 = std.f64.ceil(body.sweep/90.0).to_u64()
+    let stations = if full { sectors } else { sectors+1 }
+    let skins:Vec<Skin> = []
+    for i in 0..n {
+        skins.push(w.skin(start,body.profile[i],body.profile[(i+1)%n],pole))
+    }
+    let vertices:Vec<u64> = []
+    let sides:Vec<u64> = []
+    let faces:Vec<u64> = []
+    let latitudes:Vec<u64> = []
+    for a in body.profile {
+        if a.r > 0.0 { latitudes.push(w.circle(start.position(0.0,a.z),z,x,a.r)) }
+        else { latitudes.push(0) }
+    }
+    for j in 0..stations {
+        let f = start.turned(body.sweep*j.to_f64()/sectors.to_f64()*0.017453292519943295)
+        for i in 0..n {
+            let p = body.profile[i]
+            if p.r==0.0 && j>0 { vertices.push(vertices[i]) }
+            else { vertices.push(w.vertex(f.position(p.r,p.z))) }
+        }
+        for i in 0..n {
+            let k = (i+1)%n
+            if skins[i].id==0 && (full || j>0) {
+                let id:u64 = if full { 0 } else { sides[i] }
+                sides.push(id)
+            } else {
+                let curve = w.generator(f,body.profile[i],body.profile[k])?
+                sides.push(w.edge(vertices[j*n+i],vertices[j*n+k],curve))
+            }
+        }
+        if !full && (j==0 || j==sectors) {
+            let ids:Vec<u64> = []
+            for i in 0..n {
+                let k = if j==0 { i } else { n-1-i }
+                w.use_edge(mut ids,sides[j*n+k],j==0)
+            }
+            let ax = w.frame(f.o,cross(f.x,f.z),f.x)
+            let plane = w.record("PLANE('',#$ax)")
+            faces.push(w.face(ids,plane,j==0))
+        }
+    }
+    for j in 0..sectors {
+        let next = (j+1)%stations
+        let circles:Vec<u64> = []
+        for i in 0..n {
+            if latitudes[i]==0 { circles.push(0) }
+            else { circles.push(w.edge(vertices[j*n+i],vertices[next*n+i],latitudes[i])) }
+        }
+        for i in 0..n {
+            if skins[i].id==0 { continue }
+            let ids:Vec<u64> = []
+            w.use_edge(mut ids,circles[i],true)
+            w.use_edge(mut ids,sides[next*n+i],true)
+            w.use_edge(mut ids,circles[(i+1)%n],false)
+            w.use_edge(mut ids,sides[j*n+i],false)
+            faces.push(w.face(ids,skins[i].id,skins[i].same))
+        }
+    }
+    w.record("CLOSED_SHELL('',(${refs(faces)}))")
+}
+
+pub fn step(body:Body) -> str fails { Error } {
+    let w = Writer { data:header(), id:15 }
+    let shell = write_shell(mut w,body)?
+    let solid = w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+pub fn render(input:str) -> str fails { Error } {
+    let b = std.json.decode<Body>(input) catch { _ => fail Error {reason:"invalid revolution JSON"} }
+    step(b)?
+}
+
+
+/// Export a shell with one enclosed void. The caller establishes strict
+/// containment. The inner shell is explicitly reversed at the void use.
+pub fn hollow(outer:Body, inner:Body) -> str fails { Error } {
+    let w = Writer {data:header(),id:15}
+    let a = write_shell(mut w,outer)?
+    let b = write_shell(mut w,inner)?
+    let hole = w.record("ORIENTED_CLOSED_SHELL('',*,#$b,.F.)")
+    let solid = w.record("BREP_WITH_VOIDS('Garnet',#$a,(#$hole))")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+/// Write multiple disjoint solids in a shared representation.
+pub fn compound(bodies:[Body]) -> str fails { Error } {
+    if bodies.is_empty() { fail Error {reason:"empty compound"} }
+    let w = Writer {data:header(),id:15}
+    let ids:Vec<u64> = []
+    for b in bodies {
+        let shell = write_shell(mut w,b)?
+        ids.push(w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)"))
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(ids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+// Shared STEP writer for analytic planar extrusions.
+priv fn sweep_loop(mut w:Writer,mut faces:Skins,p:[Station],lo:f64,hi:f64,outer:bool) fails {Error} {
+    let z=V{z:1.0}
+    let n=p.len()
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    let seams:Vec<u64>=[]
+    let floor:Vec<u64>=[]
+    let roof:Vec<u64>=[]
+    for t in p {
+        let a=addv(t.p,V{z:lo})
+        let b=addv(t.p,V{z:hi})
+        low.push(w.vertex(a))
+        high.push(w.vertex(b))
+        let vertical=w.line(a,z)?
+        seams.push(w.edge(low[low.len()-1],high[high.len()-1],vertical))
+    }
+    for i in 0..n {
+        let j=(i+1)%n
+        let t=p[i]
+        let a=addv(t.p,V{z:lo})
+        let b=addv(t.p,V{z:hi})
+        let dir=addv(p[j].p,mul(t.p,-1.0))
+        let u=addv(t.center,V{z:lo})
+        let v=addv(t.center,V{z:hi})
+        let positive=outer!=t.reverse
+        let normal=if positive {z} else {V{z:-1.0}}
+        let arc=t.radius>0.0
+        let ref=if arc {unit(addv(a,mul(u,-1.0)))?} else {unit(dir)?}
+        let base=if arc {w.circle(u,normal,ref,t.radius)} else {w.line(a,dir)?}
+        let end=if arc {w.circle(v,normal,ref,t.radius)} else {w.line(b,dir)?}
+        let e=w.edge(low[i],low[j],base)
+        let f=w.edge(high[i],high[j],end)
+        floor.push(e)
+        roof.push(f)
+        let side:Vec<u64>=[]
+        w.use_edge(mut side,e,true)
+        w.use_edge(mut side,seams[j],true)
+        w.use_edge(mut side,f,false)
+        w.use_edge(mut side,seams[i],false)
+        let surf=if arc {
+            let frame=w.frame(u,z,ref)
+            w.record("CYLINDRICAL_SURFACE('',#$frame,${number(t.radius)})")
+        } else {
+            let frame=w.frame(a,cross(ref,z),ref)
+            w.record("PLANE('',#$frame)")
+        }
+        faces.walls.push(w.face(side,surf,!arc || positive))
+    }
+    let top:Vec<u64>=[]
+    let bottom:Vec<u64>=[]
+    for i in 0..n {
+        w.use_edge(mut top,roof[i],true)
+        w.use_edge(mut bottom,floor[n-i-1],false)
+    }
+    let kind=if outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+    let t=w.record("EDGE_LOOP('',(${refs(top)}))")
+    let b=w.record("EDGE_LOOP('',(${refs(bottom)}))")
+    faces.top.push(w.record("$kind('',#$t,.T.)"))
+    faces.bottom.push(w.record("$kind('',#$b,.T.)"))
+}
+
+pub fn plate_step(p:Plate) -> str fails {Error} {
+    validate_plate(p)?
+    write_prism(p,outline(p),.None)?
+}
+pub fn polygon_step(frame:AxisMap,profile:[Node],h:f64) -> str fails {Error} {
+    let ring:Vec<Station>=[]
+    for a in profile {
+        ring.push(.{p:.{x:a.r,y:a.z},center:.{x:a.cr,y:a.cz},
+                    radius:if a.arc==1 {hypot(a.r-a.cr,a.z-a.cz)} else {0.0}})
+    }
+    write_prism(Plate{height:h},ring,.Some(frame))?
+}
+priv fn write_prism(p:Plate,ring:[Station],placement:Option<AxisMap>) -> str fails {Error} {
+    let w=Writer{data:header().replace("Solid of revolution","Prismatic plate"),id:15,position:placement}
+    let faces=Skins{}
+    let top=p.z+p.height
+    sweep_loop(mut w,mut faces,ring,p.z,top,true)?
+    for tool in p.cuts {sweep_loop(mut w,mut faces,tool_profile(tool),p.z,top,false)?}
+    let a=w.frame(V{z:p.z},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:top},V{z:1.0},V{x:1.0})
+    let floor=w.record("PLANE('',#$a)")
+    let roof=w.record("PLANE('',#$b)")
+    faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.bottom)}),#$floor,.T.)"))
+    faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.top)}),#$roof,.T.)"))
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces.walls)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+
+// The common surface of two equal, crossing cylinders consists of two
+// ellipses, each split between the poles shared by all four half-ellipses.
+// Looking down a tube axis, increasing angle runs from the lower pole to
+// the upper on its positive side, then back on its negative side.
+priv fn branch(mut w:Writer,mut faces:Vec<u64>,o:V,axis:V,n:V,r:f64,z:f64,
+               south:u64,north:u64,near:u64,far:u64) fails {Error} {
+    let p=addv(o,mul(axis,z))
+    let side=cross(n,axis)
+    let a=addv(p,mul(n,-r))
+    let b=addv(p,mul(n,r))
+    let v=w.vertex(a)
+    let u=w.vertex(b)
+    let l=w.line(a,axis)?
+    let k=w.line(b,axis)?
+    let e=if z<0.0 {w.edge(v,south,l)} else {w.edge(south,v,l)}
+    let f=if z<0.0 {w.edge(u,north,k)} else {w.edge(north,u,k)}
+    let circle=w.circle(p,axis,side,r)
+    let left=w.edge(v,u,circle)
+    let right=w.edge(u,v,circle)
+    let frame=w.frame(p,axis,side)
+    let cap=w.record("PLANE('',#$frame)")
+    let rim:Vec<u64>=[]
+    w.use_edge(mut rim,left,z>0.0)
+    w.use_edge(mut rim,right,z>0.0)
+    faces.push(w.face(rim,cap,z>0.0))
+    let wall=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(r)})")
+    let x:Vec<u64>=[]
+    let y:Vec<u64>=[]
+    if z<0.0 {
+        w.use_edge(mut x,left,true)
+        w.use_edge(mut x,f,true)
+        w.use_edge(mut x,near,false)
+        w.use_edge(mut x,e,false)
+        w.use_edge(mut y,right,true)
+        w.use_edge(mut y,e,true)
+        w.use_edge(mut y,far,true)
+        w.use_edge(mut y,f,false)
+    } else {
+        w.use_edge(mut x,near,true)
+        w.use_edge(mut x,f,true)
+        w.use_edge(mut x,left,false)
+        w.use_edge(mut x,e,false)
+        w.use_edge(mut y,far,false)
+        w.use_edge(mut y,e,true)
+        w.use_edge(mut y,right,false)
+        w.use_edge(mut y,f,false)
+    }
+    faces.push(w.face(x,wall,true))
+    faces.push(w.face(y,wall,true))
+}
+
+pub fn cross_tubes(o:V,x:V,y:V,r:f64,x0:f64,x1:f64,y0:f64,y1:f64,join:bool) -> str fails {Error} {
+    let sn=norm(cross(x,y))
+    let n=unit(cross(x,y))?
+    let u=addv(x,y)
+    let v=addv(y,mul(x,-1.0))
+    let extent=0.5*r*std.num.max(norm(u)*norm(u),norm(v)*norm(v))/sn
+    if !(r>0.0 && -x0>extent && -y0>extent && x1>extent && y1>extent) {fail Error{reason:"end clipping required"}}
+    let w=Writer{data:header().replace("Solid of revolution","Crossing cylinders"),id:15}
+    let a=w.vertex(addv(o,mul(n,-r)))
+    let b=w.vertex(addv(o,mul(n,r)))
+    let seams:Vec<u64>=[]
+    for dir in [u,v,mul(u,-1.0),mul(v,-1.0)] {
+        let major=r*norm(dir)/sn
+        let z=unit(dir)?
+        let ax=w.frame(o,cross(z,n),z)
+        let curve=w.record("ELLIPSE('',#$ax,${number(major)},${number(r)})")
+        seams.push(w.edge(a,b,curve))
+    }
+    let faces:Vec<u64>=[]
+    if join {
+        branch(mut w,mut faces,o,x,n,r,x0,a,b,seams[1],seams[2])?
+        branch(mut w,mut faces,o,x,n,r,x1,a,b,seams[0],seams[3])?
+        branch(mut w,mut faces,o,y,n,r,y0,a,b,seams[2],seams[3])?
+        branch(mut w,mut faces,o,y,n,r,y1,a,b,seams[1],seams[0])?
+    } else {
+        let axes=[x,y,x,y]
+        for i in 0..4 {
+            let ax=w.frame(o,axes[i],n)
+            let surf=w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+            let wire:Vec<u64>=[]
+            w.use_edge(mut wire,seams[(i+1)%4],true)
+            w.use_edge(mut wire,seams[i],false)
+            faces.push(w.face(wire,surf,true))
+        }
+    }
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let shape=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$shape),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+

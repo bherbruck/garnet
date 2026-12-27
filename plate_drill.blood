@@ -1,0 +1,96 @@
+namespace garnet.revolution
+
+/// Circular cylinder crossing two parallel faces. The ellipse major axis
+/// follows the projected drill feed. Each elliptical edge has opposite
+/// uses on the planar face and the periodic cylindrical wall.
+@derive(Copy)
+pub struct ThroughDrill {pub center:V, pub axis:V,pub radius:f64}
+
+priv fn drill_center(t:ThroughDrill,z:f64) -> V {
+    addv(t.center,mul(t.axis,(z-t.center.z)/t.axis.z))
+}
+
+priv fn drill_check(stock:Plate,t:ThroughDrill) fails {Error} {
+    if t.axis.z<=0.0 || std.f64.abs(norm(t.axis)-1.0)>1e-10 || !(t.radius>0.0) {fail Error{reason:"invalid drill"}}
+    let r=t.radius
+    let dx=r*hypot(1.0,t.axis.x/t.axis.z)
+    let dy=r*hypot(1.0,t.axis.y/t.axis.z)
+    for z in [stock.z,stock.z+stock.height] {
+        let q=drill_center(t,z)
+        if q.x-dx<=stock.x || q.x+dx>=stock.x+stock.length || q.y-dy<=stock.y || q.y+dy>=stock.y+stock.width {
+            fail Error{reason:"drill breaks side wall"}
+        }
+    }
+}
+
+priv fn drill_lip(mut w:Writer,c:V,major:V,a:f64,b:f64,mut bounds:Vec<u64>,upper:bool) -> u64 {
+    let s=w.frame(c,V{z:-1.0},major)
+    let curve=if a==b {w.record("CIRCLE('',#$s,${number(b)})")} else {w.record("ELLIPSE('',#$s,${number(a)},${number(b)})")}
+    let v=w.vertex(addv(c,mul(major,a)))
+    let e=w.edge(v,v,curve)
+    let rim:Vec<u64>=[]
+    w.use_edge(mut rim,e,upper)
+    let ring=w.record("EDGE_LOOP('',(${refs(rim)}))")
+    bounds.push(w.record("FACE_BOUND('',#$ring,.T.)"))
+    e
+}
+
+priv fn drill_wall(mut w:Writer,mut faces:Skins,p:Plate,t:ThroughDrill) fails {Error} {
+    let n=t.axis
+    let major=if n.x==0.0 && n.y==0.0 {V{x:1.0}} else {unit(V{x:n.x,y:n.y})?}
+    let r=t.radius
+    let a=r/n.z
+    let low=drill_center(t,p.z)
+    let high=drill_center(t,p.z+p.height)
+    let e=drill_lip(mut w,low,major,a,r,mut faces.bottom,false)
+    let b=drill_lip(mut w,high,major,a,r,mut faces.top,true)
+    let x=unit(cross(cross(n,major),n))?
+    let f=w.frame(low,n,x)
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$f,${number(r)})")
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    w.use_edge(mut bottom,e,true)
+    w.use_edge(mut top,b,false)
+    let floor=w.record("EDGE_LOOP('',(${refs(bottom)}))")
+    let roof=w.record("EDGE_LOOP('',(${refs(top)}))")
+    let i=w.record("FACE_BOUND('',#$floor,.T.)")
+    let j=w.record("FACE_BOUND('',#$roof,.T.)")
+    faces.walls.push(w.record("ADVANCED_FACE('',(#$i,#$j),#$surface,.F.)"))
+}
+
+// Defeaturing removes the selected cylindrical faces. Both planes extend
+// to the original blank where the two elliptical trim wires used to be.
+pub fn drilled(p:Plate,tools:[ThroughDrill],remove:[u64]) -> str fails {Error} {
+    validate_plate(p)?
+    if p.disk!=0.0 || !p.cuts.is_empty() {fail Error{reason:"rectangular stock required"}}
+    for corner in p.corners {if corner!=0.0 {fail Error{reason:"rounded stock"}}}
+    let erased=Vec.filled(tools.len(),false)
+    for i in remove {
+        if i>=tools.len() {fail Error{reason:"unknown drill face"}}
+        erased[i]=true
+    }
+    let w=Writer{data:header(),id:15}
+    let sides=Skins{}
+    sweep_loop(mut w,mut sides,outline(p),p.z,p.z+p.height,true)?
+    for i in 0..tools.len() {
+        let t=tools[i]
+        drill_check(p,t)?
+        for j in 0..i {
+            let q=tools[j]
+            if norm(cross(q.axis,t.axis))>1e-12 || norm(cross(addv(t.center,mul(q.center,-1.0)),t.axis))<=t.radius+q.radius {
+                fail Error{reason:"intersecting drilled faces"}
+            }
+        }
+        if !erased[i] {drill_wall(mut w,mut sides,p,t)?}
+    }
+    let a=w.frame(V{z:p.z},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:p.z+p.height},V{z:1.0},V{x:1.0})
+    let floor=w.record("PLANE('',#$a)")
+    let roof=w.record("PLANE('',#$b)")
+    sides.walls.push(w.record("ADVANCED_FACE('',(${refs(sides.bottom)}),#$floor,.T.)"))
+    sides.walls.push(w.record("ADVANCED_FACE('',(${refs(sides.top)}),#$roof,.T.)"))
+    let shell=w.record("CLOSED_SHELL('',(${refs(sides.walls)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

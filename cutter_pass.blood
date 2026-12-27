@@ -1,0 +1,105 @@
+namespace garnet.revolution
+
+/// Exact planar tool path sweep for straight runs and circular bends.
+/// Each boundary interval is a line or arc at constant signed normal
+/// distance from the rail. Corner rolls are cylinders and tori.
+@derive(Copy)
+priv struct MachiningSpan {a:V,b:V,u:V,v:V,center:Option<V>=.None}
+
+priv fn carriage_run(a:V,b:V,u:V) -> MachiningSpan {
+    MachiningSpan{a,b,u,v:u}
+}
+priv fn carriage_turn(a:V,b:V,u:V,v:V,axis:V) -> MachiningSpan {
+    MachiningSpan{a,b,u,v,center:.Some(axis)}
+}
+priv fn carriage_cap(o:V,u:V,v:V) -> MachiningSpan {
+    carriage_turn(o,o,u,v,o)
+}
+
+priv fn stock_channel(lo:V,hi:V,spans:[MachiningSpan],r:f64,depth:f64,fillet:f64,vee:bool) -> str fails {Error} {
+    if !(r>0.0 && depth>0.0 && hi.z-depth>lo.z && (vee || (fillet>0.0 && fillet<r && fillet<depth))) {
+        fail Error{reason:"invalid cutting profile"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let top:Vec<V>=[]
+    let floor:Vec<V>=[]
+    let z=V{z:1.0}
+    let base=hi.z-depth
+    let land=base+fillet
+    for run in spans {
+        let a=z_at(addv(run.a,mul(run.u,r)),hi.z)
+        let b=z_at(addv(run.b,mul(run.v,r)),hi.z)
+        let u=z_at(a,land)
+        let v=z_at(b,land)
+        let p=z_at(addv(run.a,mul(run.u,r-fillet)),base)
+        let q=z_at(addv(run.b,mul(run.v,r-fillet)),base)
+        let normal=mul(addv(run.u,run.v),-1.0)
+        top.push(a)
+        if vee {
+            let left=z_at(run.a,base)
+            let right=z_at(run.b,base)
+            if run.center is .Some(c) {
+                let center=z_at(c,hi.z)
+                ensure_minor(mut s,mut w,center,a,b)?
+                let axis=w.frame(center,z,run.u)
+                let angle=std.f64.atan(r/depth)
+                let cone=w.record("CONICAL_SURFACE('',#$axis,${number(r)},${number(angle)})")
+                patch_face(mut s,mut w,[a,b,left],z,cone,false)?
+            } else {
+                flat_face(mut s,mut w,[a,b,right,left],addv(mul(normal,depth),V{z:2.0*r}))?
+            }
+            continue
+        }
+        floor.push(p)
+        ensure_minor(mut s,mut w,z_at(p,land),p,u)?
+        ensure_minor(mut s,mut w,z_at(q,land),q,v)?
+        if run.center is .Some(c) {
+            let o=z_at(c,land)
+            ensure_minor(mut s,mut w,z_at(c,hi.z),a,b)?
+            ensure_minor(mut s,mut w,o,u,v)?
+            ensure_minor(mut s,mut w,z_at(c,base),p,q)?
+            let radial=unit(vminus(u,o))?
+            let cyl=round_tube_face(mut w,o,z,radial,norm(vminus(u,o)))
+            let outward=inner3(radial,normal)>0.0
+            patch_face(mut s,mut w,[a,b,v,u],normal,cyl,outward)?
+            let frame=w.frame(o,z,radial)
+            let major=norm(vminus(z_at(p,land),o))
+            let torus=w.record("TOROIDAL_SURFACE('',#$frame,${number(major)},${number(fillet)})")
+            patch_face(mut s,mut w,[p,q,v,u],z,torus,false)?
+        } else {
+            flat_face(mut s,mut w,[a,b,v,u],normal)?
+            let tube=round_tube_face(mut w,z_at(p,land),unit(vminus(q,p))?,z,fillet)
+            patch_face(mut s,mut w,[p,q,v,u],z,tube,false)?
+        }
+    }
+    if !vee {flat_face(mut s,mut w,floor,z)?}
+    stock_caps(mut s,mut w,lo,hi,[],top)?
+    seal_shell(move w,s)?
+}
+
+pub fn engrave_segment(lo:V,hi:V,p:V,q:V,width:f64,depth:f64) -> str fails {Error} {
+    let u=unit(vminus(q,p))?
+    let v=cross(V{z:1.0},u)
+    let a=mul(u,-1.0)
+    let b=mul(v,-1.0)
+    stock_channel(lo,hi,[carriage_run(p,q,b),carriage_cap(q,b,u),carriage_cap(q,u,v),
+        carriage_run(q,p,v),carriage_cap(p,v,a),carriage_cap(p,a,b)],width*0.5,depth,0.0,true)?
+}
+
+/// Cut a right-angle track with a tangent circular blend between runs.
+pub fn quarter_track(lo:V,hi:V,p:V,dx:f64,dy:f64,bend:f64,r:f64,depth:f64,fillet:f64) -> str fails {Error} {
+    if !(bend>r && dx>bend && dy>bend) {fail Error{reason:"tight or collapsed bend"}}
+    let q=addv(p,V{x:dx,y:dy})
+    let center=addv(p,V{x:dx-bend,y:bend})
+    let a=V{x:center.x,y:p.y}
+    let b=V{x:q.x,y:center.y}
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let u=V{x:-1.0}
+    let v=V{y:-1.0}
+    stock_channel(lo,hi,[carriage_run(p,a,v),carriage_turn(a,b,v,x,center),carriage_run(b,q,x),
+        carriage_cap(q,x,y),carriage_cap(q,y,u),carriage_run(q,b,u),carriage_turn(b,a,u,y,center),
+        carriage_run(a,p,y),carriage_cap(p,y,u),carriage_cap(p,u,v)],r,depth,fillet,false)?
+}
+

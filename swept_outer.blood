@@ -1,0 +1,134 @@
+namespace garnet
+
+// For a convex smooth closed section the outward normal coordinates
+// are one-to-one. At offset d its perimeter grows by 2πd and its area
+// by Ld+πd² (Steiner). This handles both a raised boss and a through
+// pocket, without replacing elliptical arcs by chords.
+priv fn swot_convex(s:SweptBody,stock:Brick,r:f64) fails {RectError} {
+    if s.profile.len()!=1 || s.profile[0].len()<2 || s.profile[0].len()>128 {fail .Unsupported}
+    let path=s.profile[0].view_of()
+    for i in 0..path.len() {
+        let e=path[i]
+        let next=path[(i+1)%path.len()]
+        if e.spline is .Some(_) || e.gn is .Some(_) || next.spline is .Some(_) || next.gn is .Some(_) {fail .Unsupported}
+        let p=sw_jet(e,0,1.0)?
+        let q=sw_jet(next,0,0.0)?
+        if rx_len(rx_sub(p.p,q.p))>1e-7 || rx_len(rx_sub(rb_unit(p.t)?,rb_unit(q.t)?))>1e-7 {fail .Unsupported}
+        if e.arc is .Some(a) && !(a.sweep>0.0 && a.sweep<=std.f64.PI) {fail .Unsupported}
+        if e.conic is .Some(c) {
+            let v=rx_sub(sw_xy(c.apex)?,sw_xy(c.a)?)
+            let u=rx_sub(sw_xy(c.b)?,sw_xy(c.apex)?)
+            if !(c.w>0.0 && rx_cross(v,u).z>0.0) {fail .Unsupported}
+        }
+    }
+    // Query the exact axis support points rather than bounds of a
+    // tessellation. A normal rotates monotonically on each span.
+    for axis in [XYZ{x:1.0,y:0.0,z:0.0},XYZ{x:0.0,y:1.0,z:0.0}] {
+        for e in path {
+            let a=sw_jet(e,0,0.0)?
+            let b=sw_jet(e,0,1.0)?
+            let lo=0.0
+            let hi=1.0
+            if (rx_dot(a.t,axis)>0.0)!=(rx_dot(b.t,axis)>0.0) {
+                for _ in 0..42 {
+                    let mid=0.5*(lo+hi)
+                    if (rx_dot(sw_jet(e,0,mid)?.t,axis)>0.0)==(rx_dot(a.t,axis)>0.0) {lo=mid} else {hi=mid}
+                }
+            }
+            for v in [a.p,b.p,sw_jet(e,0,lo)?.p] {
+                if v.x-r<=stock.lo.x || v.y-r<=stock.lo.y || v.x+r>=stock.hi.x || v.y+r>=stock.hi.y {fail .Unsupported}
+            }
+        }
+    }
+}
+priv fn swot_outside(s:SweptBody,p:XYZ) -> f64 fails {RectError} {
+    let best:f64=1e100
+    for e in s.profile[0] {
+        let c=sw_jet(e,0,0.0)?
+        for i in 0..4 {
+            let lo=i.to_f64()*0.25
+            let hi=lo+0.25
+            let q=sw_jet(e,0,hi)?
+            best=std.num.min(best,rx_len(rx_sub(p,q.p)))
+            if rx_dot(c.t,rx_sub(p,c.p))>0.0 && rx_dot(q.t,rx_sub(p,q.p))<0.0 {
+                for _ in 0..40 {
+                    let mid=0.5*(lo+hi)
+                    let j=sw_jet(e,0,mid)?
+                    if rx_dot(j.t,rx_sub(p,j.p))>0.0 {lo=mid} else {hi=mid}
+                }
+                best=std.num.min(best,rx_len(rx_sub(p,sw_jet(e,0,lo)?.p)))
+            }
+            c=q
+        }
+    }
+    best
+}
+priv fn swot_blend(s:SweptBody,edge:XYZ,r:f64,round:bool) -> WireSolid fails {RectError} {
+    let .Some(clip)=s.clip else {fail .Unsupported}
+    if s.mode!="extrude" || !s.lips.is_empty() || !(r>0.0) {fail .Unsupported}
+    let b=clip.shape
+    let size=rx_sub(b.hi,b.lo)
+    let boss=clip.op=="union" && std.f64.abs(b.hi.z)<1e-8
+    let bore=clip.op=="difference" && clip.reverse && b.lo.z>=0.0 && b.hi.z<=s.height
+    let h=if boss {s.height} else {size.z}
+    if !(boss || bore) || r>=h {fail .Unsupported}
+    swot_convex(s,b,r)?
+    let q=rb_local(s.frame,rx_sub(edge,s.frame.origin))
+    let p=pr_xy(q.x,q.y)
+    if std.f64.abs(q.z-b.hi.z)>1e-7 || swot_outside(s,p)?>1e-7 {fail .Unsupported}
+    let L=s.section.perimeter
+    let A=s.section.area
+    let pi=std.f64.PI
+    let delta=if round {r*r*(L*(1.0-pi*0.25)+pi*r*(5.0/3.0-pi*0.5))}
+              else {r*r*(0.5*L+pi*r/3.0)}
+    let strip=if round {pi*0.5*r*L+2.0*pi*r*r*(pi*0.5-1.0)}
+              else {std.f64.sqrt(2.0)*r*(L+pi*r)}
+    let sign=if boss {1.0} else {-1.0}
+    let out=s.clone()
+    out.mode="offset_foot"
+    out.volume=size.x*size.y*size.z+sign*(A*h+delta)
+    out.area=2.0*(size.x*size.y+size.x*size.z+size.y*size.z)+L*h+strip-2.0*L*r-pi*r*r
+    if bore {out.area-=2.0*A}
+    out.lips.push(SwLip{r,d:r,u:sign,h:b.hi.z,k:0.0,round})
+    .Swept(move out)
+}
+priv fn swot_loc(s:SweptBody,b:Brick,p:XYZ) -> str fails {RectError} {
+    let f=s.lips[0]
+    let q=rb_local(s.frame,rx_sub(p,s.frame.origin))
+    let m=rx_max(rx_sub(b.lo,q),rx_sub(q,b.hi))
+    let box=std.num.max(m.x,std.num.max(m.y,m.z))
+    let boss=f.u>0.0
+    let depth=f.u*(q.z-b.hi.z)
+    if depth< -1e-7 || (!boss && box>1e-7) || (boss && q.z>s.height+1e-7) {
+        return if box>1e-7 {"out"} else if box< -1e-7 {"in"} else {"on"}
+    }
+    let flat=pr_xy(q.x,q.y)
+    let loc=sw_region(s,flat)?
+    let d:f64=if loc=="in" {-1.0} else if loc=="on" {0.0} else {1.0}
+    if depth<f.r {
+        let z=std.num.max(0.0,depth)
+        let width=if f.round {f.r-std.f64.sqrt(z*(2.0*f.r-z))} else {f.r-z}
+        if d>=0.0 {d=swot_outside(s,flat)?-width}
+    }
+    if std.f64.abs(d)<1e-7 {return "on"}
+    if boss {
+        if d<0.0 {return if q.z>s.height-1e-7 {"on"} else {"in"}}
+        return if box<1e-7 {"on"} else {"out"}
+    }
+    if d<0.0 {return "out"}
+    if box< -1e-7 {"in"} else {"on"}
+}
+priv fn swot_query(s:SweptBody,c:SwClip,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if !(s.volume>0.0 && s.area>0.0) {r#"["invalid offset foot"]"#} else {"[]"}
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {out.push(swot_loc(s,c.shape,p)?)}
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+

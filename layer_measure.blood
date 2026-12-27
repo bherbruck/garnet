@@ -1,0 +1,234 @@
+namespace garnet
+
+@derive(Copy)
+priv struct LyMom {
+    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,yy:f64=0.0,xy:f64=0.0
+}
+priv struct LyMass { v:f64, area:f64, center:XYZ, inertia:Vec<Vec<f64>> }
+
+priv fn ly_arc(a:XYZ,b:XYZ,r:f64,eps:f64) -> bool {
+    std.f64.abs(a.z-b.z)<=eps && std.f64.abs(std.f64.hypot(a.x,a.y)-r)<=eps &&
+    std.f64.abs(std.f64.hypot(b.x,b.y)-r)<=eps
+}
+priv fn ly_theta(a:XYZ,b:XYZ) -> f64 {
+    std.f64.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)
+}
+
+// Signed moments of a triangle or circular sector with its apex on the
+// extrusion axis. Summing around a tile cancels all auxiliary radial edges.
+priv fn ly_add(mut m:LyMom,a:XYZ,b:XYZ,r:f64,eps:f64) {
+    if ly_arc(a,b,r,eps) {
+        let r2=r*r
+        let angle=ly_theta(a,b)
+        let k=r2*(b.x*b.y-a.x*a.y)/8.0
+        m.a+=r2*angle/2.0
+        m.x+=r2*(b.y-a.y)/3.0
+        m.y+=r2*(a.x-b.x)/3.0
+        m.xx+=r2*r2*angle/8.0+k
+        m.yy+=r2*r2*angle/8.0-k
+        m.xy+=r2*(a.x*a.x-b.x*b.x)/8.0
+    } else {
+        let w=(a.x*b.y-a.y*b.x)*0.5
+        m.a+=w
+        m.x+=w*(a.x+b.x)/3.0
+        m.y+=w*(a.y+b.y)/3.0
+        m.xx+=w*(a.x*a.x+a.x*b.x+b.x*b.x)/6.0
+        m.yy+=w*(a.y*a.y+a.y*b.y+b.y*b.y)/6.0
+        m.xy+=w*(2.0*a.x*a.y+a.x*b.y+b.x*a.y+2.0*b.x*b.y)/12.0
+    }
+}
+
+priv fn ly_tensor(f:Placement,local:[f64]) -> Vec<Vec<f64>> {
+    let world=Vec.filled<f64>(9,0.0)
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                for l in 0..3 {
+                    world[3*i+j]+=rx_at(bx_axis(f,k),i)*local[3*k+l]*rx_at(bx_axis(f,l),j)
+                }
+            }
+        }
+    }
+    [[world[4]+world[8],-world[1],-world[2]],
+     [-world[3],world[0]+world[8],-world[5]],
+     [-world[6],-world[7],world[0]+world[4]]]
+}
+
+priv fn ly_mass(s:PolySolid,frame:Placement,r:f64) -> LyMass {
+    let eps=pp_eps(s)*4.0
+    let area=0.0
+    let v=0.0
+    let first=rx_zero()
+    let second=Vec.filled<f64>(9,0.0)
+    for f in s.facets {
+        let a=s.vertices[f[0]]
+        let b=s.vertices[f[1]]
+        let last=s.vertices[f[f.len()-1]]
+        if std.f64.abs(last.z-a.z)>eps {
+            let span=if ly_arc(a,b,r,eps) {r*std.f64.abs(ly_theta(a,b))}
+                     else {rx_len(rx_sub(b,a))}
+            area+=span*std.f64.abs(last.z-a.z)
+            continue
+        }
+        let m=LyMom {}
+        for i in 0..f.len() {
+            ly_add(mut m,s.vertices[f[i]],s.vertices[f[(i+1)%f.len()]],r,eps)
+        }
+        let z=a.z
+        area+=std.f64.abs(m.a)
+        v+=z*m.a
+        first.x+=z*m.x
+        first.y+=z*m.y
+        first.z+=z*z*m.a/2.0
+        second[0]+=z*m.xx
+        second[1]+=z*m.xy
+        second[2]+=z*z*m.x/2.0
+        second[4]+=z*m.yy
+        second[5]+=z*z*m.y/2.0
+        second[8]+=z*z*z*m.a/3.0
+    }
+    second[3]=second[1]
+    second[6]=second[2]
+    second[7]=second[5]
+    let center=if v>0.0 {rx_scale(first,1.0/v)} else {rx_zero()}
+    for i in 0..3 {
+        for j in 0..3 {second[3*i+j]-=rx_at(center,i)*rx_at(first,j)}
+    }
+    .{v,area,center:rx_world(frame,center),inertia:ly_tensor(frame,second)}
+}
+
+priv fn ly_clearance(poly:PolySolid,tool:RoundBody) -> f64 fails {RectError} {
+    let s=ly_to_local(poly,tool.frame)?
+    if s.facets.is_empty() {fail .Invalid}
+    let gap:f64=1e300
+    for f in s.facets {
+        let n=pp_plane(s,f)?.n
+        let lo=s.vertices[f[0]].z
+        let hi=lo
+        let rho:f64=1e300
+        for i in 0..f.len() {
+            let a=s.vertices[f[i]]
+            let b=s.vertices[f[(i+1)%f.len()]]
+            lo=std.num.min(lo,a.z)
+            hi=std.num.max(hi,a.z)
+            if a.x!=b.x || a.y!=b.y {
+                let p=rx_clamp_segment(ly_xy(a.x,a.y),ly_xy(b.x,b.y),rx_zero())
+                rho=std.num.min(rho,rx_len(p))
+            }
+        }
+        if std.f64.abs(n.z)>0.5 && pp_contains(s,f,n,.{x:0.0,y:0.0,z:lo},0.0) {rho=0.0}
+        let dz=std.num.max(0.0,std.num.max(-hi,lo-tool.h))
+        gap=std.num.min(gap,std.f64.hypot(dz,std.num.max(0.0,rho-tool.r)))
+    }
+    gap
+}
+
+pub fn layer_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails { RectError } {
+    let common=layer_boolean(a,b,"intersection")?
+    if common.ball {
+        let center=common.frame.origin
+        let solid=if a is .Round(_) {pp_boundary(b)?} else {pp_boundary(a)?}
+        let d=rx_len(rx_sub(pp_nearest(solid,center)?,center))
+        let gap=if pp_location(solid,center,pp_eps(solid),rx_zero())?==1 {0.0} else {std.num.max(0.0,d-common.radius)}
+        if cmd=="distance" {return std.json.encode(gap)}
+        let mass=lg_mass(ly_to_local(common.solid,common.frame)?,common.frame,common.radius)?
+        return std.json.encode(ContactMeasure {gap,volume:mass.v})
+    }
+    let m=ly_mass(ly_to_local(common.solid,common.frame)?,common.frame,common.radius)
+    let gap=if m.v>0.0 {0.0}
+            else if a is .Round(tool) {ly_clearance(pp_boundary(b)?,tool)?}
+            else if b is .Round(tool) {ly_clearance(pp_boundary(a)?,tool)?}
+            else {fail .Unsupported}
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd!="interference" {fail .Invalid}
+    std.json.encode(ContactMeasure {gap,volume:m.v})
+}
+
+pub fn layer_query(body:LayerBody,cmd:str,points:[XYZ],tol:f64) -> str fails { RectError } {
+    let local=ly_to_local(body.solid,body.frame)?
+    let m=if body.ball {lg_mass(local,body.frame,body.radius)?} else {ly_mass(local,body.frame,body.radius)}
+    if body.ball {
+        if cmd=="mesh" {return pp_mesh(lg_mesh(local,body.frame,body.radius,tol)?)}
+        if cmd=="raycast" {return std.json.encode(lg_ray(local,body.radius,pr_local(body.frame,points[0]),rb_local(body.frame,points[1]))?)}
+        if cmd=="classify" {return lg_classify(body,local,points)?}
+        if cmd=="section_area" {return std.json.encode(lg_section_area(local,body.radius,pr_local(body.frame,points[0]),rb_local(body.frame,points[1]))?)}
+        if cmd=="section" {return pp_section(lg_mesh(local,body.frame,body.radius,tol*0.25)?,points[0],points[1],false)?}
+    }
+    match cmd {
+        "write_step" => std.json.encode(body.step()?)
+        "volume" => std.json.encode(m.v)
+        "area" => std.json.encode(m.area)
+        "centroid" => if m.v>0.0 {std.json.encode(rx_array(m.center))} else {"null"}
+        "inertia" => std.json.encode(m.inertia)
+        "check" => {
+            if (try pp_shells(local)) is .Err {return r#"["unpaired edges in extrusion"]"#}
+            if !local.vertices.is_empty() && !(m.v>0.0) {return r#"["nonpositive volume"]"#}
+            "[]"
+        }
+        "betti" => std.json.encode(pp_betti(local)?)
+        "raycast" => std.json.encode(ly_ray(local,body.radius,pr_local(body.frame,points[0]),rb_local(body.frame,points[1]))?)
+        "section_area" => std.json.encode(ly_section_area(local,body.radius,pr_local(body.frame,points[0]),rb_local(body.frame,points[1]))?)
+        "section" => pp_section(ly_mesh(local,body.frame,body.radius,tol*0.25)?,points[0],points[1],false)?
+        "mesh" => pp_mesh(ly_mesh(local,body.frame,body.radius,tol)?)
+        "classify" => {
+            let words:Vec<str>=[]
+            for p in points {words.push(ly_locate(local,body.radius,pr_local(body.frame,p))?)}
+            std.json.encode(words)
+        }
+        _ => fail .Unsupported
+    }
+}
+
+// Each top and bottom polygon has at most one circular edge. A positive
+// directed arc bounds its inside. A negative arc bounds its outside.
+priv fn ly_on_tile(s:PolySolid,f:[u64],p:XYZ,r:f64,sign:f64,eps:f64) -> bool {
+    for i in 0..f.len() {
+        let a=s.vertices[f[i]]
+        let b=s.vertices[f[(i+1)%f.len()]]
+        if ly_arc(a,b,r,eps) {
+            // At a circle-line crossing one radial side can collapse. The
+            // remaining halfspaces alone no longer bound the selected arc.
+            if std.f64.hypot(p.x,p.y)>eps &&
+               std.f64.abs(ly_theta(a,p))+std.f64.abs(ly_theta(p,b))>std.f64.abs(ly_theta(a,b))+1e-12 {
+                return false
+            }
+            if sign*ly_theta(a,b)>0.0 {
+                if std.f64.hypot(p.x,p.y)>r+eps {return false}
+            } else if std.f64.hypot(p.x,p.y)<r-eps {return false}
+        } else {
+            if sign*rx_cross(rx_sub(b,a),rx_sub(p,a)).z< -eps*rx_len(rx_sub(b,a)) {return false}
+        }
+    }
+    true
+}
+
+priv fn ly_locate(s:PolySolid,r:f64,p:XYZ) -> str fails {RectError} {
+    let eps=pp_eps(s)*4.0
+    let best:f64=1e300
+    let inside=false
+    for f in s.facets {
+        let a=s.vertices[f[0]]
+        let b=s.vertices[f[1]]
+        let d=s.vertices[f[f.len()-1]]
+        if std.f64.abs(a.z-d.z)>eps {
+            if p.z<a.z-1e-7 || p.z>d.z+1e-7 {continue}
+            if ly_arc(a,b,r,eps) {
+                if std.f64.abs(std.f64.hypot(p.x,p.y)-r)<1e-7 &&
+                    std.f64.abs(ly_theta(a,p))+std.f64.abs(ly_theta(p,b))<=std.f64.abs(ly_theta(a,b))+1e-12 {
+                    return "on"
+                }
+            } else {
+                let q=rx_clamp_segment(ly_xy(a.x,a.y),ly_xy(b.x,b.y),ly_xy(p.x,p.y))
+                if rx_len(rx_sub(q,ly_xy(p.x,p.y)))<1e-7 {return "on"}
+            }
+        } else if a.z>p.z-1e-7 && a.z-p.z<best {
+            let sign=pp_plane(s,f)?.n.z
+            if !ly_on_tile(s,f,p,r,sign,eps) {continue}
+            if std.f64.abs(a.z-p.z)<1e-7 {return "on"}
+            best=a.z-p.z
+            inside=sign>0.0
+        }
+    }
+    if inside {"in"} else {"out"}
+}
+

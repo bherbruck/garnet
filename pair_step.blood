@@ -1,0 +1,109 @@
+namespace garnet
+
+priv fn pair_origin(p:XYZ) -> garnet.revolution.V { .{x:p.x,y:p.y,z:p.z} }
+priv fn ball_body(a:PrimitivePatch) -> garnet.revolution.Body {
+    garnet.revolution.Body { origin:pair_origin(a.f.origin),..garnet.revolution.sphere(a.r) }
+}
+priv fn ball_step(s:PairBody) -> str fails {garnet.revolution.Error} {
+    let a=s.a
+    let b=s.b
+    let d=rx_len(rx_sub(a.f.origin,b.f.origin))
+    if d>=a.r+b.r {
+        if s.op==.Union {
+            let bodies=[ball_body(a),ball_body(b)]
+            return garnet.revolution.compound(bodies)?
+        }
+        return garnet.revolution.step(ball_body(a))?
+    }
+    if s.op==.Cut && d+b.r<a.r {
+        return garnet.revolution.hollow(ball_body(a),ball_body(b))?
+    }
+    let op:garnet.revolution.Op=match s.op {
+        .Union=>.Union
+        .Common=>.Common
+        _=>.Cut
+    }
+    let shape=garnet.revolution.balls(pair_origin(a.f.origin),a.r,pair_origin(b.f.origin),b.r,op)?
+    garnet.revolution.step(shape)?
+}
+pub fn pair_step(s:PairBody) -> str fails {RectError} {
+    if s.blend>0.0 {
+        if s.op!=.Union || s.bevel>0.0 {fail .Unsupported}
+        let f=xj_body(s)?
+        return xj_placed(f.bar,f.stem,f.r,f.half,f.top,.Some(f.f))?
+    }
+    if s.volume<=0.0 {fail .Unsupported}
+    if s.relation==1 {
+        if s.op==.Union {return xr_compound(s.a,s.b)?}
+        return xr_single(s.a)?
+    }
+    if s.relation>=2 && s.op!=.Cut {
+        return xr_single(if (s.relation==2)==(s.op==.Common) {s.a} else {s.b})?
+    }
+    if s.relation==0 && s.op!=.Cut {
+        if xp_post(s.a,s.b) is .Some(post) {return xp_step(post,s.op==.Common)?}
+    }
+    if s.relation==0 && xc_valid(s.a,s.b) {
+        if s.overlap==0.0 {
+            if s.op==.Union {return xr_compound(s.a,s.b)?}
+            return xr_single(s.a)?
+        }
+        return xc_step(s)?
+    }
+    if s.relation==0 && xd_valid(s.a,s.b) {return xd_step(s)?}
+    if s.relation==0 && xtb_valid(s.a,s.b) {return xtb_step(s)?}
+    if s.relation==0 && xtc_valid(s.a,s.b) {return xtc_step(s)?}
+    if s.relation==0 && xb_valid(s.a,s.b) {
+        if s.op==.Common || (s.op==.Cut && s.a.kind!=1) {fail .Unsupported}
+        return xb_step(xb_setup(s.a,s.b)?,s.op==.Union)?
+    }
+    if s.relation==0 && xs_valid(s.a,s.b) {return xs_step(s)?}
+    if s.a.kind==1 && s.b.kind==1 {
+        return ball_step(s) catch { _=>fail .Unsupported }
+    }
+    if s.a.kind==0 || s.b.kind==0 {
+        return box_pair_step(s) catch {
+            RectError.Unsupported=>{
+                if s.op!=.Union {fail .Unsupported}
+                if s.a.kind==0 {return xf_union(s.a,s.b)?}
+                xf_union(s.b,s.a)?
+            }
+            _=>fail .Failed
+        }
+    }
+    if s.a.kind==2 && s.b.kind==2 {
+        let a=s.a
+        let b=s.b
+        let x=a.f.z
+        let y=b.f.z
+        let sn=rx_len(rx_cross(x,y))
+        if sn<=1e-12 {return bar_pair_step(s)?}
+        let setup=x_setup(a,b)
+        if setup.bounded || !x_centered(a,b,setup.gap) {
+            if s.op==.Cut {fail .Unsupported}
+            return x_transverse_step(a,b,setup,s.op==.Common)?
+        }
+        if s.op==.Cut {fail .Unsupported}
+        let d=rx_sub(b.f.origin,a.f.origin)
+        let co=rx_dot(x,y)
+        let t=(rx_dot(x,d)-co*rx_dot(y,d))/(sn*sn)
+        let u=co*t-rx_dot(y,d)
+        let o=rx_add(a.f.origin,rx_scale(x,t))
+        return garnet.revolution.cross_tubes(pair_origin(o),pair_origin(x),pair_origin(y),a.r,
+            -t,a.h-t,-u,b.h-u,s.op==.Union) catch {_=>fail .Unsupported}
+    }
+    fail .Unsupported
+}
+
+test "overlapping spheres preserve their analytic faces in STEP" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
+    f.origin=.{x:3.0,y:2.0,z:1.0}
+    let b=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
+    for cmd in ["union","intersection","difference"] {
+        let s=crossed(a,b,cmd)?
+        let output=pair_step(s)?
+        assert output.contains("SPHERICAL_SURFACE") && output.contains("MANIFOLD_SOLID_BREP")
+        let _=inspect_advanced(output)?
+    }
+}

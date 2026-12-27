@@ -1,0 +1,135 @@
+namespace garnet
+
+// Elevation plus section disk represented as (cx,cy,r). Smoothstep with
+// vanishing first and second derivatives gives a C2, range-preserving
+// interpolation between knots, including nonuniform height intervals.
+@derive(Copy)
+priv struct SwKnot {h:f64,disk:XYZ}
+
+priv fn sw_disk(stations:[SwKnot],z:f64) -> SwJet {
+    for i in 1..stations.len() {
+        let a=stations[i-1]
+        let b=stations[i]
+        if z<=b.h {
+            let h=b.h-a.h
+            let u=std.num.clamp((z-a.h)/h,0.0,1.0)
+            let s=u*u*u*(10.0+u*(6.0*u-15.0))
+            let ds=30.0*u*u*(1.0-u)*(1.0-u)/h
+            return .{p:sw_mix(a.disk,b.disk,s),t:rx_scale(rx_sub(b.disk,a.disk),ds)}
+        }
+    }
+    .{p:stations[stations.len()-1].disk,t:rx_zero()}
+}
+priv fn sw_circle(src:[Vec<SwEdge>]) -> Option<XYZ> {
+    if src.len()!=1 || src[0].len()!=1 {return .None}
+    let .Some(c)=src[0][0].arc else {return .None}
+    if c.center.len()!=2 || c.radius<=0.0 || std.f64.abs(c.sweep-2.0*std.f64.PI)>1e-12 {return .None}
+    .Some(.{x:c.center[0],y:c.center[1],z:c.radius})
+}
+priv fn sw_same_edge(a:SwEdge,b:SwEdge) -> bool fails {RectError} {
+    if a.spline is .Some(_) || b.spline is .Some(_) {return std.json.encode(a)==std.json.encode(b)}
+    if a.line.len()!=b.line.len() {return false}
+    if b.arc is .Some(arc) {
+        if arc.center.len()!=2 || !(a.arc is .Some(_)) {return false}
+    } else if b.conic is .Some(_) {
+        if !(a.conic is .Some(_)) {return false}
+    } else if b.line.len()!=2 {return false}
+    for u in [0.0f64,0.25,0.5,0.75,1.0] {
+        if rx_len(rx_sub(sw_jet(a,0,u)?.p,sw_jet(b,0,u)?.p))>1e-9 {return false}
+    }
+    true
+}
+// Geometric equality does not require the same seam or loop ordering.
+priv fn sw_same_section(a:[Vec<SwEdge>],b:[Vec<SwEdge>]) -> bool fails {RectError} {
+    if a.len()!=b.len() {return false}
+    let used=Vec.filled(b.len(),false)
+    for x in a {
+        let found=false
+        for i in 0..b.len() {
+            if used[i] || x.len()!=b[i].len() {continue}
+            for j in 0..x.len() {
+                let same=true
+                for k in 0..x.len() {
+                    if !sw_same_edge(x[k],b[i][(j+k)%x.len()])? {same=false;break}
+                }
+                if same {used[i]=true;found=true;break}
+            }
+            if found {break}
+        }
+        if !found {return false}
+    }
+    true
+}
+priv fn sw_through(r:SwRequest) -> WireSolid fails {RectError} {
+    let n=r.heights.len()
+    if n<2 || n!=r.profiles.len() {fail .Invalid}
+    for i in 1..n {
+        if !(r.heights[i]>r.heights[i-1]) {fail .Invalid}
+    }
+    let f=sw_axis(r.frame)?
+    f.origin=rx_add(f.origin,rx_scale(f.z,r.heights[0]))
+    let h=r.heights[n-1]-r.heights[0]
+    let p=sw_profile(r.profiles[0],0.0,0.0)?
+    let stations:Vec<SwKnot>=[]
+    let equal=true
+    for i in 0..n {
+        if sw_circle(r.profiles[i]) is .Some(disk) {stations.push(.{h:r.heights[i]-r.heights[0],disk})}
+        if i>0 && !sw_same_section(r.profiles[0],r.profiles[i])? {equal=false}
+    }
+    if !equal && stations.len()!=n {fail .Unsupported}
+    if equal {stations.clear()}
+    let volume=h*p.area
+    let area=2.0*p.area+h*p.perimeter
+    let body=SweptBody {frame:f,mode:if equal {"extrude"} else {"loft_through"},height:h,
+        angle:0.0,rise:0.0,scale:1.0,section:move p,profile:r.profiles[0].clone(),
+        volume,area,stations:move stations}
+    if !equal {
+        let m=sw_measure(body,.None)
+        body.volume=m.mass.v
+        body.area=m.side+m.ends
+    }
+    .Swept(move body)
+}
+
+priv fn sw_disk_loc(stations:[SwKnot],p:XYZ,h:f64) -> str {
+    let d=sw_disk(stations,p.z).p
+    let gap=std.num.max(std.num.max(-p.z,p.z-h),std.f64.hypot(p.x-d.x,p.y-d.y)-d.z)
+    if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"}
+}
+priv fn sw_disk_normal(body:SweptBody,p:XYZ) -> Option<Vec<f64>> {
+    let f=body.frame
+    let q=rb_local(f,rx_sub(p,f.origin))
+    if q.z< -1e-7 || q.z>body.height+1e-7 {return .None}
+    let j=sw_disk(body.stations,q.z)
+    let x=q.x-j.p.x
+    let y=q.y-j.p.y
+    let d=std.f64.hypot(x,y)
+    if d>j.p.z+1e-7 {return .None}
+    if q.z<1e-7 {return .Some(rx_array(rx_scale(f.z,-1.0)))}
+    if q.z>body.height-1e-7 {return .Some(rx_array(f.z))}
+    if d<j.p.z-1e-7 {return .None}
+    let n=XYZ{x,y,z:-x*j.t.x-y*j.t.y-d*j.t.z}
+    .Some(rx_array(rx_vector(f,rx_scale(n,1.0/rx_len(n)))))
+}
+priv fn sw_disk_ray(body:SweptBody,p:XYZ,dir:XYZ) -> Vec<f64> fails {RectError} {
+    let f=body.frame
+    let q=rb_local(f,rx_sub(p,f.origin))
+    let u=rb_local(f,dir)
+    let len=rx_len(u)
+    if !(len>0.0) {fail .Invalid}
+    if std.f64.abs(u.z)>1e-12*len {fail .Unsupported}
+    let hits:Vec<f64>=[]
+    if q.z<0.0 || q.z>body.height {return hits}
+    let d=sw_disk(body.stations,q.z).p
+    let x=d.x-q.x
+    let y=d.y-q.y
+    let h=(x*u.x+y*u.y)/len
+    let g=std.f64.abs(x*u.y-y*u.x)/len
+    if g<=d.z {
+        let k=std.f64.sqrt((d.z-g)*(d.z+g))
+        if h-k>=0.0 {hits.push(h-k)}
+        if h+k>=0.0 && k>0.0 {hits.push(h+k)}
+    }
+    hits
+}
+

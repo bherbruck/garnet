@@ -1,0 +1,16 @@
+{
+  "pitch": 0.55,
+  "features": [
+    {
+      "id": "rail",
+      "op": "base",
+      "kind": "spline",
+      "length": 80,
+      "width": 20,
+      "height": 14,
+      "amplitude": 50,
+      "corner": 3,
+      "rim": 2
+    }
+  ]
+}

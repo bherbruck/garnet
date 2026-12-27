@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>Garnet · Model inspector</title>
+<style>
+:root{color-scheme:light;--ink:#192c34;--muted:#51646e;--line:#d5dede;--accent:#dc5725;--mono:'Cascadia Mono',Consolas,monospace;font:14px 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:66px 1fr}
+header,footer,.row,button{display:flex;align-items:center;gap:10px}
+header{padding:0 23px;border-bottom:1px solid var(--line)}
+header b{font-size:21px;letter-spacing:-.6px}
+header small{margin-left:7px;border-left:1px solid var(--line);padding:3px 0 3px 17px;font-size:14px;color:var(--muted)}
+button{color:inherit;font-family:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:6px;background:white;padding:9px 12px;cursor:pointer;justify-content:center}
+button:hover{background:#eef4f4;border-color:#adbbbb}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true],#open{background:var(--ink);color:white;border-color:var(--ink)}
+#open{margin-left:auto;padding:10px 15px}
+#open:hover{background:#35515d}
+main{display:grid;grid-template-columns:minmax(0,1fr) 294px;min-height:0}
+article{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto}
+section{position:relative;background:radial-gradient(circle,#c5d1d4 .8px,transparent 1px) center/20px 20px,linear-gradient(145deg,#f4f7f7,#e6edef);overflow:hidden}
+canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.tools{position:absolute;top:18px;left:17px;right:17px}
+.group{display:flex;background:white;border-radius:8px;box-shadow:0 2px 6px #24353710;padding:3px;border:1px solid var(--line)}
+.group button{border:none;padding:8px 11px}
+#fit{margin-left:auto;box-shadow:0 2px 5px #2435370e}
+#axis{position:absolute;bottom:10px;left:12px;width:100px;height:100px;pointer-events:none}
+#scale{position:absolute;bottom:22px;right:22px;text-align:center;font:12px var(--mono);pointer-events:none}
+#scale:after{content:"";display:block;height:5px;border:1.5px solid currentColor;border-top:none;margin-top:5px}
+footer{padding:12px 20px;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+footer b{font-weight:600;color:var(--ink);margin-right:3px}
+aside{border-left:1px solid var(--line);padding:0 22px;overflow:auto}
+h1{font-size:21px;margin:7px 0 2px;letter-spacing:-.45px;overflow-wrap:anywhere}
+h2{font-size:13px;font-weight:650;margin:0 0 16px}
+small{font-size:12px;color:var(--muted)}
+.label{font:600 11px var(--mono);letter-spacing:1.6px;text-transform:uppercase;color:#ac441c}
+.block{padding:22px 0}
+.block+.block{border-top:1px solid var(--line)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:13px;margin:0}
+dt{color:var(--muted);font-size:13px}
+dd{margin:0;font:14px var(--mono);text-align:right;overflow-wrap:anywhere}
+dt i{font:bold 13px var(--mono);display:inline-block;width:21px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#reset{width:100%;margin-top:12px}
+#notice{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 16px;max-width:80%;border-radius:7px;font-size:13px;pointer-events:none}
+.drag{box-shadow:inset 0 0 0 3px var(--accent)}
+#mobile{display:none}
+@media(max-height:860px){
+.block{padding:14px 0}h2{margin-bottom:10px}dl{gap:10px}
+}
+@media(max-width:810px){
+body{grid-template-rows:56px 1fr}
+header{padding:0 12px;gap:7px}
+header small{display:none}
+main{display:block;position:relative}
+article{height:100%}
+aside{position:absolute;right:0;top:0;bottom:0;background:white;width:min(294px,92vw);box-shadow:-6px 3px 20px #2341;display:none}
+aside.active,#mobile{display:block}
+.tools{top:10px;left:10px;right:10px;gap:4px}
+#fit{padding:10px}
+.group button{padding:8px}
+footer{gap:8px;justify-content:space-around;padding:10px 5px;font-size:11px}
+#axis{width:82px;height:82px;bottom:3px;left:5px}
+}
+@media(pointer:coarse){footer .mouse{display:none}}
+@media(pointer:fine){footer .touch{display:none}}
+</style>
+</head>
+<body>
+<header>
+<svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true"><path fill="#dc5725" d="M1 8L15 0l14 8-7 4-7-4-7 4v16l-7-4z"/><path fill="#192c34" d="M10 14l5-3 5 3-5 3v5l14-8v7l-19 11z"/></svg>
+<b>Garnet</b><small>Model inspector</small>
+<button id="open"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1 13V3h5l2 2h5v2M1 13l2-6h12l-2 6z"/></svg>Open OBJ</button>
+<input id="file" type="file" accept=".obj" hidden>
+<button id="mobile" aria-expanded="false" aria-controls="details">Details</button>
+</header>
+<main>
+<article>
+<section id="stage">
+<canvas tabindex="0" aria-label="3D model. Arrow keys orbit, plus and minus zoom, F fits."></canvas>
+<div class="row tools">
+<div class="group" role="group" aria-label="Display style">
+<button data-mode="0" aria-pressed="true">Edges</button>
+<button data-mode="1" aria-pressed="false">Shaded</button>
+<button data-mode="2" aria-pressed="false">Wireframe</button>
+</div>
+<button id="fit" title="Fit model (F)"><svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M1 6V1H6M10 1h5v5m0 4v5h-5M6 15H1v-5"/></svg>Fit</button>
+</div>
+<svg id="axis" viewBox="-50 -50 100 100" aria-hidden="true"></svg><div id="scale"></div>
+<div hidden id="notice" role="status"></div>
+</section>
+<footer>
+<span class="mouse"><b>Drag</b> Orbit</span><span class="mouse"><b>Shift + drag</b> Pan</span><span class="mouse"><b>Scroll</b> Zoom</span>
+<span class="touch"><b>Drag</b> Orbit</span><span class="touch"><b>Two fingers</b> Pan &amp; zoom</span>
+</footer>
+</article>
+<aside id="details">
+<div class="block"><div class="label">Garnet OBJ</div><h1 id="name">Slotted bracket</h1><small>Orthographic &nbsp;·&nbsp; Millimetres</small></div>
+<div class="block"><h2>View</h2>
+<div class="views"><button data-view="-45,35.26439">Isometric</button><button data-view="-90,90">Top</button><button data-view="-90,0">Front</button><button data-view="0,0">Right</button></div>
+</div>
+<div class="block"><h2>Bounding box</h2><dl>
+<dt><i style="color:#c04621">X</i>Width</dt><dd id="x"></dd>
+<dt><i style="color:#12805f">Y</i>Depth</dt><dd id="y"></dd>
+<dt><i style="color:#286cb7">Z</i>Height</dt><dd id="z"></dd>
+</dl></div>
+<div class="block"><h2>Mesh measurements</h2><dl>
+<dt>Volume</dt><dd id="vol"></dd><dt>Area</dt><dd id="area"></dd><dt>Vertices</dt><dd id="vertices"></dd><dt>Quads</dt><dd id="faces"></dd>
+</dl></div>
+<div class="block"><small>Drop a Garnet quad OBJ here to inspect it locally. Measurements assume a closed, oriented kernel mesh.</small>
+<button id="reset">Load sample</button>
+</div>
+</aside>
+</main>
+<script>
+'use strict';
+const demo = "# Garnet | coordinates in millimetres\nv -48.000 -30.000 0.000\nv -48.000 -30.000 8.000\nv -48.000 -20.000 8.000\nv -48.000 -20.000 0.000\nv -40.000 -30.000 0.000\nv -40.000 -30.000 8.000\nv -40.000 -20.000 0.000\nv -40.000 -20.000 8.000\nv -33.000 -30.000 0.000\nv -33.000 -30.000 8.000\nv -33.000 -20.000 0.000\nv -33.000 -20.000 8.000\nv -23.000 -30.000 0.000\nv -23.000 -30.000 8.000\nv -23.000 -20.000 8.000\nv -23.000 -20.000 0.000\nv -22.000 -30.000 0.000\nv -22.000 -30.000 8.000\nv -22.000 -20.000 0.000\nv -22.000 -20.000 8.000\nv -10.000 -30.000 0.000\nv -10.000 -30.000 8.000\nv -10.000 -20.000 0.000\nv -10.000 -20.000 8.000\nv 10.000 -30.000 0.000\nv 10.000 -30.000 8.000\nv 10.000 -20.000 0.000\nv 10.000 -20.000 8.000\nv 22.000 -30.000 0.000\nv 22.000 -30.000 8.000\nv 22.000 -20.000 0.000\nv 22.000 -20.000 8.000\nv 23.000 -30.000 0.000\nv 23.000 -30.000 8.000\nv 23.000 -20.000 0.000\nv 23.000 -20.000 8.000\nv 33.000 -30.000 0.000\nv 33.000 -30.000 8.000\nv 33.000 -20.000 8.000\nv 33.000 -20.000 0.000\nv 40.000 -30.000 0.000\nv 40.000 -30.000 8.000\nv 40.000 -20.000 0.000\nv 40.000 -20.000 8.000\nv 48.000 -30.000 0.000\nv 48.000 -20.000 0.000\nv 48.000 -20.000 8.000\nv 48.000 -30.000 8.000\nv -48.000 6.000 8.000\nv -48.000 6.000 0.000\nv -40.000 6.000 0.000\nv -40.000 6.000 8.000\nv -33.000 6.000 0.000\nv -33.000 6.000 8.000\nv -23.000 6.000 8.000\nv -23.000 6.000 0.000\nv -22.000 6.000 0.000\nv -22.000 6.000 8.000\nv -10.000 6.000 0.000\nv -10.000 6.000 8.000\nv 10.000 6.000 0.000\nv 10.000 6.000 8.000\nv 22.000 6.000 0.000\nv 22.000 6.000 8.000\nv 23.000 6.000 0.000\nv 23.000 6.000 8.000\nv 33.000 6.000 8.000\nv 33.000 6.000 0.000\nv 40.000 6.000 0.000\nv 40.000 6.000 8.000\nv 48.000 6.000 0.000\nv 48.000 6.000 8.000\nv -48.000 8.000 8.000\nv -48.000 8.000 0.000\nv -40.000 8.000 0.000\nv -40.000 8.000 8.000\nv -33.000 8.000 0.000\nv -33.000 8.000 8.000\nv -23.000 8.000 0.000\nv -23.000 8.000 8.000\nv -22.000 8.000 0.000\nv -22.000 8.000 8.000\nv -10.000 8.000 0.000\nv -10.000 8.000 8.000\nv 10.000 8.000 0.000\nv 10.000 8.000 8.000\nv 22.000 8.000 0.000\nv 22.000 8.000 8.000\nv 23.000 8.000 0.000\nv 23.000 8.000 8.000\nv 33.000 8.000 0.000\nv 33.000 8.000 8.000\nv 40.000 8.000 0.000\nv 40.000 8.000 8.000\nv 48.000 8.000 0.000\nv 48.000 8.000 8.000\nv -48.000 21.000 8.000\nv -48.000 21.000 0.000\nv -40.000 21.000 0.000\nv -33.000 21.000 0.000\nv -33.000 21.000 8.000\nv -40.000 21.000 8.000\nv -23.000 21.000 0.000\nv -23.000 21.000 8.000\nv -22.000 21.000 0.000\nv -22.000 21.000 8.000\nv -10.000 21.000 0.000\nv -10.000 21.000 8.000\nv 10.000 21.000 0.000\nv 10.000 21.000 8.000\nv 22.000 21.000 0.000\nv 22.000 21.000 8.000\nv 23.000 21.000 0.000\nv 23.000 21.000 8.000\nv 33.000 21.000 0.000\nv 33.000 21.000 8.000\nv 40.000 21.000 0.000\nv 40.000 21.000 8.000\nv 48.000 21.000 0.000\nv 48.000 21.000 8.000\nv -48.000 22.000 8.000\nv -48.000 22.000 0.000\nv -40.000 22.000 0.000\nv -33.000 22.000 0.000\nv -33.000 22.000 8.000\nv -40.000 22.000 8.000\nv -23.000 22.000 0.000\nv -23.000 22.000 8.000\nv -22.000 22.000 0.000\nv -22.000 22.000 8.000\nv -10.000 22.000 0.000\nv -10.000 22.000 8.000\nv 10.000 22.000 0.000\nv 10.000 22.000 8.000\nv 22.000 22.000 0.000\nv 22.000 22.000 8.000\nv 23.000 22.000 0.000\nv 23.000 22.000 8.000\nv 33.000 22.000 0.000\nv 33.000 22.000 8.000\nv 40.000 22.000 0.000\nv 40.000 22.000 8.000\nv 48.000 22.000 0.000\nv 48.000 22.000 8.000\nv -48.000 30.000 8.000\nv -48.000 30.000 0.000\nv -40.000 30.000 8.000\nv -40.000 30.000 0.000\nv -33.000 30.000 8.000\nv -33.000 30.000 0.000\nv -23.000 30.000 8.000\nv -23.000 30.000 0.000\nv -22.000 30.000 8.000\nv -22.000 30.000 0.000\nv -10.000 30.000 8.000\nv -10.000 30.000 0.000\nv 10.000 30.000 8.000\nv 10.000 30.000 0.000\nv 22.000 30.000 8.000\nv 22.000 30.000 0.000\nv 23.000 30.000 8.000\nv 23.000 30.000 0.000\nv 33.000 30.000 8.000\nv 33.000 30.000 0.000\nv 40.000 30.000 8.000\nv 40.000 30.000 0.000\nv 48.000 30.000 0.000\nv 48.000 30.000 8.000\nv -48.000 8.000 9.000\nv -48.000 21.000 9.000\nv -40.000 21.000 9.000\nv -40.000 8.000 9.000\nv 40.000 8.000 9.000\nv 40.000 21.000 9.000\nv 48.000 21.000 9.000\nv 48.000 8.000 9.000\nv -48.000 22.000 9.000\nv -40.000 22.000 9.000\nv 40.000 22.000 9.000\nv 48.000 22.000 9.000\nv -48.000 30.000 9.000\nv -40.000 30.000 9.000\nv -33.000 22.000 9.000\nv -33.000 30.000 9.000\nv -23.000 22.000 9.000\nv -23.000 30.000 9.000\nv -22.000 22.000 9.000\nv -22.000 30.000 9.000\nv -10.000 22.000 9.000\nv -10.000 30.000 9.000\nv 10.000 22.000 9.000\nv 10.000 30.000 9.000\nv 22.000 22.000 9.000\nv 22.000 30.000 9.000\nv 23.000 22.000 9.000\nv 23.000 30.000 9.000\nv 33.000 22.000 9.000\nv 33.000 30.000 9.000\nv 40.000 30.000 9.000\nv 48.000 30.000 9.000\nv -48.000 8.000 20.000\nv -48.000 21.000 20.000\nv -40.000 21.000 20.000\nv -40.000 8.000 20.000\nv 40.000 8.000 20.000\nv 40.000 21.000 20.000\nv 48.000 21.000 20.000\nv 48.000 8.000 20.000\nv -48.000 22.000 20.000\nv -40.000 22.000 20.000\nv 40.000 22.000 20.000\nv 48.000 22.000 20.000\nv -48.000 30.000 20.000\nv -40.000 30.000 20.000\nv -33.000 22.000 20.000\nv -33.000 30.000 20.000\nv -23.000 22.000 20.000\nv -23.000 30.000 20.000\nv -22.000 22.000 20.000\nv -22.000 30.000 20.000\nv -10.000 22.000 20.000\nv -10.000 30.000 20.000\nv 10.000 22.000 20.000\nv 10.000 30.000 20.000\nv 22.000 22.000 20.000\nv 22.000 30.000 20.000\nv 23.000 22.000 20.000\nv 23.000 30.000 20.000\nv 33.000 22.000 20.000\nv 33.000 30.000 20.000\nv 40.000 30.000 20.000\nv 48.000 30.000 20.000\nv -48.000 8.000 24.000\nv -48.000 21.000 24.000\nv -40.000 21.000 24.000\nv -40.000 8.000 24.000\nv 40.000 8.000 24.000\nv 40.000 21.000 24.000\nv 48.000 21.000 24.000\nv 48.000 8.000 24.000\nv -48.000 22.000 24.000\nv -40.000 22.000 24.000\nv 40.000 22.000 24.000\nv 48.000 22.000 24.000\nv -48.000 30.000 24.000\nv -40.000 30.000 24.000\nv -33.000 22.000 24.000\nv -33.000 30.000 24.000\nv -23.000 22.000 24.000\nv -23.000 30.000 24.000\nv -22.000 30.000 24.000\nv -22.000 22.000 24.000\nv 22.000 22.000 24.000\nv 22.000 30.000 24.000\nv 23.000 22.000 24.000\nv 23.000 30.000 24.000\nv 33.000 22.000 24.000\nv 33.000 30.000 24.000\nv 40.000 30.000 24.000\nv 48.000 30.000 24.000\nv -48.000 22.000 38.000\nv -48.000 30.000 38.000\nv -40.000 22.000 38.000\nv -40.000 30.000 38.000\nv -33.000 22.000 38.000\nv -33.000 30.000 38.000\nv -23.000 22.000 38.000\nv -23.000 30.000 38.000\nv -22.000 30.000 38.000\nv -22.000 22.000 38.000\nv 22.000 22.000 38.000\nv 22.000 30.000 38.000\nv 23.000 22.000 38.000\nv 23.000 30.000 38.000\nv 33.000 22.000 38.000\nv 33.000 30.000 38.000\nv 40.000 22.000 38.000\nv 40.000 30.000 38.000\nv 48.000 30.000 38.000\nv 48.000 22.000 38.000\nv -48.000 22.000 48.000\nv -48.000 30.000 48.000\nv -40.000 22.000 48.000\nv -40.000 30.000 48.000\nv -33.000 22.000 48.000\nv -33.000 30.000 48.000\nv -23.000 22.000 48.000\nv -23.000 30.000 48.000\nv -22.000 22.000 48.000\nv -22.000 30.000 48.000\nv -10.000 22.000 38.000\nv -10.000 22.000 48.000\nv -10.000 30.000 48.000\nv -10.000 30.000 38.000\nv 10.000 22.000 38.000\nv 10.000 22.000 48.000\nv 10.000 30.000 48.000\nv 10.000 30.000 38.000\nv 22.000 22.000 48.000\nv 22.000 30.000 48.000\nv 23.000 22.000 48.000\nv 23.000 30.000 48.000\nv 33.000 22.000 48.000\nv 33.000 30.000 48.000\nv 40.000 22.000 48.000\nv 40.000 30.000 48.000\nv 48.000 30.000 48.000\nv 48.000 22.000 48.000\nv -48.000 22.000 56.000\nv -48.000 30.000 56.000\nv -40.000 22.000 56.000\nv -40.000 30.000 56.000\nv -33.000 22.000 56.000\nv -33.000 30.000 56.000\nv -23.000 22.000 56.000\nv -23.000 30.000 56.000\nv -22.000 22.000 56.000\nv -22.000 30.000 56.000\nv -10.000 30.000 56.000\nv -10.000 22.000 56.000\nv 10.000 22.000 56.000\nv 10.000 30.000 56.000\nv 22.000 22.000 56.000\nv 22.000 30.000 56.000\nv 23.000 22.000 56.000\nv 23.000 30.000 56.000\nv 33.000 22.000 56.000\nv 33.000 30.000 56.000\nv 40.000 22.000 56.000\nv 40.000 30.000 56.000\nv 48.000 30.000 56.000\nv 48.000 22.000 56.000\nf 1 2 3 4\nf 1 5 6 2\nf 1 4 7 5\nf 2 6 8 3\nf 5 9 10 6\nf 5 7 11 9\nf 6 10 12 8\nf 9 13 14 10\nf 11 12 15 16\nf 9 11 16 13\nf 10 14 15 12\nf 13 17 18 14\nf 13 16 19 17\nf 14 18 20 15\nf 17 21 22 18\nf 17 19 23 21\nf 18 22 24 20\nf 21 25 26 22\nf 21 23 27 25\nf 22 26 28 24\nf 25 29 30 26\nf 25 27 31 29\nf 26 30 32 28\nf 29 33 34 30\nf 29 31 35 33\nf 30 34 36 32\nf 33 37 38 34\nf 35 36 39 40\nf 33 35 40 37\nf 34 38 39 36\nf 37 41 42 38\nf 37 40 43 41\nf 38 42 44 39\nf 45 46 47 48\nf 41 45 48 42\nf 41 43 46 45\nf 42 48 47 44\nf 4 3 49 50\nf 4 50 51 7\nf 3 8 52 49\nf 11 53 54 12\nf 7 51 53 11\nf 8 12 54 52\nf 16 15 55 56\nf 16 56 57 19\nf 15 20 58 55\nf 19 57 59 23\nf 20 24 60 58\nf 23 59 61 27\nf 24 28 62 60\nf 27 61 63 31\nf 28 32 64 62\nf 35 65 66 36\nf 31 63 65 35\nf 32 36 66 64\nf 40 39 67 68\nf 40 68 69 43\nf 39 44 70 67\nf 46 71 72 47\nf 43 69 71 46\nf 44 47 72 70\nf 50 49 73 74\nf 50 74 75 51\nf 49 52 76 73\nf 51 75 77 53\nf 52 54 78 76\nf 53 56 55 54\nf 53 77 79 56\nf 54 55 80 78\nf 56 79 81 57\nf 55 58 82 80\nf 57 81 83 59\nf 58 60 84 82\nf 59 83 85 61\nf 60 62 86 84\nf 61 85 87 63\nf 62 64 88 86\nf 63 87 89 65\nf 64 66 90 88\nf 65 68 67 66\nf 65 89 91 68\nf 66 67 92 90\nf 68 91 93 69\nf 67 70 94 92\nf 71 95 96 72\nf 69 93 95 71\nf 70 72 96 94\nf 74 73 97 98\nf 74 98 99 75\nf 75 99 100 77\nf 76 78 101 102\nf 77 100 103 79\nf 78 80 104 101\nf 79 103 105 81\nf 80 82 106 104\nf 81 105 107 83\nf 82 84 108 106\nf 83 107 109 85\nf 84 86 110 108\nf 85 109 111 87\nf 86 88 112 110\nf 87 111 113 89\nf 88 90 114 112\nf 89 113 115 91\nf 90 92 116 114\nf 91 115 117 93\nf 92 94 118 116\nf 95 119 120 96\nf 93 117 119 95\nf 98 97 121 122\nf 98 122 123 99\nf 99 123 124 100\nf 102 101 125 126\nf 100 124 127 103\nf 101 104 128 125\nf 103 127 129 105\nf 104 106 130 128\nf 105 129 131 107\nf 106 108 132 130\nf 107 131 133 109\nf 108 110 134 132\nf 109 133 135 111\nf 110 112 136 134\nf 111 135 137 113\nf 112 114 138 136\nf 113 137 139 115\nf 114 116 140 138\nf 115 139 141 117\nf 116 118 142 140\nf 119 143 144 120\nf 117 141 143 119\nf 122 121 145 146\nf 146 145 147 148\nf 122 146 148 123\nf 148 147 149 150\nf 123 148 150 124\nf 150 149 151 152\nf 124 150 152 127\nf 152 151 153 154\nf 127 152 154 129\nf 154 153 155 156\nf 129 154 156 131\nf 156 155 157 158\nf 131 156 158 133\nf 158 157 159 160\nf 133 158 160 135\nf 160 159 161 162\nf 135 160 162 137\nf 162 161 163 164\nf 137 162 164 139\nf 164 163 165 166\nf 139 164 166 141\nf 143 167 168 144\nf 166 165 168 167\nf 141 166 167 143\nf 73 169 170 97\nf 76 102 171 172\nf 73 76 172 169\nf 94 173 174 118\nf 96 120 175 176\nf 94 96 176 173\nf 97 170 177 121\nf 102 126 178 171\nf 118 174 179 142\nf 120 144 180 175\nf 121 177 181 145\nf 145 181 182 147\nf 126 125 183 178\nf 147 182 184 149\nf 125 128 185 183\nf 149 184 186 151\nf 128 130 187 185\nf 151 186 188 153\nf 130 132 189 187\nf 153 188 190 155\nf 132 134 191 189\nf 155 190 192 157\nf 134 136 193 191\nf 157 192 194 159\nf 136 138 195 193\nf 159 194 196 161\nf 138 140 197 195\nf 161 196 198 163\nf 140 142 179 197\nf 163 198 199 165\nf 144 168 200 180\nf 165 199 200 168\nf 169 201 202 170\nf 172 171 203 204\nf 169 172 204 201\nf 173 205 206 174\nf 176 175 207 208\nf 173 176 208 205\nf 170 202 209 177\nf 171 178 210 203\nf 174 206 211 179\nf 175 180 212 207\nf 177 209 213 181\nf 181 213 214 182\nf 178 183 215 210\nf 182 214 216 184\nf 183 185 217 215\nf 184 216 218 186\nf 185 187 219 217\nf 186 218 220 188\nf 187 189 221 219\nf 188 220 222 190\nf 219 221 222 220\nf 189 191 223 221\nf 190 222 224 192\nf 221 223 224 222\nf 191 193 225 223\nf 192 224 226 194\nf 223 225 226 224\nf 193 195 227 225\nf 194 226 228 196\nf 195 197 229 227\nf 196 228 230 198\nf 197 179 211 229\nf 198 230 231 199\nf 180 200 232 212\nf 199 231 232 200\nf 201 233 234 202\nf 204 203 235 236\nf 201 204 236 233\nf 233 236 235 234\nf 205 237 238 206\nf 208 207 239 240\nf 205 208 240 237\nf 237 240 239 238\nf 202 234 241 209\nf 203 210 242 235\nf 234 235 242 241\nf 206 238 243 211\nf 207 212 244 239\nf 238 239 244 243\nf 209 241 245 213\nf 213 245 246 214\nf 210 215 247 242\nf 214 246 248 216\nf 215 217 249 247\nf 216 248 250 218\nf 219 220 251 252\nf 217 219 252 249\nf 218 250 251 220\nf 225 253 254 226\nf 225 227 255 253\nf 226 254 256 228\nf 227 229 257 255\nf 228 256 258 230\nf 229 211 243 257\nf 230 258 259 231\nf 212 232 260 244\nf 231 259 260 232\nf 241 261 262 245\nf 241 242 263 261\nf 245 262 264 246\nf 242 247 265 263\nf 246 264 266 248\nf 247 249 267 265\nf 248 266 268 250\nf 252 251 269 270\nf 249 252 270 267\nf 250 268 269 251\nf 253 271 272 254\nf 253 255 273 271\nf 254 272 274 256\nf 255 257 275 273\nf 256 274 276 258\nf 257 243 277 275\nf 258 276 278 259\nf 244 260 279 280\nf 243 244 280 277\nf 259 278 279 260\nf 261 281 282 262\nf 261 263 283 281\nf 262 282 284 264\nf 263 265 285 283\nf 264 284 286 266\nf 265 267 287 285\nf 266 286 288 268\nf 267 270 289 287\nf 268 288 290 269\nf 270 291 292 289\nf 269 290 293 294\nf 270 269 294 291\nf 291 295 296 292\nf 294 293 297 298\nf 291 294 298 295\nf 292 296 297 293\nf 295 271 299 296\nf 298 297 300 272\nf 295 298 272 271\nf 271 273 301 299\nf 272 300 302 274\nf 273 275 303 301\nf 274 302 304 276\nf 275 277 305 303\nf 276 304 306 278\nf 280 279 307 308\nf 277 280 308 305\nf 278 306 307 279\nf 281 309 310 282\nf 281 283 311 309\nf 282 310 312 284\nf 309 311 312 310\nf 283 285 313 311\nf 284 312 314 286\nf 311 313 314 312\nf 285 287 315 313\nf 286 314 316 288\nf 313 315 316 314\nf 287 289 317 315\nf 288 316 318 290\nf 315 317 318 316\nf 292 293 319 320\nf 289 292 320 317\nf 290 318 319 293\nf 317 320 319 318\nf 296 321 322 297\nf 296 299 323 321\nf 297 322 324 300\nf 321 323 324 322\nf 299 301 325 323\nf 300 324 326 302\nf 323 325 326 324\nf 301 303 327 325\nf 302 326 328 304\nf 325 327 328 326\nf 303 305 329 327\nf 304 328 330 306\nf 327 329 330 328\nf 308 307 331 332\nf 305 308 332 329\nf 306 330 331 307\nf 329 332 331 330\n";
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
+const gl=canvas.getContext('webgl',{antialias:true,alpha:true});
+function notice(text){$('notice').textContent=text;$('notice').hidden=!text}
+function fail(text){notice(text);throw Error(text)}
+if(!gl) fail('This viewer requires WebGL. Enable hardware acceleration or use a WebGL browser.');
+function shader(type,code){
+  const s=gl.createShader(type);
+  gl.shaderSource(s,code);
+  gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s));
+  return s;
+}
+const program=gl.createProgram();
+gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+attribute vec3 position,normal;
+uniform vec3 right,up,eye;
+uniform vec2 scale,pan;
+varying vec3 color;
+void main(){
+  vec2 p=vec2(dot(position,right),dot(position,up));
+  gl_Position=vec4(p*scale+pan,-.98*dot(position,eye),1.);
+  vec3 light=normalize(eye*.58+up*.86-right*.41);
+  float diffuse=max(0.,dot(normal,light));
+  float spec=pow(max(0.,dot(normal,normalize(eye+light))),18.);
+  float fill=clamp(normal.z*.13+.13,0.,.26);
+  color=vec3(.22,.34,.42)+vec3(.37,.397,.39)*diffuse+vec3(.78,.79,.81)*fill+vec3(.08)*spec;
+}`));
+gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+precision mediump float;
+varying vec3 color;
+uniform bool lines;
+void main(){ gl_FragColor=vec4(lines?vec3(.055,.119,.15):color,1.); }`));
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS))fail(gl.getProgramInfoLog(program));
+gl.useProgram(program);
+const loc=n=>gl.getUniformLocation(program,n), position=gl.getAttribLocation(program,'position'), normal=gl.getAttribLocation(program,'normal');
+const solid=gl.createBuffer(), wire=gl.createBuffer();
+gl.enableVertexAttribArray(position);
+gl.enable(gl.DEPTH_TEST);
+gl.depthFunc(gl.LEQUAL);
+gl.polygonOffset(1,1);
+gl.enable(gl.POLYGON_OFFSET_FILL);
+const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const cross=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function parse(text){
+  const vertices=[],faces=[],lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+  for(const raw of text.split('\n')){
+    const line=raw.split('#',1)[0].trim();
+    if(!line)continue;
+    const [tag,...values]=line.split(/\s+/),v=values.map(Number);
+    if(tag==='v'&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=500&&Math.abs(x*1000-Math.round(x*1000))<1e-8)){
+      v.forEach((x,i)=>{lo[i]=Math.min(lo[i],x);hi[i]=Math.max(hi[i],x)});
+      vertices.push(v);
+    }else if(tag==='f'&&v.length===4&&v.every(x=>Number.isInteger(x)&&x>0&&x<=vertices.length)&&new Set(v).size===4){
+      faces.push(v.map(x=>x-1));
+    }else throw Error('Expected a Garnet OBJ with XYZ vertices and indexed quad faces.');
+    if(faces.length>250000||vertices.length>500000)throw Error('Viewer mesh limit exceeded.');
+  }
+  if(!faces.length)throw Error('No quad faces in this model.');
+  const ext=sub(hi,lo),center=lo.map((x,i)=>x+ext[i]/2),r=Math.hypot(...ext)/2;
+  if(!r||!ext.every(x=>x>0))throw Error('Expected a solid mesh.');
+  const points=vertices.map(v=>sub(v,center).map(x=>x/r));
+  const triangles=new Float32Array(faces.length*36),edges=new Map(),lines=[];
+  let area=0n,volume=0n,k=0;
+  for(const face of faces){
+    // Integer micrometres keep all cross products within the exact integer range.
+    // Accumulate volume from signed X-facing rectangles in arbitrary precision.
+    const [a,b,c,d]=face.map(i=>vertices[i].map(x=>Math.round(x*1000)));
+    const ab=sub(b,a),ad=sub(d,a),N=cross(ab,ad);
+    const size=Math.abs(N[0])+Math.abs(N[1])+Math.abs(N[2]);
+    if(!size||ab.filter(Boolean).length!==1||ad.filter(Boolean).length!==1||
+        c.some((x,i)=>x!==a[i]+ab[i]+ad[i]))throw Error('Expected axis-aligned rectangular quads.');
+    const n=N.map(x=>x/size);
+    area+=BigInt(size);
+    volume+=BigInt(a[0])*BigInt(N[0]);
+    for(const j of [0,1,2,0,2,3]){
+      triangles.set(points[face[j]],k);
+      triangles.set(n,k+3);k+=6;
+    }
+    for(let i=0;i<4;i++){
+      const s=face[i],t=face[(i+1)%4],id=Math.min(s,t)*vertices.length+Math.max(s,t);
+      const prev=edges.get(id);
+      if(prev){
+        if(prev.s===s)throw Error('Inconsistent winding.');
+        if(dot(n,prev.n)<.999999)lines.push(...points[s],...points[t]);
+        edges.delete(id);
+      }else edges.set(id,{s,n});
+    }
+  }
+  if(volume<=0n)throw Error('Expected an outward-oriented Garnet solid.');
+  if(edges.size)throw Error('Open mesh. Load a closed Garnet solid.');
+  return {points,r,ext,triangles,wire:new Float32Array(lines),count:faces.length,volume,area};
+}
+let model,mode=0,yaw,pitch,zoom,dx,dy,fitScale,fitX,fitY;
+const deg=Math.PI/180;
+function camera(){
+  const a=yaw*deg,b=pitch*deg;
+  const eye=[Math.cos(a)*Math.cos(b),Math.sin(a)*Math.cos(b),Math.sin(b)];
+  const right=[-Math.sin(a),Math.cos(a),0];
+  return {right,up:cross(eye,right),eye};
+}
+function fit(){
+  if(!model)return;
+  const {right,up}=camera();
+  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+  for(const p of model.points){
+    const x=dot(p,right),y=dot(p,up);
+    xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);
+    ymin=Math.min(y,ymin);ymax=Math.max(y,ymax);
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  fitScale=Math.min(w*.78/(xmax-xmin),Math.max(h*.4,h-164)*.9/(ymax-ymin));
+  fitX=-(xmin+xmax)*fitScale/2;fitY=(ymin+ymax)*fitScale/2;
+  dx=fitX;dy=fitY;zoom=1;
+  draw();
+}
+function draw(){
+  if(!model)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(devicePixelRatio,2.25),s=fitScale*zoom;
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(canvas.width!==width||canvas.height!==height){
+    canvas.width=width;canvas.height=height;gl.viewport(0,0,width,height);
+  }
+  const {right,up,eye}=camera();
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform3fv(loc('right'),right);gl.uniform3fv(loc('up'),up);gl.uniform3fv(loc('eye'),eye);
+  gl.uniform2f(loc('scale'),s*2/w,s*2/h);
+  gl.uniform2f(loc('pan'),dx*2/w,-dy*2/h);
+  if(mode!==2){
+    gl.uniform1i(loc('lines'),0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,solid);
+    gl.enableVertexAttribArray(normal);
+    gl.vertexAttribPointer(position,3,gl.FLOAT,false,24,0);
+    gl.vertexAttribPointer(normal,3,gl.FLOAT,false,24,12);
+    gl.drawArrays(gl.TRIANGLES,0,model.count*6);
+  }
+  if(mode!==1){
+    gl.uniform1i(loc('lines'),1);
+    gl.bindBuffer(gl.ARRAY_BUFFER,wire);
+    gl.disableVertexAttribArray(normal);
+    gl.vertexAttribPointer(position,3,gl.FLOAT,false,12,0);
+    gl.drawArrays(gl.LINES,0,model.wire.length/3);
+  }
+  const axes=[0,1,2].sort((a,b)=>eye[a]-eye[b]).filter(i=>Math.abs(eye[i])<.995);
+  $('axis').innerHTML=axes.map(i=>{
+    const x=right[i],y=-up[i],color=['#c04621','#12805f','#286cb7'][i];
+    return '<g fill="'+color+'"><path stroke="'+color+'" stroke-width="2" d="M0 0L'+(x*31)+' '+(y*31)+'"/>'+
+      '<text x="'+x*42+'" y="'+y*42+'" dominant-baseline="middle" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold">'+'XYZ'[i]+'</text></g>';
+  }).join('')+'<circle r="3" fill="#192c34"/>';
+  const target=Math.min(115,w*.34)*model.r/s;
+  const decade=10**Math.floor(Math.log10(target));
+  const mm=([5,2,1].find(x=>x*decade<=target)??1)*decade;
+  $('scale').textContent=Number(mm.toPrecision(2))+' mm';
+  $('scale').style.width=mm*s/model.r+'px';
+}
+const fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:3});
+function fixed(value,n){
+  const base=10n**BigInt(n),frac=(value%base).toString().padStart(n,'0').replace(/0+$/,'');
+  return fmt(value/base)+(frac?'.'+frac:'');
+}
+function show(text,name){
+  const next=parse(text);
+  gl.bindBuffer(gl.ARRAY_BUFFER,solid);gl.bufferData(gl.ARRAY_BUFFER,next.triangles,gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER,wire);gl.bufferData(gl.ARRAY_BUFFER,next.wire,gl.STATIC_DRAW);
+  model=next;
+  $('name').textContent=name;
+  ['x','y','z'].forEach((k,i)=>$(k).textContent=fmt(model.ext[i])+' mm');
+  $('vol').textContent=fixed(model.volume,9)+' mm³';$('area').textContent=fixed(model.area,6)+' mm²';
+  $('vertices').textContent=fmt(model.points.length);$('faces').textContent=fmt(model.count);
+  yaw=-57;pitch=29;notice('');fit();
+}
+function details(on){$('details').classList.toggle('active',on);$('mobile').setAttribute('aria-expanded',String(on))}
+$('mobile').onclick=()=>details(!$('details').classList.contains('active'));
+$('fit').onclick=fit;
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+  [yaw,pitch]=b.dataset.view.split(',').map(Number);details(false);fit();
+});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+  mode=Number(b.dataset.mode);
+  document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  draw();
+});
+function orbit(x,y){
+  yaw=(yaw-x*.36)%360;pitch=Math.max(-90,Math.min(90,pitch+y*.36));draw();
+}
+function magnify(n,x,y){
+  const rect=canvas.getBoundingClientRect(),u=x-rect.left-rect.width/2,v=y-rect.top-rect.height/2;
+  const next=Math.min(100,Math.max(.03,zoom*n));
+  dx=u+(dx-u)*next/zoom;dy=v+(dy-v)*next/zoom;zoom=next;draw();
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onwheel=e=>{
+  e.preventDefault();
+  magnify(Math.exp(-Math.sign(e.deltaY)*Math.min(.24,Math.abs(e.deltaY)*(e.deltaMode ? .04 : .0018))),e.clientX,e.clientY);
+};
+const pointers=new Map();
+canvas.onpointerdown=e=>{
+  details(false);canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+};
+canvas.onpointermove=e=>{
+  const prev=pointers.get(e.pointerId);if(!prev)return;
+  const x=e.clientX,y=e.clientY,u=x-prev[0],v=y-prev[1];
+  pointers.set(e.pointerId,[x,y]);
+  if(pointers.size===2){
+    const [a,b]=Array.from(pointers).find(([id])=>id!==e.pointerId)[1];
+    const start=Math.hypot(prev[0]-a,prev[1]-b);
+    dx+=u/2;dy+=v/2;
+    if(start>1)magnify(Math.hypot(x-a,y-b)/start,(x+a)/2,(y+b)/2);
+  }else if(e.shiftKey||e.buttons&6){dx+=u;dy+=v;draw()}
+  else orbit(u,v);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Escape'){details(false);notice('')}
+  if(e.key.toLowerCase()==='f')fit();
+  if(e.key==='ArrowLeft')orbit(-20,0);
+  if(e.key==='ArrowRight')orbit(20,0);
+  if(e.key==='ArrowUp')orbit(0,20);
+  if(e.key==='ArrowDown')orbit(0,-20);
+  if(['+','=','-'].includes(e.key)){zoom=Math.max(.03,Math.min(100,zoom*(e.key==='-' ? .8 : 1.25)));draw()}
+};
+let request=0;
+async function read(file){
+  if(!file)return;
+  const token=++request;
+  details(false);
+  try{
+    if(file.size>32*1024*1024) throw Error('Choose a Garnet OBJ smaller than 32 MiB.');
+    const text=await file.text();
+    if(token===request)show(text,file.name);
+  }catch(err){notice(err.message)}
+}
+$('open').onclick=()=>$('file').click();
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''};
+document.ondragover=e=>{e.preventDefault();$('stage').classList.add('drag')};
+document.ondragleave=e=>{if(!e.relatedTarget)$('stage').classList.remove('drag')};
+document.ondrop=e=>{e.preventDefault();$('stage').classList.remove('drag');read(e.dataTransfer.files[0])};
+function sample(){request++;details(false);show(demo,'Slotted bracket')}
+$('reset').onclick=sample;
+new ResizeObserver(fit).observe(canvas);
+sample();
+</script>
+</body>
+</html>
+

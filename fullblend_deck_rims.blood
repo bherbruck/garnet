@@ -1,0 +1,173 @@
+namespace garnet
+
+// Disjoint penetrations in a spline deck. The two traces of each
+// edge treatment are sampled from actual contacts with the supports,
+// independently of each other and of the existing axial topology.
+@derive(Copy)
+priv struct FjRim {c:XYZ,r:f64,boss:bool,h:f64,round:bool=false,wall:f64=0.0,top:f64=0.0}
+pub struct RimDeck {deck:KnotBlend,rims:Vec<FjRim>,volume:f64,area:f64}
+
+priv fn fj_new(q:HeightJoin,body:RoundBody,cmd:str) -> WireSolid fails {RectError} {
+    let .Some(c)=q.orbit else {fail .Unsupported}
+    if q.op!=.Union || cmd!="difference" || c.ball || body.kind!=2 || body.inner!=0.0 ||
+       rx_dot(body.frame.z,q.frame.z)<1.0-1e-10 || q.a.u.len()!=8 || q.a.v.len()!=8 {fail .Unsupported}
+    let p=pr_local(q.frame,body.frame.origin)
+    let lo=1e300
+    let hi= -1e300
+    for row in q.a.net {for z in row {lo=std.num.min(lo,z);hi=std.num.max(hi,z)}}
+    if p.z>0.0 || p.z+body.h<=hi || c.c.z<=0.0 || c.c.z>=lo || c.c.z+c.patch.h<=hi {fail .Unsupported}
+    let a=FjRim {c:pr_xy(c.c.x,c.c.y),r:c.r,boss:true,h:c.c.z+c.patch.h}
+    let b=FjRim {c:pr_xy(p.x,p.y),r:body.r,boss:false,h:0.0}
+    let rims:Vec<FjRim>=[a,b]
+    let h=rx_len(q.a.f.y)
+    let s=KnotBlend {s:q.a.clone(),f:q.frame,w:rx_len(q.a.f.x),h,d:h,sign:1.0,
+                     r:0.0,round:false,area:q.a.area,volume:q.a.moments.v}
+    .Blend(fj_build(move s,move rims)?)
+}
+
+priv fn fj_point(c:XYZ,r:f64,t:f64) -> XYZ {
+    pr_xy(c.x+r*std.f64.cos(t),c.y+r*std.f64.sin(t))
+}
+
+priv fn fj_station(s:KnotBlend,b:FjRim,t:f64) -> FkStation fails {RectError} {
+    let h=if b.boss {1.0} else {-1.0}
+    let foot=fj_point(b.c,b.r,t)
+    let g=fk_top(s,foot.x,foot.y)
+    let e=XYZ {z:g.z,..foot}
+    if b.wall==0.0 {return .{wall:e,top:e,center:e,side:rx_zero(),angle:0.0}}
+    let u=pr_xy(std.f64.cos(t),std.f64.sin(t))
+    if b.round {
+        let c=rx_add(foot,rx_scale(u,b.wall))
+        let w=c
+        for _ in 0..30 {
+            let a=fk_top(s,w.x,w.y)
+            let n=rb_unit(.{x: -a.du,y: -a.dv,z:1.0})?
+            let q=rx_sub(c,rx_scale(n,b.wall*h))
+            if std.f64.hypot(q.x-w.x,q.y-w.y)<1e-13 {
+                let center=XYZ {z:a.z+h*b.wall*n.z,..c}
+                let wall=XYZ {z:center.z,..foot}
+                let side=rb_unit(rx_sub(n,rx_scale(u,rx_dot(u,n))))?
+                return .{wall,top:.{z:a.z,..w},center,side:rx_scale(side,-h),angle:std.f64.acos(h*rx_dot(u,n))}
+            }
+            w=q
+        }
+        fail .Unsupported
+    }
+    let tangent=sk_turn(u)
+    let axis=XYZ {z:g.du*tangent.x+g.dv*tangent.y,..tangent}
+    let angle=t
+    let z=g.z+h*b.wall
+    let wall=e
+    for k in 0..20 {
+        wall=.{z,..fj_point(b.c,b.r,angle)}
+        let d=rx_sub(wall,e)
+        let v=sk_turn(rx_sub(wall,b.c))
+        let m=rx_dot(d,axis)
+        let n=0.5*(rx_square(d)-b.wall*b.wall)
+        if std.f64.abs(m)+std.f64.abs(n)<1e-13 {break}
+        if k==19 {fail .Unsupported}
+        let ax=rx_dot(v,axis)
+        let bx=rx_dot(v,d)
+        let det=ax*d.z-bx*axis.z
+        angle-=(d.z*m-axis.z*n)/det
+        z-=(ax*n-bx*m)/det
+    }
+    let w=rx_add(foot,rx_scale(u,b.top))
+    for _ in 0..20 {
+        let q=fk_top(s,w.x,w.y)
+        let p=XYZ {z:q.z,..w}
+        let d=rx_sub(p,e)
+        let m=rx_dot(d,axis)
+        let n=0.5*(rx_square(d)-b.top*b.top)
+        if std.f64.abs(m)+std.f64.abs(n)<1e-13 {return .{wall,top:p,center:e,side:rx_zero(),angle:0.0}}
+        let ax=axis.x+axis.z*q.du
+        let ay=axis.y+axis.z*q.dv
+        let bx=d.x+d.z*q.du
+        let by=d.y+d.z*q.dv
+        let det=ax*by-ay*bx
+        w.x-=(by*m-ay*n)/det
+        w.y-=(ax*n-bx*m)/det
+    }
+    fail .Unsupported
+}
+
+priv fn fj_jet(q:FkStation,t:f64,r:f64) -> FkJet {
+    if q.angle==0.0 {return .{p:sw_mix(q.wall,q.top,t),dt:rx_sub(q.top,q.wall)}}
+    let a=t*q.angle
+    let m=rx_sub(q.wall,q.center)
+    let n=rx_scale(q.side,r)
+    let u=std.f64.sin(a)
+    let v=std.f64.cos(a)
+    .{p:rx_add(q.center,rx_add(rx_scale(m,v),rx_scale(n,u))),dt:rx_scale(rx_sub(rx_scale(n,v),rx_scale(m,u)),q.angle)}
+}
+
+// Integrate z dA on the old and new graph patches. The old trace is
+// closed by a polar fan. The blend surface follows circular or ruled
+// stations, while its wall contact may drift in azimuth.
+priv fn fj_mass(s:KnotBlend,b:FjRim) -> XYZ fails {RectError} {
+    let disk=std.f64.PI*b.r*b.r
+    let area=if b.boss {disk} else {-disk}
+    let volume=b.h*disk
+    let step=1e-5
+    let dt=std.f64.PI/48.0
+    for i in 0..96 {
+        let t=i.to_f64()*dt
+        let q=fj_station(s,b,t)?
+        let a=fj_station(s,b,t-step)?
+        let c=fj_station(s,b,t+step)?
+        let u=rx_scale(rx_sub(c.top,a.top),0.5/step)
+        let v=rx_scale(rx_sub(c.wall,a.wall),0.5/step)
+        let radius=rx_sub(q.top,b.c)
+        let jac=rx_cross(radius,u).z
+        if jac<=0.0 {fail .Unsupported}
+        area+=dt*std.f64.abs(b.h-q.wall.z)*std.f64.hypot(v.x,v.y)
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let p=sw_mix(b.c,q.top,g[0])
+            let f=fk_top(s,p.x,p.y)
+            let w=g[1]*dt
+            volume-=w*jac*g[0]*f.z
+            area-=w*jac*g[0]*std.f64.sqrt(1.0+f.du*f.du+f.dv*f.dv)
+            if b.wall==0.0 {continue}
+            let x=fj_jet(q,g[0],b.wall)
+            let dx=rx_scale(rx_sub(fj_jet(c,g[0],b.wall).p,fj_jet(a,g[0],b.wall).p),0.5/step)
+            let normal=rx_cross(x.dt,dx)
+            if normal.z<=0.0 {fail .Unsupported}
+            area+=w*rx_len(normal)
+            volume+=w*normal.z*x.p.z
+        }
+    }
+    pr_xy(volume,area)
+}
+
+priv fn fj_build(move s:KnotBlend,move rims:Vec<FjRim>) -> BlendBody fails {RectError} {
+    let volume=s.volume
+    let area=s.area
+    // A bicubic Bezier derivative lies in the convex hull of its
+    // control differences. Bound the horizontal shift of a contact
+    // normal more tightly than the full rolling radius.
+    let dx=0.0
+    let dy=0.0
+    for i in 0..4 {
+        for j in 0..4 {
+            if i>0 {dx=std.num.max(dx,3.0*std.f64.abs(s.s.net[i][j]-s.s.net[i-1][j])/s.w)}
+            if j>0 {dy=std.num.max(dy,3.0*std.f64.abs(s.s.net[i][j]-s.s.net[i][j-1])/s.h)}
+        }
+    }
+    let bound=1.0+std.f64.hypot(dx,dy)/std.f64.sqrt(1.0+dx*dx+dy*dy)
+    let extents:Vec<f64>=[]
+    for i in 0..rims.len() {
+        let b=rims[i]
+        let radius=b.r+(if b.round {bound*b.top} else {b.top})
+        if b.c.x<=radius || b.c.x+radius>=s.w || b.c.y<=radius+2.0*s.r || b.c.y+radius>=s.d {fail .Unsupported}
+        for j in 0..i {
+            if rx_len(rx_sub(b.c,rims[j].c))<=radius+extents[j] {fail .Unsupported}
+        }
+        extents.push(radius)
+        let delta=fj_mass(s,b)?
+        volume+=delta.x
+        area+=delta.y
+    }
+    .Extended(.Holes(.{deck:move s,rims:move rims,volume,area}))
+}
+

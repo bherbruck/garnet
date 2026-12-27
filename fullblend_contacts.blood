@@ -1,0 +1,149 @@
+namespace garnet
+
+// Supports of a planar rolling-ball centre locus. Signed distance is
+// positive to the left of the oriented boundary. A zero radius denotes
+// an infinite straight support with unit direction t.
+@derive(Copy)
+priv struct SkSupport {p:XYZ,t:XYZ,r:f64}
+
+priv fn sk_support(e:SkEdge,d:f64) -> SkSupport fails {RectError} {
+    if e.sense==0.0 {
+        let t=sk_tangent(e,e.a)?
+        return .{p:rx_add(e.a,rx_scale(sk_turn(t),d)),t,r:0.0}
+    }
+    let r=sk_radius(e)-e.sense*d
+    if r<=0.0 {fail .Unsupported}
+    .{p:e.c,t:rx_zero(),r}
+}
+
+priv fn sk_cross(a:SkSupport,b:SkSupport) -> Vec<XYZ> {
+    let d=rx_sub(b.p,a.p)
+    if a.r==0.0 && b.r==0.0 {
+        let det=rx_cross(a.t,b.t).z
+        if std.f64.abs(det)<1e-14 {return []}
+        return [rx_add(a.p,rx_scale(a.t,rx_cross(d,b.t).z/det))]
+    }
+    if a.r!=0.0 && b.r==0.0 {return sk_cross(b,a)}
+    let o=rx_zero()
+    let axis=rx_zero()
+    let delta=0.0
+    if a.r==0.0 {
+        let dist=rx_cross(a.t,d).z
+        delta=rb_sqdiff(b.r,dist)
+        o=rx_add(a.p,rx_scale(a.t,rx_dot(a.t,d)))
+        axis=a.t
+    } else {
+        let len=rx_len(d)
+        if len<1e-14 {return []}
+        let x=0.5*(len+rb_sqdiff(a.r,b.r)/len)
+        delta=rb_sqdiff(a.r,x)
+        o=rx_add(a.p,rx_scale(d,x/len))
+        axis=rx_scale(sk_turn(d),1.0/len)
+    }
+    if delta< -1e-12 {return []}
+    if delta<=0.0 {return [o]}
+    let t=rx_scale(axis,std.f64.sqrt(delta))
+    [rx_add(o,t),rx_sub(o,t)]
+}
+
+priv fn sk_foot(e:SkEdge,p:XYZ) -> XYZ fails {RectError} {
+    if e.sense==0.0 {return sk_point(e,sk_parameter(e,p))}
+    rx_add(e.c,rx_scale(rb_unit(rx_sub(p,e.c))?,sk_radius(e)))
+}
+
+priv fn sk_bevel(e:SkEdge,d:f64,end:bool) -> XYZ fails {RectError} {
+    let u=0.0
+    if e.sense==0.0 {u=d/rx_len(rx_sub(e.b,e.a))}
+    else {
+        let k=d/(2.0*sk_radius(e))
+        if k>1.0 {fail .Invalid}
+        u=2.0*std.f64.asin(k)/sk_sweep(e)
+    }
+    if u>1.0+1e-10 {fail .Invalid}
+    sk_point(e,if end {1.0-u} else {u})
+}
+
+priv fn sk_treatment(a:SkEdge,b:SkEdge,r:f64) -> SkEdge fails {RectError} {
+    if r==0.0 {return sk_line(a.b,a.b)}
+    if r<0.0 {return sk_line(sk_bevel(a,-r,true)?,sk_bevel(b,-r,false)?)}
+    let u=sk_tangent(a,a.b)?
+    let v=sk_tangent(b,b.a)?
+    let cross=rx_cross(u,v).z
+    if std.f64.abs(cross)<1e-12 && rx_dot(u,v)>0.0 {fail .Unsupported}
+    let sign=if cross< -1e-12 {-1.0} else {1.0}
+    let candidates=sk_cross(sk_support(a,sign*r)?,sk_support(b,sign*r)?)
+    let best=1e300
+    let result=sk_line(a.b,a.b)
+    for c in candidates {
+        let x=sk_foot(a,c)?
+        let y=sk_foot(b,c)?
+        let t=sk_parameter(a,x)
+        let w=sk_parameter(b,y)
+        if t< -1e-9 || t>1.0+1e-9 || w< -1e-9 || w>1.0+1e-9 {continue}
+        let blend=SkEdge {a:x,b:y,c,sense:sign}
+        if sk_sweep(blend)>std.f64.PI+1e-9 {continue}
+        let distance=rx_len(rx_sub(c,a.b))
+        if distance<best {best=distance;result=blend}
+    }
+    if best==1e300 {fail .Unsupported}
+    result
+}
+
+priv fn sk_simple(p:[SkEdge]) -> bool fails {RectError} {
+    if p.len()>128 {fail .Unsupported}
+    for i in 0..p.len() {
+        let a=p[i]
+        for j in i+1..p.len() {
+            if j==i+1 || (i==0 && j+1==p.len()) {continue}
+            let b=p[j]
+            for q in sk_cross(sk_support(a,0.0)?,sk_support(b,0.0)?) {
+                let u=sk_parameter(a,q)
+                let v=sk_parameter(b,q)
+                if u>= -1e-10 && u<=1.0+1e-10 && v>= -1e-10 && v<=1.0+1e-10 {return false}
+            }
+        }
+    }
+    true
+}
+
+priv fn sk_cut(f:Placement,h:f64,path:[SkEdge],marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let n=path.len()
+    let sizes:Vec<f64>=Vec.filled(n,0.0)
+    let vertices:Vec<XYZ>=[]
+    for e in path {vertices.push(e.a)}
+    for k in 0..marks.len() {
+        let p=pr_local(f,marks[k])
+        if std.f64.abs(p.z)<1.01e-7 || std.f64.abs(h-p.z)<1.01e-7 {return gd_chain(f,h,path,marks,values,round)?}
+        if p.z<=0.0 || p.z>=h {fail .Unsupported}
+        let i=pr_vertex(vertices,p)?
+        let v=if round {values[k]} else {-values[k]}
+        if sizes[i]!=0.0 && sizes[i]!=v {fail .Invalid}
+        sizes[i]=v
+    }
+    let contacts:Vec<SkEdge>=[]
+    for k in 0..n {
+        let contact=sk_treatment(path[(k+n-1)%n],path[k],sizes[k]) catch {
+            RectError.Unsupported => {
+                if round && marks.len()==1 {return sk_runon(f,h,path,k,sizes[k])?}
+                fail .Unsupported
+            }
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+        contacts.push(contact)
+    }
+    let out:Vec<SkEdge>=[]
+    for k in 0..n {
+        let joint=contacts[k]
+        if sizes[k]!=0.0 && rx_len(rx_sub(joint.b,joint.a))>1e-11 {out.push(joint)}
+        let e=path[k]
+        let x=joint.b
+        let y=contacts[(k+1)%n].a
+        if rx_len(rx_sub(x,y))<=1e-11 {continue}
+        if sk_parameter(e,y)<sk_parameter(e,x)-1e-9 {fail .Unsupported}
+        out.push(.{a:x,b:y,c:e.c,sense:e.sense})
+    }
+    if !sk_simple(out)? {fail .Unsupported}
+    .Extended(.Sketch(sk_build(f,h,move out)?))
+}
+

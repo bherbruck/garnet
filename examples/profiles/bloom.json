@@ -1,0 +1,27 @@
+{
+  "pitch": 1,
+  "features": [
+    {
+      "id": "bloom",
+      "kind": "loft",
+      "op": "base",
+      "lower": {
+        "kind": "circle",
+        "length": 34
+      },
+      "upper": {
+        "kind": "organic",
+        "length": 66,
+        "width": 48,
+        "dx": 8,
+        "dy": 3,
+        "lobes": 0.15,
+        "skew": 0.06,
+        "square": -0.02
+      },
+      "neck": 10,
+      "height": 54,
+      "collar": 9
+    }
+  ]
+}

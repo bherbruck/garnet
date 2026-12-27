@@ -1,0 +1,67 @@
+namespace garnet.revolution
+
+/// A boss projecting beyond the stock. Partition at circle/edge
+/// intersections, then chamfer the continuous bore on the joined part.
+pub fn post_edge_bore(half:f64,height:f64,center:f64,r:f64,top:f64,bore:f64,d:f64) -> str fails {Error} {
+    let dx=half-center
+    if !(r>dx && dx>0.0 && r<half && d>0.0 && bore+d<r && top>2.0*d && height<top) {
+        fail Error{reason:"invalid edge boss"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let z=V{z:1.0}
+    let o=V{x:center}
+    let y=std.f64.sqrt((r-dx)*(r+dx))
+    let p=V{x:half,y:-y}
+    let q=V{x:half,y}
+    let right=V{x:center+r}
+    let left=V{x:center-r}
+    let u=V{x:center,y:r}
+    let v=V{x:center,y:-r}
+    let sides:[V;6]=[p,right,q,u,left,v]
+    let a=V{x:-half,y:-half}
+    let b=V{x:half,y:-half}
+    let c=V{x:half,y:half}
+    let e=V{x:-half,y:half}
+    z_flat(mut s,mut w,a,b,0.0,height,V{y:-1.0})?
+    z_flat(mut s,mut w,b,p,0.0,height,V{x:1.0})?
+    z_flat(mut s,mut w,q,c,0.0,height,V{x:1.0})?
+    z_flat(mut s,mut w,c,e,0.0,height,V{y:1.0})?
+    z_flat(mut s,mut w,e,a,0.0,height,V{x:-1.0})?
+    let summit:Vec<V>=[]
+    let platelet:Vec<V>=[]
+    for i in 0..6 {
+        let j=(i+1)%6
+        if i<2 {z_strip(mut s,mut w,o,sides[i],sides[j],0.0,height,true)?}
+        z_strip(mut s,mut w,o,sides[i],sides[j],height,top,true)?
+        summit.push(z_at(sides[i],top))
+    }
+    for pt in [a,b,p,v,left,u,q,c,e] {platelet.push(z_at(pt,height))}
+    flat_face(mut s,mut w,platelet,z)?
+    // The overhanging part of the rim at the plate level is merely a
+    // subdivision of the same cylindrical face. Both halves share it.
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    let directions:[V;4]=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+    let root=conic_generator(mut w,z_at(o,d),V{z:-1.0},V{x:1.0},bore,0.7853981633974483)
+    let mouth=conic_generator(mut w,z_at(o,top-d),z,V{x:1.0},bore,0.7853981633974483)
+    for i in 0..4 {
+        let f=directions[i]
+        let g=directions[(i+1)%4]
+        let x0=addv(o,mul(f,bore))
+        let x1=addv(o,mul(g,bore))
+        let y0=addv(o,mul(f,bore+d))
+        let y1=addv(o,mul(g,bore+d))
+        z_strip(mut s,mut w,o,x0,x1,d,top-d,false)?
+        low.push(y0);high.push(z_at(y0,top))
+        register_minor(mut s,mut w,o,y0,y1)?
+        register_minor(mut s,mut w,z_at(o,top),z_at(y0,top),z_at(y1,top))?
+        let normal=mul(addv(f,g),-1.0)
+        patch_face(mut s,mut w,[y0,y1,z_at(x1,d),z_at(x0,d)],normal,root,false)?
+        patch_face(mut s,mut w,[z_at(x0,top-d),z_at(x1,top-d),z_at(y1,top),z_at(y0,top)],normal,mouth,false)?
+    }
+    opened_face(mut s,mut w,[a,b,p,right,q,c,e],low,V{z:-1.0})?
+    opened_face(mut s,mut w,summit,high,z)?
+    seal_shell(move w,s)?
+}
+

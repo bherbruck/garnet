@@ -1,0 +1,113 @@
+namespace garnet
+
+@derive(Copy, Show)
+pub enum CoordinateError {
+    OutOfRange,
+}
+
+priv const ORIENT_LIMIT: i64 = 500000
+
+priv fn valid_coord(n: i64) -> bool { n >= -ORIENT_LIMIT && n <= ORIENT_LIMIT }
+
+priv fn determinant<T>(ax: T, ay: T, bx: T, by: T, cx: T, cy: T,
+                       sub: (T, T) -> T, mul: (T, T) -> T) -> T {
+    sub(mul(sub(bx, ax), sub(cy, ay)), mul(sub(by, ay), sub(cx, ax)))
+}
+
+/// Twice the signed triangle area in square micrometres. Positive means
+/// counterclockwise, negative means clockwise, and zero means collinear.
+/// Coordinates outside [-500000, 500000] fail before subtraction.
+pub fn orient(ax: i64, ay: i64, bx: i64, by: i64, cx: i64, cy: i64) -> i64
+    fails { CoordinateError }
+    ensures { area => area >= -2000000000000 && area <= 2000000000000 } {
+    if !valid_coord(ax) || !valid_coord(ay) || !valid_coord(bx)
+        || !valid_coord(by) || !valid_coord(cx) || !valid_coord(cy) {
+        fail .OutOfRange
+    }
+    determinant(ax, ay, bx, by, cx, cy, { a, b => a - b }, { a, b => a * b })
+}
+
+test "orientation sign and domain" {
+    assert orient(-500000, -500000, 500000, -500000, 500000, 500000)? == 1000000000000
+    assert (try orient(0, 0, 0, 0, 0, 500001)) is .Err
+}
+
+// A symbolic input consists of an absolute bound and a polynomial. Each
+// variable is a distinct prime, so products encode commutative monomials
+// uniquely by factorization. Keeping signed terms separate permits exact
+// cancellation even before a canonical ordering has been chosen.
+@derive(Copy)
+priv struct Monomial {
+    pub key: u64,
+    pub coefficient: i64,
+}
+
+priv struct Symbol {
+    pub bound: i64,
+    pub terms: Vec<Monomial>,
+}
+
+priv fn variable(prime: u64) -> Symbol {
+    Symbol { bound: ORIENT_LIMIT, terms: [Monomial { key: prime, coefficient: 1 }] }
+}
+
+// The positive bound expressions use the same checked i64 arithmetic as
+// orient. Any potentially overflowing intermediate fails this certificate.
+priv fn subtract_symbols(a: Symbol, b: Symbol) -> Symbol {
+    let terms = a.terms.clone()
+    for term in b.terms {
+        terms.push(.{ key: term.key, coefficient: -term.coefficient })
+    }
+    Symbol { bound: a.bound + b.bound, terms }
+}
+
+priv fn multiply_symbols(a: Symbol, b: Symbol) -> Symbol {
+    let terms: Vec<Monomial> = []
+    for left in a.terms {
+        for right in b.terms {
+            terms.push(.{
+                key: left.key * right.key,
+                coefficient: left.coefficient * right.coefficient,
+            })
+        }
+    }
+    Symbol { bound: a.bound * b.bound, terms }
+}
+
+// Highest possible quadratic key is 13 squared. An unexpected higher
+// degree either changes the coefficients or trips the array bounds check.
+priv fn coefficients(p: Symbol) -> Vec<i64> {
+    let cs: Vec<i64> = Vec.filled(170, 0)
+    for term in p.terms {
+        cs[term.key] += term.coefficient
+    }
+    cs
+}
+
+test "orientation polynomial, antisymmetry and intermediate bounds" {
+    let ax = variable(2)
+    let ay = variable(3)
+    let bx = variable(5)
+    let by = variable(7)
+    let cx = variable(11)
+    let cy = variable(13)
+    let abc = determinant(ax, ay, bx, by, cx, cy, subtract_symbols, multiply_symbols)
+    let acb = determinant(ax, ay, cx, cy, bx, by, subtract_symbols, multiply_symbols)
+    assert abc.bound <= 2000000000000
+    assert acb.bound <= 2000000000000
+
+    // Independent shoelace formula for twice the signed triangle area.
+    let expected: Vec<i64> = Vec.filled(170, 0)
+    expected[2 * 7] = 1
+    expected[5 * 13] = 1
+    expected[11 * 3] = 1
+    expected[3 * 5] = -1
+    expected[7 * 11] = -1
+    expected[13 * 2] = -1
+    let forward = coefficients(abc)
+    let reverse = coefficients(acb)
+    for i in 0..expected.len() {
+        assert forward[i] == expected[i]
+        assert reverse[i] == -forward[i]
+    }
+}

@@ -1,0 +1,119 @@
+namespace garnet
+
+priv fn ch_wall_frame(file:Map<u64,StepEntity>,id:u64) -> Placement fails {RectError} {
+    let .Some(face)=file.get_view(id) else {fail .Unsupported}
+    if face.kind!="ADVANCED_FACE" || face.refs.len()<2 {fail .Unsupported}
+    let plane=require_entity(file,face.refs[face.refs.len()-1],"PLANE",1) ?? fail .Unsupported
+    ar_frame(file,plane.refs[0])?
+}
+
+// Read the actual curves, not the Cartesian chord polygon. A downward
+// use reverses the edge order. The underlying EDGE_CURVE still starts at
+// the source vertex of the counterclockwise material or tool profile.
+priv fn ch_wall_loop(file:Map<u64,StepEntity>,bound:u64,f:Placement,forward:bool)
+    -> Vec<garnet.revolution.Node> fails {RectError} {
+    let .Some(b)=file.get_view(bound) else {fail .Unsupported}
+    if (b.kind!="FACE_BOUND" && b.kind!="FACE_OUTER_BOUND") || b.refs.len()!=1 {fail .Unsupported}
+    let .Some(ring)=file.get_view(b.refs[0]) else {fail .Unsupported}
+    if ring.kind!="EDGE_LOOP" || ring.refs.len()<2 || ring.refs.len()>1024 {fail .Unsupported}
+    let p:Vec<garnet.revolution.Node>=[]
+    for k in 0..ring.refs.len() {
+        let i=if forward {k} else {ring.refs.len()-1-k}
+        let use=require_entity(file,ring.refs[i],"ORIENTED_EDGE",1) ?? fail .Unsupported
+        let line=require_entity(file,use.refs[0],"EDGE_CURVE",3) ?? fail .Unsupported
+        let v=require_entity(file,line.refs[0],"VERTEX_POINT",1) ?? fail .Unsupported
+        let q=rb_local(f,rx_sub(ar_xyz(file,v.refs[0],"CARTESIAN_POINT")?,f.origin))
+        let .Some(curve)=file.get_view(line.refs[2]) else {fail .Unsupported}
+        if curve.kind=="CIRCLE" && curve.refs.len()==1 {
+            let c=ar_frame(file,curve.refs[0])?
+            let t=rb_local(f,rx_sub(c.origin,f.origin))
+            let sign:i64=if rx_dot(f.z,c.z)>0.0 {1} else {-1}
+            p.push(garnet.revolution.arc(q.x,q.y,t.x,t.y,sign))
+        } else if curve.kind=="LINE" {p.push(garnet.revolution.node(q.x,q.y))}
+        else {fail .Unsupported}
+    }
+    p
+}
+
+priv fn ch_read_tray(file:Map<u64,StepEntity>,faces:[u64]) -> ChangeShape fails {RectError} {
+    let n=faces.len()
+    if n<4 {fail .Unsupported}
+    let f=ch_wall_frame(file,faces[n-2])?
+    let end=ch_wall_frame(file,faces[n-1])?
+    let h=rx_dot(f.z,rx_sub(end.origin,f.origin))
+    if !(h>0.0) {fail .Unsupported}
+    let .Some(bottom)=file.get_view(faces[n-2]) else {fail .Unsupported}
+    let .Some(top)=file.get_view(faces[n-1]) else {fail .Unsupported}
+    let outer=ch_wall_loop(file,bottom.refs[0],f,false)?
+    let tray=ChTray {f,h,outer:move outer}
+    let low=bottom.refs.len()==3
+    let high=top.refs.len()==3
+    if low || high {
+        let id=if high {top.refs[1]} else {bottom.refs[1]}
+        tray.inner=ch_wall_loop(file,id,f,!high)?
+        tray.hi=h
+        if low!=high {
+            let floor=ch_wall_frame(file,faces[n-3])?
+            let depth=rx_dot(f.z,rx_sub(floor.origin,f.origin))
+            if !(depth>0.0 && depth<h) {fail .Unsupported}
+            if high {tray.lo=depth} else {tray.hi=depth}
+        }
+    }
+    let generated=ch_tray_step(tray) ?? fail .Unsupported
+    if ar_matches(file,generated) {return .Tray(move tray)}
+    if !tray.inner.is_empty() && !(low && high) {fail .Unsupported}
+    let face=require_entity(file,faces[0],"ADVANCED_FACE",2) ?? fail .Unsupported
+    let .Some(surface)=file.get_view(face.refs[1]) else {fail .Unsupported}
+    if surface.kind!="SPHERICAL_SURFACE" && surface.kind!="CYLINDRICAL_SURFACE" {fail .Unsupported}
+    let radius=ar_radius(surface,1)?
+    if !(radius>0.0 && h>2.0*radius) {fail .Unsupported}
+    tray.h=h-2.0*radius
+    if high {tray.hi=tray.h}
+    tray.f.origin=rx_add(f.origin,rx_scale(f.z,radius))
+    let expanded=ch_expand_step(tray,radius) ?? fail .Unsupported
+    if !ar_matches(file,expanded) {fail .Unsupported}
+    .Grown(move tray,radius)
+}
+
+priv fn ch_read_perforated(file:Map<u64,StepEntity>,faces:[u64]) -> ChangeShape fails {RectError} {
+    let n=faces.len()
+    if n!=20 {fail .Unsupported}
+    let first=ch_wall_frame(file,faces[n-4])?
+    let second=ch_wall_frame(file,faces[n-3])?
+    let third=ch_wall_frame(file,faces[n-2])?
+    let last=ch_wall_frame(file,faces[n-1])?
+    let top=rx_len(rx_sub(third.origin,last.origin))<=1e-10
+    let low=rx_len(rx_sub(first.origin,second.origin))<=1e-10
+    let f=if top || low {second} else {third}
+    let h=rx_dot(f.z,rx_sub(last.origin,f.origin))
+    let base=require_entity(file,faces[n-4],"ADVANCED_FACE",3) ?? fail .Unsupported
+    let lid=require_entity(file,faces[n-1],"ADVANCED_FACE",3) ?? fail .Unsupported
+    let outer=ch_wall_loop(file,lid.refs[0],f,true)?
+    let inner_level=if low {third} else {first}
+    let floor=rx_dot(f.z,rx_sub(inner_level.origin,f.origin))
+    if floor<=0.0 || h<=floor {fail .Unsupported}
+    let tray=ChTray {f,h,outer:move outer}
+    if !top {tray.hole=ch_wall_loop(file,base.refs[1],f,low)?}
+    if top {
+        tray.lo=floor
+        tray.hi=h
+        tray.post=ch_wall_loop(file,base.refs[1],f,false)?
+        let cap=require_entity(file,faces[n-3],"ADVANCED_FACE",3) ?? fail .Unsupported
+        tray.hole=ch_wall_loop(file,cap.refs[1],f,true)?
+        tray.inner=ch_wall_loop(file,base.refs[0],f,true)?
+    } else if low {
+        tray.lo=0.0
+        tray.hi=floor
+        tray.post=ch_wall_loop(file,base.refs[0],f,false)?
+        let cap=require_entity(file,faces[n-2],"ADVANCED_FACE",3) ?? fail .Unsupported
+        tray.inner=ch_wall_loop(file,cap.refs[0],f,false)?
+    } else {
+        tray.lo=floor
+        tray.hi=rx_dot(f.z,rx_sub(second.origin,f.origin))
+        tray.inner=ch_wall_loop(file,base.refs[0],f,true)?
+    }
+    let text=ch_tray_step(tray) ?? fail .Unsupported
+    if !ar_matches(file,text) {fail .Unsupported}
+    .Tray(move tray)
+}
+

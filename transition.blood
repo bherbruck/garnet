@@ -1,0 +1,76 @@
+namespace garnet.loft
+
+pub struct Transition { pub pair:Pairs, pub a:Vec<P>, pub b:Vec<P> }
+
+priv fn prepare(h:garnet.field.History) -> Transition fails { LoftError } {
+    let f = h.features[0]
+    if h.features.len()!=1 || h.stop>1 || f.op!="base" || f.id.is_empty() ||
+       !(h.pitch>=0.01 && h.pitch<=100.0 && f.neck>0.0 && f.collar>0.0 && f.height>0.0 &&
+         f.neck+f.height+f.collar<=30000.0) {
+        fail LoftError { reason:"a loft needs one named base, positive neck, height, collar and valid pitch" }
+    }
+    if f.blend!=0.0 || f.rim!=0.0 || f.chamfer!=0.0 || f.corner!=0.0 ||
+       f.at.x!=0.0 || f.at.y!=0.0 || f.at.z!=0.0 || f.axis.x!=0.0 || f.axis.y!=0.0 ||
+       f.axis.z!=1.0 || f.ref.x!=1.0 || f.ref.y!=0.0 || f.ref.z!=0.0 ||
+       !f.anchor.is_empty() || !f.profile.is_empty() {
+        fail LoftError { reason:"use transition inside a history for placements, Boolean seams or dependent features" }
+    }
+    prepare_sections(f)?
+}
+
+pub fn prepare_sections(f:garnet.field.Feature) -> Transition fails { LoftError } {
+    if !(f.neck>0.0 && f.collar>0.0 && f.height>0.0 && f.neck+f.height+f.collar<=30000.0) {
+        fail LoftError {reason:"positive changing height and collars required"}
+    }
+    let lower = outline(f.lower)?
+    let upper = outline(f.upper)?
+    let pair = pair_sections(lower,upper)?
+    if pair.lower.len()==1 {
+        pair = Pairs {lower:partition_spans(lower,2)?,upper:partition_spans(upper,2)?}
+    }
+    let n = pair.lower.len()
+    let a:Vec<P> = []
+    let b:Vec<P> = []
+    let steps = std.num.min(40u64,2048u64/n)
+    for i in 0..n {
+        if pair.lower[i].points.len()+pair.upper[i].points.len()>22 {
+            fail LoftError {reason:"paired span degrees exceed 20. Use a lower-degree section or extrude the profile."}
+        }
+        // Even two straight spans can sweep a curved section if the rational
+        // weights give different speeds. Collapse only affine pairs to a chord.
+        let lo = pair.lower[i].points
+        let hi = pair.upper[i].points
+        let m = if lo.len()==2 && hi.len()==2 && lo[0].w==lo[1].w && hi[0].w==hi[1].w { 1u64 } else { steps }
+        for k in 0..m {
+            let t = k.to_f64()/m.to_f64()
+            a.push(evaluate(pair.lower[i],t))
+            b.push(evaluate(pair.upper[i],t))
+        }
+    }
+    Transition { pair, a, b }
+}
+
+pub fn resolve_net(t:Transition, f:garnet.field.Feature) -> Net fails { LoftError } {
+    validate_rings(t.a,t.b)?
+    control_net(t.pair,f.neck,f.height,f.collar)?
+}
+
+pub fn execute_loft(h:garnet.field.History, mode:str, path:str) -> u8 needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let t = prepare(h) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+    let f = h.features[0]
+    if mode=="--resolve" {
+        let net = resolve_net(t,f) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+        std.sys.Fs.write_atomic(path,std.json.encode(net))?
+        return 0
+    }
+    if mode=="--refine" { std.sys.Stdio.eprintln("Use --mesh for a directly tessellated standalone loft"); return 1 }
+    if mode!="--mesh" { std.sys.Stdio.eprintln("No Boolean blend bands on a standalone loft"); return 1 }
+    let mesh = loft_mesh(t.a,t.b,f.neck,f.height,f.collar,h.pitch) catch {
+        err => { std.sys.Stdio.eprintln("$err"); return 1 }
+    }
+    let metrics = garnet.field.audit_iso(mesh) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+    std.sys.Fs.write_atomic(path,garnet.field.triangle_obj(mesh))?
+    std.sys.Stdio.write_out("pitch ${h.pitch} mm | ${mesh.triangles.len()} triangles | $metrics\n")?
+    0
+}

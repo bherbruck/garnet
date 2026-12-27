@@ -1,0 +1,89 @@
+namespace garnet
+
+priv fn gd_location(b:ChainBlend,p:XYZ) -> str fails {RectError} {
+    let q=pr_local(b.f,p)
+    let distance=if b.high {b.h-q.z} else {q.z}
+    let axial=std.num.max(-q.z,q.z-b.h)
+    if axial>1.01e-7 {return "out"}
+    let rise=std.num.min(b.r,std.num.max(0.0,b.r-distance))
+    let d=if b.round {b.r-std.f64.sqrt(rb_sqdiff(b.r,rise))} else {rise}
+    if b.clipped {
+        let dist=axial
+        let planes=fp_planes(b.path,b.chosen)?
+        for a in planes {dist=std.num.max(dist,a.d*d-rx_dot(rx_sub(q,a.p),a.n))}
+        return if dist>1.01e-7 {"out"} else if dist< -1.01e-7 {"in"} else {"on"}
+    }
+    let profile=gd_slice(b.path,b.chosen,d)?
+    let gap=1e300
+    let winding=0i64
+    let xy=pr_xy(q.x,q.y)
+    for e in profile {
+        winding+=sk_winding(e,xy)
+        gap=std.num.min(gap,rx_len(rx_sub(sk_nearest(e,xy),xy)))
+    }
+    if winding!=0 {gap= -gap}
+    gap=std.num.max(axial,gap)
+    if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"}
+}
+
+priv fn gd_query(b:ChainBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "write_step" => std.json.encode(gd_step(b)?)
+        "centroid" | "inertia" => pr_mass_reply(b.f,gd_moments(b)?,cmd)?
+        "area" => std.json.encode(b.area)
+        "volume" => std.json.encode(b.volume)
+        "betti" => "[1,0,0]"
+        "check" => {
+            if !(b.area>0.0 && b.volume>0.0 && std.f64.is_finite(b.area+b.volume)) {fail .Failed}
+            "[]"
+        }
+        "classify" => {
+            let items:Vec<str>=[]
+            for p in points {items.push(gd_location(b,p)?)}
+            std.json.encode(items)
+        }
+        _ => fail .Unsupported
+    }
+}
+priv fn gd_transform(b:ChainBlend,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let f=ss_place(map,b.f,k)
+    let path:Vec<SkEdge>=[]
+    for e in b.path {path.push(.{a:rx_scale(e.a,k),b:rx_scale(e.b,k),c:rx_scale(e.c,k),sense:e.sense})}
+    .Extended(.Chain(gd_make(f,b.h*k,path,b.chosen.clone(),b.high,b.r*k,b.round)?))
+}
+
+
+priv fn gd_layer(mut m:PrMoments,path:[SkEdge],z:f64,weight:f64) fails {RectError} {
+    for e in path {
+        let arc=e.sense!=0.0
+        let size=if arc {sk_radius(e)*sk_sweep(e)} else {rx_len(rx_sub(e.b,e.a))}
+        let count=if arc {16u64} else {2u64}
+        for k in 0..count {
+            let pair:Vec<f64>=if arc {pr_gauss(k)} else if k==0 {[0.21132486540518713,0.5]} else {[0.7886751345948129,0.5]}
+            let p=sk_point(e,pair[0])
+            let t=sk_tangent(e,p)?
+            pr_density(mut m,p.x,p.y,z,weight*size*pair[1]*rx_cross(p,t).z)
+        }
+    }
+}
+
+priv fn gd_moments(b:ChainBlend) -> PrMoments fails {RectError} {
+    let m=PrMoments {}
+    let h=b.h-b.r
+    for u in [0.21132486540518713f64,0.7886751345948129] {
+        gd_layer(mut m,b.path,if b.high {h*u} else {b.r+h*u},h/2.0)?
+    }
+    for k in 0..2 {
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let t=0.5*(k.to_f64()+g[0])
+            let w=0.5*b.r*g[1]
+            let angle=std.f64.HALF_PI*t
+            let d=if b.round {b.r*(1.0-std.f64.cos(angle))} else {b.r*t}
+            let dz=if b.round {w*std.f64.HALF_PI*std.f64.cos(angle)} else {w}
+            let u=if b.round {b.r*std.f64.sin(angle)} else {d}
+            gd_layer(mut m,gd_slice(b.path,b.chosen,d)?,if b.high {h+u} else {b.r-u},dz)?
+        }
+    }
+    m
+}

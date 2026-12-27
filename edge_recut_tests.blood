@@ -1,0 +1,53 @@
+namespace garnet
+
+test "edge recut keyed bore tangencies give a closed loop with a larger material section" {
+    let outer=[xk_line(pr_xy(-16.0,-16.0),pr_xy(16.0,-16.0)),
+               xk_line(pr_xy(16.0,-16.0),pr_xy(16.0,16.0)),
+               xk_line(pr_xy(16.0,16.0),pr_xy(-16.0,16.0)),
+               xk_line(pr_xy(-16.0,16.0),pr_xy(-16.0,-16.0))]
+    let bounds:Vec<SwEdge>=[]
+    for e in outer {bounds.push(e.clone())}
+    let hole=xk_key_ring(10.0,6.0,1.5,0.0,0.0)?
+    let before:Vec<Vec<SwEdge>>=[bounds.clone(),move hole]
+    let base=sw_profile(before,0.0,0.0)?
+    let filleted=xk_key_ring(10.0,6.0,1.5,0.35,0.65)?
+    for i in 1..5 {
+        let a=sw_jet(filleted[i],0,1.0)?
+        let b=sw_jet(filleted[i+1],0,0.0)?
+        assert rx_len(rx_sub(a.p,b.p))<1e-11
+        assert rx_dot(rb_unit(a.t)?,rb_unit(b.t)?)>1.0-1e-11
+    }
+    let after:Vec<Vec<SwEdge>>=[move bounds,move filleted]
+    let result=sw_profile(after,0.0,0.0)?
+    assert result.area>base.area && result.perimeter<base.perimeter
+}
+
+test "edge recut opposite sunk corner operations conserve swept volume" {
+    let f=rb_origin_frame()
+    let c=std.f64.cos(0.1)
+    let s=std.f64.sin(0.1)
+    let solid=XnBody{f,hole:false,s,c,half:12.0,height:8.0,front:8.0,back:7.0,
+                     floor:4.0,width:3.0,radius:2.3,gap:0.7,cap:5.0,r:0.55}
+    let tool=XnBody{hole:true,..solid}
+    let fill=xn_increment(solid)
+    let take=xn_increment(tool)
+    assert fill.x>0.0 && take.x==fill.x && fill.y>take.y
+    let u=xn_joint(solid)
+    assert std.f64.abs(xn_face(solid,u,std.f64.acos(-solid.s*u)))<1e-10
+}
+
+test "edge recut offset spine maintains both contacts through the tangent transition" {
+    let axis=Placement{origin:.{x:16.0,y:25.0,z:6.0},x:.{x:1.0,y:0.0,z:0.0},
+                       y:.{x:0.0,y:0.0,z:1.0},z:.{x:0.0,y:-1.0,z:0.0}}
+    let fit=XhBody{f:rb_origin_frame(),axis,length:24.0,width:20.0,height:12.0,
+        corner:8.0,radius:1.8,h:30.0,r:0.5,base_v:0.0,base_a:0.0}
+    for i in 0..64 {
+        let t=2.0*std.f64.PI*i.to_f64()/64.0
+        let j=xh_jet(fit,t)?
+        let a=rx_add(j.c,rx_scale(j.n,fit.r))
+        let b=rx_sub(j.c,rx_scale(j.e,fit.r))
+        assert std.f64.abs(xh_base(fit,a))<1e-11
+        assert std.f64.abs(rx_len(rx_cross(rx_sub(b,axis.origin),axis.z))-fit.radius)<1e-11
+        assert std.f64.abs(rx_dot(j.d,j.n))+std.f64.abs(rx_dot(j.d,j.e))<1e-11
+    }
+}

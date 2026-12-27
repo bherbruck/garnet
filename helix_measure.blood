@@ -1,0 +1,331 @@
+namespace garnet
+
+// Partition the radius-height meridian at the supporting curves of all
+// faces. Inside an open cell the material on a circular orbit is either
+// full, empty, a swept arc, or its complement. Clipping a thread at a
+// plane therefore does not require sampling individual teeth.
+@derive(Copy)
+priv struct HxEvent {z:f64,d:f64}
+@derive(Copy)
+priv struct HxArc {
+    width:f64=0.0,slope:f64=0.0,wall:f64=0.0,
+    a:f64=0.0,b:f64=0.0,da:f64=0.0,db:f64=0.0,sign:f64=0.0
+}
+@derive(Copy)
+priv struct HxOrbit {low:HxEvent=.{z:0.0,d:0.0},high:HxEvent=.{z:0.0,d:0.0},active:bool=false,arc:HxArc=.{}}
+priv struct HxSlice {events:Vec<HxEvent>=[],rings:Vec<HxOrbit>=[],r:f64}
+
+priv fn hx_sorted(mut values:Vec<f64>) -> Vec<f64> {
+    values.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    let out:Vec<f64>=[]
+    for v in values {if out.is_empty() || v>out[out.len()-1]+1e-10 {out.push(v)}}
+    out
+}
+priv fn hx_breaks(nodes:[HxNode],mut walls:Vec<f64>) -> Vec<f64> fails {RectError} {
+    let levels:Vec<f64>=[0.0]
+    let lines:Vec<HxSpan>=[]
+    let arcs:Vec<HxSpan>=[]
+    let bound=0.0
+    for a in nodes {
+        if a.kind==3 {continue}
+        if a.kind==2 {
+            for e in a.path {
+                let ra=rx_len(e.a)
+                let rb=rx_len(e.b)
+                levels.push(ra)
+                levels.push(rb)
+                bound=std.num.max(bound,std.num.max(ra,rb))
+                if e.r>0.0 {
+                    if rx_len(e.c)>1e-9 {fail .Unsupported}
+                    walls.push(e.r)
+                } else {
+                    let d=rx_sub(e.b,e.a)
+                    let u= -rx_dot(e.a,d)/rx_dot(d,d)
+                    if u>0.0 && u<1.0 {levels.push(rx_len(sw_mix(e.a,e.b,u)))}
+                }
+            }
+        } else {
+            for e in a.path {
+                levels.push(e.a.x)
+                levels.push(e.b.x)
+                bound=std.num.max(bound,std.num.max(e.a.x,e.b.x))
+                if e.r>0.0 {
+                    let q=e
+                    q.c.y+=a.z
+                    arcs.push(q)
+                    for u in [e.c.x-e.r,e.c.x+e.r] {if u>0.0 {levels.push(u)}}
+                } else if e.a.x==e.b.x {walls.push(e.a.x)}
+                else {
+                    let p=pr_xy(e.a.x,e.a.y+a.z)
+                    let q=pr_xy(e.b.x,e.b.y+a.z)
+                    lines.push(hx_line(p,q))
+                    if a.kind==1 {
+                        let lift=pr_xy(0.0,a.rise*a.angle)
+                        lines.push(hx_line(rx_add(p,lift),rx_add(q,lift)))
+                    }
+                }
+            }
+        }
+    }
+    if !(bound>0.0 && lines.len()<256) {fail .Unsupported}
+    for a in nodes {
+        if a.kind==2 {
+            for z in [a.z,a.z+a.h] {lines.push(hx_line(pr_xy(0.0,z),pr_xy(bound,z)))}
+        }
+    }
+    for i in 0..lines.len() {
+        let a=lines[i]
+        let u=rx_sub(a.b,a.a)
+        for j in 0..i {
+            let b=lines[j]
+            let v=rx_sub(b.b,b.a)
+            let det=rx_cross(u,v).z
+            if std.f64.abs(det)<1e-14 {continue}
+            let q=rx_sub(b.a,a.a)
+            let s=rx_cross(q,v).z/det
+            let t=rx_cross(q,u).z/det
+            if s>0.0 && s<1.0 && t>0.0 && t<1.0 {levels.push(a.a.x+s*u.x)}
+        }
+        for c in arcs {
+            let d=rx_sub(a.a,c.c)
+            let v=rx_dot(d,u)
+            let l=rx_dot(u,u)
+            let h=v*v-l*(rx_dot(d,d)-c.r*c.r)
+            if h<=0.0 {continue}
+            for root in [std.f64.sqrt(h),-std.f64.sqrt(h)] {
+                let t=(root-v)/l
+                if t>0.0 && t<1.0 {levels.push(a.a.x+t*u.x)}
+            }
+        }
+    }
+    hx_sorted(mut levels)
+}
+
+// Circular orbit intersections with an oriented planar outline. At
+// each crossing the radial direction of travel determines the winding
+// jump. The same roots give the area of the twisted wall per dr dz.
+priv fn hx_flat(n:HxNode,r:f64) -> HxArc {
+    let width=0.0
+    let wall=0.0
+    let twist=n.angle/n.h
+    for e in n.path {
+        if e.r>0.0 {continue}
+        let d=rx_sub(e.b,e.a)
+        let l=rx_dot(d,d)
+        let v=rx_dot(e.a,d)
+        let cross=rx_cross(e.a,d).z
+        let disc=r*r*l-cross*cross
+        if disc<=0.0 {continue}
+        let h=std.f64.sqrt(disc)
+        for k in [-h,h] {
+            let t=(k-v)/l
+            if t<=0.0 || t>=1.0 {continue}
+            let q=sw_mix(e.a,e.b,t)
+            let azimuth=std.f64.atan2(q.y,q.x)
+            width+=if k>0.0 {-azimuth} else {azimuth}
+            wall+=std.f64.sqrt(1.0+cross*cross/disc+r*r*twist*twist)
+        }
+    }
+    if wall==0.0 {return .{width:if hx_profile(n.path,r,0.0) {hx_tau()} else {0.0}}}
+    .{width:hx_wrap(width),wall}
+}
+priv fn hx_slice(nodes:[HxNode],r:f64) -> HxSlice fails {RectError} {
+    let s=HxSlice{r}
+    for a in nodes {
+        let row=HxOrbit{}
+        if a.kind==2 {
+            row.arc=hx_flat(a,r)
+            s.events.push(.{z:a.z,d:0.0})
+            s.events.push(.{z:a.z+a.h,d:0.0})
+        } else if a.kind!=3 {
+            let first=s.events.len()
+            for e in a.path {
+                if e.r>0.0 {
+                    let x=r-e.c.x
+                    if std.f64.abs(x)>=e.r {continue}
+                    let v=std.f64.sqrt((e.r-x)*(e.r+x))
+                    for y in [v,-v] {
+                        if hx_arc(e,std.f64.atan2(y,x)) {s.events.push(.{z:a.z+e.c.y+y,d: -x/y})}
+                    }
+                } else if (e.a.x>r)!=(e.b.x>r) {
+                    let d=(e.b.y-e.a.y)/(e.b.x-e.a.x)
+                    s.events.push(.{z:a.z+e.a.y+(r-e.a.x)*d,d})
+                }
+            }
+            if a.kind==1 && first<s.events.len() {
+                if s.events.len()!=first+2 {fail .Unsupported}
+                let m=s.events[first]
+                let q=s.events[first+1]
+                row.low=if m.z<q.z {m} else {q}
+                row.high=if m.z<q.z {q} else {m}
+                row.active=true
+                let h=a.rise*a.angle
+                s.events.push(.{z:m.z+h,d:m.d})
+                s.events.push(.{z:q.z+h,d:q.d})
+            }
+        }
+        s.rings.push(row)
+    }
+    s.events.sort_by {(x:HxEvent,y:HxEvent)->Ordering=>if x.z<y.z {.Less} else if x.z>y.z {.Greater} else {.Equal}}
+    s
+}
+priv fn hx_angular(a:HxNode,row:HxOrbit,r:f64,z:f64) -> HxArc {
+    if a.kind==0 {return .{width:if hx_profile(a.path,r,z-a.z) {hx_tau()} else {0.0}}}
+    if a.kind==2 {
+        if z>a.z && z<a.z+a.h {return row.arc}
+        return .{}
+    }
+    if !row.active || z<=row.low.z || z>=row.high.z+a.rise*a.angle {return .{}}
+    let u=std.num.max(0.0,(z-row.high.z)/a.rise)
+    let v=std.num.min(a.angle,(z-row.low.z)/a.rise)
+    let da=if u==0.0 {0.0} else {1.0/a.rise}
+    let db=if v==a.angle {0.0} else {1.0/a.rise}
+    let low=std.f64.sqrt(1.0+r*r*da*da*(1.0+row.high.d*row.high.d))
+    let high=std.f64.sqrt(1.0+r*r*db*db*(1.0+row.low.d*row.low.d))
+    .{width:v-u,slope:db-da,wall:low+high,a:a.phi+u,b:a.phi+v,da,db,sign:1.0}
+}
+
+// Two bits encode membership outside and inside the one active arc
+// family. Reject coincident angular restrictions rather than adding
+// sector widths that could overlap.
+priv fn hx_band(nodes:[HxNode],s:HxSlice,z:f64) -> HxArc fails {RectError} {
+    let stack:Vec<u64>=[]
+    let one=HxArc{}
+    for i in 0..nodes.len() {
+        let a=nodes[i]
+        if a.kind==3 {
+            let b=stack.pop() ?? fail .Invalid
+            let j=stack.len()-1
+            let x=stack[j]
+            stack[j]=if a.op==.Union {x | b} else if a.op==.Cut {x & (3 ^ b)} else {x & b}
+        } else {
+            let v=hx_angular(a,s.rings[i],s.r,z)
+            if v.width<1e-13 {stack.push(0)}
+            else if v.width>hx_tau()-1e-13 {stack.push(3)}
+            else {
+                if one.width!=0.0 {fail .Unsupported}
+                one=v
+                stack.push(2)
+            }
+        }
+    }
+    if stack[0]==0 {return .{}}
+    if stack[0]==3 {return .{width:hx_tau()}}
+    if stack[0]==1 {
+        one.width=hx_tau()-one.width
+        one.slope= -one.slope
+        one.sign= -one.sign
+    }
+    one
+}
+
+// Integrate the first two Fourier harmonics through a band. The phase
+// limits vary linearly with height, including at the partial end turns.
+priv fn hx_harmonic(phi:f64,d:f64,h:f64) -> XYZ {
+    let u=d*h
+    let amp=if std.f64.abs(u)<1e-6 {2.0*h*(1.0-u*u/6.0)} else {2.0*h*std.f64.sin(u)/u}
+    let moment=if std.f64.abs(u)<1e-4 {2.0*h*h*u/3.0} else {2.0*h*h*(std.f64.sin(u)-u*std.f64.cos(u))/(u*u)}
+    .{x:amp*std.f64.cos(phi),y:amp*std.f64.sin(phi),z:moment}
+}
+priv fn hx_add_band(mut m:Moments,b:HxArc,r:f64,z:f64,h:f64,w:f64) {
+    let k=r*w
+    let v=2.0*h*b.width*k
+    let q=2.0*h*h*h*k/3.0
+    let zz=v*z*z+q*(b.width+2.0*z*b.slope)
+    m.v+=v
+    m.first.z+=v*z+q*b.slope
+    m.second[8]+=zz
+    m.second[0]+=v*r*r*0.5
+    m.second[4]+=v*r*r*0.5
+    if b.sign==0.0 {return}
+    let a=hx_harmonic(b.a,b.da,h)
+    let c=hx_harmonic(b.b,b.db,h)
+    let l=k*r*b.sign
+    let x=l*(c.y-a.y)
+    let y=l*(a.x-c.x)
+    m.first.x+=x
+    m.first.y+=y
+    let t=hx_harmonic(2.0*b.a,2.0*b.da,h)
+    let u=hx_harmonic(2.0*b.b,2.0*b.db,h)
+    m.second[0]+=0.25*l*r*(u.y-t.y)
+    m.second[4]-=0.25*l*r*(u.y-t.y)
+    m.second[1]+=0.25*l*r*(t.x-u.x)
+    m.second[2]+=x*z+l*(c.z*std.f64.cos(b.b)-a.z*std.f64.cos(b.a))
+    m.second[5]+=y*z+l*(c.z*std.f64.sin(b.b)-a.z*std.f64.sin(b.a))
+}
+priv fn hx_shell(nodes:[HxNode],r:f64,w:f64,mut m:Moments) -> f64 fails {RectError} {
+    let s=hx_slice(nodes,r)?
+    let area=0.0
+    let last=0.0
+    if s.events.len()<2 {return 0.0}
+    for j in 1..s.events.len() {
+        let a=s.events[j-1]
+        let b=s.events[j]
+        if b.z-a.z<1e-10 {continue}
+        let z=0.5*(a.z+b.z)
+        let h=0.5*(b.z-a.z)
+        let c=hx_band(nodes,s,z)?
+        let lower=c.width-c.slope*h
+        area+=r*std.f64.abs(last-lower)*std.f64.sqrt(1.0+a.d*a.d)+c.wall*2.0*h
+        hx_add_band(mut m,c,r,z,h,w)
+        last=c.width+c.slope*h
+    }
+    let end=s.events[s.events.len()-1]
+    area+=r*std.f64.abs(last)*std.f64.sqrt(1.0+end.d*end.d)
+    area*w
+}
+priv fn hx_jump(nodes:[HxNode],r:f64,epsilon:f64) -> f64 fails {RectError} {
+    let left=hx_slice(nodes,r-epsilon)?
+    let right=hx_slice(nodes,r+epsilon)?
+    let z:Vec<f64>=[]
+    for e in left.events {z.push(e.z)}
+    for e in right.events {z.push(e.z)}
+    let levels=hx_sorted(mut z)
+    let area=0.0
+    for i in 1..levels.len() {
+        let u=0.5*(levels[i-1]+levels[i])
+        let a=hx_band(nodes,left,u)?
+        let b=hx_band(nodes,right,u)?
+        area+=std.f64.abs(a.width-b.width)*(levels[i]-levels[i-1])
+    }
+    r*area
+}
+priv fn hx_measure(move nodes:Vec<HxNode>) -> HxBody fails {RectError} {
+    let vertical:Vec<f64>=[]
+    let levels=hx_breaks(nodes,mut vertical)?
+    let walls=hx_sorted(mut vertical)
+    let m=moments(rx_zero())
+    let area=0.0
+    let angular=true
+    for a in nodes {if a.kind==2 {angular=false}}
+    let x=im_nodes()
+    let wt=im_weights()
+    for i in 1..levels.len() {
+        let a=levels[i-1]
+        let b=levels[i]
+        // The cosine map regularizes square-root singularities where
+        // radial circles touch a side of an extrusion or a profile arc.
+        for j in 0..32 {
+            let phi=std.f64.PI*((2*(j/8)+1).to_f64()+(if j%8<4 {x[j%4]} else {-x[j%4]}))/8.0
+            let r=a+0.5*(b-a)*(1.0-std.f64.cos(phi))
+            let w=(b-a)*std.f64.PI*std.f64.sin(phi)*wt[j%4]/16.0
+            area+=hx_shell(nodes,r,w,mut m)?
+        }
+    }
+    // Cylindrical faces are jumps of the angular support. Extrapolation
+    // cancels first-order displacement of adjacent nonvertical faces.
+    for r in walls {
+        if r<1e-10 {continue}
+        let eps=r*1e-8
+        let a=hx_jump(nodes,r,eps)?
+        let b=hx_jump(nodes,r,eps*0.25)?
+        let c=hx_jump(nodes,r,eps*0.0625)?
+        area+=std.num.max(0.0,(8.0*c-6.0*b+a)/3.0)
+    }
+    m.second[3]=m.second[1]
+    m.second[6]=m.second[2]
+    m.second[7]=m.second[5]
+    if !(m.v>0.0 && area>0.0 && std.f64.is_finite(m.v+area)) {fail .Unsupported}
+    .{nodes:move nodes,mass:move m,area,angular}
+}
+

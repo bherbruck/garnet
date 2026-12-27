@@ -1,0 +1,16 @@
+{
+  "preview":true,
+  "parameters":{"height":12,"bevel":4,"neck":7},
+  "nodes":[
+    {"id":"footprint","cmd":"sketch","loops":[[[0,0],[40,0],[40,30],[0,30]]]},
+    {"id":"base","cmd":"extrude","sketch":"footprint","height":"$height"},
+    {"id":"diagonal","cmd":"chamfer","s":"base","edges":[[40,30,6]],"distance":"$bevel"},
+    {"id":"socket","cmd":"sketch","on":{"body":"diagonal","point":[38,28,6],"search":1.5,"normal":[1,1,0],"reference":[0,0,1]},
+     "loops":[[[-3,-1.8],[3,-1.8],[3,1.8],[-3,1.8]]]},
+    {"id":"lug","cmd":"extrude","sketch":"socket","height":"$neck"},
+    {"id":"joined","cmd":"union","a":"diagonal","b":"lug"},
+    {"id":"keyway","cmd":"box","size":[8,6,30],"frame":{"origin":[8,10,-1],"x":[1,0,0],"y":[0,1,0],"z":[0,0,1]}},
+    {"id":"machined","cmd":"difference","a":"joined","b":"keyway"}
+  ],
+  "result":"machined"
+}

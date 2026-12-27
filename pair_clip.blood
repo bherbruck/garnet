@@ -1,0 +1,233 @@
+namespace garnet
+
+// Arrangement of transverse finite cylinders. At a plane normal to
+// the common normal the two sections are parallelograms in coordinates
+// p=O+u*x+v*y+n*z. Eight halfplanes bound them. Their arrangement can
+// change only when a cylinder vanishes, a pair of parallel supports
+// meet, or three boundary lines meet at one point.
+@derive(Copy)
+priv struct XvSegment { face:u64,a:u64,b:u64 }
+@derive(Copy)
+priv struct XvClip { lo:f64,hi:f64,a:u64,b:u64 }
+
+priv fn xv_base(a:PrimitivePatch,b:PrimitivePatch,f:XStation) -> XSeam {
+    let u=a.f.z
+    let v=b.f.z
+    let n=rx_scale(rx_cross(u,v),1.0/f.sine)
+    let p=rx_sub(a.f.origin,rx_scale(u,f.alo))
+    .{u,v,n,p,f}
+}
+
+priv fn xv_first(i:u64) -> bool {i>=2 && i<6}
+priv fn xv_line(f:XStation,i:u64,z:f64) -> XYZ {
+    let c=f.cosine
+    let k=if i%2==0 {-1.0} else {1.0}
+    if i<2 {
+        let w=std.f64.sqrt(std.num.max(0.0,((f.gap+f.br)-z)*(z-(f.gap-f.br))))
+        return .{x:k,y:0.0,z:w/f.sine}
+    }
+    if i<4 {return .{x:0.0,y:k,z:pm_width(f.ar,z)/f.sine}}
+    if i<6 {return .{x:k,y:k*c,z:if i==4 {-f.alo} else {f.ahi}}}
+    .{x:k*c,y:k,z:if i==6 {-f.blo} else {f.bhi}}
+}
+priv fn xv_point(x:XSeam,i:u64,j:u64,z:f64) -> XYZ {
+    let a=xv_line(x.f,i,z)
+    let b=xv_line(x.f,j,z)
+    let d=a.x*b.y-b.x*a.y
+    let u=(a.z*b.y-b.z*a.y)/d
+    let v=(b.z*a.x-a.z*b.x)/d
+    rx_add(rx_add(rx_scale(x.u,u),rx_scale(x.v,v)),rx_scale(x.n,z))
+}
+
+priv fn xv_clip(f:XStation,i:u64,z:f64,own:bool) -> XvClip {
+    let t=xv_line(f,i,z)
+    let p=XvClip{lo:-std.f64.INFINITY,hi:std.f64.INFINITY,a:0,b:0}
+    let w=t.z/(t.x*t.x+t.y*t.y)
+    for j in 0..8 {
+        if i==j || (xv_first(i)==xv_first(j))!=own {continue}
+        let q=xv_line(f,j,z)
+        let den=t.x*q.y-t.y*q.x
+        let dist=q.z-(t.x*q.x+t.y*q.y)*w
+        if std.f64.abs(den)<1e-13 {
+            if dist<0.0 {p.hi= -std.f64.INFINITY;return p}
+        } else {
+            let v=dist/den
+            if den<0.0 && v>p.lo {p.lo=v;p.a=j}
+            if den>0.0 && v<p.hi {p.hi=v;p.b=j}
+        }
+    }
+    p
+}
+
+priv fn xv_segments(f:XStation,z:f64,common:bool) -> Vec<XvSegment> {
+    let has_a=std.f64.abs(z)<f.ar
+    let has_b=std.f64.abs(z-f.gap)<f.br
+    let out:Vec<XvSegment>=[]
+    for i in 0..8 {
+        if (xv_first(i) && !has_a) || (!xv_first(i) && !has_b) {continue}
+        let a=xv_clip(f,i,z,true)
+        let b=xv_clip(f,i,z,false)
+        let active=has_a && has_b && b.hi>b.lo && b.hi>a.lo && a.hi>b.lo
+        if common {
+            if active {
+                out.push(.{face:i,a:if a.lo>b.lo {a.a} else {b.a},b:if a.hi<b.hi {a.b} else {b.b}})
+            }
+        } else if !active {out.push(.{face:i,a:a.a,b:a.b})}
+        else {
+            if b.lo>a.lo {out.push(.{face:i,a:a.a,b:b.a})}
+            if b.hi<a.hi {out.push(.{face:i,a:b.b,b:a.b})}
+        }
+    }
+    out
+}
+
+// Real roots of small polynomials by derivative isolation, in the
+// normalized common interval. Only sign changes switch the arrangement.
+priv fn xv_eval(c:[f64],t:f64) -> f64 {
+    let q=0.0
+    for i in 0..c.len() {q=q*t+c[c.len()-1-i]}
+    q
+}
+priv fn xv_roots(c:[f64]) -> Vec<f64> {
+    let roots:Vec<f64>=[]
+    if c.len()<2 {return roots}
+    let d:Vec<f64>=[]
+    for i in 1..c.len() {d.push(i.to_f64()*c[i])}
+    let split=xv_roots(d)
+    split.push(1.0)
+    let lo= -1.0
+    for hi in split {
+        let a=xv_eval(c,lo)
+        let b=xv_eval(c,hi)
+        if a*b<0.0 {
+            let l=lo
+            let h=hi
+            for _ in 0..56 {
+                let t=(l+h)*0.5
+                let y=xv_eval(c,t)
+                if a*y>0.0 {l=t} else {h=t}
+            }
+            roots.push((l+h)*0.5)
+        } else if b==0.0 && hi<1.0 {roots.push(hi)}
+        lo=hi
+    }
+    roots
+}
+priv fn xv_event(mut z:Vec<f64>,t:f64,eps:f64) {
+    for u in z {if std.f64.abs(t-u)<eps {return}}
+    xt_insert(mut z,t)
+}
+
+// A cap crossing a wall-wall edge has h=±sqrt(A)±c*sqrt(B).
+// Squaring twice gives a quartic, including every sign choice.
+priv fn xv_cap_roots(mut cuts:Vec<f64>,f:XStation,h:f64,first:bool,eps:f64) {
+    let m=0.5*(f.hi+f.lo)
+    let k=0.5*(f.hi-f.lo)
+    let c2=f.cosine*f.cosine
+    let u=if first {m-f.gap} else {m}
+    let v=if first {m} else {m-f.gap}
+    let x=if first {f.br} else {f.ar}
+    let y=if first {f.ar} else {f.br}
+    let a:Vec<f64>=[(x-u)*(x+u),-2.0*k*u,-k*k]
+    let b:Vec<f64>=[c2*(y-v)*(y+v),-2.0*k*c2*v,-c2*k*k]
+    let g:Vec<f64>=[h*h-a[0]-b[0],-a[1]-b[1],-a[2]-b[2]]
+    if std.f64.abs(h)<eps || c2<1e-24 {
+        for t in xv_roots(g) {xv_event(mut cuts,m+k*t,eps)}
+        return
+    }
+    let p=Vec.filled<f64>(5,0.0)
+    for i in 0..3 {
+        for j in 0..3 {p[i+j]+=g[i]*g[j]-4.0*a[i]*b[j]}
+    }
+    for t in xv_roots(p) {xv_event(mut cuts,m+k*t,eps)}
+}
+
+priv fn xv_events(f:XStation) -> Vec<f64> {
+    let cuts:Vec<f64>=[]
+    let eps=1e-13*(f.ar+f.br)
+    for z in [-f.ar,f.ar,f.gap-f.br,f.gap+f.br,0.0,f.gap] {xv_event(mut cuts,z,eps)}
+    for a in [f.alo,f.ahi] {
+        xv_cap_roots(mut cuts,f,a*f.sine,true,eps)
+        for b in [f.blo,f.bhi] {
+            let x=(a-f.cosine*b)/f.sine
+            let y=(b-f.cosine*a)/f.sine
+            if std.f64.abs(x)<f.br {
+                let h=pm_width(f.br,x)
+                if f.gap-h>f.lo && f.gap-h<f.hi {xv_event(mut cuts,f.gap-h,eps)}
+                if f.gap+h>f.lo && f.gap+h<f.hi {xv_event(mut cuts,f.gap+h,eps)}
+            }
+            if std.f64.abs(y)<f.ar {
+                let h=pm_width(f.ar,y)
+                if -h>f.lo && -h<f.hi {xv_event(mut cuts,-h,eps)}
+                if h>f.lo && h<f.hi {xv_event(mut cuts,h,eps)}
+            }
+        }
+    }
+    for b in [f.blo,f.bhi] {xv_cap_roots(mut cuts,f,b*f.sine,false,eps)}
+    cuts
+}
+
+// Interpolate the same normal-coordinate station on all incident
+// faces. With z=l+(h-l)sin²(t), the angular speed on a radius-r wall
+// is at most sqrt(2(h-l)/r), even at the pole.
+priv struct XvRing { points:Vec<XYZ>=[],ids:Vec<u64>=[] }
+
+priv fn xv_mesh_node(mut mesh:RbMesh,mut ring:XvRing,x:XSeam,v:XYZ) -> u64 {
+    let eps=1e-10*(x.f.ar+x.f.br)
+    for i in 0..ring.points.len() {
+        if rx_len(rx_sub(ring.points[i],v))<eps {return ring.ids[i]}
+    }
+    let id=mesh.positions.len()
+    mesh.positions.push(rx_array(rx_add(x.p,v)))
+    ring.points.push(v)
+    ring.ids.push(id)
+    id
+}
+
+priv fn xv_mesh(x:XSeam,tol:f64) -> str fails {RectError} {
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let cuts=xv_events(x.f)
+    let ring=XvRing{}
+    for i in 1..cuts.len() {
+        let lo=cuts[i-1]
+        let hi=cuts[i]
+        let edges=xv_segments(x.f,0.5*(lo+hi),true)
+        if edges.is_empty() {ring=XvRing{};continue}
+        let demand=std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt((hi-lo)/tol))
+        if demand>50000.0 {fail .Unsupported}
+        let count=std.num.max(demand.to_u64(),8u64)
+        let z=lo
+        for j in 1..=count {
+            let t=0.5*std.f64.PI*j.to_f64()/count.to_f64()
+            let next=if j==count {hi} else {lo+(hi-lo)*std.f64.sin(t)*std.f64.sin(t)}
+            let upper=XvRing{}
+            for e in edges {
+                let a=xv_mesh_node(mut mesh,mut ring,x,xv_point(x,e.face,e.a,z))
+                let b=xv_mesh_node(mut mesh,mut ring,x,xv_point(x,e.face,e.b,z))
+                let c=xv_mesh_node(mut mesh,mut upper,x,xv_point(x,e.face,e.b,next))
+                let d=xv_mesh_node(mut mesh,mut upper,x,xv_point(x,e.face,e.a,next))
+                x_link(mut mesh,a,b,c)
+                x_link(mut mesh,a,c,d)
+            }
+            ring=move upper
+            z=next
+            if mesh.triangles.len()>800000 {fail .Unsupported}
+        }
+    }
+    std.json.encode(mesh)
+}
+
+test "oblique cylinders end at the common trimmed cap" {
+    let x=XYZ{x:1.0,y:0.0,z:0.0}
+    let b=XYZ{x:0.8,y:0.6,z:0.0}
+    let p=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(x,-4.0),x)?,2.5,8.0)?)
+    let q=WireSolid.Round(round_make("cylinder",pm_frame(rx_scale(b,-3.0),b)?,1.7,6.0)?)
+    let either=crossed(p,q,"union")?
+    let both=crossed(q,p,"intersection")?
+    let sum=either.a.volume+either.b.volume
+    assert std.f64.abs(either.volume+both.volume-sum)<1e-9
+    let text=pair_step(either)?
+    assert text.contains("ELLIPSE") && text.contains("B_SPLINE_CURVE_WITH_KNOTS")
+    let mesh=std.json.decode<RbMesh>(pair_mesh(both,0.02)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

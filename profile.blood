@@ -1,0 +1,215 @@
+namespace garnet.loft
+
+/// Cartesian pole and positive rational weight.
+@derive(Copy, std.Json)
+pub struct P { pub x: f64, pub y: f64, pub w: f64 = 1.0 }
+
+/// A polynomial or rational Bezier span, degree one through twenty.
+@derive(std.Json)
+pub struct Span { pub points: Vec<P> }
+
+/// Local coordinates use full length along x and full width along y.
+/// Seam is the zero-based index of the starting span in CCW order.
+@derive(std.Json)
+pub struct Profile {
+    pub kind: str,
+    pub length: f64 = 0.0,
+    pub width: f64 = 0.0,
+    pub amplitude: f64 = 0.0,
+    pub radius: f64 = 0.0,
+    pub spans: Vec<Span> = [],
+    pub seam: u64 = 0,
+    pub dx: f64 = 0.0,
+    pub dy: f64 = 0.0,
+    pub lobes: f64 = 0.0,
+    pub skew: f64 = 0.0,
+    pub square: f64 = 0.0,
+}
+
+priv fn uv(x: f64, y: f64) -> P { P { x, y } }
+
+priv fn add_side(mut path: Vec<Span>, a: P, b: P) {
+    if a.x != b.x || a.y != b.y { path.push(.{ points: [a, b] }) }
+}
+
+priv fn add_arc(mut path: Vec<Span>, a: P, pole: P, b: P) {
+    let mid = P { x: pole.x, y: pole.y, w: 0.7071067811865476 }
+    path.push(.{ points: [a, mid, b] })
+}
+
+// Four exact conic arcs with endpoints at 45 degrees to the axes.
+// The first arc traverses the bottom, matching the first box edge.
+priv fn oval(h: f64, k: f64) -> Vec<Span> {
+    let x = h * 0.7071067811865476
+    let y = k * 0.7071067811865476
+    let path: Vec<Span> = []
+    add_arc(mut path, uv(-x, -y), uv(0.0, -2.0 * y), uv(x, -y))
+    add_arc(mut path, uv(x, -y), uv(2.0 * x, 0.0), uv(x, y))
+    add_arc(mut path, uv(x, y), uv(0.0, 2.0 * y), uv(-x, y))
+    add_arc(mut path, uv(-x, y), uv(-2.0 * x, 0.0), uv(-x, -y))
+    path
+}
+
+priv fn rectangle(h: f64, k: f64, r: f64) -> Vec<Span> {
+    let x = h - r
+    let y = k - r
+    let path: Vec<Span> = []
+    add_side(mut path, uv(-x, -k), uv(x, -k))
+    if r > 0.0 { add_arc(mut path, uv(x, -k), uv(h, -k), uv(h, -y)) }
+    add_side(mut path, uv(h, -y), uv(h, y))
+    if r > 0.0 { add_arc(mut path, uv(h, y), uv(h, k), uv(x, k)) }
+    add_side(mut path, uv(x, k), uv(-x, k))
+    if r > 0.0 { add_arc(mut path, uv(-x, k), uv(-h, k), uv(-h, y)) }
+    add_side(mut path, uv(-h, y), uv(-h, -y))
+    if r > 0.0 { add_arc(mut path, uv(-h, -y), uv(-h, -k), uv(-x, -k)) }
+    path
+}
+
+priv fn s_strip(h: f64, k: f64, a: f64) -> Vec<Span> {
+    let x = h / 3.0
+    let path: Vec<Span> = []
+    path.push(.{ points: [uv(-h, -k), uv(-x, a - k), uv(x, -a - k), uv(h, -k)] })
+    add_side(mut path, uv(h, -k), uv(h, k))
+    path.push(.{ points: [uv(h, k), uv(x, -a + k), uv(-x, a + k), uv(-h, k)] })
+    add_side(mut path, uv(-h, k), uv(-h, -k))
+    path
+}
+
+// Rational de Casteljau for orientation and preview sampling. The returned
+// outline keeps the original Bezier geometry, without tessellating it.
+pub fn evaluate(path: Span, t: f64) -> P {
+    let d = [P { x: 0.0, y: 0.0 }; 21]
+    let n = path.points.len()
+    for i in 0..n {
+        let p = path.points[i]
+        d[i] = P { x: p.x * p.w, y: p.y * p.w, w: p.w }
+    }
+    for j in 1..n {
+        for i in 0..(n - j) {
+            let a = d[i]
+            let b = d[i + 1]
+            d[i] = P {
+                x: a.x * (1.0 - t) + b.x * t,
+                y: a.y * (1.0 - t) + b.y * t,
+                w: a.w * (1.0 - t) + b.w * t,
+            }
+        }
+    }
+    uv(d[0].x / d[0].w, d[0].y / d[0].w)
+}
+
+priv fn profile_area(path: [Span]) -> f64 {
+    let origin = path[0].points[0]
+    let area = 0.0
+    for segment in path {
+        let prev = segment.points[0]
+        let n: u64 = if segment.points.len() == 2 { 1 } else { 64 }
+        for i in 1..=n {
+            let next = evaluate(segment, i.to_f64() / n.to_f64())
+            area += (prev.x - origin.x) * (next.y - origin.y) - (next.x - origin.x) * (prev.y - origin.y)
+            prev = next
+        }
+    }
+    area
+}
+
+/// Returns one connected CCW loop, with seam and translation applied.
+/// Custom endpoints must coincide exactly in Cartesian coordinates.
+/// Custom winding is inferred from 64 chords per nonlinear span.
+/// The caller must supply a simple loop. This does not detect all crossings.
+pub fn outline(p: Profile) -> Vec<Span> fails { LoftError } {
+    for value in [p.length, p.width, p.radius, p.amplitude, p.dx, p.dy] {
+        if !std.f64.is_finite(value) { fail LoftError { reason: "profile dimensions must be finite" } }
+    }
+    let h = p.length * 0.5
+    let k = p.width * 0.5
+    if p.kind != "custom" && p.kind != "circle" && (h <= 0.0 || k <= 0.0) {
+        fail LoftError { reason: "profile length and width must be positive" }
+    }
+    let path = match p.kind {
+        "circle" => {
+            let radius = if p.radius == 0.0 { h } else { p.radius }
+            if radius <= 0.0 { fail LoftError { reason: "circle radius must be positive" } }
+            oval(radius, radius)
+        }
+        "organic" => harmonic(p)?,
+        "ellipse" => oval(h, k)
+        "box" => rectangle(h, k, 0.0)
+        "rounded" => {
+            if p.radius <= 0.0 || p.radius > h || p.radius > k {
+                fail LoftError { reason: "rounded radius must be positive and fit within both half dimensions" }
+            }
+            rectangle(h, k, p.radius)
+        }
+        "spline" => {
+            if p.radius < 0.0 { fail LoftError { reason: "spline radius must be nonnegative" } }
+            if p.radius > 0.0 { rounded_s(p.length, p.width, p.amplitude, p.radius)? } else { s_strip(h, k, p.amplitude) }
+        }
+        "custom" => p.spans.clone()
+        _ => fail LoftError { reason: "unknown profile kind" }
+    }
+    let n = path.len()
+    if n > 64 { fail LoftError { reason:"maximum 64 spans per section" } }
+    if n == 0 { fail LoftError { reason: "empty profile" } }
+    if p.seam >= n { fail LoftError { reason: "seam is outside the profile" } }
+    for span in path {
+        let count = span.points.len()
+        if count < 2 || count > 21 { fail LoftError { reason: "each span needs 2 to 21 poles" } }
+        let a = span.points[0]
+        let distinct = false
+        for b in span.points {
+            if b.w <= 0.0 || !std.f64.is_finite(b.w) || !std.f64.is_finite((b.x + p.dx) * b.w) || !std.f64.is_finite((b.y + p.dy) * b.w) {
+                fail LoftError { reason: "profile needs finite poles and finite positive weights" }
+            }
+            if a.x + p.dx != b.x + p.dx || a.y + p.dy != b.y + p.dy { distinct = true }
+        }
+        if !distinct { fail LoftError { reason: "collapsed span" } }
+    }
+    for i in 0..n {
+        let pts = path[i].points
+        let a = pts[pts.len() - 1]
+        let b = path[(i + 1) % n].points[0]
+        if a.x != b.x || a.y != b.y { fail LoftError { reason: "profile endpoints must coincide" } }
+    }
+    let area = if p.kind == "custom" { profile_area(path) } else { 1.0 }
+    if !std.f64.is_finite(area) || area == 0.0 { fail LoftError { reason: "degenerate profile winding" } }
+    let out: Vec<Span> = []
+    for i in 0..n {
+        let j = (p.seam + i) % n
+        let index = if area > 0.0 { j } else { n - 1 - j }
+        let pts = path[index].points
+        let points: Vec<P> = []
+        for m in 0..pts.len() {
+            let q = pts[if area > 0.0 { m } else { pts.len() - 1 - m }]
+            points.push(.{ x: q.x + p.dx, y: q.y + p.dy, w: q.w })
+        }
+        out.push(.{ points: move points })
+    }
+    out
+}
+
+test "circle profile pairs with the bottom box edge" {
+    let p = std.json.decode<Profile>(r#"{"kind":"circle","radius":3.0}"#)?
+    let path = outline(p)?
+    assert path.len() == 4
+    let mid = evaluate(path[0], 0.5)
+    assert std.f64.abs(mid.x) < 1e-12 && std.f64.abs(mid.y + 3.0) < 1e-12
+}
+
+test "clockwise triangle reverses before seam rotation and translation" {
+    let p = std.json.decode<Profile>(r#"{"kind":"custom","seam":1,"dx":5,"spans":[{"points":[{"x":0,"y":0},{"x":0,"y":2}]},{"points":[{"x":0,"y":2},{"x":2,"y":0}]},{"points":[{"x":2,"y":0},{"x":0,"y":0}]}]}"#)?
+    let path = outline(p)?
+    assert profile_area(path) == 4.0
+    assert path[0].points[0].x == 7.0 && path[0].points[0].y == 0.0
+}
+
+test "profile closure and winding" {
+    for kind in ["box", "ellipse", "circle", "spline", "rounded"] {
+        let r = if kind == "rounded" { 1.0 } else { 0.0 }
+        let path = outline(.{ kind: kind.clone(), length: 6.0, width: 4.0, radius: r, amplitude: 4.0 })?
+        assert profile_area(path) > 0.0
+        if kind == "rounded" { assert path.len() == 8 } else { assert path.len() == 4 }
+    }
+    assert (try outline(.{ kind: "custom", spans: [Span { points: [uv(0.0, 0.0), uv(3.0, 1.0)] }] })) is .Err
+    assert (try outline(.{ kind: "box", length: 8.0, width: 2.0, seam: 4 })) is .Err
+}

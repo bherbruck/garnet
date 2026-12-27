@@ -1,0 +1,90 @@
+namespace garnet.revolution
+
+// In the wide tube, later poses bury most of the inward offset.
+// The surviving regions meet the end tori along two curved seams.
+// At the seam tips the time gap is zero. F''(t) = 0 is the limiting
+// equation of F(t+d)/d² = 0 for a contacting point.
+priv fn tw_end(q:TmMotion,t:f64,a:f64,b:f64) -> f64 fails {Error} {
+    tc_root(a,b) { x => tm_jet(q,tm_position(q,x,t,std.f64.PI),t).x }?
+}
+
+priv fn tw_station(q:TmMotion,t:f64,u:f64,prior:f64) -> f64 fails {Error} {
+    let d=prior
+    let h=1.0e-6
+    for j in 0..25 {
+        let a=tx_residual(q,t-d,u,d,std.f64.PI).x
+        if std.f64.abs(a)<1.0e-13 && d*t>=0.0 && std.f64.abs(d)<q.stop {return d}
+        let b=tx_residual(q,t-d-h,u,d+h,std.f64.PI).x
+        let c=tx_residual(q,t-d+h,u,d-h,std.f64.PI).x
+        if !(std.f64.abs(b-c)>1.0e-15) {fail Error{reason:"singular stop contact"}}
+        d-=2.0*h*a/(b-c)
+    }
+    fail Error{reason:"lost inward offset at $u $d"}
+}
+
+// The stop sees the same shared seam in reverse azimuth order.
+// Two caps on opposite ends share one regular circle at roll zero.
+priv fn tw_side(mut s:PatchShell,mut w:Writer,q:TmMotion,front:bool) fails {Error} {
+    let pi=std.f64.PI
+    let t=if front {q.stop} else {-q.stop}
+    let l=if front {tw_end(q,t,-0.1,0.1)?} else {tw_end(q,t,-2.7,-2.4)?}
+    let r=if front {tw_end(q,t,2.4,2.7)?} else {tw_end(q,t,-0.2,0.1)?}
+    let nodes:[f64;7]=[0.0,0.07,0.18,0.50,0.85,0.96,1.0]
+    let middle:[f64;7]=[0.0,0.18,0.55,1.55,2.50,2.96,pi]
+    let spans:[u64;6]=[5,8,6,6,9,5]
+    let d:f64=0.0
+    for j in 0..6 {
+        let n=spans[j]
+        let a=sp_blend(l,r,nodes[j])
+        let b=sp_blend(l,r,nodes[j+1])
+        let za=if front {middle[j]} else {-middle[6-j]}
+        let zb=if front {middle[j+1]} else {-middle[5-j]}
+        let edge:Vec<V>=[]
+        let previous:f64=10.0
+        for i in 0..=10*n {
+            let x=i.to_f64()/(10*n).to_f64()
+            let u=sp_blend(a,b,x)
+            if (i==0 && j==0) || (i==10*n && j==5) {d=0.0}
+            else {d=tw_station(q,t,u,d)?}
+            let p=tm_position(q,u,t-d,pi)
+            let z=tm_parameters(q,p,t)
+            let cap=z.x
+            while cap>l+0.01 {cap-=2.0*pi}
+            while cap<r-2.0*pi-0.01 {cap+=2.0*pi}
+            if !front {cap+=2.0*pi}
+            let eta=if front {z.z} else {z.z-2.0*pi}
+            if !(cap<previous && std.f64.abs(eta)<=pi+1.0e-8 && eta*t>0.0) {
+                fail Error{reason:"unexpected inward trim branch $cap $eta"}
+            }
+            previous=cap
+            edge.push(V{x:cap,y:eta,z:t-d})
+        }
+        sp_patch(mut s,mut w,n,7,front) { u,v =>
+            let x=sp_blend(sp_blend(za,zb,u),sp_blend(a,b,u),v)
+            tm_position(q,x,t*v,0.0)
+        }?
+        sp_patch(mut s,mut w,n,if j==0 || j==1 || j==4 {12} else {8},!front) { u,v =>
+            let x=sp_blend(-sp_blend(za,zb,u),edge[tm_index(u,n)].x,v)
+            tm_position(q,x,t*v,0.0)
+        }?
+        sp_patch(mut s,mut w,n,3,front) { u,v =>
+            tm_position(q,sp_blend(a,b,u),t,if front {v*pi} else {-v*pi})
+        }?
+        sp_patch(mut s,mut w,n,3,!front) { u,v =>
+            let p=edge[tm_index(u,n)]
+            tm_position(q,p.x,t,v*p.y)
+        }?
+        sp_patch(mut s,mut w,n,if j==0 || j==5 {7} else {4},front) { u,v =>
+            tm_position(q,sp_blend(a,b,u),sp_blend(t,edge[tm_index(u,n)].z,v),pi)
+        }?
+    }
+}
+
+priv fn tw_wide() -> str fails {Error} {
+    let q=tm_motion(0.25,0.0,45.0,std.f64.sqrt(0.5),0.5,75.0)
+    let s=PatchShell{}
+    let w=raised(false)
+    tw_side(mut s,mut w,q,true)?
+    tw_side(mut s,mut w,q,false)?
+    seal_shell(move w,s)?
+}

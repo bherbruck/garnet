@@ -1,0 +1,207 @@
+namespace garnet
+
+// Sequential regularized Boolean expressions. Each next tool is a
+// complete analytic primitive. A reversed cut keeps tool minus history.
+@derive(Copy)
+priv struct ChainTerm {p:PrimitivePatch,op:Op,reverse:bool=false}
+pub struct ChainBody {nodes:Vec<ChainTerm>,volume:f64=0.0,area:f64=0.0,mass:Moments}
+
+priv fn cq_eval(a:f64,b:f64,c:ChainTerm) -> f64 {
+    if c.op==.Union {return std.num.min(a,b)}
+    if c.op==.Common {return std.num.max(a,b)}
+    if c.reverse {std.num.max(b,-a)} else {std.num.max(a,-b)}
+}
+
+priv fn cq_gap(c:PrimitivePatch,p:XYZ) -> f64 {
+    let v=pr_local(c.f,p)
+    if c.kind==0 {
+        return std.num.max(vc_max(rx_sub(c.lo,v)),vc_max(rx_sub(v,c.hi)))
+    }
+    if c.kind==1 {return rx_len(v)-c.r}
+    let d=std.f64.hypot(v.x,v.y)
+    if c.kind==3 {return std.f64.hypot(d-c.r,v.z)-c.h}
+    let r=if c.kind==4 {c.r+(c.top-c.r)*v.z/c.h} else {c.r}
+    std.num.max(d-r,std.num.max(-v.z,v.z-c.h))
+}
+
+priv fn cq_place(nodes:[ChainTerm],p:XYZ) -> str {
+    let d=cq_gap(nodes[0].p,p)
+    for i in 1..nodes.len() {d=cq_eval(d,cq_gap(nodes[i].p,p),nodes[i])}
+    if d< -1e-7 {"in"} else if d>1e-7 {"out"} else {"on"}
+}
+
+// Compose the indicator function along the immutable list. A patch
+// survives if the two incident cells have different final membership.
+// Early exit is safe once a later Boolean hides both sides identically.
+priv fn cq_sign(nodes:[ChainTerm],k:u64,p:XYZ) -> f64 {
+    let before=false
+    for i in 0..k {
+        let t=nodes[i]
+        let inside=cq_gap(t.p,p)<0.0
+        if i==0 {before=inside}
+        else if t.op==.Union {before=before || inside}
+        else if t.op==.Common {before=before && inside}
+        else if t.reverse {before=inside && !before}
+        else {before=before && !inside}
+    }
+    let sign=1.0
+    if k>0 {
+        let t=nodes[k]
+        if t.op==.Union && before {return 0.0}
+        if t.op==.Common && !before {return 0.0}
+        if t.op==.Cut {
+            if t.reverse==before {return 0.0}
+            if !t.reverse {sign= -1.0}
+        }
+    }
+    for i in (k+1)..nodes.len() {
+        let t=nodes[i]
+        let inside=cq_gap(t.p,p)<0.0
+        if t.op==.Common || t.reverse {
+            if !inside {return 0.0}
+            if t.reverse {sign= -sign}
+        } else if inside {return 0.0}
+    }
+    sign
+}
+
+priv struct CqSum {mass:Moments,area:f64=0.0}
+priv fn cq_gauss(i:u64) -> f64 {
+    i.to_f64()+if i%2==0 {0.4226497308103742} else {0.5773502691896258}
+}
+priv fn cq_sample(mut s:CqSum,nodes:[ChainTerm],k:u64,x:XYZ,n:XYZ,w:f64) {
+    let f=nodes[k].p.f
+    let p=rx_world(f,x)
+    let d=cq_sign(nodes,k,p)
+    if d!=0.0 {
+        s.area+=w
+        // For a homogeneous polynomial P of degree m, divergence(x P)
+        // equals (3+m) P. Use orders 0, 1 and 2 for mass and inertia.
+        let x=rx_sub(p,s.mass.refpoint)
+        let flux=d*w*rx_dot(x,rx_vector(f,n))
+        s.mass.v+=flux/3.0
+        s.mass.first=rx_add(s.mass.first,rx_scale(x,flux*0.25))
+        dyad(mut s.mass,x,flux*0.2)
+    }
+}
+
+// Tensor-product periodic and Gauss quadrature in each primitive's natural
+// coordinates. The signed flux of (x-reference)/3 gives volume.
+// Surface sampling is approximate along trim curves. Classification
+// and STEP retain the full analytic surfaces and Boolean operations.
+priv fn cq_integrate(nodes:[ChainTerm],k:u64,mut s:CqSum,n:u64) {
+    let t=nodes[k].p
+    let step=1.0/n.to_f64()
+    let tau=2.0*std.f64.PI
+    if t.kind==0 {
+        let e=rx_sub(t.hi,t.lo)
+        for a in 0..3 {
+            let b=(a+1)%3
+            let c=(a+2)%3
+            let w=step*step*rx_at(e,b)*rx_at(e,c)
+            for i in 0..n {
+                let q=direct_set(t.lo,b,rx_at(t.lo,b)+cq_gauss(i)*step*rx_at(e,b))
+                for j in 0..n {
+                    let p=direct_set(q,c,rx_at(t.lo,c)+cq_gauss(j)*step*rx_at(e,c))
+                    cq_sample(mut s,nodes,k,p,direct_set(rx_zero(),a,-1.0),w)
+                    cq_sample(mut s,nodes,k,direct_set(p,a,rx_at(t.hi,a)),direct_set(rx_zero(),a,1.0),w)
+                }
+            }
+        }
+        return
+    }
+    for i in 0..(2*n) {
+        let a=tau*(i.to_f64()+0.5)*step*0.5
+        let u=de_xy(std.f64.cos(a),std.f64.sin(a))
+        for j in 0..n {
+            let v=(if t.kind==3 {j.to_f64()+0.5} else {cq_gauss(j)})*step
+            let w=std.f64.PI*step*step
+            if t.kind==1 {
+                let z=2.0*v-1.0
+                let g=rx_scale(u,std.f64.sqrt(1.0-z*z))
+                g.z=z
+                cq_sample(mut s,nodes,k,rx_scale(g,t.r),g,w*2.0*t.r*t.r)
+            } else if t.kind==3 {
+                let b=tau*v
+                let g=rx_scale(u,std.f64.cos(b))
+                g.z=std.f64.sin(b)
+                let p=rx_add(rx_scale(u,t.r),rx_scale(g,t.h))
+                cq_sample(mut s,nodes,k,p,g,w*tau*t.h*(t.r+t.h*std.f64.cos(b)))
+            } else {
+                let dr=if t.kind==4 {t.top-t.r} else {0.0}
+                let slant=std.f64.hypot(t.h,dr)
+                let r=t.r+v*dr
+                let p=rx_scale(u,r)
+                p.z=v*t.h
+                let g=rx_scale(u,t.h/slant)
+                g.z= -dr/slant
+                cq_sample(mut s,nodes,k,p,g,w*r*slant)
+                let rho=std.f64.sqrt(v)
+                let b=rx_scale(u,(t.r+dr)*rho)
+                b.z=t.h
+                cq_sample(mut s,nodes,k,b,XYZ{x:0.0,y:0.0,z:1.0},w*0.5*(t.r+dr)*(t.r+dr))
+                cq_sample(mut s,nodes,k,rx_scale(u,t.r*rho),XYZ{x:0.0,y:0.0,z:-1.0},w*0.5*t.r*t.r)
+            }
+        }
+    }
+}
+
+priv fn cq_make(move nodes:Vec<ChainTerm>) -> ChainBody fails {RectError} {
+    if nodes.len()<2 || nodes.len()>64 {fail .Unsupported}
+    let first=nodes[0].p
+    let r=if first.kind==0 {rx_world(first.f,rx_scale(rx_add(first.lo,first.hi),0.5))}
+          else if first.kind==2 || first.kind==4 {rx_add(first.f.origin,rx_scale(first.f.z,0.5*first.h))}
+          else {first.f.origin}
+    let s=CqSum{mass:moments(r)}
+    if nodes.len()==2 && nodes[1].op==.Cut && !nodes[1].reverse && cq_cone_inside(first,nodes[1].p) {
+        full_moments(mut s.mass,first,1.0)
+        full_moments(mut s.mass,nodes[1].p,-1.0)
+        s.area=first.area+nodes[1].p.area
+    } else if nodes.len()==2 && ((first.kind==1 && nodes[1].p.kind==3) || (first.kind==3 && nodes[1].p.kind==1)) {
+        cq_annulus(mut s,first,nodes[1].p,nodes[1].op)
+    } else {
+    let straight=nodes.len()<=12
+    for t in nodes {if t.p.kind!=0 && t.p.kind!=2 {straight=false}}
+    let start=if !straight && cq_sleeve_skin(mut s,nodes,128) {2u64} else {0u64}
+    for i in start..nodes.len() {
+        if straight {cq_ruled(mut s,nodes,i)}
+        else {cq_skin(mut s,nodes,i,if nodes.len()<=4 {128} else if i==0 || nodes[i].p.area>1000.0 {56} else {32})}
+    }
+    }
+    if s.mass.v< -1e-8 || !std.f64.is_finite(s.mass.v+s.area) {fail .Unsupported}
+    .{nodes:move nodes,volume:std.num.max(0.0,s.mass.v),area:s.area,mass:s.mass.clone()}
+}
+
+priv fn cq_move(a:ChainBody,f:Placement) -> ChainBody fails {RectError} {
+    let k=ss_scale(f)?
+    let nodes:Vec<ChainTerm>=[]
+    for term in a.nodes {nodes.push(.{p:ss_patch(term.p,f,k),..term})}
+    cq_make(move nodes)?
+}
+
+priv fn cq_query(s:ChainBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "mesh"=>std.json.encode(cq_mesh(s,tol)?)
+        "raycast"=>std.json.encode(cq_ray(s,points[0],points[1])?)
+        "section_area"=>std.json.encode(cq_plane(s,points[0],points[1])?)
+        "centroid" | "inertia"=>sw_mass_query(s.mass,cmd)
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {out.push(cq_place(s.nodes,p))}
+            std.json.encode(out)
+        }
+        "check"=>{
+            if !(s.volume>=0.0 && s.area>=0.0) || s.nodes.len()<2 {return r#"["invalid expression"]"#}
+            for n in s.nodes {
+                if n.p.kind>4 || !(n.p.volume>0.0) || !(n.p.area>0.0) || std.f64.abs(std.f64.abs(rx_det(n.p.f))-1.0)>1e-8 {
+                    return r#"["invalid primitive"]"#
+                }
+            }
+            "[]"
+        }
+        "write_step"=>std.json.encode(cq_step(s)?)
+        _=>fail .Unsupported
+    }
+}

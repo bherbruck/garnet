@@ -1,0 +1,143 @@
+namespace garnet
+
+priv fn ch_hull_normal(s:ConvexBody,ids:[u64]) -> XYZ fails {RectError} {
+    rb_unit(hull_normal(s.vertices[ids[0]],s.vertices[ids[1]],s.vertices[ids[2]]))?
+}
+
+// Oriented tetrahedra share a reference point inside the part. In a
+// tetrahedron E[lambda_i lambda_j]=(1+delta_ij)/20 in barycentric coordinates.
+priv fn ch_hull_mass(s:ConvexBody,cmd:str) -> str fails {RectError} {
+    let center=rx_zero()
+    for p in s.vertices {center=rx_add(center,p)}
+    center=rx_scale(center,1.0/s.vertices.len().to_f64())
+    let m=moments(center)
+    let area=0.0
+    for face in s.facets {
+        let a=rx_sub(s.vertices[face[0]],center)
+        for j in 2..face.len() {
+            let b=rx_sub(s.vertices[face[j-1]],center)
+            let c=rx_sub(s.vertices[face[j]],center)
+            let v=rx_dot(a,rx_cross(b,c))/6.0
+            area+=0.5*rx_len(hull_normal(a,b,c))
+            let sum=rx_add(a,rx_add(b,c))
+            m.v+=v
+            m.first=rx_add(m.first,rx_scale(sum,v*0.25))
+            if cmd=="inertia" {
+                for q in [a,b,c,sum] {dyad(mut m,q,v/20.0)}
+            }
+        }
+    }
+    if !(m.v>0.0 && std.f64.is_finite(m.v+area)) {fail .Failed}
+    if cmd=="volume" {return std.json.encode(m.v)}
+    if cmd=="area" {return std.json.encode(area)}
+    let d=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_add(center,d)))}
+    dyad(mut m,d,-m.v)
+    let q=m.second.view_of()
+    let rows:Vec<Vec<f64>>=[
+        [q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]
+    ]
+    std.json.encode(rows)
+}
+
+priv fn ch_hull_point(s:ConvexBody,cmd:str,p:XYZ) -> str fails {RectError} {
+    let inside=true
+    let nearest=p
+    let distance:f64=1e300
+    let normal=rx_zero()
+    let crease=false
+    for face in s.facets {
+        let n=ch_hull_normal(s,face)?
+        let d=rx_dot(rx_sub(p,s.vertices[face[0]]),n)
+        if d>0.0 {inside=false}
+        let foot=rx_sub(p,rx_scale(n,d))
+        let interior=true
+        let candidate=foot
+        let length:f64=1e300
+        for i in 0..face.len() {
+            let a=s.vertices[face[i]]
+            let b=s.vertices[face[(i+1)%face.len()]]
+            if rx_dot(n,hull_normal(a,b,foot))<0.0 {interior=false}
+            let q=rx_clamp_segment(a,b,p)
+            let r=rx_len(rx_sub(q,p))
+            if r<length {length=r;candidate=q}
+        }
+        if interior {candidate=foot;length=std.f64.abs(d)}
+        if distance<1e300 && rx_len(rx_sub(candidate,nearest))<=1e-9 {
+            crease=true
+        } else if length<distance {
+            distance=length
+            nearest=candidate
+            normal=n
+            crease=false
+        }
+    }
+    if cmd=="classify" {
+        return if distance<=1.01e-7 {r#""on""#} else if inside {r#""in""#} else {r#""out""#}
+    }
+    if cmd=="closest" {return std.json.encode(rx_array(if inside {p} else {nearest}))}
+    if crease {return "null"}
+    if cmd=="curvature" {return "[0,0]"}
+    if distance>1e-6 {return "null"}
+    std.json.encode(rx_array(normal))
+}
+
+priv fn change_hull_query(s:ConvexBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "volume" | "area" | "inertia" | "centroid" => ch_hull_mass(s,cmd)?
+        "check" => {let _=ch_hull_mass(s,"volume")?; "[]"}
+        "write_step" => std.json.encode(s.step()?)
+        "betti" => "[1,0,0]"
+        "bounding_box" => {
+            let lo=s.vertices[0]
+            let hi=lo
+            for p in s.vertices {lo=rx_min(lo,p);hi=rx_max(hi,p)}
+            let box:Vec<Vec<f64>>=[rx_array(lo),rx_array(hi)]
+            std.json.encode(box)
+        }
+        "mesh" => {
+            let m=RbMesh {positions:[],triangles:[]}
+            for p in s.vertices {m.positions.push(rx_array(p))}
+            for f in s.facets {
+                for i in 2..f.len() {m.triangles.push([f[0],f[i-1],f[i]])}
+            }
+            std.json.encode(m)
+        }
+        "classify" | "normal" | "closest" | "curvature" => {
+            let words:Vec<str>=[]
+            for p in points {words.push(ch_hull_point(s,cmd,p)?)}
+            let result=std.text.join(words,",")
+            "[$result]"
+        }
+        _ => {
+            let poly=PolySolid {vertices:s.vertices.clone(),facets:s.facets.clone()}
+            poly_query(poly,cmd,points,tol)?
+        }
+    }
+}
+
+priv fn ch_grow_hull(input:[XYZ],d:f64) -> str fails {RectError} {
+    let hull=convex_hull(input)?
+    let points:Vec<garnet.revolution.V>=[]
+    let normals:Vec<garnet.revolution.V>=[]
+    for p in hull.vertices {points.push(rs_vec(p))}
+    for side in hull.facets {normals.push(rs_vec(ch_hull_normal(hull,side)?))}
+    garnet.revolution.grow_convex(points,hull.facets,normals,d) ?? fail .Failed
+}
+
+// A zonotope is the convex hull of the sums of segment endpoints.
+priv fn ch_grow_zonotope(segments:[XYZ],d:f64) -> str fails {RectError} {
+    if segments.len()>6 {fail .Unsupported}
+    let pts:Vec<XYZ>=[rx_zero()]
+    for s in segments {
+        let half=rx_scale(s,0.5)
+        let count=pts.len()
+        for i in 0..count {
+            let q=pts[i]
+            pts[i]=rx_sub(q,half)
+            pts.push(rx_add(q,half))
+        }
+    }
+    ch_grow_hull(pts,d)?
+}
+

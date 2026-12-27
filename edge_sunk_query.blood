@@ -1,0 +1,48 @@
+namespace garnet
+
+// Union of the two independent run-on fillets, or its complement
+// for the matching open recess. The wall is a circular section. The
+// other center curve is the parallel-plane cut of the offset cylinder.
+priv fn xn_distance(g:XnBody,p:XYZ) -> f64 {
+    let q=pr_local(g.f,p)
+    let side=std.num.max(std.f64.abs(q.x)-g.half,-g.front-q.y)
+    let v=g.c*q.y-g.s*q.z
+    let w=v+g.gap
+    let wall=std.num.min(q.z,-v)
+    let post=std.num.min(q.z,std.f64.hypot(q.x,w)-g.radius)
+    let r=g.r
+    if r>0.0 && q.z>= -1e-7 && q.z<=2.0*r {
+        let y=q.y+r*(1.0-g.s)/g.c
+        if v<=1e-7 && y>=0.0 && r-q.z>=y*g.s/g.c {
+            wall=r-std.f64.hypot(y,r-q.z)
+        }
+        if post>= -1e-7 {
+            let a=g.radius+r
+            let b=a/g.c
+            let dy=q.y+(g.gap-g.s*r)/g.c
+            let t=std.f64.atan2(w,q.x)
+            for _ in 0..12 {
+                let ct=std.f64.cos(t)
+                let st=std.f64.sin(t)
+                let x=q.x-a*ct
+                let z=dy-b*st
+                let d=a*a*st*st+b*b*ct*ct+x*a*ct+z*b*st
+                if d<=0.0 {break}
+                let step=(b*ct*z-a*st*x)/d
+                t+=step
+                if std.f64.abs(step)<1e-14 {break}
+            }
+            let u=std.f64.sin(t)
+            let l=pm_width(1.0,g.s*u)
+            let h=((a*std.f64.cos(t)-q.x)*std.f64.cos(t)+(b*u-dy)*g.c*u)/l
+            if h>=0.0 && r-q.z>= -g.s*u*h/l {
+                post=r-std.f64.hypot(h,r-q.z)
+            }
+        }
+    }
+    if g.hole {return std.num.max(side,std.num.max(q.z-g.height,-std.num.min(wall,post)))}
+    let solid=std.num.max(wall,std.num.max(v-g.width*g.c,q.z-g.height))
+    if g.radius>0.0 {solid=std.num.min(solid,std.num.max(post,q.z+g.s*w-g.cap))}
+    let deck=std.num.max(std.num.min(q.z,solid),std.num.max(-g.floor-q.z,q.y-g.back))
+    std.num.max(side,deck)
+}

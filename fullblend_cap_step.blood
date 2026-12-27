@@ -1,0 +1,201 @@
+namespace garnet.revolution
+
+// One row of a rolling rim, in the local coordinates of the prism.
+// d is distance inward from the side profile. The same vertices and
+// edge curves are used by both faces sharing an interface.
+priv struct RollRow {
+    z:f64, d:f64, pts:Vec<V>=[], ids:Vec<u64>=[], rims:Vec<u64>=[]
+}
+
+priv fn roll_normal(a:Node,b:Node) -> V fails {Error} {
+    if a.arc!=0 {return mul(unit(.{x:a.r-a.cr,y:a.z-a.cz})?,a.arc.to_f64())}
+    unit(.{x:b.z-a.z,y:a.r-b.r})?
+}
+
+priv fn roll_direction(p:[Node],active:[bool],k:u64) -> V fails {Error} {
+    let before=(k+p.len()-1)%p.len()
+    let a=p[before]
+    let b=p[k]
+    // A negative arc collapsed at the concave vertex unfolds when
+    // offset inward. Its initial radial direction is the incoming normal.
+    if b.arc<0 && b.r==b.cr && b.z==b.cz {return roll_normal(a,b)?}
+    if active.is_empty() || active[k] {return roll_normal(b,p[(k+1)%p.len()])?}
+    if !active[before] {return V{}}
+    if a.arc!=0 {return mul(unit(.{x:b.r-a.cr,y:b.z-a.cz})?,a.arc.to_f64())}
+    roll_normal(a,b)?
+}
+
+priv fn roll_mask_row(mut w:Writer,p:[Node],z:f64,d:f64,active:[bool]) -> RollRow fails {Error} {
+    let row=RollRow {z,d}
+    for k in 0..p.len() {
+        let a=p[k]
+        let n=roll_direction(p,active,k)?
+        let q=V{x:a.r-d*n.x,y:a.z-d*n.y,z}
+        row.pts.push(q)
+        let id=0u64
+        for j in 0..k {
+            if norm(addv(q,mul(row.pts[j],-1.0)))<=1e-11 {
+                id=row.ids[j]
+                break
+            }
+        }
+        if id==0 {id=w.vertex(q)}
+        row.ids.push(id)
+    }
+    for k in 0..p.len() {
+        let j=(k+1)%p.len()
+        if row.ids[k]==row.ids[j] {row.rims.push(0);continue}
+        let a=p[k]
+        let q=row.pts[k]
+        let curve=if a.arc==0 {w.line(q,addv(row.pts[j],mul(q,-1.0)))?}
+        else {
+            let center=V{x:a.cr,y:a.cz,z}
+            let radial=addv(q,mul(center,-1.0))
+            w.circle(center,V{z:a.arc.to_f64()},unit(radial)?,norm(radial))
+        }
+        row.rims.push(w.edge(row.ids[k],row.ids[j],curve))
+    }
+    row
+}
+
+priv fn roll_cap(mut w:Writer,row:RollRow,up:bool) -> u64 fails {Error} {
+    let ids:Vec<u64>=[]
+    let n=row.rims.len()
+    for i in 0..n {
+        let j=if up {i} else {n-1-i}
+        w.use_edge(mut ids,row.rims[j],up)
+    }
+    if ids.len()<2 {fail Error {reason:"collapsed cap"}}
+    let normal=V{z:if up {1.0} else {-1.0}}
+    let axis=w.frame(V{z:row.z},normal,V{x:1.0})
+    let plane=w.record("PLANE('',#$axis)")
+    w.face(ids,plane,true)
+}
+
+priv fn roll_mask_faces(mut w:Writer,mut faces:Vec<u64>,p:[Node],a:RollRow,b:RollRow,round:bool,active:[bool])
+    fails {Error} {
+    let radius=std.f64.abs(b.d-a.d)
+    let center_z=if a.d>b.d {b.z} else {a.z}
+    roll_join(mut w,mut faces,p,a,b,round,active,radius,radius,center_z,false,false)?
+}
+
+// A general transition joining any two parallel profiles. The center
+// distance can be negative when the ball rolls outside a drafted boss.
+// Inside a pocket all loops and the matching support senses reverse.
+priv fn roll_join(mut w:Writer,mut faces:Vec<u64>,p:[Node],a:RollRow,b:RollRow,round:bool,active:[bool],
+                 radius:f64,center_d:f64,center_z:f64,root:bool,inside:bool) fails {Error} {
+    let cuts:Vec<u64>=[]
+    for k in 0..p.len() {
+        if k>0 && a.ids[k]==a.ids[k-1] && b.ids[k]==b.ids[k-1] {
+            let shared=cuts[k-1]
+            cuts.push(shared)
+            continue
+        }
+        let x=a.pts[k]
+        let normal=roll_direction(p,active,k)?
+        let curve=if round && norm(normal)>0.0 {
+            let axis=if root {V{x:-normal.y,y:normal.x}} else {V{x:normal.y,y:-normal.x}}
+            let center=V{x:p[k].r-center_d*normal.x,y:p[k].z-center_d*normal.y,z:center_z}
+            w.circle(center,axis,unit(addv(x,mul(center,-1.0)))?,radius)
+        } else {w.line(x,addv(b.pts[k],mul(x,-1.0)))?}
+        cuts.push(w.edge(a.ids[k],b.ids[k],curve))
+    }
+    for k in 0..p.len() {
+        let j=(k+1)%p.len()
+        if a.rims[k]==0 && b.rims[k]==0 {continue}
+        let ids:Vec<u64>=[]
+        if inside {
+            w.use_edge(mut ids,cuts[k],true)
+            w.use_edge(mut ids,b.rims[k],true)
+            w.use_edge(mut ids,cuts[j],false)
+            w.use_edge(mut ids,a.rims[k],false)
+        } else {
+            w.use_edge(mut ids,a.rims[k],true)
+            w.use_edge(mut ids,cuts[j],true)
+            w.use_edge(mut ids,b.rims[k],false)
+            w.use_edge(mut ids,cuts[k],false)
+        }
+        let edge=p[k]
+        let moving=active.is_empty() || active[k]
+        let bend=moving && round
+        let normal=if edge.arc<0 && edge.r==edge.cr && edge.z==edge.cz {
+            roll_direction(p,active,k)?
+        } else {roll_normal(edge,p[j])?}
+        let tangent=V{x:-normal.y,y:normal.x}
+        let support=if edge.arc==0 {
+            if bend {
+                let center=V{x:edge.r-center_d*normal.x,y:edge.z-center_d*normal.y,z:center_z}
+                let ax=w.frame(center,mul(tangent,-1.0),unit(addv(a.pts[k],mul(center,-1.0)))?)
+                w.record("CYLINDRICAL_SURFACE('',#$ax,${number(radius)})")
+            } else {
+                let third=addv(b.pts[k],mul(a.pts[k],-1.0))
+                let ax=w.frame(a.pts[k],unit(cross(tangent,third))?,tangent)
+                w.record("PLANE('',#$ax)")
+            }
+        } else {
+            let r=hypot(edge.r-edge.cr,edge.z-edge.cz)
+            let center=V{x:edge.cr,y:edge.cz,z:center_z}
+            let orientation=edge.arc.to_f64()
+            if bend {
+                let ax=w.frame(center,V{z:1.0},normal)
+                if std.f64.abs(r-orientation*center_d)<=1e-11 {
+                    w.record("SPHERICAL_SURFACE('',#$ax,${number(radius)})")
+                } else {
+                    w.record("TOROIDAL_SURFACE('',#$ax,${number(r-orientation*center_d)},${number(radius)})")
+                }
+            } else if moving && radius>0.0 {
+                let sign=if a.d>b.d {orientation} else {-orientation}
+                let ax=w.frame(V{x:edge.cr,y:edge.cz,z:a.z},V{z:sign},normal)
+                let angle=std.f64.atan(radius/(b.z-a.z))
+                let inner=std.num.max(0.0,r-orientation*a.d)
+                w.record("CONICAL_SURFACE('',#$ax,${number(inner)},${number(angle)})")
+            } else {
+                let ax=w.frame(center,V{z:1.0},normal)
+                w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+            }
+        }
+        let sense=if bend {!root} else {edge.arc>=0}
+        faces.push(w.face(ids,support,sense!=inside))
+    }
+}
+
+pub fn cap_step(frame:AxisMap,p:[Node],height:f64,low:f64,high:f64) -> str fails {Error} {
+    run_step(frame,p,height,low,high,[])?
+}
+
+pub fn run_step(frame:AxisMap,p:[Node],height:f64,low:f64,high:f64,active:[bool]) -> str fails {Error} {
+    let w=Writer{data:header(),id:15,position:.Some(frame)}
+    let a=std.f64.abs(low)
+    let b=std.f64.abs(high)
+    let faces:Vec<u64>=[]
+    let row=roll_mask_row(mut w,p,0.0,a,active)?
+    faces.push(roll_cap(mut w,row,false)?)
+    if a>0.0 {
+        let end=roll_mask_row(mut w,p,a,0.0,active)?
+        roll_mask_faces(mut w,mut faces,p,row,end,low>0.0,active)?
+        row=move end
+    }
+    if height-a-b>1e-12 {
+        let end=roll_mask_row(mut w,p,height-b,0.0,active)?
+        roll_mask_faces(mut w,mut faces,p,row,end,false,active)?
+        row=move end
+    }
+    if b>0.0 {
+        let end=roll_mask_row(mut w,p,height,b,active)?
+        roll_mask_faces(mut w,mut faces,p,row,end,high>0.0,active)?
+        row=move end
+    }
+    faces.push(roll_cap(mut w,row,true)?)
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+
+priv fn roll_row(mut w:Writer,p:[Node],z:f64,d:f64) -> RollRow fails {Error} {
+    roll_mask_row(mut w,p,z,d,[])?
+}
+priv fn roll_faces(mut w:Writer,mut faces:Vec<u64>,p:[Node],a:RollRow,b:RollRow,round:bool) fails {Error} {
+    roll_mask_faces(mut w,mut faces,p,a,b,round,[])?
+}

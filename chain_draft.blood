@@ -1,0 +1,50 @@
+namespace garnet
+
+// Draft on a bored plate by rotating its side support plane. In the
+// neutral plane the old and new faces share their complete generator.
+// The cylinder stays fixed. A finite cutting box implements the half
+// space because every projected stock vertex fits strictly inside its
+// other five sides. The cutter can trim or completely open the bore.
+priv fn cq_draft(input:WireSolid,points:[XYZ],angle:f64,origin:XYZ,pull:XYZ) -> WireSolid fails {RectError} {
+    if points.len()!=1 {fail .Unsupported}
+    let plate=if input is .Swept(q) {
+        if q.clip is .Some(_) || !q.lips.is_empty() {fail .Unsupported}
+        de_bores(q)?
+    } else {input.clone()}
+    let stock=if plate is .Pair(p) && p.op==.Cut {p.a} else if plate is .Bores(g) && g.cut {g.stock} else {fail .Unsupported}
+    if stock.kind!=0 {fail .Unsupported}
+    let tools:Vec<PrimitivePatch>=if plate is .Pair(p) {[p.b]} else if plate is .Bores(g) {g.tools.clone()} else {fail .Unsupported}
+    let dir=rb_unit(pull)?
+    let base=bore_basis(stock,tools[0],true)?
+    if rx_len(rx_cross(dir,base.f.z))>1e-11 {fail .Unsupported}
+    let pos=pr_local(stock.f,points[0])
+    let face=rx_zero()
+    for k in 0..3 {
+        let lo=rx_at(pos,k)-rx_at(stock.lo,k)
+        let hi=rx_at(stock.hi,k)-rx_at(pos,k)
+        if std.num.min(lo,hi)< -1e-7 {fail .Invalid}
+        if std.num.min(lo,hi)<=1e-7 {
+            if rx_len(face)>0.0 {fail .Invalid}
+            face=rx_scale(bx_axis(stock.f,k),if lo<hi {-1.0} else {1.0})
+        }
+    }
+    if rx_len(face)<0.5 || std.f64.abs(rx_dot(dir,face))>1e-11 {fail .Unsupported}
+    let pivot=rx_add(points[0],rx_scale(dir,rx_dot(dir,rx_sub(origin,points[0]))))
+    let n=rx_add(rx_scale(face,std.f64.cos(angle)),rx_scale(dir,std.f64.sin(angle)))
+    let u=rb_unit(rx_cross(dir,face))?
+    let v=rx_cross(n,u)
+    let span=rx_len(rx_sub(stock.hi,stock.lo))+rx_len(rx_sub(pivot,points[0]))
+    let f=Placement{origin:rx_sub(pivot,rx_scale(rx_add(u,v),span)),x:u,y:v,z:n}
+    let trim=patch(.Rect(rect_box(f,.{x:2.0*span,y:2.0*span,z:2.0*span})?))?
+    let terms:Vec<ChainTerm>=[.{p:stock,op:.Union}]
+    for drill in tools {
+        let disk=bore_disk(base,drill,true)?
+        let g=Placement{origin:rx_world(base.f,.{x:disk.x,y:disk.y,z:-base.h}),..base.f}
+        terms.push(.{p:patch(.Round(round_make("cylinder",g,disk.r,3.0*base.h)?))?,op:.Cut})
+    }
+    terms.push(.{p:trim,op:.Cut})
+    let result=cq_make(move terms)?
+    if result.volume<=0.0 {fail .Invalid}
+    .Chained(move result)
+}
+

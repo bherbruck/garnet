@@ -1,0 +1,208 @@
+namespace garnet
+
+// Divergence about the cone apex reduces volume, first moments and
+// second moments to integrals on the planar faces alone. Triangulate
+// each differential edge against an anchor in its supporting plane.
+// Signed contributions work equally well if the anchor is exterior.
+priv fn xc_sample(mut q:XIntegral,f:XcSetup,e:XcEdge,t:f64,w:f64) {
+    let x=xc_eval(e,t)
+    let p=x.p
+    let a=if f.s==0.0 {0.0} else {-f.r/f.s}
+    for i in [e.left,e.right] {
+        let sign=if i==e.left {w} else {-w}
+        if i>=8 {
+            if f.s==0.0 {continue}
+            // The side has a constant normal component along the axis.
+            q.a-=0.5*sign*(p.x*x.d.y-p.y*x.d.x)*std.f64.hypot(1.0,f.s)/f.s
+            continue
+        }
+        let plane=f.planes[i]
+        let c=rx_scale(plane.n,plane.d)
+        let area=0.5*sign*rx_dot(plane.n,rx_cross(rx_sub(p,c),x.d))
+        if i<6 {q.b+=area} else {q.a+=area}
+        let dv=area*(plane.d-plane.n.z*a)/3.0
+        let u=c.x+2.0*p.x
+        let v=c.y+2.0*p.y
+        let z=c.z+2.0*p.z+a
+        q.v+=dv
+        q.x+=dv*u/4.0
+        q.y+=dv*v/4.0
+        q.z+=dv*z/4.0
+        let r=dv/20.0
+        q.xx+=r*(u*u+c.x*c.x+2.0*p.x*p.x)
+        q.yy+=r*(v*v+c.y*c.y+2.0*p.y*p.y)
+        q.zz+=r*(z*z+c.z*c.z+2.0*p.z*p.z+a*a)
+        q.xy+=r*(u*v+c.x*c.y+2.0*p.x*p.y)
+        q.xz+=r*(u*z+c.x*c.z+2.0*p.x*p.z)
+        q.yz+=r*(v*z+c.y*c.z+2.0*p.y*p.z)
+    }
+}
+
+priv fn xc_panel(f:XcSetup,e:XcEdge,lo:f64,hi:f64) -> XIntegral {
+    let q=XIntegral{}
+    let h=(hi-lo)*0.5
+    for s in [-1.0f64,1.0] {
+        xc_sample(mut q,f,e,lo+h*(1.0+s*0.3399810435848563),h*0.6521451548625461)
+        xc_sample(mut q,f,e,lo+h*(1.0+s*0.8611363115940526),h*0.3478548451374538)
+    }
+    q
+}
+
+priv fn xc_adapt(mut out:XIntegral,f:XcSetup,e:XcEdge,lo:f64,hi:f64,q:XIntegral,depth:u64) {
+    let mid=0.5*(lo+hi)
+    let a=xc_panel(f,e,lo,mid)
+    let b=xc_panel(f,e,mid,hi)
+    let scale=f.r+f.h
+    let err=std.f64.abs(a.a+b.a-q.a)+std.f64.abs(a.b+b.b-q.b)+std.f64.abs(a.v+b.v-q.v)/scale+
+        (std.f64.abs(a.xx+b.xx-q.xx)+std.f64.abs(a.yy+b.yy-q.yy)+std.f64.abs(a.zz+b.zz-q.zz))/(scale*scale*scale)
+    if depth>=34 || err<1e-15*scale*scale {
+        x_add(mut out,a,1.0)
+        x_add(mut out,b,1.0)
+    } else {
+        xc_adapt(mut out,f,e,lo,mid,a,depth+1)
+        xc_adapt(mut out,f,e,mid,hi,b,depth+1)
+    }
+}
+
+
+// The cylindrical limit has no finite apex. Instead use divergence
+// about the base center; p·normal = r on the wall. Integrate the
+// axial monomials exactly and the angular direction by Gauss panels.
+priv fn xc_cylinder(mut q:XIntegral,f:XcSetup,b:XcStrip) fails {RectError} {
+    let h=(b.v-b.u)/16.0
+    for i in 0..8 {
+        let mid=b.u+h*(2.0*i.to_f64()+1.0)
+        for s in [-1.0f64,1.0] {
+            for j in 0..2 {
+                let t=mid+s*h*(if j==0 {0.3399810435848563} else {0.8611363115940526})
+                let low=xc_at(f,b.lo,t)?
+                let high=xc_at(f,b.hi,t)?
+                let w=h*(if j==0 {0.6521451548625461} else {0.3478548451374538})
+                let a=low.z
+                let d=high.z
+                let v=(d-a)*w*f.r
+                let k=v*f.r
+                let x=low.x
+                let y=low.y
+                let z=0.5*(a+d)
+                q.a+=v
+                q.v+=k/3.0
+                q.x+=k*x/4.0
+                q.y+=k*y/4.0
+                q.z+=k*z/4.0
+                q.xx+=k*x*x/5.0
+                q.yy+=k*y*y/5.0
+                q.zz+=k*(a*a+a*d+d*d)/15.0
+                q.xy+=k*x*y/5.0
+                q.xz+=k*x*z/5.0
+                q.yz+=k*y*z/5.0
+            }
+        }
+    }
+}
+
+priv fn xc_integral(f:XcSetup) -> XIntegral fails {RectError} {
+    let shape=xc_shape(f,true)?
+    let out=XIntegral{}
+    if f.s==0.0 {for strip in shape.strips {xc_cylinder(mut out,f,strip)?}}
+    for e in shape.edges {
+        if e.left>=8 && e.right>=8 {continue}
+        let q=xc_panel(f,e,0.0,1.0)
+        if e.w==0.0 {x_add(mut out,q,1.0)}
+        else {xc_adapt(mut out,f,e,0.0,1.0,q,0)}
+    }
+    out
+}
+
+priv fn xc_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let q=xc_integral(xc_setup(a,b))?
+    if q.v<0.0 || q.a<0.0 || q.b<0.0 {fail .Unsupported}
+    .{v:q.v,a:if a.kind!=0 {q.a} else {q.b},b:if a.kind!=0 {q.b} else {q.a}}
+}
+
+// A section of the clipped frustum is the convex plane polygon from
+// the stock and the two end planes, intersected with a conic interior.
+// Integrate its chord length normal to the projected cone axis.
+@derive(Copy)
+priv struct XcScan { axis:XYZ,across:XYZ,base:XYZ }
+
+priv fn xc_chord(f:XcSetup,line:XcScan,t:f64) -> f64 {
+    let p=rx_add(line.base,rx_scale(line.axis,t))
+    let rho=f.r+f.s*p.z
+    let d=p.x*line.across.y-p.y*line.across.x
+    let w=pm_width(rho,d)
+    let y=rx_dot(p,line.across)
+    let lo= -w-y
+    let hi=w-y
+    for i in 0..6 {
+        let q=f.planes[i]
+        let s=rx_dot(q.n,line.across)
+        let b=q.d-rx_dot(q.n,p)
+        if s>1e-14 {hi=std.num.min(hi,b/s)}
+        else if s< -1e-14 {lo=std.num.max(lo,b/s)}
+        else if b<0.0 {return 0.0}
+    }
+    std.num.max(hi-lo,0.0)
+}
+priv fn xc_strip_area(f:XcSetup,line:XcScan,lo:f64,hi:f64) -> f64 {
+    let q=0.0
+    let h=(hi-lo)*0.5
+    for sign in [-1.0f64,1.0] {
+        q+=0.6521451548625461*xc_chord(f,line,lo+h*(1.0+sign*0.3399810435848563))
+        q+=0.3478548451374538*xc_chord(f,line,lo+h*(1.0+sign*0.8611363115940526))
+    }
+    h*q
+}
+priv fn xc_scan(f:XcSetup,l:XcScan,lo:f64,hi:f64,q:f64,k:u64) -> f64 {
+    let m=0.5*(lo+hi)
+    let a=xc_strip_area(f,l,lo,m)
+    let b=xc_strip_area(f,l,m,hi)
+    if k>=22 || std.f64.abs(a+b-q)<1e-12*(f.h*f.h+f.r*f.r) {return a+b}
+    xc_scan(f,l,lo,m,a,k+1)+xc_scan(f,l,m,hi,b,k+1)
+}
+priv fn xc_section(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails {RectError} {
+    let box=if a.kind==0 {a} else {b}
+    let f=xc_setup(a,b)
+    let normal=rb_local(f.f,n)
+    let d=rx_dot(n,rx_sub(o,f.f.origin))
+    let z=XYZ{x:0.0,y:0.0,z:1.0}
+    let across=rx_cross(z,normal)
+    let points:Vec<XYZ>=[]
+    for v in px_box(box,o,n) {points.push(rb_local(f.f,rx_sub(v,f.f.origin)))}
+    if rx_len(across)<1e-13 {
+        let h=d/normal.z
+        if h<0.0 || h>f.h {return 0.0}
+        let ring:Vec<XYZ>=[]
+        for p in points {ring.push(rx_sub(p,rx_scale(z,h)))}
+        return px_disk(ring,z,f.r+f.s*h)
+    }
+    let low=px_clip(points,rx_scale(z,-1.0),0.0)
+    let poly=px_clip(low,z,f.h)
+    if poly.len()<3 {return 0.0}
+    across=rb_unit(across)?
+    let axis=rx_cross(normal,across)
+    let line=XcScan{axis,across,base:rx_scale(normal,d)}
+    let cuts:Vec<f64>=[]
+    for v in poly {xt_insert(mut cuts,rx_dot(axis,v))}
+    let first=cuts[0]
+    let last=cuts[cuts.len()-1]
+    xc_roots(mut cuts,f,line.base,line.axis)
+    for i in 0..poly.len() {
+        let p=poly[i]
+        let v=rx_sub(poly[(i+1)%poly.len()],p)
+        let roots:Vec<f64>=[]
+        xc_roots(mut roots,f,p,v)
+        for t in roots {
+            if t>0.0 && t<1.0 {xt_insert(mut cuts,rx_dot(axis,rx_add(p,rx_scale(v,t))))}
+        }
+    }
+    let area=0.0
+    for i in 1..cuts.len() {
+        let lo=cuts[i-1]
+        let hi=cuts[i]
+        if lo>=first && hi<=last && hi>lo {
+            area+=xc_scan(f,line,lo,hi,xc_strip_area(f,line,lo,hi),0)
+        }
+    }
+    area
+}

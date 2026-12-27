@@ -1,0 +1,298 @@
+namespace garnet
+
+priv fn session_flat(s:WireSolid) -> bool {
+    if s is .Poly(_) || s is .Rect(_) {return true}
+    if s is .Blend(t) {return t is .Prism(_)}
+    if s is .Change(t) {return t is .Hull(_)}
+    false
+}
+
+priv fn session_prism_pair(a:WireSolid,b:WireSolid) -> bool {
+    if a is .Blend(body) {return body is .Prism(_) && (b is .Rect(_) || b is .Round(_))}
+    false
+}
+
+// Route native operations by analytic support and operand type.
+pub fn solid_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails { RectError } {
+    session_trimmed(a,b,cmd) catch {
+        RectError.Unsupported => {
+            if cmd=="difference" && (a is .Swept(_) || a is .Poly(_) || a is .Drilled(_)) {
+                if (try ad_cut(a,b)) is .Ok(q) {return .Drilled(move q)}
+                if a is .Drilled(stock) && (try hr_drill(stock,b)) is .Ok(radial) {return .Drilled(move radial)}
+            }
+            if cmd=="union" {if (try ad_union(a,b)) is .Ok(group) {return move group}}
+            if (try ap_boolean(a,b,cmd)) is .Ok(part) {return .Feature(move part)}
+            if (try ss_separate(a,b,cmd)) is .Ok(result) {return move result}
+            aj_make(a,b,cmd)?
+        }
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+}
+
+priv fn session_trimmed(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails { RectError } {
+    if cmd!="union" && cmd!="difference" && cmd!="intersection" {fail .Invalid}
+    if cmd=="union" && a is .Swept(s) && (b is .Swept(_) || b is .Rect(_)) {
+        if (try nw_join(s,b)) is .Ok(v) {return move v}
+    }
+    if a is .Blend(.Extended(.Pivot(p))) && b is .Round(ball) && cmd=="difference" {return pv_sphere(p,ball)?}
+    if a is .Height(q) && b is .Round(t) {if (try fj_new(q,t,cmd)) is .Ok(x) {return move x}}
+    if a is .Slab(_) && b is .Rect(_) {if (try fh_union(a,b,cmd)) is .Ok(x) {return move x}}
+    if cmd=="union" && a is .Pair(cut) && b is .Rect(key) {
+        if (try xk_bore(cut,key)) is .Ok(keyed) {return move keyed}
+    }
+    if a is .Round(_) && b is .Round(_) && (try cq_nested_cone(a,b,cmd)) is .Ok(part) {return move part}
+    if (try xn_boolean(a,b,cmd)) is .Ok(sunk) {
+        // Retain the complete ruled boundary until a blend is requested.
+        // The tangent generator describes the later edit, while the
+        // unedited stock still supports its original inertia and STEP.
+        if sunk.shape is .Tangent(g) && (try swept_boolean(a,b,cmd)) is .Ok(.Swept(body)) {
+            let stock=body.clone()
+            stock.tangent_bore=.Some(g)
+            return .Swept(move stock)
+        }
+        return .EdgeRoll(move sunk)
+    }
+    if (try xg_boolean(a,b,cmd)) is .Ok(wall) {return .EdgeRoll(move wall)}
+    if (try az_operand(a,b,cmd)) is .Ok(src) {return .Column(az_build(src)?)}
+    if (try ch_ring_boolean(a,b,cmd)) is .Ok(x) {return move x}
+    if (try ch_ramp_boolean(a,b,cmd)) is .Ok(x) {return move x}
+    if session_prism_pair(a,b) || session_prism_pair(b,a) {
+        if (try rc_stock(a,b,cmd)) is .Ok(x) {return move x}
+        if (try swept_boolean(a,b,cmd)) is .Ok(sw) {return move sw}
+    }
+    if a is .Swept(_) || b is .Swept(_) {return swept_boolean(a,b,cmd)?}
+    if (a is .Poly(_) && b is .Round(_)) || (a is .Round(_) && b is .Poly(_)) {
+        return .Layer(layer_boolean(a,b,cmd)?)
+    }
+    if ((cmd=="intersection" || cmd=="difference") && a is .Blend(blend)) {
+        if blend is .Prism(prism) {
+            if b is .Rect(box) {
+                let trimmed=ss_trim_prism(prism,box,cmd) catch {
+                    RectError.Unsupported => return planar_boolean(a,b,cmd)?
+                    RectError.Invalid => fail .Invalid
+                    RectError.Failed => fail .Failed
+                }
+                return trimmed
+            }
+        }
+    }
+    if cmd=="intersection" && b is .Blend(blend) {
+        if blend is .Prism(prism) {
+            if a is .Rect(box) {
+                let trimmed=ss_trim_prism(prism,box,cmd) catch {
+                    RectError.Unsupported => return planar_boolean(a,b,cmd)?
+                    RectError.Invalid => fail .Invalid
+                    RectError.Failed => fail .Failed
+                }
+                return trimmed
+            }
+        }
+    }
+    if session_flat(a) && session_flat(b) && !(a is .Rect(_) && b is .Rect(_)) {
+        return planar_boolean(a,b,cmd)?
+    }
+    if ss_nested(a,b) is .Some(t) {return ss_nested_boolean(t,false,cmd)?}
+    if ss_nested(b,a) is .Some(t) {return ss_nested_boolean(t,true,cmd)?}
+    if a is .Bores(s) {
+        if b is .Round(t) {if (try tp_from(s,t,cmd,false)) is .Ok(out) {return .Tiled(move out)}}
+    }
+    if b is .Bores(s) {
+        if a is .Round(t) {if (try tp_from(s,t,cmd,true)) is .Ok(out) {return .Tiled(move out)}}
+    }
+    if a is .Bores(s) {if b is .Rect(t) {return .Tiled(dp_make(s,t,cmd,false)?)}}
+    if b is .Bores(s) {if a is .Rect(t) {return .Tiled(dp_make(s,t,cmd,true)?)}}
+    if a is .Slab(s) {return sj_make(s,b,cmd,false)?}
+    if b is .Slab(s) {return sj_make(s,a,cmd,true)?}
+    if sc_chain(a) || sc_chain(b) {return sc_combine(a,b,cmd)?}
+    if (a is .Pair(_) || a is .Bores(_)) && b is .Round(_) {return bore_add(a,b,cmd)?}
+    if cmd=="union" && (b is .Pair(_) || b is .Bores(_)) && a is .Round(_) {return bore_add(b,a,cmd)?}
+    if supports_cross(a,b,cmd) {
+        let pair=crossed(a,b,cmd) catch {
+            RectError.Unsupported => {
+                if a is .Rect(_) || b is .Rect(_) {return .Layer(layer_boolean(a,b,cmd)?)}
+                fail .Unsupported
+            }
+            RectError.Failed => fail .Failed
+            RectError.Invalid => fail .Invalid
+        }
+        return .Pair(pair)
+    }
+    if a is .Rect(left) {
+        if b is .Rect(right) {
+            let op:Op = match cmd {
+                "union" => .Union
+                "intersection" => .Common
+                _ => .Cut
+            }
+            let result=rect_boolean(left,op,right) catch {
+                RectError.Unsupported => return planar_boolean(a,b,cmd)?
+                RectError.Failed => return planar_boolean(a,b,cmd)?
+                RectError.Invalid => fail .Invalid
+            }
+            return .Rect(move result)
+        }
+    }
+    if a is .Round(left) {
+        if b is .Round(right) {
+            if round_boolean(left,right,cmd)? is .Some(made) { return .Round(made) }
+            let empty:Vec<Brick> = []
+            return .Rect(from_bricks(left.frame,empty)?)
+        }
+    }
+    fail .Unsupported
+}
+
+pub fn solid_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails { RectError } {
+    session_gap(a,b,cmd) catch {
+        RectError.Unsupported => {
+            if a is .Pair(p) {return cq_pair_gap(p,b,cmd)?}
+            if b is .Pair(p) {return cq_pair_gap(p,a,cmd)?}
+            ss_separated_distance(a,b,cmd)?
+        }
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+}
+
+priv fn session_gap(a:WireSolid,b:WireSolid,cmd:str) -> str fails { RectError } {
+    if a is .Round(_) && b is .Round(_) && (try cq_nested_cone(a,b,"intersection")) is .Ok(.Round(q)) {
+        if cmd=="distance" {return "0.0"}
+        if cmd=="interference" {return std.json.encode(RbContact{gap:0.0,volume:rb_mass(q).vol})}
+    }
+    if a is .Chained(c) {return cq_distance(c,b,cmd)?}
+    if b is .Chained(c) {return cq_distance(c,a,cmd)?}
+    if (try az_separation(a,b,cmd)) is .Ok(gap) {return move gap}
+    if a is .Swept(x) && b is .Swept(y) && (try cg_gap(x,y,cmd)) is .Ok(gap) {return move gap}
+    if (try ch_ring_distance(a,b,cmd)) is .Ok(x) {return move x}
+    if ss_nested(a,b) is .Some(t) {return ss_nested_gap(t,cmd)?}
+    if ss_nested(b,a) is .Some(t) {return ss_nested_gap(t,cmd)?}
+    if a is .Bores(s) {if b is .Round(t) {return tp_separation(s,t,cmd)?}}
+    if b is .Bores(s) {if a is .Round(t) {return tp_separation(s,t,cmd)?}}
+    if a is .Bores(s) {if b is .Rect(t) {return dp_separation(s,t,cmd)?}}
+    if b is .Bores(s) {if a is .Rect(t) {return dp_separation(s,t,cmd)?}}
+    if a is .Slab(s) {return sj_distance(s,b,cmd)?}
+    if b is .Slab(s) {return sj_distance(s,a,cmd)?}
+    if sc_chain(a) || sc_chain(b) {return sc_distance(a,b,cmd)?}
+    if session_prism_pair(a,b) || session_prism_pair(b,a) {
+        if (try swept_separation(a,b,cmd)) is .Ok(sw) {return move sw}
+    }
+    if a is .Swept(_) || b is .Swept(_) {return swept_separation(a,b,cmd)?}
+    if (a is .Poly(_) && b is .Round(_)) || (a is .Round(_) && b is .Poly(_)) {
+        return layer_separation(a,b,cmd)?
+    }
+    if a is .Poly(_) || b is .Poly(_) {return planar_separation(a,b,cmd)?}
+    if cmd!="distance" && cmd!="interference" {fail .Invalid}
+    if a is .Rect(left) {
+        if b is .Rect(right) {
+            let value=rect_interference(left,right) catch {
+                RectError.Unsupported => return planar_separation(a,b,cmd)?
+                RectError.Failed => fail .Failed
+                RectError.Invalid => fail .Invalid
+            }
+            return if cmd == "distance" { std.json.encode(value.gap) } else { std.json.encode(value) }
+        }
+    }
+    if a is .Round(left) {
+        if b is .Round(right) {
+            if supports_cross(a,b,"union") && (left.kind==3 || right.kind==3 || left.kind==4 || right.kind==4) {
+                return patch_pair(a,b,cmd)?
+            }
+            if (left.kind==1 && right.kind==2) || (left.kind==2 && right.kind==1) {
+                return patch_pair(a,b,cmd)?
+            }
+            if left.kind==2 && right.kind==2 && rx_len(rx_cross(left.frame.z,right.frame.z))>1e-12 {
+                return patch_pair(a,b,cmd)?
+            }
+            return round_pair(left,right,cmd)?
+        }
+    }
+    if ((a is .Rect(_)) && (b is .Round(_))) || ((a is .Round(_)) && (b is .Rect(_))) {
+        return patch_pair(a,b,cmd) catch {
+            RectError.Unsupported => layer_separation(a,b,cmd)?
+            RectError.Failed => fail .Failed
+            RectError.Invalid => fail .Invalid
+        }
+    }
+    fail .Unsupported
+}
+
+/// Transfer a single text representation into an immutable solid. Only an
+/// unsupported representation may pass from the planar to the curved reader.
+pub fn read_exchange(source:str) -> WireSolid fails { RectError } {
+    if source.contains("BREP_WITH_VOIDS(") && source.contains("=POLY_LOOP(") && source.contains("#24=SHAPE_REPRESENTATION(") {
+        if (try az_rect_read(source)) is .Ok(p) {return .Poly(move p)}
+    }
+    if source.contains("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('Prismatic solids',") && source.contains("=MANIFOLD_SOLID_BREP(") {
+        if (try az_multibody(source)) is .Ok(body) {return move body}
+    }
+    if source.contains("CSG_SHAPE_REPRESENTATION(") && source.contains("B_SPLINE_SURFACE(2,8,") {
+        return read_analytic_step(source)?
+    }
+    if source.contains("CSG_SHAPE_REPRESENTATION(") && source.contains("=BLOCK(") && source.contains("=RIGHT_CIRCULAR_CYLINDER(") {
+        if (try tp_read(source)) is .Ok(v) {return move v}
+    }
+    if source.contains("CSG_SHAPE_REPRESENTATION(") && source.contains("B_SPLINE_SURFACE_WITH_KNOTS(") {
+        return sj_read(source)?
+    }
+    if source.contains("SPHERICAL_SURFACE(") && source.contains("CONICAL_SURFACE(") {
+        if sw_sector_read(source) is .Some(q) {return q}
+    }
+    if source.contains("'Garnet layers'") {return .Layer(read_layer_step(source)?)}
+    if source.contains("B_SPLINE_SURFACE_WITH_KNOTS") && source.contains("B_SPLINE_CURVE_WITH_KNOTS") {
+        let patches=swept_read_patches(source) catch {
+            RectError.Unsupported => return read_analytic_step(source)?
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+        return patches
+    }
+    let planar=read_step(source) catch {
+        RectError.Unsupported => {
+            if source.contains("FACETED_BREP(") && source.contains("POLY_LOOP(") && source.contains("DIRECTION(") {
+                return .Poly(read_poly_step(source)?)
+            }
+            return read_analytic_step(source)?
+        }
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+    .Rect(move planar)
+}
+
+
+priv fn session_extrude(frame:Placement,profile:[Vec<SketchEdge>],height:f64,line:str) -> WireSolid fails {RectError} {
+    if (try pc_split(frame,profile,height)) is .Ok(p) {return .Contact(move p)}
+    solid_extrude(frame,profile,height) catch {
+        RectError.Unsupported => swept_solid("extrude",line)?
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+}
+
+priv struct SessionSplit {positive:WireSolid,negative:WireSolid}
+
+priv fn session_poly_split(s:PolySolid,origin:XYZ,normal:XYZ) -> SessionSplit fails {RectError} {
+    let halves=poly_split(s,origin,normal)?
+    SessionSplit {positive:.Poly(move halves.positive),negative:.Poly(move halves.negative)}
+}
+
+priv fn session_split(s:WireSolid,origin:XYZ,normal:XYZ) -> SessionSplit fails {RectError} {
+    if s is .Round(round) {return ss_round_split(round,origin,normal)?}
+    if s is .Poly(poly) {return session_poly_split(poly,origin,normal)?}
+    let .Rect(rect)=s else {fail .Unsupported}
+    let halves=rect.split(origin,normal) catch {
+        RectError.Unsupported => return session_poly_split(poly_from_rect(rect)?,origin,normal)?
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+    SessionSplit {positive:.Rect(move halves.positive),negative:.Rect(move halves.negative)}
+}
+
+priv fn ss_export_pair(body:PairBody) -> str fails {RectError} {
+    pair_step(body) catch {
+        RectError.Unsupported => layer_pair_step(body)?
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => layer_pair_step(body)?
+    }
+}

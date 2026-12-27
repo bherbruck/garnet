@@ -1,0 +1,341 @@
+namespace garnet
+
+@derive(Copy)
+priv struct ImUnits {mm:f64,rad:f64,tol:f64}
+
+priv fn im_measure(s:str,key:str) -> f64 fails {RectError} {
+    let at=s.find(key) ?? fail .Unsupported
+    let start=at+key.len()
+    let end=std.bytes.find_byte(s,start,s.len(),')')
+    if end>=s.len() {fail .Invalid}
+    let n=step_number(s[start..end],0) ?? fail .Invalid
+    if n<=0.0 {fail .Invalid}
+    n
+}
+
+priv fn im_si(e:StepEntity,length:bool) -> f64 fails {RectError} {
+    if length {
+        if e.args.contains("SI_UNIT(.MILLI.,.METRE.)") {return 1.0}
+        if e.args.contains("SI_UNIT(.CENTI.,.METRE.)") {return 10.0}
+        if e.args.contains("SI_UNIT($,.METRE.)") {return 1000.0}
+    } else if e.args.contains("SI_UNIT($,.RADIAN.)") {return 1.0}
+    fail .Unsupported
+}
+
+priv fn im_scale(file:Map<u64,StepEntity>,e:StepEntity,length:bool) -> f64 fails {RectError} {
+    if !e.args.contains("CONVERSION_BASED_UNIT(") {return im_si(e,length)?}
+    if e.refs.is_empty() {fail .Invalid}
+    let .Some(conv)=file.get_view(e.refs[0]) else {fail .Invalid}
+    if conv.refs.len()!=1 {fail .Unsupported}
+    let .Some(base)=file.get_view(conv.refs[0]) else {fail .Invalid}
+    let key=if length {"LENGTH_MEASURE("} else {"PLANE_ANGLE_MEASURE("}
+    im_measure(conv.args,key)?*im_si(base,length)?
+}
+
+// Resolve only the units of the representation containing this solid.
+// Drawings, annotation contexts and conversion bases have their own units.
+priv fn im_units(file:Map<u64,StepEntity>) -> ImUnits fails {RectError} {
+    let solid=0u64
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {fail .Invalid}
+        if e.kind=="MANIFOLD_SOLID_BREP" {
+            if solid!=0 {fail .Unsupported}
+            solid=id
+        }
+        if e.kind.contains("ASSEMBLY_USAGE") {fail .Unsupported}
+    }
+    if solid==0 {fail .Unsupported}
+    let ctx=0u64
+    let representations:Set<u64>=Set.new()
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {continue}
+        if e.kind!="SHAPE_REPRESENTATION" && e.kind!="ADVANCED_BREP_SHAPE_REPRESENTATION" &&
+           e.kind!="MANIFOLD_SURFACE_SHAPE_REPRESENTATION" {continue}
+        for r in e.refs {
+            if r==solid {
+                if ctx!=0 && ctx!=e.refs[e.refs.len()-1] {fail .Unsupported}
+                ctx=e.refs[e.refs.len()-1]
+                let _=representations.insert(id)
+            }
+        }
+    }
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {continue}
+        if e.kind!="MAPPED_ITEM" || e.refs.len()!=2 {continue}
+        let map=require_entity(file,e.refs[0],"REPRESENTATION_MAP",2) ?? fail .Unsupported
+        if !representations.contains(map.refs[1]) {continue}
+        let a=im_frame(file,map.refs[0])?
+        let b=im_frame(file,e.refs[1])?
+        if !sr_near(a.origin,b.origin) || !sr_near(a.x,b.x) || !sr_near(a.z,b.z) {fail .Unsupported}
+    }
+    let .Some(c)=file.get_view(ctx) else {fail .Unsupported}
+    if !c.args.contains("GLOBAL_UNIT_ASSIGNED_CONTEXT") {fail .Unsupported}
+    let mm=0.0f64
+    let rad=0.0f64
+    let tol=0.0f64
+    for id in c.refs {
+        let .Some(e)=file.get_view(id) else {fail .Invalid}
+        if e.args.contains("LENGTH_UNIT()") {
+            if mm!=0.0 {fail .Unsupported}
+            mm=im_scale(file,e,true)?
+        } else if e.args.contains("PLANE_ANGLE_UNIT()") {
+            if rad!=0.0 {fail .Unsupported}
+            rad=im_scale(file,e,false)?
+        } else if e.kind=="UNCERTAINTY_MEASURE_WITH_UNIT" {
+            tol=im_measure(e.args,"LENGTH_MEASURE(")?
+        }
+    }
+    if mm==0.0 || rad==0.0 {fail .Unsupported}
+    .{mm,rad,tol:std.num.max(1e-7/mm,tol)}
+}
+
+priv fn im_frame(file:Map<u64,StepEntity>,id:u64) -> Placement fails {RectError} {
+    let .Some(axis)=file.get_view(id) else {fail .Invalid}
+    if axis.kind!="AXIS2_PLACEMENT_3D" || axis.refs.is_empty() || axis.refs.len()>3 {fail .Unsupported}
+    let origin=ar_xyz(file,axis.refs[0],"CARTESIAN_POINT")?
+    let z=if axis.refs.len()>=2 && !axis.args.contains(",$,#") {rb_unit(ar_xyz(file,axis.refs[1],"DIRECTION")?)?} else {bench_frame().z}
+    let ref=if axis.refs.len()==3 || axis.args.contains(",$,#") {
+        ar_xyz(file,axis.refs[axis.refs.len()-1],"DIRECTION")?
+    } else if std.f64.abs(z.x)<0.99 {bench_frame().x} else {bench_frame().y}
+    let y=rb_unit(rx_cross(z,ref))?
+    .{origin,x:rx_cross(y,z),y,z}
+}
+
+priv struct ImFace {kind:u64, f:Placement, r:f64, k:f64, sense:f64, tol:f64}
+priv fn im_face(file:Map<u64,StepEntity>,use:EdgeUse,u:ImUnits) -> ImFace fails {RectError} {
+    let .Some(g)=file.get_view(use.surface) else {fail .Invalid}
+    let .Some(face)=file.get_view(use.face) else {fail .Invalid}
+    let sense=if face.sense is .Some(true) {1.0} else {-1.0}
+    let kind:u64=match g.kind {
+        "PLANE"=>0
+        "CYLINDRICAL_SURFACE"=>1
+        "CONICAL_SURFACE"=>2
+        "SPHERICAL_SURFACE"=>3
+        "TOROIDAL_SURFACE"=>4
+        _=>fail .Unsupported
+    }
+    if g.refs.len()!=1 {fail .Invalid}
+    let f=im_frame(file,g.refs[0])?
+    let pair=kind==2 || kind==4
+    let r=if kind==0 {0.0} else {ar_radius(g,if pair {2} else {1})?}
+    let k=if pair {ar_radius(g,1)?} else {0.0}
+    if r<0.0 || (kind!=0 && kind!=2 && r==0.0) || (pair && k<=0.0) {fail .Invalid}
+    if kind==2 {
+        if k*u.rad>=std.f64.PI/2.0 {fail .Invalid}
+        k=std.f64.tan(k*u.rad)
+    }
+    if kind==4 && k>=r {fail .Unsupported}
+    .{kind,f,r,k,sense,tol:u.tol}
+}
+
+@derive(Copy)
+priv struct ImSample {p:XYZ,d:XYZ}
+priv struct ImIntegral {vector:XYZ,area:f64=0.0,moment:f64=0.0,ref:f64=0.0,pole:XYZ,mass:Moments,nodes:Vec<f64>,weights:Vec<f64>,samples:Vec<ImSample>=[]}
+
+// Vector area is one half the contour integral of p cross dp. For
+// rotational supports integrate a primitive of the surface Jacobian
+// against d(azimuth); this avoids meshing narrow trimmed regions.
+priv fn im_point(mut out:ImIntegral,s:ImFace,q:ImSample) fails {RectError} {
+    if s.kind==6 {out.samples.push(q);return}
+    let delta=rx_sub(q.p,s.f.origin)
+    out.vector=rx_add(out.vector,rx_scale(rx_cross(delta,q.d),0.5))
+    if s.kind==5 {return}
+    im_density(mut out,s,delta,q.d)
+    let z=rx_dot(delta,s.f.z)
+    if s.kind==0 {
+        if std.f64.abs(z)>s.tol {fail .Unsupported}
+        return
+    }
+    let a=s.r
+    let b=s.k
+    if s.kind==3 {
+        if std.f64.abs(rx_len(delta)-a)>s.tol {fail .Unsupported}
+        let den=a+rx_dot(out.pole,delta)
+        if den<=1e-10*a {fail .Unsupported}
+        out.area+=a*rx_dot(out.pole,rx_cross(delta,q.d))/den
+        return
+    }
+    let radial=rx_sub(delta,rx_scale(s.f.z,z))
+    let rho=rx_len(radial)
+    let az=if rho<=1e-15 {0.0} else {rx_dot(s.f.z,rx_cross(radial,q.d))/(rho*rho)}
+    if s.kind==4 {
+        if std.f64.abs(std.f64.hypot(rho-a,z)-b)>s.tol {fail .Unsupported}
+        let v=std.f64.atan2(z,rho-a)
+        if v-out.ref>std.f64.PI {v-=2.0*std.f64.PI}
+        if v-out.ref< -std.f64.PI {v+=2.0*std.f64.PI}
+        let sin=std.f64.sin(v)
+        let jac=a*v+b*sin
+        out.area-=b*jac*az
+        out.moment-=b*(b*jac+a*(a*sin+0.5*b*(v+sin*std.f64.cos(v))))*az
+        return
+    }
+    let stretch=std.f64.hypot(1.0,b)
+    if std.f64.abs(rho-a-b*z)>s.tol*stretch {fail .Unsupported}
+    if s.kind==2 {
+        out.area-=stretch*rho*rho*az/(2.0*b)
+    } else {out.area-=z*a*az}
+}
+
+@derive(Copy)
+priv struct ImMass {area:f64,vol:f64}
+
+priv fn im_finish(out:ImIntegral,s:ImFace) -> ImMass fails {RectError} {
+    let area=out.area*s.sense
+    if s.kind==0 {area=rx_dot(out.vector,s.f.z)*s.sense}
+    if s.kind==3 && area<0.0 {area+=4.0*std.f64.PI*s.r*s.r}
+    if !(area>0.0 && std.f64.is_finite(area)) {fail .Unsupported}
+    let moment=match s.kind {
+        0=>0.0
+        4=>out.moment
+        2=>s.sense*s.r*area/std.f64.hypot(1.0,s.k)
+        _=>s.sense*s.r*area
+    }
+    .{area,vol:(rx_dot(rx_sub(s.f.origin,out.mass.refpoint),out.vector)+moment)/3.0}
+}
+
+priv fn im_nodes() -> Vec<f64> {
+    [0.9602898564975363,0.7966664774136267,0.5255324099163290,0.1834346424956498]
+}
+priv fn im_weights() -> Vec<f64> {
+    [0.1012285362903763,0.2223810344533745,0.3137066458778873,0.3626837833783620]
+}
+priv fn im_wrap(t:f64,forward:bool) -> f64 {
+    if forward && t<=0.0 {return t+2.0*std.f64.PI}
+    if !forward && t>=0.0 {return t-2.0*std.f64.PI}
+    t
+}
+
+priv fn im_edge(file:Map<u64,StepEntity>,use:EdgeUse,s:ImFace,mut out:ImIntegral) fails {RectError} {
+    let .Some(edge)=file.get_view(use.edge) else {fail .Invalid}
+    let .Some(holder)=file.get_view(edge.refs[2]) else {fail .Invalid}
+    let tracked=holder.kind=="SURFACE_CURVE" || holder.kind=="SEAM_CURVE"
+    if tracked && holder.refs.is_empty() {fail .Invalid}
+    let id=if tracked {holder.refs[0]} else {edge.refs[2]}
+    let .Some(curve)=file.get_view(id) else {fail .Invalid}
+    let forward=use.forward==(edge.sense is .Some(true))
+    let p=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+    let q=ar_xyz(file,use.end,"CARTESIAN_POINT")?
+    if curve.kind=="LINE" {
+        if curve.refs.len()!=2 {fail .Invalid}
+        let origin=ar_xyz(file,curve.refs[0],"CARTESIAN_POINT")?
+        let vec=require_entity(file,curve.refs[1],"VECTOR",1) ?? fail .Invalid
+        let v=rb_unit(ar_xyz(file,vec.refs[0],"DIRECTION")?)?
+        if ar_radius(vec,1)?<=0.0 || rx_len(rx_cross(rx_sub(p,origin),v))>s.tol ||
+           rx_len(rx_cross(rx_sub(q,origin),v))>s.tol {fail .Unsupported}
+        let d=rx_sub(q,p)
+        if (rx_dot(v,d)>0.0)!=forward || rx_len(d)==0.0 {fail .Invalid}
+        if s.kind==6 {
+            let nodes=im_nodes()
+            let weights=im_weights()
+            for i in 0..4 {
+                for side in [-1.0f64,1.0f64] {
+                    let x=rx_add(p,rx_scale(d,0.5*(1.0+side*nodes[i])))
+                    out.samples.push(.{p:x,d:rx_scale(d,0.5*weights[i])})
+                }
+            }
+            return
+        }
+        for a in [p,q] {im_point(mut out,s,.{p:a,d:rx_zero()})?}
+        for t in [0.21132486540518713f64,0.7886751345948129f64] {
+            im_point(mut out,s,.{p:rx_add(p,rx_scale(d,t)),d:rx_scale(d,0.5)})?
+        }
+        return
+    }
+    if curve.kind=="B_SPLINE_CURVE_WITH_KNOTS" || curve.args.contains("B_SPLINE_CURVE_WITH_KNOTS(") {
+        return im_spline_edge(file,curve,forward,p,q,s,mut out)?
+    }
+    if curve.kind!="CIRCLE" && curve.kind!="ELLIPSE" {fail .Unsupported}
+    if curve.refs.len()!=1 {fail .Invalid}
+    let f=im_frame(file,curve.refs[0])?
+    let a=ar_radius(curve,if curve.kind=="ELLIPSE" {2} else {1})?
+    let b=ar_radius(curve,1)?
+    if !(a>0.0 && b>0.0) {fail .Invalid}
+    let t:Vec<f64>=[]
+    for point in [p,q] {
+        let d=rx_sub(point,f.origin)
+        let v=std.f64.atan2(rx_dot(d,f.y)/b,rx_dot(d,f.x)/a)
+        let actual=rx_world(f,.{x:a*std.f64.cos(v),y:b*std.f64.sin(v),z:0.0})
+        if rx_len(rx_sub(actual,point))>s.tol {fail .Unsupported}
+        t.push(v)
+    }
+    let angle=im_wrap(t[1]-t[0],forward)
+    let count=(std.f64.abs(angle)*2.0).to_u64()+1
+    let half=angle/(2.0*count.to_f64())
+    let nodes=im_nodes()
+    let weights=im_weights()
+    for i in 0..count {
+        let mid=t[0]+half*(2.0*i.to_f64()+1.0)
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0f64] {
+                let u=mid+sign*nodes[j]*half
+                let cos=std.f64.cos(u)
+                let sin=std.f64.sin(u)
+                let x=rx_world(f,.{x:a*cos,y:b*sin,z:0.0})
+                let d=rx_vector(f,.{x: -a*sin,y:b*cos,z:0.0})
+                im_point(mut out,s,.{p:x,d:rx_scale(d,weights[j]*half)})?
+            }
+        }
+    }
+}
+
+priv fn im_patch(file:Map<u64,StepEntity>,uses:[EdgeUse],u:ImUnits,repairs:Map<u64,ImRepair>,mut mass:Moments) -> ImMass fails {RectError} {
+    let .Some(geom)=file.get_view(uses[0].surface) else {fail .Invalid}
+    if geom.kind.contains("SPLINE_SURFACE") || geom.args.contains("B_SPLINE_SURFACE(") || geom.kind=="BEZIER_SURFACE" ||
+       geom.kind=="UNIFORM_SURFACE" || geom.kind=="QUASI_UNIFORM_SURFACE" {
+        return im_tensor(file,uses,u,repairs,mut mass)?
+    }
+    let s=im_face(file,uses[0],u)?
+    let a=ar_xyz(file,uses[0].start,"CARTESIAN_POINT")?
+    if s.kind==0 {
+        if std.f64.abs(rx_dot(rx_sub(a,s.f.origin),s.f.z))>s.tol {fail .Unsupported}
+        s.f.origin=a
+    }
+    let delta=rx_sub(a,s.f.origin)
+    let z=rx_dot(delta,s.f.z)
+    let d=rx_len(rx_sub(delta,rx_scale(s.f.z,z)))
+    let pole=if s.kind==3 {rb_unit(delta)?} else {s.f.z}
+    if s.kind==3 {
+        // Place the singular point of the solid-angle integrand opposite
+        // the mean normal so it stays away from trim edges and both poles.
+        let gauge=ImFace{kind:5,f:s.f,r:s.r,k:s.k,sense:s.sense,tol:s.tol}
+        let sum=ImIntegral{vector:rx_zero(),pole,mass:moments(mass.refpoint),nodes:[],weights:[]}
+        for edge in uses {im_trace(file,edge,gauge,repairs,mut sum)?}
+        pole=rx_scale(rb_unit(sum.vector) ?? fail .Unsupported,s.sense)
+    }
+    let out=ImIntegral {vector:rx_zero(),pole,ref:std.f64.atan2(z,d-s.r),
+                        mass:moments(mass.refpoint),nodes:im_nodes(),weights:im_weights()}
+    for edge in uses {im_trace(file,edge,s,repairs,mut out)?}
+    if s.kind==3 && out.area*s.sense<0.0 {
+        let v=s.sense*4.0*std.f64.PI*s.r*s.r*s.r/3.0
+        lump(mut out.mass,s.f.origin,v)
+        for i in 0..3 {out.mass.second[4*i]+=v*s.r*s.r/5.0}
+    }
+    im_add_mass(mut mass,out.mass)
+    im_finish(out,s)?
+}
+
+priv fn im_import(move file:Map<u64,StepEntity>,move uses:Vec<EdgeUse>,report:Inspection) -> WireSolid fails {RectError} {
+    if report.solids!=1 || report.shells!=1 || report.loops==0 || uses.is_empty() {fail .Unsupported}
+    let u=im_units(file)?
+    let repairs=im_repairs(file,uses,u)?
+    let mass=moments(ar_xyz(file,uses[0].start,"CARTESIAN_POINT")?)
+    let first=0u64
+    let volume=0.0f64
+    let area=0.0f64
+    let count=0u64
+    while first<uses.len() {
+        let end=first+1
+        while end<uses.len() && uses[end].face==uses[first].face {end+=1}
+        let m=im_patch(file,uses[first..end],u,repairs,mut mass)?
+        volume+=m.vol
+        area+=m.area
+        count+=1
+        first=end
+    }
+    if report.faces!=count {fail .Unsupported}
+    area*=u.mm*u.mm
+    volume*=u.mm*u.mm*u.mm
+    if !(area>0.0 && volume>0.0 && std.f64.is_finite(area+volume)) {fail .Unsupported}
+    .Imported(.{file:move file,uses:move uses,report,volume,area,scale:u.mm,mom:.Some(move mass),repairs:move repairs})
+}
+

@@ -1,0 +1,90 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct RbMesh {
+    positions:Vec<Vec<f64>>,
+    triangles:Vec<Vec<u64>>
+}
+
+@derive(Copy)
+priv struct RbRing { base:u64, pole:bool }
+
+priv fn rb_ring(mut mesh:RbMesh,f:Placement,n:u64,r:f64,z:f64) -> RbRing {
+    let base=mesh.positions.len()
+    let center=rx_add(f.origin,rx_scale(f.z,z))
+    if r==0.0 {
+        mesh.positions.push(rx_array(center))
+        return .{base,pole:true}
+    }
+    for i in 0..n {
+        let u=2.0*std.f64.PI*i.to_f64()/n.to_f64()
+        let delta=rx_add(rx_scale(f.x,r*std.f64.cos(u)),rx_scale(f.y,r*std.f64.sin(u)))
+        mesh.positions.push(rx_array(rx_add(center,delta)))
+    }
+    .{base,pole:false}
+}
+
+// Sweep a counterclockwise radial section. At either end of the axis
+// there is just one pole vertex, so each fan contains n triangles.
+priv fn rb_strip(mut mesh:RbMesh,n:u64,low:RbRing,high:RbRing) {
+    for i in 0..n {
+        let j=(i+1)%n
+        if !low.pole {
+            let k=if high.pole {high.base} else {high.base+j}
+            mesh.triangles.push([low.base+i,low.base+j,k])
+        }
+        if !high.pole {
+            let k=if low.pole {low.base} else {low.base+i}
+            mesh.triangles.push([k,high.base+j,high.base+i])
+        }
+    }
+}
+
+priv fn rb_tessellate(s:RoundBody,tolerance:f64) -> RbMesh fails {RectError} {
+
+    if !(tolerance>0.0) {fail .Invalid}
+    if s.kind==5 {return rb_band_mesh(s,tolerance)?}
+    // Linear interpolation error on a triangle is at most one half
+    // the second differential bound times the barycentric variance.
+    // Angular variance <= step²/4. For a torus the norms of derivatives
+    // uu, uv, vv are bounded by R+r, r, r respectively.
+    let bound=if s.kind==1 {4.0*s.r} else if s.kind==3 {s.r+4.0*s.h} else {std.num.max(s.r,s.top)}
+    let count=std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt(bound/(2.0*tolerance)))
+    if !(count<=10000.0) {fail .Unsupported}
+    let n=4*std.num.max(count.to_u64(),3u64)
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let rings:Vec<RbRing>=[]
+    let f=s.frame
+    if s.kind==1 {
+        if n*n>800000 {fail .Unsupported}
+        rings.push(rb_ring(mut mesh,f,n,0.0,-s.r))
+        for j in 1..(n/2) {
+            let a=2.0*std.f64.PI*j.to_f64()/n.to_f64()-std.f64.HALF_PI
+            rings.push(rb_ring(mut mesh,f,n,s.r*std.f64.cos(a),s.r*std.f64.sin(a)))
+        }
+        rings.push(rb_ring(mut mesh,f,n,0.0,s.r))
+    } else if s.kind==3 {
+        if 2*n*n>800000 {fail .Unsupported}
+        for j in 0..n {
+            if j==n/2 {
+                rings.push(rb_ring(mut mesh,f,n,s.r-s.h,0.0))
+            } else {
+                let a=2.0*std.f64.PI*j.to_f64()/n.to_f64()
+                rings.push(rb_ring(mut mesh,f,n,s.r+s.h*std.f64.cos(a),s.h*std.f64.sin(a)))
+            }
+        }
+    } else {
+        if s.r>0.0 {rings.push(rb_ring(mut mesh,f,n,s.inner,0.0))}
+        rings.push(rb_ring(mut mesh,f,n,s.r,0.0))
+        rings.push(rb_ring(mut mesh,f,n,s.top,s.h))
+        if s.top>0.0 {rings.push(rb_ring(mut mesh,f,n,s.inner,s.h))}
+    }
+    for i in 1..rings.len() {rb_strip(mut mesh,n,rings[i-1],rings[i])}
+    if s.kind==3 || s.inner>0.0 {rb_strip(mut mesh,n,rings[rings.len()-1],rings[0])}
+    mesh
+}
+
+pub fn round_mesh(s:RoundBody,tolerance:f64) -> str fails {RectError} {
+    std.json.encode(rb_tessellate(s,tolerance)?)
+}
+

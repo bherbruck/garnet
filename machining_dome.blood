@@ -1,0 +1,202 @@
+namespace garnet.machining
+
+// Finish a spherical blank along equally spaced meridians followed
+// by latitude rings. The axis of every finishing pass is radial.
+// All angles are radians. Seats and pointed bores share a radial axis.
+pub struct Globe {
+    pub radius:f64,pub ball:f64,pub meridians:u64,pub start:f64,pub stop:f64,pub rings:u64,
+    pub seats:u64,pub latitude:f64,pub seat:f64,pub level:f64,pub bore:f64,pub tip:f64
+}
+
+priv fn azimuth(phi:f64,lat:f64) -> P {
+    let c=std.f64.cos(lat)
+    .{x:c*std.f64.cos(phi),y:c*std.f64.sin(phi),z:std.f64.sin(lat)}
+}
+
+// The closest centre on a meridian is its orthogonal projection
+// onto the meridian's plane, clamped to the pass. Each ring is
+// closest at the ray longitude. The best dot product selects a ball.
+priv fn globe_ray(s:Globe,p:P) -> P {
+    let pitch=2.0*std.f64.PI/s.meridians.to_f64()
+    let phi=std.f64.atan2(p.y,p.x)
+    let diff=phi-std.f64.floor(0.5+phi/pitch)*pitch
+    let r=std.f64.hypot(p.x,p.y)
+    let x=r*std.f64.cos(diff)
+    let t=std.f64.atan2(p.z,x)
+    let lat=std.num.max(s.start,std.num.min(s.stop,t))
+    let m=x*std.f64.cos(lat)+p.z*std.f64.sin(lat)
+    let inc=(std.f64.PI*0.5-s.stop)/s.rings.to_f64()
+    let k=std.num.max(0.0,std.f64.floor(0.5+(std.f64.atan2(p.z,r)-s.stop)/inc))
+    let b=s.stop+inc*k
+    let cosine=std.num.max(m,r*std.f64.cos(b)+p.z*std.f64.sin(b))
+    // Ray/ball root. The radial normal component gives the surface
+    // Jacobian by projection. The stock floor is handled separately.
+    let reach=s.radius+s.ball
+    let h=std.f64.sqrt(s.ball*s.ball-reach*reach*(1.0-cosine*cosine))
+    let depth=reach*cosine-h
+    .{x:depth,y:depth*depth*s.ball/h}
+}
+priv fn globe_base(s:Globe,mut body:ChartBody) {
+    let pitch=std.f64.PI/s.meridians.to_f64()
+    let outer=gauss(4)
+    let z=gauss(1)
+    for u in outer {
+        let phi=pitch*u.u
+        let a=globe_ray(s,azimuth(phi,0.0))
+        body.area+=std.f64.PI*u.w*a.x*a.x
+        let n=32u64
+        for i in 0..n+1+2*s.rings {
+            let width=if i==0 {s.start} else if i<=n {(s.stop-s.start)/n.to_f64()}
+                      else {(std.f64.PI*0.5-s.stop)*0.5/s.rings.to_f64()}
+            let start=if i==0 {0.0} else if i<=n {s.start+(i-1).to_f64()*width}
+                      else {s.stop+(i-n-1).to_f64()*width}
+            for v in z {
+                let lat=start+width*v.u
+                let m=globe_ray(s,azimuth(phi,lat))
+                let w=2.0*std.f64.PI*u.w*width*v.w*std.f64.cos(lat)
+                body.area+=w*m.y
+                body.volume+=w*m.x*m.x*m.x/3.0
+            }
+        }
+    }
+}
+
+priv fn tilt(axis:P,span:P,t:f64) -> P {
+    plus(times(axis,std.f64.cos(t)),times(span,std.f64.sin(t)))
+}
+
+// Find where the radial cutter's cylindrical wall intersects the
+// finished boundary. The smaller cone lies wholly inside the seat.
+priv fn globe_hit(s:Globe,axis:P,span:P) -> f64 {
+    let a=0.0f64
+    let b=std.f64.asin(s.seat/s.level)
+    for i in 0..34 {
+        let m=0.5*(a+b)
+        let q=globe_ray(s,tilt(axis,span,m))
+        if q.x*std.f64.sin(m)<s.seat {a=m} else {b=m}
+    }
+    0.5*(a+b)
+}
+
+priv fn globe_pockets(s:Globe,mut body:ChartBody) {
+    let phi=std.f64.PI/s.seats.to_f64()
+    let axis=azimuth(phi,s.latitude)
+    let east=azimuth(phi+std.f64.PI*0.5,0.0)
+    let north=cross(axis,east)
+    let area=0.0f64
+    let vol=0.0f64
+    let wall=0.0f64
+    let count=2048u64
+    let q=gauss(8)
+    for j in 0..count {
+        let w=2.0*std.f64.PI/count.to_f64()
+        let span=tilt(east,north,(j.to_f64()+0.5)*w)
+        let hit=globe_hit(s,axis,span)
+        let level=s.seat/std.f64.tan(hit)
+        wall+=s.seat*(level-s.level)*w
+        for u in q {
+            let lat=hit*u.u
+            let v=globe_ray(s,tilt(axis,span,lat))
+            let h=w*hit*u.w*std.f64.sin(lat)
+            vol+=h*v.x*v.x*v.x/3.0
+            area+=h*v.y
+        }
+    }
+    // Oriented boundary integral. The recessed radial seat wall has
+    // x dot normal = -seat. The planar floor has x dot normal = level.
+    let pi=std.f64.PI
+    let floor=pi*s.seat*s.seat
+    let hole=pi*s.bore*s.bore
+    let length=s.level-s.tip-s.bore
+    let n=s.seats.to_f64()
+    body.area+=n*(wall+floor-area-hole+2.0*pi*s.bore*length+hole*std.f64.sqrt(2.0))
+    body.volume+=n*((floor*s.level-wall*s.seat)/3.0-vol-hole*(length+s.bore/3.0))
+}
+
+priv fn at_globe(s:Globe,p:P) -> P {times(p,globe_ray(s,p).x)}
+
+priv fn globe_seat(s:Globe,mut body:ChartBody,border:[P],axis:P) fails {Error} {
+    let rows:Vec<Vec<P>>=[]
+    for q in border {
+        let span=unit(minus(q,times(axis,dot(q,axis))))
+        let hit=globe_hit(s,axis,span)
+        let start=std.f64.acos(dot(axis,q))
+        if !(start>hit) {fail Error{reason:"Seat spills out of its sector"}}
+        let row:Vec<P>=[at_globe(s,q)]
+        for k in 1..5 {
+            let t=start+(hit-start)*k.to_f64()/4.0
+            row.push(at_globe(s,tilt(axis,span,t)))
+        }
+        row.push(plus(times(axis,s.level),times(span,s.seat)))
+        row.push(plus(times(axis,s.level),times(span,s.bore)))
+        row.push(plus(times(axis,s.tip+s.bore),times(span,s.bore)))
+        rows.push(move row)
+    }
+    for j in 0..rows.len() {
+        let a=rows[j].view_of()
+        let b=rows[(j+1)%rows.len()].view_of()
+        let n=a.len()-1
+        for k in 0..n {quad(mut body,a[k],b[k],b[k+1],a[k+1])?}
+        triangle(mut body,a[n],b[n],times(axis,s.tip))?
+    }
+}
+
+// One chart per spindle index. Include each scallop crest exactly
+// and stitch the drilled region into a rectangular window of the chart.
+priv fn globe_skin(s:Globe,mut body:ChartBody) fails {Error} {
+    let n=s.meridians*2/s.seats
+    let m=48u64
+    let last=m+2*s.rings
+    let pi=std.f64.PI
+    let spacing=(s.stop-s.start)/(m-2).to_f64()
+    let a=(n/2)*4/5
+    let b=std.f64.ceil(1.5*s.seat/(s.radius*spacing)).to_u64()
+    let mid=2+std.f64.floor((s.latitude-s.start)/spacing+0.5).to_u64()
+    if n<6 || b>=mid-2 || mid+b>=m {fail Error{reason:"Unsupported seat chart"}}
+    let x=n/2-a
+    let y=mid-b
+    let u=n/2+a
+    let v=mid+b
+    for slot in 0..s.seats {
+        let grid:Vec<Vec<P>>=[]
+        for i in 0..n+1 {
+            let phi=pi*((slot*n+i)%(2*s.meridians)).to_f64()/s.meridians.to_f64()
+            let row:Vec<P>=[]
+            for j in 0..last {
+                let lat=if j<2 {s.start*j.to_f64()/2.0}
+                else if j<m {s.start+spacing*(j-2).to_f64()}
+                else {s.stop+(pi*0.5-s.stop)*(j-m).to_f64()/(2*s.rings).to_f64()}
+                row.push(azimuth(phi,lat))
+            }
+            grid.push(move row)
+        }
+        for i in 0..n {
+            let p=grid[i].view_of()
+            let q=grid[i+1].view_of()
+            triangle(mut body,at_globe(s,q[0]),at_globe(s,p[0]),P{})?
+            for j in 0..last-1 {
+                if i>=x && i<u && j>=y && j<v {continue}
+                quad(mut body,at_globe(s,p[j]),at_globe(s,q[j]),at_globe(s,q[j+1]),at_globe(s,p[j+1]))?
+            }
+            triangle(mut body,at_globe(s,p[last-1]),at_globe(s,q[last-1]),P{z:s.radius})?
+        }
+        let border:Vec<P>=[]
+        for i in x..u {border.push(grid[i][y])}
+        for j in y..v {border.push(grid[u][j])}
+        for i in x..u {border.push(grid[u+x-i][v])}
+        for j in y..v {border.push(grid[x][v+y-j])}
+        globe_seat(s,mut body,border,azimuth((2.0*slot.to_f64()+1.0)*pi/s.seats.to_f64(),s.latitude))?
+    }
+}
+
+pub fn finish_globe(s:Globe) -> ChartBody fails {Error} {
+    if !(s.radius>s.level && s.level>s.tip+s.bore && s.tip>0.0 && s.bore>0.0 && s.seat>s.bore && s.rings>0 &&
+         s.seats>0 && s.meridians%s.seats==0 && s.start>0.0 && s.start<s.latitude && s.latitude<s.stop &&
+         s.stop<std.f64.PI*0.5 && s.ball>0.0 && s.radius>s.ball) {fail Error{reason:"Invalid machining program"}}
+    let body=ChartBody{}
+    globe_base(s,mut body)
+    globe_pockets(s,mut body)
+    globe_skin(s,mut body)?
+    body
+}
+

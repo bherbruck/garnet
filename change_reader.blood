@@ -1,0 +1,121 @@
+namespace garnet
+
+// A repeated curve shared by four quadrant edges supplies the axis.
+// A meridian circle is confined to one edge, so it cannot be mistaken
+// for a latitude. Re-export and compare the complete referenced graph.
+priv fn ch_latitudes(file:Map<u64,StepEntity>,mut circles:Map<u64,u64>) -> Placement fails {RectError} {
+    let seen:Set<u64>=Set.new()
+    let repeated:Set<u64>=Set.new()
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {continue}
+        if e.kind=="EDGE_CURVE" && e.refs.len()==3 && !seen.insert(e.refs[2]) {
+            let _=repeated.insert(e.refs[2])
+        }
+    }
+    let axis=0u64
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {continue}
+        if e.kind!="EDGE_CURVE" || e.refs.len()!=3 || !repeated.contains(e.refs[2]) {continue}
+        let c=require_entity(file,e.refs[2],"CIRCLE",1) ?? fail .Unsupported
+        if axis==0 || c.refs[0]<axis {axis=c.refs[0]}
+        circles.insert(e.refs[0],e.refs[2])
+        circles.insert(e.refs[1],e.refs[2])
+    }
+    if axis==0 {fail .Unsupported}
+    ar_frame(file,axis)?
+}
+
+priv fn ch_read_skin(file:Map<u64,StepEntity>) -> ChangeShape fails {RectError} {
+    let outer=0.0
+    let inner=1e300
+    let major=0.0
+    let frame=rb_origin_frame()
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {continue}
+        if e.kind!="TOROIDAL_SURFACE" || e.refs.len()!=1 {continue}
+        let r=ar_radius(e,1)?
+        major=ar_radius(e,2)?
+        frame=ar_frame(file,e.refs[0])?
+        outer=std.num.max(outer,r)
+        inner=std.num.min(inner,r)
+    }
+    if !(inner>0.0 && outer>inner && major>=outer) {fail .Unsupported}
+    let body=round_make("torus",frame,major,outer)?
+    let other=ch_skin_inner(body,inner)
+    let text=garnet.revolution.hollow(ch_skin_body(body),ch_skin_body(other)) ?? fail .Unsupported
+    if !ar_matches(file,text) {fail .Unsupported}
+    .Skin(body,inner)
+}
+
+pub fn ch_read_turn(file:Map<u64,StepEntity>) -> ChangeShape fails {RectError} {
+    let .Some(root)=file.get_view(ar_root(file)) else {fail .Unsupported}
+    if root.refs.len()!=2 {fail .Unsupported}
+    let .Some(solid)=file.get_view(root.refs[0]) else {fail .Unsupported}
+    if solid.kind=="BREP_WITH_VOIDS" {
+        if (try ch_read_skin(file)) is .Ok(skin) {return move skin}
+        if solid.refs.len()!=2 {fail .Unsupported}
+        let hole=require_entity(file,solid.refs[1],"ORIENTED_CLOSED_SHELL",1) ?? fail .Unsupported
+        let a=ch_read_meridian(file,solid.refs[0])?
+        let b=ch_read_meridian(file,hole.refs[0])?
+        let generated=ch_void_step(a,b) ?? fail .Unsupported
+        if !ar_matches(file,generated) {fail .Unsupported}
+        return .Cavity(move a,move b)
+    }
+    if solid.kind!="MANIFOLD_SOLID_BREP" || solid.refs.len()!=1 {fail .Unsupported}
+    let .Some(shell)=file.get_view(solid.refs[0]) else {fail .Unsupported}
+    if shell.kind!="CLOSED_SHELL" {fail .Unsupported}
+    if (try ch_read_rolled(file,shell.refs)) is .Ok(rounded) {return move rounded}
+    if (try ch_read_perforated(file,shell.refs)) is .Ok(plate) {return move plate}
+    if (try ch_read_tray(file,shell.refs)) is .Ok(tray) {return move tray}
+    let turn=ch_read_meridian(file,solid.refs[0])?
+    let text=ch_turn_step(turn) ?? fail .Unsupported
+    if !ar_matches(file,text) {fail .Unsupported}
+    .Turn(move turn)
+}
+
+priv fn ch_read_meridian(file:Map<u64,StepEntity>,id:u64) -> ChTurn fails {RectError} {
+    let .Some(shell)=file.get_view(id) else {fail .Unsupported}
+    if shell.kind!="CLOSED_SHELL" || shell.refs.len()%4!=0 || shell.refs.len()>256 {fail .Unsupported}
+    let circles:Map<u64,u64>=Map.new()
+    let f=ch_latitudes(file,mut circles)?
+    let p:Vec<garnet.revolution.Node>=[]
+    let next=0u64
+    let start=0u64
+    for i in 0..shell.refs.len()/4 {
+        let face=require_entity(file,shell.refs[i],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let .Some(surface)=file.get_view(face.refs[1]) else {fail .Unsupported}
+        if surface.refs.len()!=1 {fail .Unsupported}
+        let bound=require_entity(file,face.refs[0],"FACE_OUTER_BOUND",1) ?? fail .Unsupported
+        let .Some(ring)=file.get_view(bound.refs[0]) else {fail .Unsupported}
+        if ring.kind!="EDGE_LOOP" || ring.refs.len()<2 {fail .Unsupported}
+        let edge=require_entity(file,ring.refs[ring.refs.len()-1],"ORIENTED_EDGE",1) ?? fail .Unsupported
+        let line=require_entity(file,edge.refs[0],"EDGE_CURVE",3) ?? fail .Unsupported
+        let id=line.refs[0]
+        if i==0 {start=id}
+        else if id!=next {
+            let v=rb_station(file,circles,f,next)?
+            if v.r!=0.0 || circles.contains(id) {fail .Unsupported}
+            p.push(garnet.revolution.node(0.0,v.z))
+        }
+        next=line.refs[1]
+        let a=rb_station(file,circles,f,id)?
+        let b=rb_station(file,circles,f,next)?
+        if surface.kind=="TOROIDAL_SURFACE" || surface.kind=="SPHERICAL_SURFACE" {
+            let center=ar_frame(file,surface.refs[0])?
+            let cr=if surface.kind=="TOROIDAL_SURFACE" {ar_radius(surface,2)?} else {0.0}
+            let cz=rx_dot(f.z,rx_sub(center.origin,f.origin))
+            let sign:i64=if face.args.ends_with(".T.)") {1} else {-1}
+            if ((a.r-cr)*(b.z-cz)-(a.z-cz)*(b.r-cr))*sign.to_f64()< -1e-9 {fail .Unsupported}
+            p.push(garnet.revolution.arc(a.r,a.z,cr,cz,sign))
+        } else {
+            p.push(garnet.revolution.node(a.r,a.z))
+        }
+    }
+    if next!=start {
+        let v=rb_station(file,circles,f,next)?
+        if v.r!=0.0 || circles.contains(start) {fail .Unsupported}
+        p.push(garnet.revolution.node(0.0,v.z))
+    }
+    ChTurn {f,p:move p}
+}
+

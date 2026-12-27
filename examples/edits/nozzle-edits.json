@@ -1,0 +1,14 @@
+{
+  "secondary": [
+    {"id": "foot", "op": "extend", "anchor": "inlet", "height": 8, "scale": 1.45},
+    {"id": "foot-edge", "op": "fillet", "anchor": "foot", "radius": 1.2},
+    {"id": "mounts", "op": "bore", "anchor": "foot", "count": 4, "pitch": 72, "phase": 45, "diameter": 4.2, "depth": 9, "counter_diameter": 7.2, "counter_depth": 2.2},
+    {"id": "ellipse", "op": "extend", "anchor": "outlet", "height": 6, "scale": 1.22},
+    {"id": "rim", "op": "fillet", "anchor": "ellipse", "radius": 1.4},
+    {"id": "left", "op": "hub", "anchor": "ellipse", "x": -8.5, "y": -1, "height": 11, "diameter": 13, "blend": 1.3, "rim": 0.9},
+    {"id": "right", "op": "hub", "anchor": "ellipse", "x": 8.5, "y": -1, "height": 11, "diameter": 13, "blend": 1.3, "rim": 0.9},
+    {"id": "left-port", "op": "bore", "anchor": "left", "diameter": 6, "depth": "through", "counter_diameter": 8, "counter_depth": 2.2},
+    {"id": "right-port", "op": "bore", "anchor": "right", "diameter": 6, "depth": "through", "counter_diameter": 8, "counter_depth": 2.2},
+    {"id": "fasteners", "op": "bore", "anchor": "ellipse", "diameter": 4.2, "pitch": 50, "count": 2, "depth": 13, "counter_diameter": 7.2, "counter_depth": 2.2}
+  ]
+}

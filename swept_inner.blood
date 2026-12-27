@@ -1,0 +1,87 @@
+namespace garnet
+
+// Elevation clipping of a profile completely within the projection of
+// a box. Bound every span by its convex hull (the full disk for arcs).
+priv fn swc_contains(q:Brick,p:XYZ) -> bool {
+    p.x>q.lo.x+1e-8 && p.x<q.hi.x-1e-8 && p.y>q.lo.y+1e-8 && p.y<q.hi.y-1e-8
+}
+priv fn swc_within(q:Brick,x:SweptBody) -> bool fails {RectError} {
+    if x.mode!="extrude" || x.clip is .Some(_) {return false}
+    for ring in x.profile {
+        for e in ring {
+            if e.arc is .Some(a) {
+                let p=sw_xy(a.center)?
+                let d=pr_xy(a.radius,a.radius)
+                if !swc_contains(q,rx_add(p,d)) || !swc_contains(q,rx_sub(p,d)) {return false}
+            } else if e.conic is .Some(c) {
+                if c.w<=0.0 || !swc_contains(q,sw_xy(c.a)?) || !swc_contains(q,sw_xy(c.b)?) || !swc_contains(q,sw_xy(c.apex)?) {return false}
+            } else if e.spline is .Some(s) {
+                for p in s.ctrl {if !swc_contains(q,sw_xy(p)?) {return false}}
+            } else {
+                for p in e.line {if !swc_contains(q,sw_xy(p)?) {return false}}
+            }
+        }
+    }
+    true
+}
+// Approximate a rational span by a certified polynomial span. The
+// denominator D is positive, and each control of N-D*P bounds the
+// deviation after division by the minimum Bernstein weight.
+priv fn swc_approx(mut ring:Vec<SwCubic>,q:SwCubic,depth:u64) fails {RectError} {
+    let a=swx_position(q,0.0)
+    let d=swx_position(q,1.0)
+    let b=rx_add(a,rx_scale(rx_sub(q.b,rx_scale(a,q.b.z)),1.0/q.a.z))
+    let c=rx_add(d,rx_scale(rx_sub(q.c,rx_scale(d,q.c.z)),1.0/q.d.z))
+    let controls=[a,pr_xy(b.x,b.y),pr_xy(c.x,c.y),d]
+    let homogeneous=[q.a,q.b,q.c,q.d]
+    let m3=[1.0f64,3.0,3.0,1.0]
+    let m6=[1.0f64,6.0,15.0,20.0,15.0,6.0,1.0]
+    let errors=Vec.filled(7,rx_zero())
+    let den=1.0
+    for j in 0..4 {
+        let h=homogeneous[j]
+        den=std.num.min(den,h.z)
+        for k in 0..4 {
+            let v=rx_sub(pr_xy(h.x,h.y),rx_scale(controls[k],h.z))
+            errors[j+k]=rx_add(errors[j+k],rx_scale(v,m3[j]*m3[k]/m6[j+k]))
+        }
+    }
+    let valid=true
+    for e in errors {if rx_len(e)>den*4e-9 {valid=false}}
+    if valid {
+        ring.push(.{a,b:controls[1],c:controls[2],d})
+        return
+    }
+    if depth==0 || ring.len()>1024 {fail .Unsupported}
+    swc_approx(mut ring,swc_restrict(q,0.0,0.5),depth-1)?
+    swc_approx(mut ring,swc_restrict(q,0.5,1.0),depth-1)?
+}
+priv fn swc_conic(mut ring:Vec<SwCubic>,p:XYZ,m:XYZ,q:XYZ,w:f64) fails {RectError} {
+    let a=XYZ {z:1.0,..p}
+    let d=XYZ {z:1.0,..q}
+    let b=rx_scale(.{z:1.0,..m},w)
+    swc_approx(mut ring,.{a,b:sw_mix(a,b,2.0/3.0),c:sw_mix(d,b,2.0/3.0),d},12)?
+}
+priv fn swc_identity() -> Placement {
+    .{origin:rx_zero(),x:pr_xy(1.0,0.0),y:pr_xy(0.0,1.0),z:.{x:0.0,y:0.0,z:1.0}}
+}
+priv fn swc_layers(s:SweptBody,box:Brick) -> WireSolid fails {RectError} {
+    let p=[pr_xy(box.lo.x,box.lo.y),pr_xy(box.hi.x,box.lo.y),pr_xy(box.hi.x,box.hi.y),pr_xy(box.lo.x,box.hi.y)]
+    let walls:Vec<SwWall>=[]
+    for j in 0..4 {
+        let a=p[j]
+        let d=p[(j+1)%4]
+        walls.push(.{lo:box.lo.z,hi:box.hi.z,curve:.{a,b:sw_mix(a,d,1.0/3.0),c:sw_mix(a,d,2.0/3.0),d}})
+    }
+    let curves=swc_curves(s,swc_identity())?
+    for v in curves {
+        if box.lo.z>1e-10 {walls.push(.{lo:0.0,hi:box.lo.z,curve:v})}
+        if box.hi.z<s.height-1e-10 {walls.push(.{lo:box.hi.z,hi:s.height,curve:v})}
+    }
+    swc_solid(s.frame,swc_measures(s.frame,move walls)?)
+}
+priv fn swc_extrusion(body:SweptBody,lo:f64,hi:f64) -> WireSolid fails {RectError} {
+    let walls:Vec<SwWall>=[]
+    for c in swc_curves(body,swc_identity())? {walls.push(.{curve:c,lo,hi})}
+    swc_solid(body.frame,swc_measures(body.frame,move walls)?)
+}

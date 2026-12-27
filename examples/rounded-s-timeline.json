@@ -1,0 +1,58 @@
+[
+  {
+    "id": "rails",
+    "cmd": "sketch",
+    "parents": [],
+    "frame": {
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "x": [
+        1,
+        0,
+        0
+      ],
+      "y": [
+        0,
+        1,
+        0
+      ],
+      "z": [
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  {
+    "id": "rail",
+    "cmd": "extrude",
+    "parents": [
+      "rails"
+    ],
+    "solids": [
+      {
+        "id": "rail",
+        "volume": 21931.171487854575,
+        "area": 6213.773877230633
+      }
+    ]
+  },
+  {
+    "id": "round",
+    "cmd": "fillet",
+    "parents": [
+      "rail"
+    ],
+    "solids": [
+      {
+        "id": "round",
+        "volume": 21744.68540808158,
+        "area": 6023.0990068774245
+      }
+    ],
+    "preview": null
+  }
+]

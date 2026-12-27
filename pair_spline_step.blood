@@ -1,0 +1,269 @@
+namespace garnet
+
+// A transverse cylinder seam is generally quartic. In the same common
+// normal coordinates used for mass integration it has four explicit
+// branches P(z)=C+n*z+(i*v*A(z)-j*u*B(z))/sin(angle), i,j in {-1,+1}.
+// An angular substitution regularizes the vertical tangent at each end.
+@derive(Copy)
+priv struct XSeam { u:XYZ,v:XYZ,n:XYZ,p:XYZ,f:XStation }
+@derive(Copy)
+priv struct XSample { p:XYZ, d:XYZ }
+priv fn x_curve(x:XSeam,i:f64,j:f64,t:f64) -> XSample {
+    let f=x.f
+    let a=std.f64.cos(t)
+    let b=std.f64.sin(t)
+    let l=if t>=std.f64.PI*0.5 {0.0} else {a*a}
+    let h=b*b
+    let z=f.lo*l+f.hi*h
+    let dz=2.0*(f.hi-f.lo)*a*b
+    let ra=std.f64.sqrt(((f.ar-f.lo)*l+(f.ar-f.hi)*h)*((f.ar+f.lo)*l+(f.ar+f.hi)*h))
+    let rb=std.f64.sqrt((((f.gap+f.br)-f.lo)*l+((f.gap+f.br)-f.hi)*h)*
+                        ((f.lo-(f.gap-f.br))*l+(f.hi-(f.gap-f.br))*h))
+    let sign=if t==0.0 {1.0} else {-1.0}
+    let da=if ra>0.0 {-z*dz/ra} else {sign*std.f64.sqrt(2.0*f.ar*(f.hi-f.lo))}
+    let db=if rb>0.0 {(f.gap-z)*dz/rb} else {sign*std.f64.sqrt(2.0*f.br*(f.hi-f.lo))}
+    let r=rx_scale(x.v,i/f.sine)
+    let s=rx_scale(x.u,-j/f.sine)
+    let p=rx_add(rx_add(x.p,rx_scale(x.n,z)),rx_add(rx_scale(r,ra),rx_scale(s,rb)))
+    let d=rx_add(rx_scale(x.n,dz),rx_add(rx_scale(r,da),rx_scale(s,db)))
+    .{p,d}
+}
+
+priv enum XTrim { Skew(XSeam),Ball(XbCurve),Drill(XdSetup) }
+priv fn x_position(x:XTrim,i:f64,j:f64,t:f64) -> XSample {
+    match x {
+        .Skew(q)=>x_curve(q,i,j,t)
+        .Ball(q)=>xb_point(q,i,t)
+        .Drill(q)=>xd_point(q,i,t)
+    }
+}
+
+priv fn x_fit(x:XTrim,i:f64,j:f64,lo:f64,hi:f64,a:XSample,b:XSample,
+              mut poles:Vec<XYZ>,mut knots:Vec<f64>) fails {RectError} {
+    let h=hi-lo
+    let u=rx_add(a.p,rx_scale(a.d,h/3.0))
+    let v=rx_sub(b.p,rx_scale(b.d,h/3.0))
+    let mid=lo+h*0.5
+    let m=x_position(x,i,j,mid)
+    let good=for t in [0.25f64,0.5,0.75] {
+        let r=1.0-t
+        let p=rx_add(rx_scale(a.p,r*r*r),rx_scale(b.p,t*t*t))
+        let q=rx_add(rx_scale(u,3.0*r*r*t),rx_scale(v,3.0*t*t*r))
+        let exact=if t==0.5 {m.p} else {x_position(x,i,j,lo+h*t).p}
+        if rx_len(rx_sub(rx_add(p,q),exact))>1.0e-8 {break false}
+    } else {true}
+    if !good {
+        if h<1e-11 || poles.len()>24000 {fail .Unsupported}
+        x_fit(x,i,j,lo,mid,a,m,mut poles,mut knots)?
+        x_fit(x,i,j,mid,hi,m,b,mut poles,mut knots)?
+    } else {
+        poles.push(u)
+        poles.push(v)
+        poles.push(b.p)
+        knots.push(hi)
+    }
+}
+
+priv fn x_spline(mut w:BxWriter,x:XTrim,i:f64,j:f64,a:XSample,b:XSample) -> u64 fails {RectError} {
+    x_interval(mut w,x,i,j,a,b,0.0,std.f64.PI*0.5)?
+}
+priv fn x_interval(mut w:BxWriter,x:XTrim,i:f64,j:f64,a:XSample,b:XSample,lo:f64,hi:f64) -> u64 fails {RectError} {
+    let poles:Vec<XYZ>=[a.p]
+    let knots:Vec<f64>=[lo]
+    x_fit(x,i,j,lo,hi,a,b,mut poles,mut knots)?
+    let ids:Vec<u64>=[]
+    for p in poles {ids.push(bxw_point(mut w,p))}
+    let m="4"
+    let k=if lo==0.0 {"0."} else {placed_real(lo)}
+    for idx in 1..knots.len() {
+        m.push(if idx+1==knots.len() {",4"} else {",3"})
+        k.push(",${placed_real(knots[idx])}")
+    }
+    bxw_add(mut w,"B_SPLINE_CURVE_WITH_KNOTS('',3,(${bx_refs(ids)}),.UNSPECIFIED.,.F.,.F.,($m),($k),.UNSPECIFIED.)")
+}
+
+priv struct XTopology {
+    points:Vec<XYZ>=[], ids:Vec<u64>=[], low:Vec<u64>=[], high:Vec<u64>=[], lines:Vec<u64>=[]
+}
+priv fn x_vertex(mut w:BxWriter,mut t:XTopology,p:XYZ) -> u64 {
+    for i in 0..t.points.len() {
+        if rx_len(rx_sub(p,t.points[i]))<1e-9 {return t.ids[i]}
+    }
+    let id=bxw_vertex(mut w,p)
+    t.points.push(p)
+    t.ids.push(id)
+    id
+}
+priv fn x_upright(mut w:BxWriter,mut t:XTopology,a:u64,b:u64,d:XYZ) -> u64 fails {RectError} {
+    if a==b {return 0}
+    for i in 0..t.lines.len() {
+        if t.low[i]==a && t.high[i]==b {return t.lines[i]}
+    }
+    for k in 0..t.ids.len() {
+        if t.ids[k]==a {
+            let line=bxw_line(mut w,t.points[k],d)
+            let e=bxw_edge(mut w,a,b,line)
+            t.low.push(a)
+            t.high.push(b)
+            t.lines.push(e)
+            return e
+        }
+    }
+    fail .Failed
+}
+
+// The two cylinder patches meet on each spline, with opposite senses.
+// At a turn where one chord vanishes both branches share a vertex.
+@derive(Copy)
+priv struct XEnd { bottom:u64,low:u64,high:u64,top:u64 }
+priv struct XWall { axis:XYZ,ref:XYZ,base:XYZ,h:f64,r:f64,g:f64,first:bool }
+priv fn x_end(mut w:BxWriter,mut t:XTopology,x:XSeam,f:XWall,sign:f64,z:f64) -> XEnd {
+    let d=z-f.g
+    let r=std.f64.sqrt(std.num.max(0.0,((f.g+f.r)-z)*(z-(f.g-f.r))))
+    let p=rx_add(f.base,rx_add(rx_scale(x.n,d),rx_scale(f.ref,sign*r)))
+    let bottom=x_vertex(mut w,mut t,p)
+    let top=x_vertex(mut w,mut t,rx_add(p,rx_scale(f.axis,f.h)))
+    if z<x.f.lo || z>x.f.hi {return .{bottom,top,low:0,high:0}}
+    let angle=if z==x.f.lo {0.0} else {std.f64.PI*0.5}
+    let a=if f.first {x_curve(x,sign,1.0,angle)} else {x_curve(x,-1.0,sign,angle)}
+    let b=if f.first {x_curve(x,sign,-1.0,angle)} else {x_curve(x,1.0,sign,angle)}
+    let low=x_vertex(mut w,mut t,a.p)
+    let high=x_vertex(mut w,mut t,b.p)
+    .{bottom,low,high,top}
+}
+priv fn x_lines(mut w:BxWriter,mut t:XTopology,mut ids:Vec<u64>,p:XEnd,d:XYZ,up:bool)
+    fails {RectError} {
+    if p.low==0 {
+        let e=x_upright(mut w,mut t,p.bottom,p.top,d)?
+        bxw_use_edge(mut w,mut ids,e,up)
+    } else {
+        let a=x_upright(mut w,mut t,p.bottom,p.low,d)?
+        let b=x_upright(mut w,mut t,p.high,p.top,d)?
+        bxw_use_edge(mut w,mut ids,if up {a} else {b},up)
+        bxw_use_edge(mut w,mut ids,if up {b} else {a},up)
+    }
+}
+priv fn x_cylinder(mut w:BxWriter,mut t:XTopology,x:XSeam,f:XWall,seams:[u64],mut faces:Vec<u64>)
+    fails {RectError} {
+    let ref=rx_scale(x.n,-1.0)
+    let top=rx_add(f.base,rx_scale(f.axis,f.h))
+    let ax=bxw_ax(mut w,f.base,f.axis,ref)
+    let surf=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,${placed_real(f.r)})")
+    let bottom_curve=bxw_circle(mut w,f.base,f.axis,ref,f.r)
+    let top_curve=bxw_circle(mut w,top,f.axis,ref,f.r)
+    let bottom:Vec<u64>=[]
+    let upper:Vec<u64>=[]
+    for i in 0..2 {
+        let sign=if i==0 {1.0} else {-1.0}
+        let z=[f.g-f.r,x.f.lo,x.f.hi,f.g+f.r]
+        let first=if f.first {seams[2*i]} else {seams[2+i]}
+        let last=if f.first {seams[2*i+1]} else {seams[i]}
+        for j in 0..3 {
+            let a=if i==0 {z[j]} else {z[3-j]}
+            let b=if i==0 {z[j+1]} else {z[2-j]}
+            if a==b {continue}
+            let p=x_end(mut w,mut t,x,f,sign,a)
+            let q=x_end(mut w,mut t,x,f,sign,b)
+            let low=bxw_edge(mut w,p.bottom,q.bottom,bottom_curve)
+            let high=bxw_edge(mut w,p.top,q.top,top_curve)
+            bottom.push(low)
+            upper.push(high)
+            let ids:Vec<u64>=[]
+            bxw_use_edge(mut w,mut ids,low,true)
+            if j==1 {
+                let e=x_upright(mut w,mut t,q.bottom,q.low,f.axis)?
+                let h=x_upright(mut w,mut t,p.bottom,p.low,f.axis)?
+                bxw_use_edge(mut w,mut ids,e,true)
+                bxw_use_edge(mut w,mut ids,first,i==1)
+                bxw_use_edge(mut w,mut ids,h,false)
+                let bound=bxw_bound(mut w,ids,true)
+                faces.push(bxw_face(mut w,bound,0,surf,true))
+                ids.clear()
+                bxw_use_edge(mut w,mut ids,last,i==0)
+                let k=x_upright(mut w,mut t,q.high,q.top,f.axis)?
+                let l=x_upright(mut w,mut t,p.high,p.top,f.axis)?
+                bxw_use_edge(mut w,mut ids,k,true)
+                bxw_use_edge(mut w,mut ids,high,false)
+                bxw_use_edge(mut w,mut ids,l,false)
+            } else {
+                x_lines(mut w,mut t,mut ids,q,f.axis,true)?
+                bxw_use_edge(mut w,mut ids,high,false)
+                x_lines(mut w,mut t,mut ids,p,f.axis,false)?
+            }
+            let outer=bxw_bound(mut w,ids,true)
+            faces.push(bxw_face(mut w,outer,0,surf,true))
+        }
+    }
+    let ids:Vec<u64>=[]
+    for j in 0..bottom.len() {bxw_use_edge(mut w,mut ids,bottom[bottom.len()-1-j],false)}
+    let lower=bxw_bound(mut w,ids,true)
+    let plane=bxw_plane(mut w,f.base,rx_scale(f.axis,-1.0),ref)
+    faces.push(bxw_face(mut w,lower,0,plane,true))
+    ids.clear()
+    for e in upper {bxw_use_edge(mut w,mut ids,e,true)}
+    let cap=bxw_bound(mut w,ids,true)
+    let roof=bxw_plane(mut w,top,f.axis,ref)
+    faces.push(bxw_face(mut w,cap,0,roof,true))
+}
+
+// The intersection keeps only the region between the two seam branches
+// on each cylinder. At the two extrema an entire generator can collapse.
+priv fn x_between(mut w:BxWriter,mut t:XTopology,x:XSeam,f:XWall,
+                  seams:[u64],start:[u64],stop:[u64],mut faces:Vec<u64>) fails {RectError} {
+    let ref=rx_scale(x.n,-1.0)
+    let ax=bxw_ax(mut w,f.base,f.axis,ref)
+    let surf=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,${placed_real(f.r)})")
+    for i in 0..2 {
+        let lo=if f.first {2*i} else {2+i}
+        let hi=if f.first {2*i+1} else {i}
+        let a=x_upright(mut w,mut t,start[lo],start[hi],f.axis)?
+        let b=x_upright(mut w,mut t,stop[lo],stop[hi],f.axis)?
+        let ids:Vec<u64>=[]
+        bxw_use_edge(mut w,mut ids,seams[lo],i==0)
+        bxw_use_edge(mut w,mut ids,if i==0 {b} else {a},true)
+        bxw_use_edge(mut w,mut ids,seams[hi],i==1)
+        bxw_use_edge(mut w,mut ids,if i==0 {a} else {b},false)
+        let bound=bxw_bound(mut w,ids,true)
+        faces.push(bxw_face(mut w,bound,0,surf,true))
+    }
+}
+
+priv fn x_transverse_step(a:PrimitivePatch,b:PrimitivePatch,f:XStation,common:bool) -> str fails {RectError} {
+    if f.lo>=f.hi || f.sine<1e-5 {fail .Unsupported}
+    if f.bounded {return xv_step(xv_base(a,b,f),common)?}
+    let u=a.f.z
+    let v=b.f.z
+    let n=rx_scale(rx_cross(u,v),1.0/f.sine)
+    let p=rx_sub(a.f.origin,rx_scale(u,f.alo))
+    let x=XSeam{u,v,n,p,f:x_setup(a,b)}
+    let w=BxWriter{text:step_preamble().replace("Orthogonal solid","Crossed cylinders, spline trims")}
+    let t=XTopology{}
+    let seams:Vec<u64>=[]
+    let starts:Vec<u64>=[]
+    let stops:Vec<u64>=[]
+    for i in [1.0f64,-1.0] {
+        for j in [1.0f64,-1.0] {
+            let start=x_curve(x,i,j,0.0)
+            let stop=x_curve(x,i,j,0.5*std.f64.PI)
+            let low=x_vertex(mut w,mut t,start.p)
+            let high=x_vertex(mut w,mut t,stop.p)
+            let curve=x_spline(mut w,XTrim.Skew(x),i,j,start,stop)?
+            seams.push(bxw_edge(mut w,low,high,curve))
+            starts.push(low)
+            stops.push(high)
+        }
+    }
+    let faces:Vec<u64>=[]
+    let first=XWall{base:a.f.origin,axis:u,ref:rx_cross(n,u),h:a.h,r:a.r,g:0.0,first:true}
+    let second=XWall{base:b.f.origin,axis:v,ref:rx_cross(n,v),h:b.h,r:b.r,g:f.gap,first:false}
+    if common {
+        x_between(mut w,mut t,x,first,seams,starts,stops,mut faces)?
+        x_between(mut w,mut t,x,second,seams,starts,stops,mut faces)?
+    } else {
+        x_cylinder(mut w,mut t,x,first,seams,mut faces)?
+        x_cylinder(mut w,mut t,x,second,seams,mut faces)?
+    }
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}

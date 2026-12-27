@@ -1,0 +1,246 @@
+namespace garnet.revolution
+
+// Generator lines in cube coordinates. Each edge runs in the positive
+// direction of its free coordinate. h and j trace zero normal velocity
+// on x=2.4 and z=1.4 respectively.
+priv fn tc_h(t:f64,z:f64) -> f64 {4.0*std.f64.sin(t/4.0)*(z-0.5)}
+priv fn tc_j(t:f64,x:f64) -> f64 {(0.5-(x-2.0)*std.f64.sin(t/4.0))/std.f64.cos(t/4.0)}
+priv fn tc_v(x:f64,y:f64,z:f64) -> V {V{x,y,z}}
+
+priv fn tc_local(edge:str,t:f64,u:f64) -> V {
+    let x=2.4+u
+    let y=u-0.6
+    let z=1.4+u
+    match edge {
+        "xy"=>tc_v(2.4,-0.6,z),
+        "xY"=>tc_v(2.4,0.6,z),
+        "Xy"=>tc_v(3.6,-0.6,z),
+        "XY"=>tc_v(3.6,0.6,z),
+        "xz"=>tc_v(2.4,y,1.4),
+        "xZ"=>tc_v(2.4,y,2.6),
+        "Xz"=>tc_v(3.6,y,1.4),
+        "XZ"=>tc_v(3.6,y,2.6),
+        "yZ"=>tc_v(x,-0.6,2.6),
+        "Yz"=>tc_v(x,0.6,1.4),
+        "YZ"=>tc_v(x,0.6,2.6),
+        "yz"=>tc_v(x,-0.6,1.4),
+        "h"=>tc_v(2.4,tc_h(t,z),z),
+        _=>tc_v(x,tc_j(t,x),1.4),
+    }
+}
+
+// Lines A(s) and B(s+d) meet when their scalar triple product
+// vanishes. The two remaining components recover the edge coordinates.
+priv fn tc_cross(q:TmMotion,a:str,b:str,t:f64,d:f64) -> V {
+    let p=tm_pose(q,tc_local(a,t,0.0),t)
+    let r=tm_pose(q,tc_local(b,t+d,0.0),t+d)
+    let x=vminus(tm_pose(q,tc_local(a,t,1.0),t),p)
+    let y=vminus(tm_pose(q,tc_local(b,t+d,1.0),t+d),r)
+    let z=vminus(r,p)
+    let n=cross(x,y)
+    tc_v(inner3(z,n),inner3(cross(z,y),n)/inner3(n,n),inner3(cross(z,x),n)/inner3(n,n))
+}
+
+priv fn tc_time(q:TmMotion,a:str,b:str,t0:f64,d:f64) -> f64 {
+    let t=t0
+    let h=1.0e-5
+    for i in 0..8 {
+        let r=tc_cross(q,a,b,t,d)
+        let den=tc_cross(q,a,b,t+h,d).x-tc_cross(q,a,b,t-h,d).x
+        t-=2.0*h*r.x/den
+    }
+    t
+}
+
+priv fn tc_root(a:f64,b:f64,f:(f64)->f64) -> f64 fails {Error} {
+    let l=a
+    let r=b
+    let p=f(l)
+    if p*f(r)>0.0 {fail Error{reason:"unbracketed cube contact"}}
+    for i in 0..60 {
+        let t=(l+r)*0.5
+        if p*f(t)>0.0 {l=t} else {r=t}
+    }
+    (l+r)*0.5
+}
+
+priv fn tc_trace(mut arcs:Vec<Vec<V>>,n:u64,a:f64,b:f64,path:(f64)->V) {
+    let pts:Vec<V>=[]
+    for i in 0..=10*n {pts.push(path(sp_blend(a,b,i.to_f64()/(10*n).to_f64())))}
+    arcs.push(sp_controls(pts,10,n,cardinal(10)))
+}
+
+priv fn tc_pair(mut arcs:Vec<Vec<V>>,q:TmMotion,a:str,b:str,ta:f64,tb:f64,da:f64,db:f64,tip:V)
+    fails {Error} {
+    let pts:Vec<V>=[]
+    for i in 0..=50 {
+        let k=i.to_f64()/50.0
+        let d=sp_blend(da,db,k)
+        if d==0.0 {
+            pts.push(tip)
+        } else {
+            let t=tc_time(q,a,b,sp_blend(ta,tb,k),d)
+            let r=tc_cross(q,a,b,t,d)
+            let p=tm_pose(q,tc_local(a,t,r.y),t)
+            let end=tm_pose(q,tc_local(b,t+d,r.z),t+d)
+            if !(norm(vminus(p,end))<1.0e-9) {fail Error{reason:"lost cube contact"}}
+            pts.push(p)
+        }
+    }
+    arcs.push(sp_controls(pts,10,5,cardinal(10)))
+}
+
+priv fn tc_ring(mut s:PatchShell,mut w:Writer,arcs:[Vec<V>],ids:[i64],forward:bool) -> Vec<u64> fails {Error} {
+    let ring:Vec<u64>=[]
+    let n=ids.len()
+    for i in 0..n {
+        let id=if forward {ids[i]} else {-ids[n-1-i]}
+        let index=(if id>0 {id} else {-id}).to_u64()
+        let edge=arcs[index]
+        let m=edge.len()
+        if m==2 {sp_link(mut s,mut w,mut ring,edge[0],edge[1],[],bezier_basis(2),id>0)?}
+        else {sp_use(mut s,mut w,mut ring,edge,equal_spans(10,(m-1)/10),id>0)?}
+    }
+    ring
+}
+
+priv fn tc_face(mut s:PatchShell,mut w:Writer,arcs:[Vec<V>],q:TmMotion,a:str,t0:f64,t1:f64,forward:bool,ids:[i64])
+    fails {Error} {
+    let ring=tc_ring(mut s,mut w,arcs,ids,forward)?
+    let net=sp_surface(6,1) { u,v =>
+        let t=sp_blend(t0,t1,u)
+        tm_pose(q,tc_local(a,t,1.2*v),t)
+    }
+    let surface=polynomial_patch(mut w,net,11,equal_spans(10,6),equal_spans(10,1))
+    s.faces.push(w.face(ring,surface,forward))
+}
+
+priv fn tc_plane(mut s:PatchShell,mut w:Writer,arcs:[Vec<V>],q:TmMotion,t:f64,n:V,ids:[i64]) fails {Error} {
+    let ring=tc_ring(mut s,mut w,arcs,ids,true)?
+    let x=arcs[ids[0].to_u64()][0]
+    let axis=vminus(tm_pose(q,n,t),tm_pose(q,V{},t))
+    let h=vminus(arcs[ids[0].to_u64()][1],x)
+    let geom=plane_at(mut w,x,h,axis)?
+    s.faces.push(w.face(ring,geom,true))
+}
+
+priv fn tc_stop(t:f64,end:f64,high:bool) -> V {
+    let y=0.5+2.1*std.f64.sin((end-t)/2.0)/std.f64.cos((end-t)/2.0)
+    let s=std.f64.sin(t/4.0)
+    let c=std.f64.cos(t/4.0)
+    if high {tc_v(3.6,(y-1.6*s)/c,2.6)} else {tc_v(2.0+(y-0.6*c)/s,0.6,2.6)}
+}
+
+priv fn tc_cube() -> str fails {Error} {
+    let q=tm_motion(0.25,0.0,45.0,std.f64.sqrt(0.5),0.0,75.0)
+    let t=q.stop
+    let n=tc_root(0.0,t) { v => tc_h(v,2.6)-0.6 }?
+    let m=tc_root(0.0,t) { v => tc_h(v,1.4)-0.6 }?
+    let l=tc_root(-t,0.0) { v => tc_j(v,2.4)-0.6 }?
+    let p=tc_root(-t,0.0) { v => tc_j(v,3.6)-0.6 }?
+    let c=tc_root(0.0,t) { v => tc_h(v,1.4)-tc_j(v,2.4) }?
+    let d=tc_root(0.0,t) { v => tc_h(v,1.4)-tc_j(v,3.6) }?
+    let f=tc_root(0.0,t) { v => tc_h(v,2.6)-tc_j(v,2.4) }?
+    let a=tc_root(-0.28,-0.20) { v => tc_cross(q,"XY","Xy",v,-2.0*v).y-1.2 }?
+    let k=tc_root(0.3,0.45) { v => tc_cross(q,"XY","Xy",-v,2.0*v).z }?
+    let dz=tc_root(0.3,0.45) { v =>
+        tc_cross(q,"Xz","Xz",tc_time(q,"Xz","Xz",0.19,v),v).y-1.2
+    }?
+    let h=tc_time(q,"Xz","Xz",0.19,dz)
+    let dx=tc_root(0.08,0.14) { v =>
+        tc_cross(q,"xZ","xZ",tc_time(q,"xZ","xZ",0.17,v),v).y-1.2
+    }?
+    let b=tc_time(q,"xZ","xZ",0.17,dx)
+    let g=tc_root(1.0,1.2) { v => tm_inverse(q,tm_pose(q,tc_stop(v,t,false),v),t).x-2.4 }?
+    let e=tc_root(0.8,1.0) { v => tc_stop(v,t,false).x-3.6 }?
+    let y=tm_inverse(q,tm_pose(q,tc_stop(g,t,false),g),t).y
+    let r=tc_j(t,3.6)
+    let j=tc_j(t,2.4)
+    let z:Vec<Vec<V>>=[[]]
+    // End-cap trims. Upper case denotes the positive coordinate side.
+    z.push([tm_pose(q,tc_local("Xy",-t,0.0),-t),tm_pose(q,tc_local("Xy",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("yZ",-t,0.0),-t),tm_pose(q,tc_local("yZ",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("xy",-t,0.0),-t),tm_pose(q,tc_local("xy",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("yz",-t,0.0),-t),tm_pose(q,tc_local("yz",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("xz",-t,0.0),-t),tm_pose(q,tc_local("xz",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("Yz",-t,0.0),-t),tm_pose(q,tc_local("Yz",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("Xz",-t,0.0),-t),tm_pose(q,tc_local("Xz",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("XY",-t,0.0),-t),tm_pose(q,tc_local("XY",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("XZ",-t,0.0),-t),tm_pose(q,tc_local("XZ",-t,1.2),-t)])
+    z.push([tm_pose(q,tc_local("xY",t,0.0),t),tm_pose(q,tc_local("xY",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("YZ",t,0.0),t),tm_pose(q,tc_local("YZ",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("XY",t,0.0),t),tm_pose(q,tc_local("XY",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("Yz",t,0.0),t),tm_pose(q,tc_local("Yz",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("Xy",t,0.0),t),tm_pose(q,tc_local("Xy",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("Xz",t,0.0),t),tm_pose(q,tc_local("Xz",t,r+0.6),t)])
+    z.push([tm_pose(q,tc_local("Xz",t,r+0.6),t),tm_pose(q,tc_local("Xz",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("XZ",t,0.0),t),tm_pose(q,tc_local("XZ",t,r+0.6),t)])
+    z.push([tm_pose(q,tc_local("XZ",t,r+0.6),t),tm_pose(q,tc_local("XZ",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("yZ",t,0.0),t),tm_pose(q,tc_local("yZ",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("xZ",t,0.0),t),tm_pose(q,tc_local("xZ",t,y+0.6),t)])
+    z.push([tm_pose(q,tc_local("j",t,0.0),t),tm_pose(q,tc_local("j",t,1.2),t)])
+    z.push([tm_pose(q,tc_local("xz",t,j+0.6),t),tm_pose(q,tc_local("xz",t,1.2),t)])
+    // Vertex traces and edge to face transitions.
+    tc_trace(mut z,5,-t,-m) { v => tm_pose(q,tc_local("xy",v,0.0),v) }
+    tc_trace(mut z,5,-t,-n) { v => tm_pose(q,tc_local("xy",v,1.2),v) }
+    tc_trace(mut z,5,-n,t) { v => tm_pose(q,tc_local("xy",v,1.2),v) }
+    tc_trace(mut z,5,-t,-n) { v => tm_pose(q,tc_local("Xy",v,1.2),v) }
+    tc_trace(mut z,5,-n,t) { v => tm_pose(q,tc_local("Xy",v,1.2),v) }
+    tc_trace(mut z,5,-t,p) { v => tm_pose(q,tc_local("XY",v,0.0),v) }
+    tc_trace(mut z,5,p,h) { v => tm_pose(q,tc_local("XY",v,0.0),v) }
+    z.push([])
+    tc_trace(mut z,5,-t,a) { v => tm_pose(q,tc_local("XY",v,1.2),v) }
+    tc_trace(mut z,5,e,t) { v => tm_pose(q,tc_local("XY",v,1.2),v) }
+    tc_trace(mut z,5,-t,l) { v => tm_pose(q,tc_local("xY",v,0.0),v) }
+    tc_trace(mut z,5,m,t) { v => tm_pose(q,tc_local("xY",v,0.0),v) }
+    tc_trace(mut z,5,b,n) { v => tm_pose(q,tc_local("xY",v,1.2),v) }
+    tc_trace(mut z,5,n,t) { v => tm_pose(q,tc_local("xY",v,1.2),v) }
+    tc_trace(mut z,5,k,t) { v => tm_pose(q,tc_local("Xy",v,0.0),v) }
+    tc_trace(mut z,5,l,c) { v => tm_pose(q,tc_local("j",v,0.0),v) }
+    tc_trace(mut z,5,c,t) { v => tm_pose(q,tc_local("j",v,0.0),v) }
+    tc_trace(mut z,5,p,d) { v => tm_pose(q,tc_local("j",v,1.2),v) }
+    tc_trace(mut z,5,d,t) { v => tm_pose(q,tc_local("j",v,1.2),v) }
+    tc_trace(mut z,9,l,p) { v => tm_pose(q,tc_local("j",v,(0.5-0.6*std.f64.cos(v/4.0))/std.f64.sin(v/4.0)-0.4),v) }
+    tc_trace(mut z,5,-m,c) { v => tm_pose(q,tc_local("h",v,0.0),v) }
+    tc_trace(mut z,5,c,m) { v => tm_pose(q,tc_local("h",v,0.0),v) }
+    tc_trace(mut z,5,-n,f) { v => tm_pose(q,tc_local("h",v,1.2),v) }
+    tc_trace(mut z,5,f,n) { v => tm_pose(q,tc_local("h",v,1.2),v) }
+    tc_trace(mut z,9,-m,-n) { v => tm_pose(q,tc_local("h",v,-0.15/std.f64.sin(v/4.0)-0.9),v) }
+    tc_trace(mut z,9,n,m) { v => tm_pose(q,tc_local("h",v,0.15/std.f64.sin(v/4.0)-0.9),v) }
+    // Nonlocal double contacts including two self-intersecting strips.
+    tc_pair(mut z,q,"XZ","Xy",-n,a,0.0,-2.0*a,tm_pose(q,tc_local("XZ",-n,0.0),-n))?
+    tc_pair(mut z,q,"XY","Xy",a,-k,-2.0*a,2.0*k,V{})?
+    tc_pair(mut z,q,"XY","Xz",-k,h,2.0*k,dz,V{})?
+    tc_pair(mut z,q,"Xz","Xz",h,d,dz,0.0,tm_pose(q,tc_local("j",d,1.2),d))?
+    tc_pair(mut z,q,"xZ","xZ",b,f,dx,0.0,tm_pose(q,tc_local("h",f,1.2),f))?
+    tc_pair(mut z,q,"YZ","xZ",b,g,dx,t-g,V{})?
+    tc_trace(mut z,5,g,e) { v => tm_pose(q,tc_stop(v,t,false),v) }
+    tc_trace(mut z,5,e,t) { v => tm_pose(q,tc_stop(v,t,true),v) }
+    let s=PatchShell{}
+    let w=raised(false)
+    tc_plane(mut s,mut w,z,q,-t,V{y:-1.0},[4,1,-2,-3])?
+    tc_plane(mut s,mut w,z,q,-t,V{z:-1.0},[5,6,-7,-4])?
+    tc_plane(mut s,mut w,z,q,-t,V{x:1.0},[7,8,-9,-1])?
+    tc_plane(mut s,mut w,z,q,t,V{y:1.0},[10,11,-12,-13])?
+    tc_plane(mut s,mut w,z,q,t,V{x:1.0},[15,16,12,-18,-17,-14])?
+    tc_plane(mut s,mut w,z,q,t,V{z:-1.0},[22,13,-16,-21])?
+    tc_plane(mut s,mut w,z,q,t,V{z:1.0},[19,17,-56,-55,-20])?
+    tc_face(mut s,mut w,z,q,"xy",-t,-n,false,[23,47,-24,-3])?
+    tc_face(mut s,mut w,z,q,"xY",n,t,false,[48,34,10,-36])?
+    tc_face(mut s,mut w,z,q,"Xy",-n,t,true,[49,50,37,14,-27])?
+    tc_face(mut s,mut w,z,q,"XY",-t,h,true,[28,29,-51,-50,-31,-8])?
+    tc_face(mut s,mut w,z,q,"yZ",-t,t,false,[24,25,19,-27,-26,-2])?
+    tc_face(mut s,mut w,z,q,"Yz",-t,p,true,[33,42,-28,-6])?
+    tc_face(mut s,mut w,z,q,"xz",-t,c,true,[23,43,-38,-33,-5])?
+    tc_face(mut s,mut w,z,q,"xz",c,t,false,[39,22,-34,-44])?
+    tc_face(mut s,mut w,z,q,"Xz",p,d,true,[40,-52,-29])?
+    tc_face(mut s,mut w,z,q,"Xz",k,t,false,[-52,-51,37,15,-41])?
+    tc_face(mut s,mut w,z,q,"xZ",-n,t,true,[25,20,-54,53,-45])?
+    tc_face(mut s,mut w,z,q,"xZ",b,n,false,[53,46,-35])?
+    tc_face(mut s,mut w,z,q,"XZ",-t,a,false,[26,49,-31,-9])?
+    tc_face(mut s,mut w,z,q,"XZ",e,t,true,[56,18,-32])?
+    tc_face(mut s,mut w,z,q,"YZ",b,t,false,[35,36,11,-32,-55,-54])?
+    tc_face(mut s,mut w,z,q,"j",l,t,true,[38,39,21,-41,-40,-42])?
+    tc_face(mut s,mut w,z,q,"h",-m,m,false,[43,44,-48,-46,-45,-47])?
+    seal_shell(move w,s)?
+}

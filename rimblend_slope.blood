@@ -1,0 +1,73 @@
+namespace garnet
+
+// Intersect each cap and the sloping wall in a meridian. An edge
+// setback on either support is R tan(turn / 2) for a circular blend,
+// or the distance itself for a symmetric straight chamfer.
+priv fn rim_run(s:RoundBody,value:f64,top:bool,rounded:bool) -> f64 {
+    if !rounded {return value}
+    let x=if top {s.r-s.top} else {s.top-s.r}
+    let length=std.f64.hypot(x,s.h)
+    if x<0.0 {value*(length-x)/s.h} else {value*s.h/(length+x)}
+}
+
+priv fn rim_cone(s:RimBlend) -> Vec<garnet.revolution.Node> {
+    let a=s.stock
+    let low=rim_run(a,s.low,false,s.rounded)
+    let high=rim_run(a,s.high,true,s.rounded)
+    let len=std.f64.hypot(a.top-a.r,a.h)
+    let u=(a.top-a.r)/len
+    let v=a.h/len
+    let arc:i64=if s.rounded {1} else {0}
+    let p:Vec<garnet.revolution.Node>=[]
+    if low>0.0 {p.push(.{r:a.r-low,z:0.0,cr:a.r-low,cz:s.low,arc})}
+    if low+high<len {p.push(.{r:a.r+u*low,z:v*low})}
+    if high>0.0 {p.push(.{r:a.top-u*high,z:a.h-v*high,cr:a.top-high,cz:a.h-s.high,arc})}
+    p.push(.{r:a.top-high,z:a.h})
+    if a.top>high {p.push(.{r:0.0,z:a.h})}
+    if a.r>low {p.push(.{r:0.0,z:0.0})}
+    p
+}
+
+priv fn rim_sweep(a:garnet.revolution.Node,b:garnet.revolution.Node) -> f64 {
+    let u=a.r-a.cr
+    let v=a.z-a.cz
+    let x=b.r-a.cr
+    let y=b.z-a.cz
+    std.f64.atan2(u*y-v*x,u*x+v*y)
+}
+
+// Convex meridians have a single ascending outer wall. For every
+// positive-turn arc along it the radial coordinate is the larger root.
+priv fn rim_cone_radius(p:[garnet.revolution.Node],z:f64) -> f64 {
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.z>b.z || z<a.z || z>b.z {continue}
+        if a.z==b.z {return std.num.max(a.r,b.r)}
+        if a.arc==0 {return rb_radius(a.r,b.r,(z-a.z)/(b.z-a.z))}
+        let radius=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+        let d=z-a.cz
+        return a.cr+std.f64.sqrt(std.num.max(0.0,rb_sqdiff(radius,d)))
+    }
+    0.0
+}
+
+test "tapered rim rounds meet sloped wall and lid with the same normals" {
+    let f=rb_origin_frame()
+    for top in [0.0f64,2.0,6.0] {
+        let stock=round_cone(f,4.0,top,5.0)?
+        let at:Vec<XYZ>=[.{x:4.0,y:0.0,z:0.0}]
+        if top>0.0 {at.push(.{x:top,y:0.0,z:5.0})}
+        let s=rim_blend(stock,"fillet",at,0.45)?
+        let p=rim_profile(s)
+        let end=rim_eval(p[0],p[1],1.0)
+        let start=rim_eval(p[1],p[2],0.0)
+        assert std.f64.hypot(end.nr-start.nr,end.nz-start.nz)<1e-12
+        let m=rim_mass(p)
+        assert m.vol>0.0 && m.vol<rb_mass(stock).vol
+        let b=rim_blend(stock,"chamfer",at,0.45)?
+        assert rim_mass(rim_profile(b)).vol<rb_mass(stock).vol
+        assert rim_query(s,"check",[],0.0)?=="[]"
+    }
+}
+

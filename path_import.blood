@@ -1,0 +1,139 @@
+namespace garnet
+
+priv fn pt_rep(file:Map<u64,StepEntity>) -> u64 {
+    let root=0u64
+    for id in file.keys_view() {
+        let .Some(g)=file.get_view(id) else {return 0}
+        if !g.kind.ends_with("SHAPE_REPRESENTATION") {continue}
+        if root!=0 || (g.kind!="ADVANCED_BREP_SHAPE_REPRESENTATION" && g.kind!="CSG_SHAPE_REPRESENTATION") {return 0}
+        root=id
+    }
+    root
+}
+
+// Each side is the image of a planar conic under a moving affine
+// embedding. Recover the three vector-valued coefficient rows using
+// non-collinear meridian control points. Choose the largest available determinant.
+priv fn pt_recover(grids:[ImSurface],profile:[PathSegment]) -> Vec<PathTrack> fails {RectError} {
+    let n=grids[0].v.count
+    let a=profile[0].a
+    let b=0u64
+    let c=0u64
+    let det=0.0f64
+    for j in 0..profile.len() {
+        for k in 0..profile.len() {
+            let d=rx_cross(rx_sub(profile[j].c,a),rx_sub(profile[k].b,a)).z
+            if std.f64.abs(d)>std.f64.abs(det) {det=d;b=j;c=k}
+        }
+    }
+    if std.f64.abs(det)<1e-12 {fail .Unsupported}
+    let u=rx_sub(profile[b].c,a)
+    let v=rx_sub(profile[c].b,a)
+    let tracks:Vec<PathTrack>=[]
+    for j in 0..(n-1)/8 {
+        let row=PathTrack{o:[],x:[],y:[]}
+        for i in 8*j..8*j+9 {
+            let p=sew_xyz(grids[0].grid[i])
+            let du=rx_sub(sew_xyz(grids[b].grid[n*2+i]),p)
+            let dv=rx_sub(sew_xyz(grids[c].grid[n+i]),p)
+            let x=rx_scale(rx_sub(rx_scale(du,v.y),rx_scale(dv,u.y)),1.0/det)
+            let y=rx_scale(rx_sub(rx_scale(dv,u.x),rx_scale(du,v.x)),1.0/det)
+            row.o.push(rx_sub(p,rx_add(rx_scale(x,a.x),rx_scale(y,a.y))))
+            row.x.push(x)
+            row.y.push(y)
+        }
+        tracks.push(move row)
+    }
+    tracks
+}
+
+priv fn pt_read(file:Map<u64,StepEntity>,report:Inspection) -> WireSolid fails {RectError} {
+    if report.solids>2 || report.shells!=report.solids || report.faces<1 || report.faces>72 {fail .Unsupported}
+    let root=pt_rep(file)
+    let .Some(rep)=file.get_view(root) else {fail .Unsupported}
+    let closed=rep.refs.len()==3
+    if !closed && (rep.refs.len()!=2 || report.faces<4) {fail .Unsupported}
+    let solid=rep.refs[0]
+    let stock:Option<PrimitivePatch> = .None
+    let reverse=false
+    let op=""
+    if report.solids!=if rep.kind=="CSG_SHAPE_REPRESENTATION" {2u64} else {1u64} {fail .Unsupported}
+    if rep.kind=="CSG_SHAPE_REPRESENTATION" {
+        let csg=require_entity(file,solid,"CSG_SOLID",1) ?? fail .Unsupported
+        let result=require_entity(file,csg.refs[0],"BOOLEAN_RESULT",2) ?? fail .Unsupported
+        let fields=im_list(result.args)?
+        if fields.len()!=4 {fail .Invalid}
+        op=match fields[1] {
+            ".UNION."=>"union"
+            ".INTERSECTION."=>"intersection"
+            ".DIFFERENCE."=>"difference"
+            _=>fail .Unsupported
+        }
+        if (try pt_read_primitive(file,result.refs[1])) is .Ok(c) {
+            solid=result.refs[0]
+            stock=.Some(c)
+        } else {
+            stock=.Some(pt_read_primitive(file,result.refs[0])?)
+            reverse=true
+            solid=result.refs[1]
+        }
+    }
+    let shell=pt_root_shell(file,solid)?
+    if shell.refs.is_empty() || (!closed && shell.refs.len()<4) {fail .Unsupported}
+    let size=if closed {shell.refs.len()} else {shell.refs.len()-2}
+    let frame=if closed {ar_frame(file,rep.refs[1])?} else {
+        let cap=require_entity(file,shell.refs[size],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let floor=require_entity(file,cap.refs[1],"PLANE",1) ?? fail .Unsupported
+        ar_frame(file,floor.refs[0])?
+    }
+    let grids:Vec<ImSurface>=[]
+    let edges:Vec<PathSegment>=[]
+    let ring:Vec<SwEdge>=[]
+    let n=0u64
+    for j in 0..size {
+        let side=require_entity(file,shell.refs[j],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let .Some(g)=file.get_view(side.refs[1]) else {fail .Invalid}
+        let s=im_surface(file,g)?
+        if s.u.degree!=2 || s.u.count!=3 || s.v.degree!=8 || (s.v.count-1)%8!=0 {fail .Unsupported}
+        if (n>0 && n!=s.v.count) || s.v.count>8192 {fail .Unsupported}
+        n=s.v.count
+        let a=pr_local(frame,sew_xyz(s.grid[0]))
+        let b=pr_local(frame,sew_xyz(s.grid[n]))
+        let c=pr_local(frame,sew_xyz(s.grid[n*2]))
+        a.z=0.0
+        b.z=0.0
+        c.z=0.0
+        let w=s.grid[n].w
+        edges.push(.{a,b,c,w})
+        grids.push(move s)
+    }
+    let tracks=pt_recover(grids,edges)?
+    let full:Vec<PathSegment>=[]
+    for i in 0..size {
+        let e=edges[i]
+        full.push(e.clone())
+        ring.push(.{conic:.Some(.{a:[e.a.x,e.a.y],apex:[e.b.x,e.b.y],b:[e.c.x,e.c.y],w:e.w})})
+        let d=edges[(i+1)%size].a
+        if sr_near(e.c,d) {continue}
+        if !(closed && pt_fixed(tracks,e.c) && pt_fixed(tracks,d)) {fail .Unsupported}
+        full.push(.{a:e.c,b:sw_mix(e.c,d,0.5),c:d,w:1.0})
+        ring.push(ed_line(e.c,d))
+    }
+    edges=move full
+    let profile:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(profile,0.0,0.0)?
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:moments(frame.origin),op:op.clone(),clip:stock,reverse}
+    let other=parse_step(pt_step(pipe)?) ?? fail .Unsupported
+    if !ar_equal(file,other,root,pt_rep(other)) {fail .Unsupported}
+    let mass=moments(frame.origin)
+    let area=pt_measure(pipe.tracks,pipe.edges,mut mass)?
+    pipe.mass=move mass
+    if stock is .Some(c) {
+        pipe.clip=.None
+        area=pt_combine(mut pipe,area,c,op,reverse)?
+    }
+    let volume=pipe.mass.v
+    .Swept(.{frame,mode:"sweep_path",height:0.0,rise:0.0,angle:0.0,scale:1.0,section:move section,
+             profile:move profile,area,volume,pipe:.Some(move pipe)})
+}
+

@@ -1,0 +1,2 @@
+"integration/benchy" = ["hull_stations.blood", "vessel.blood", "vessel_fit.blood", "vessel_match.blood", "vessel_topology.blood", "vessel_step.blood"]
+"swept/tumbling-benchy" = ["hull_stations.blood", "vessel.blood", "vessel_fit.blood", "vessel_match.blood", "vessel_topology.blood", "vessel_raster.blood", "vessel_motion.blood", "iso.blood", "isoaudit.blood", "iso_publish.blood"]

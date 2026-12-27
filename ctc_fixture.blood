@@ -1,0 +1,388 @@
+namespace garnet.revolution
+
+// NIST Combined Test Case 04. Signed corner radii in the layout
+// distinguish interior from exterior tangent circles.
+priv struct CtcBand {
+    low:f64,high:f64,foot:f64=0.0,head:f64=0.0,
+    outer:bool=true,style:u64=0,
+}
+priv struct CtcEnds {lo:Vec<V>=[],hi:Vec<V>=[]}
+
+priv fn tangent_wall(a:V,b:V) -> V fails {Error} {
+    let d=z_at(vminus(b,a),0.0)
+    let t=unit(d)?
+    let u=(a.z-b.z)/norm(d)
+    addv(mul(t,u),mul(V{x:t.y,y:-t.x},std.f64.sqrt(1.0-u*u)))
+}
+
+priv fn ctc_apex(c:V,n:V,d:f64,h:f64) -> V {addv(z_at(c,h),mul(n,c.z+d))}
+
+priv fn sheet_fillet(mut s:PatchShell,mut w:Writer,a:V,b:V,p:V,q:V,c:V,
+                      d:f64,outer:bool) fails {Error} {
+    if d==0.0 {return}
+    let z=V{z:1.0}
+    let r=std.f64.abs(d)
+    let core=z_at(c,a.z)
+    let ra=z_at(p,a.z)
+    let rb=z_at(q,b.z)
+    ensure_minor(mut s,mut w,ra,a,p)?
+    ensure_minor(mut s,mut w,rb,b,q)?
+    let sense=(d<0.0)==outer
+    let axis=mul(z,if (p.z>a.z)==sense {1.0} else {-1.0})
+    if c.z==0.0 {
+        let surf=round_tube_face(mut w,ra,unit(vminus(b,a))?,z,r)
+        patch_face(mut s,mut w,[a,b,q,p],axis,surf,sense)?
+        return
+    }
+    let f=w.frame(core,z,V{x:1.0})
+    let major=std.f64.abs(c.z+d)
+    if major==0.0 {
+        let ball=w.record("SPHERICAL_SURFACE('',#$f,${number(r)})")
+        patch_face(mut s,mut w,[a,b,p],axis,ball,sense)?
+    } else {
+        ensure_minor(mut s,mut w,z_at(c,p.z),p,q)?
+        let tor=w.record("TOROIDAL_SURFACE('',#$f,${number(major)},${number(r)})")
+        patch_face(mut s,mut w,[a,b,q,p],axis,tor,sense)?
+    }
+}
+
+priv fn ctc_chamfered_rim(mut s:PatchShell,mut w:Writer,a:V,b:V,p:V,q:V,c:V) fails {Error} {
+    let axis=V{z:-1.0}
+    if c.z==0.0 {
+        let n=unit(cross(vminus(b,a),vminus(p,a)))?
+        flat_face(mut s,mut w,[a,b,q,p],if n.z<0.0 {n} else {mul(n,-1.0)})?
+        return
+    }
+    ensure_minor(mut s,mut w,z_at(c,p.z),p,q)?
+    let cone=conic_generator(mut w,z_at(c,a.z),axis,V{x:1.0},c.z,0.7853981633974483)
+    patch_face(mut s,mut w,[a,b,q,p],axis,cone,false)?
+}
+
+priv fn ctc_band(mut s:PatchShell,mut w:Writer,centers:[V],band:CtcBand) -> CtcEnds fails {Error} {
+    let result=CtcEnds{}
+    let z0=band.low
+    let z1=band.high
+    let d=band.foot
+    let e=band.head
+    let h=z0-std.f64.abs(d)
+    let k=z1+std.f64.abs(e)
+    let count=centers.len()
+    for i in 0..count {
+        let c=centers[i]
+        let next=centers[(i+1)%count]
+        let u=tangent_wall(centers[(i+count-1)%count],c)?
+        let v=tangent_wall(c,next)?
+        let a=ctc_apex(c,u,0.0,z0)
+        let b=ctc_apex(c,v,0.0,z0)
+        let t=ctc_apex(next,v,0.0,z0)
+        let p=ctc_apex(c,u,d,h)
+        let q=ctc_apex(c,v,d,h)
+        let r=ctc_apex(next,v,d,h)
+        let f=ctc_apex(c,u,e,k)
+        let g=ctc_apex(c,v,e,k)
+        let j=ctc_apex(next,v,e,k)
+        result.lo.push(p)
+        result.hi.push(f)
+        if c.z+d!=0.0 {result.lo.push(q)}
+        if c.z+e!=0.0 {result.hi.push(g)}
+        z_strip(mut s,mut w,c,a,b,z0,z1,(c.z>0.0)==band.outer)?
+        if band.style==4 {ctc_chamfered_rim(mut s,mut w,a,b,p,q,c)?}
+        else {sheet_fillet(mut s,mut w,a,b,p,q,c,d,band.outer)?}
+        sheet_fillet(mut s,mut w,z_at(a,z1),z_at(b,z1),f,g,c,e,band.outer)?
+        sheet_fillet(mut s,mut w,z_at(b,z1),z_at(t,z1),g,j,V{},e,band.outer)?
+        if band.style==2 && b.y==55.0 && t.y==55.0 {
+            ctc_channel(mut s,mut w,b,t,mut result)?
+            continue
+        }
+        if band.style==4 {ctc_chamfered_rim(mut s,mut w,b,t,q,r,V{})?}
+        else {sheet_fillet(mut s,mut w,b,t,q,r,V{},d,band.outer)?}
+        if band.style!=3 {z_flat(mut s,mut w,b,t,z0,z1,if band.outer {v} else {mul(v,-1.0)})?}
+    }
+    result
+}
+
+priv fn ctc_web(mut s:PatchShell,mut w:Writer,mut underside:CtcCap,mut top:CtcCap) fails {Error} {
+    let chamfer=1.0297442586766545
+    underside.holes.push(ctc_blind(mut s,mut w,V{x:223.588,y:25.0},V{z:1.0},V{x:1.0},6.05,15.0,chamfer)?)
+    underside.holes.push(ctc_blind(mut s,mut w,V{x:-148.588,y:752.095},V{z:1.0},V{x:1.0},6.05,15.0,chamfer)?)
+    let centers:[V;15]=[V{x:35.0,y:20.0},V{x:110.0,y:20.0},V{x:185.0,y:20.0},
+        V{x:230.0,y:60.0},V{x:230.0,y:135.0},V{x:230.0,y:210.0},V{x:230.0,y:285.0},V{x:230.0,y:360.0},
+        V{x:207.0,y:435.0},V{x:169.0,y:500.0},V{x:155.0,y:560.0},V{x:155.0,y:635.0},V{x:155.0,y:710.0},
+        V{x:35.0,y:760.0},V{x:110.0,y:760.0}]
+    for sign in [1.0f64,-1.0] {
+        for p in centers {
+            let c=x_at(p,p.x*sign)
+            let cone=conic_generator(mut w,z_at(c,27.0),V{z:1.0},V{x:1.0},7.0,0.7853981633974483)
+            let a=ctc_ring(z_at(c,27.0),7.0)
+            let b=ctc_ring(z_at(c,30.0),10.0)
+            for i in 0..4 {
+                let j=(i+1)%4
+                z_strip(mut s,mut w,c,a[i],a[j],0.0,27.0,false)?
+                ensure_minor(mut s,mut w,z_at(c,30.0),b[i],b[j])?
+                patch_face(mut s,mut w,[a[i],a[j],b[j],b[i]],V{z:1.0},cone,false)?
+            }
+            ctc_hole(mut s,mut w,mut underside,a)?
+            ctc_hole(mut s,mut w,mut top,b)?
+        }
+        let pocket:Vec<V>=[]
+        let layout:[V;6]=[V{x:45.0,y:92.702,z:5.0},V{x:175.0,y:92.702,z:5.0},V{x:175.0,y:377.981616,z:5.0},
+            V{x:120.0,y:493.326057,z:-5.0},V{x:110.0,y:682.702,z:5.0},V{x:45.0,y:682.702,z:5.0}]
+        for i in 0..6 {
+            let v=layout[if sign<0.0 {5-i} else {i}]
+            pocket.push(x_at(v,sign*v.x))
+        }
+        let mill=ctc_band(mut s,mut w,pocket,CtcBand{low:19.189,high:30.0,foot:-5.0,outer:false})?
+        ctc_hole(mut s,mut w,mut top,mill.hi)?
+        flat_face(mut s,mut w,mill.lo,V{z:1.0})?
+    }
+}
+
+
+// Longitudinal slot open at y=55. Its floor meets the sidewalls
+// in a 2.5 cutter radius. At the slot mouth the stock edge round
+// terminates directly on the new side faces.
+priv fn ctc_channel(mut s:PatchShell,mut w:Writer,b:V,t:V,mut result:CtcEnds) fails {Error} {
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let z=V{z:1.0}
+    let axis=V{y:205.0,z:-17.375}
+    let back=V{y:230.0,z:-17.375}
+    let floor=V{y:227.5,z:-14.875}
+    let a=V{x:-25.0,y:55.0,z:-35.0}
+    let c=V{x:25.0,y:55.0,z:-35.0}
+    let outline:Vec<V>=[]
+    let opening:Vec<V>=[]
+    for sign in [-1.0f64,1.0] {
+        let p=if sign<0.0 {a} else {c}
+        let end=if sign<0.0 {b} else {t}
+        let q=V{x:p.x,y:60.0,z:-40.0}
+        let r=V{x:p.x,y:205.0,z:-40.0}
+        let u=z_at(p,axis.z)
+        let v=z_at(r,axis.z)
+        let g=V{x:22.5*sign,y:55.0,z:floor.z}
+        let h=y_at(g,axis.y)
+        let foot=x_at(q,end.x)
+        sheet_fillet(mut s,mut w,end,p,foot,q,V{},-5.0,true)?
+        flat_face(mut s,mut w,[p,q,r,v,u],V{x:-sign})?
+        z_strip(mut s,mut w,axis,v,back,-40.0,axis.z,false)?
+        sheet_fillet(mut s,mut w,u,v,g,h,V{},-2.5,false)?
+        sheet_fillet(mut s,mut w,v,back,h,floor,V{y:axis.y,z:25.0},-2.5,false)?
+        if sign<0.0 {
+            for point in [p,u,g] {opening.push(point)}
+            for point in [g,h,floor] {outline.push(point)}
+            result.lo.push(q);result.lo.push(r);result.lo.push(z_at(back,-40.0))
+        } else {
+            for point in [g,u,p] {opening.push(point)}
+            for point in [h,g] {outline.push(point)}
+            result.lo.push(r);result.lo.push(q)
+        }
+    }
+    flat_face(mut s,mut w,outline,V{z:-1.0})?
+    opening.push(t);opening.push(z_at(t,-5.0));opening.push(z_at(b,-5.0));opening.push(b)
+    flat_face(mut s,mut w,opening,V{y:-1.0})?
+}
+
+priv fn ctc_tray(mut s:PatchShell,mut w:Writer,mut plate:CtcCap,mut deck:CtcCap) -> Vec<V> fails {Error} {
+    let profile:[V;8]=[V{x:182.0,y:68.0,z:13.0},V{x:182.0,y:381.791132,z:13.0},
+        V{x:133.0,y:518.753346,z:-13.0},V{x:107.0,y:712.0,z:13.0},
+        V{x:-107.0,y:712.0,z:13.0},V{x:-133.0,y:518.753346,z:-13.0},
+        V{x:-182.0,y:381.791132,z:13.0},V{x:-182.0,y:68.0,z:13.0}]
+    let tray=ctc_band(mut s,mut w,profile,CtcBand{low:-35.0,high:-5.0,foot:-5.0,head:5.0,style:2})?
+    ctc_hole(mut s,mut w,mut plate,tray.hi)?
+    let sidecut:[V;6]=[V{x:84.0,y:278.0,z:5.0},V{x:149.0,y:278.0,z:5.0},V{x:149.0,y:337.176783,z:5.0},
+        V{x:128.41368,y:398.0,z:5.0},V{x:104.58632,y:398.0,z:5.0},V{x:84.0,y:337.176783,z:5.0}]
+    for sign in [1.0f64,-1.0] {
+        let path:Vec<V>=[]
+        for i in 0..6 {
+            let pt=sidecut[if sign>0.0 {i} else {5-i}]
+            path.push(x_at(pt,sign*pt.x))
+        }
+        let pocket=ctc_band(mut s,mut w,path,CtcBand{low:-35.0,high:-18.75,foot:5.0,head:-5.0,outer:false,style:4})?
+        ctc_hole(mut s,mut w,mut deck,pocket.lo)?
+        flat_face(mut s,mut w,pocket.hi,V{z:-1.0})?
+    }
+    tray.lo
+}
+
+
+// Rectangular saddle with a half-round longitudinal journal, a pair
+// of transverse oil holes and three blind drills down each land.
+priv fn ctc_saddle(mut s:PatchShell,mut w:Writer,mut tray:CtcCap,center:f64) fails {Error} {
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let z=V{z:1.0}
+    let lo=center-75.0
+    let hi=center+75.0
+    let near=lo+4.0
+    let far=hi-4.0
+    let pads:[V;4]=[V{x:36.0,y:near,z:4.0},V{x:36.0,y:far,z:4.0},
+        V{x:-36.0,y:far,z:4.0},V{x:-36.0,y:near,z:4.0}]
+    let boss=ctc_band(mut s,mut w,pads,CtcBand{low:-90.0,high:-44.0,head:4.0,style:3})?
+    ctc_hole(mut s,mut w,mut tray,boss.hi)?
+    let roll=round_tube_face(mut w,V{y:lo,z:-65.0},y,z,12.5)
+    // Register both mouth arcs before constructing the barrel.
+    for end in [lo,hi] {
+        let c=V{y:end,z:-65.0}
+        let apex=z_at(c,-52.5)
+        ensure_minor(mut s,mut w,c,x_at(c,-12.5),apex)?
+        ensure_minor(mut s,mut w,c,x_at(c,12.5),apex)?
+    }
+    for sign in [-1.0f64,1.0] {
+        let u=sign*12.5
+        let v=sign*36.0
+        let t=sign*40.0
+        let end=center+sign*75.0
+        let p=V{y:end,z:-52.5}
+        let left=V{x:-12.5,y:end,z:-65.0}
+        let right=x_at(left,12.5)
+
+        let edge=V{x:-36.0,y:end,z:-44.0}
+        let across=x_at(edge,36.0)
+        flat_face(mut s,mut w,[edge,z_at(edge,-90.0),z_at(left,-90.0),left,p,right,
+            z_at(right,-90.0),z_at(across,-90.0),across],V{y:sign})?
+        let a=V{x:u,y:lo,z:-65.0}
+        let b=y_at(a,hi)
+        patch_face(mut s,mut w,[a,b,V{y:hi,z:-52.5},V{y:lo,z:-52.5}],V{z:-1.0},roll,false)?
+        let d=V{x:t,y:near,z:-44.0}
+        let e=y_at(d,far)
+        let outer=patch_loop(mut s,mut w,[d,e,z_at(e,-90.0),z_at(d,-90.0)],V{x:sign})?
+        let inner=patch_loop(mut s,mut w,[a,b,z_at(b,-90.0),z_at(a,-90.0)],V{x:-sign})?
+        let o=V{x:t,y:center+22.5,z:-78.0}
+        let circle_in:Vec<V>=[]
+        let circle_out:Vec<V>=[]
+        for offset in [V{y:5.0},V{z:5.0},V{y:-5.0},V{z:-5.0}] {
+            circle_out.push(addv(o,offset));circle_in.push(x_at(addv(o,offset),u))
+        }
+        let tube=round_tube_face(mut w,o,x,y,5.0)
+        for k in 0..4 {
+            let j=(k+1)%4
+            let g=circle_out[k]
+            let h=circle_out[j]
+            ensure_minor(mut s,mut w,o,g,h)?
+            ensure_minor(mut s,mut w,x_at(o,u),circle_in[k],circle_in[j])?
+            patch_face(mut s,mut w,[g,h,circle_in[j],circle_in[k]],vminus(mul(o,2.0),addv(g,h)),tube,false)?
+        }
+        let hout=patch_loop(mut s,mut w,circle_out,V{x:-sign})?
+        let hin=patch_loop(mut s,mut w,circle_in,V{x:sign})?
+        let ou:[u64;2]=[bound_loop(mut w,outer,true),bound_loop(mut w,hout,false)]
+        let inside:[u64;2]=[bound_loop(mut w,inner,true),bound_loop(mut w,hin,false)]
+        close_rectangle(mut s,mut w,ou,d,z,V{x:sign})?
+        close_rectangle(mut s,mut w,inside,a,z,V{x:-sign})?
+        let land=CtcCap{z:-90.0,up:false}
+        for shift in [-45.0f64,0.0,45.0] {
+            let pos=V{x:26.25*sign,y:center+shift,z:-90.0}
+            land.holes.push(ctc_blind(mut s,mut w,pos,z,x,3.325,25.0,1.0297442586766545)?)
+        }
+        ctc_close(mut s,mut w,land,[a,b,V{x:v,y:hi},e,d,V{x:v,y:lo}])?
+    }
+}
+
+
+// Normal drilling of a tilted land. A shoulder is a planar ring
+// and a straight counterbore followed by the blind drill.
+priv fn ctc_counter(mut s:PatchShell,mut w:Writer,o:V,axis:V) -> u64 fails {Error} {
+    let x=V{x:1.0}
+    let y=cross(axis,x)
+    let shoulder=addv(o,mul(axis,20.0))
+    let outer:Vec<V>=[]
+    let inner:Vec<V>=[]
+    for u in [x,y,mul(x,-1.0),mul(y,-1.0)] {
+        outer.push(addv(o,mul(u,10.0)))
+        inner.push(addv(shoulder,mul(u,10.0)))
+    }
+    let cyl=round_tube_face(mut w,o,axis,x,10.0)
+    for i in 0..4 {
+        let j=(i+1)%4
+        ensure_minor(mut s,mut w,o,outer[i],outer[j])?
+        ensure_minor(mut s,mut w,shoulder,inner[i],inner[j])?
+        let normal=vminus(mul(o,2.0),addv(outer[i],outer[j]))
+        patch_face(mut s,mut w,[outer[i],outer[j],inner[j],inner[i]],normal,cyl,false)?
+    }
+    let n=mul(axis,-1.0)
+    let ids=patch_loop(mut s,mut w,inner,n)?
+    let ring=bound_loop(mut w,ids,true)
+    let hole=ctc_blind(mut s,mut w,shoulder,axis,x,6.0,20.0,1.0297442586766545)?
+    close_rectangle(mut s,mut w,[ring,hole],shoulder,x,n)?
+    let lip=patch_loop(mut s,mut w,outer,axis)?
+    bound_loop(mut w,lip,false)
+}
+
+// The oblique landing clips the three straight runs and both circular
+// sections. Each quarter ellipse is the affine image of a quarter circle.
+priv fn ctc_angle(mut s:PatchShell,mut w:Writer,mut deck:CtcCap,cx:f64) fails {Error} {
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let angle=0.3839724354387525
+    let cs=std.f64.cos(angle)
+    let sn=std.f64.sin(angle)
+    let tan=sn/cs
+    let axis=V{y:-sn,z:cs}
+    let tangent=V{y:cs,z:sn}
+    let origin=V{x:cx,y:105.0,z:-40.0-120.0*tan}
+    let center=z_at(origin,-45.0)
+    let a=V{x:cx,y:70.0,z:-40.0}
+    let b=V{x:cx,y:75.0,z:-45.0}
+    let c=V{x:cx,y:75.0,z:origin.z-30.0*tan}
+    let root:Vec<V>=[]
+    let land:Vec<V>=[]
+    for sign in [-1.0f64,1.0] {
+        let p=V{x:cx+35.0*sign,y:105.0,z:-40.0}
+        let q=V{x:cx+30.0*sign,y:105.0,z:-45.0}
+        let r=z_at(q,origin.z)
+        let t=y_at(p,225.0)
+        let u=y_at(q,225.0-5.0/tan)
+        if sign<0.0 {
+            for v in [t,p,a] {root.push(v)}
+            for v in [t,u,r,c] {land.push(v)}
+        } else {
+            for v in [p,t] {root.push(v)}
+            for v in [r,u,t] {land.push(v)}
+        }
+        let cylinder=round_tube_face(mut w,center,z,x,30.0)
+        ensure_minor(mut s,mut w,center,b,q)?
+        ctc_diagonal(mut s,mut w,c,x_at(c,q.x),r)
+        patch_face(mut s,mut w,[q,b,c,r],V{x:sign,y:-1.0},cylinder,true)?
+        sheet_fillet(mut s,mut w,q,b,p,a,V{x:cx,y:105.0,z:30.0},5.0,true)?
+        flat_face(mut s,mut w,[q,r,u],V{x:sign})?
+        ctc_diagonal(mut s,mut w,t,x_at(t,u.x),u)
+        let fillet=round_tube_face(mut w,z_at(p,-45.0),y,z,5.0)
+        patch_face(mut s,mut w,[p,q,u,t],V{x:sign},fillet,false)?
+    }
+    ctc_hole(mut s,mut w,mut deck,root)?
+    let n=mul(axis,-1.0)
+    let face=patch_loop(mut s,mut w,land,n)?
+    let bounds:Vec<u64>=[bound_loop(mut w,face,true)]
+    for station in [0.0f64,30.0,65.0,95.0] {
+        let o=addv(origin,mul(tangent,station))
+        if station==0.0 || station==95.0 {
+            bounds.push(ctc_blind(mut s,mut w,o,axis,x,5.1,30.0,1.0297442586766545)?)
+        } else {bounds.push(ctc_counter(mut s,mut w,o,axis)?)}
+    }
+    close_rectangle(mut s,mut w,bounds,origin,x,n)?
+}
+
+
+pub fn nist_fixture() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let u=CtcCap{z:0.0,up:false}
+    let v=CtcCap{z:30.0,up:true}
+    let border:[V;8]=[V{x:225.0,y:25.0,z:25.0},V{x:225.0,y:393.305563,z:25.0},
+        V{x:200.0,y:536.694437,z:-25.0},V{x:150.0,y:755.0,z:25.0},
+        V{x:-150.0,y:755.0,z:25.0},V{x:-200.0,y:536.694437,z:-25.0},
+        V{x:-225.0,y:393.305563,z:25.0},V{x:-225.0,y:25.0,z:25.0}]
+    let stock=ctc_band(mut s,mut w,border,CtcBand{low:0.0,high:30.0})?
+    ctc_web(mut s,mut w,mut u,mut v)?
+    let deck=CtcCap{z:-40.0,up:false}
+    let lower=ctc_tray(mut s,mut w,mut u,mut deck)?
+    ctc_saddle(mut s,mut w,mut deck,380.0)?
+    ctc_saddle(mut s,mut w,mut deck,580.0)?
+    ctc_angle(mut s,mut w,mut deck,95.0)?
+    ctc_angle(mut s,mut w,mut deck,-95.0)?
+    ctc_close(mut s,mut w,deck,lower)?
+    ctc_close(mut s,mut w,u,stock.lo)?
+    ctc_close(mut s,mut w,v,stock.hi)?
+    seal_shell(move w,s)?
+}
+

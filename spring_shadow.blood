@@ -1,0 +1,100 @@
+namespace garnet.revolution
+
+// Parallel projection of a three-turn helical spring. Work in the normal
+// plane of the push, so the projected spring is the disk offset of a
+// trochoid. At a smooth contact the radius is normal to the projected
+// tangent. The actual translated wall follows the push vector.
+priv fn co_center(t:f64) -> V {
+    V{x:2.0*std.f64.cos(t),y:2.0*std.f64.sin(t),z:-12.0+0.75*t/std.f64.PI}
+}
+
+priv fn co_normal(t:f64) -> V {
+    let p=V{x:-2.0*std.f64.sin(t),y:2.0*std.f64.cos(t),z:0.75/std.f64.PI}
+    let q=cross(p,V{x:3.0,y:1.0,z:18.0})
+    mul(q,0.4/norm(q))
+}
+
+priv fn co_position(kind:u64,t:f64,z:f64) -> V {
+    let d=V{x:3.0,y:1.0,z:18.0}
+    let p=if kind<2 {
+        addv(co_center(t),mul(co_normal(t),if kind==0 {1.0} else {-1.0}))
+    } else {
+        let end=if kind==2 {0.0} else {6.0*std.f64.PI}
+        let x=co_normal(end)
+        let y=mul(cross(d,x),1.0/norm(d))
+        addv(co_center(end),addv(mul(x,std.f64.cos(t)),mul(y,std.f64.sin(t))))
+    }
+    addv(p,mul(d,(z-p.z)/d.z))
+}
+
+priv fn co_derivative(kind:u64,t:f64) -> V {
+    mul(vminus(co_position(kind,t+1e-5,0.0),co_position(kind,t-1e-5,0.0)),5.0e4)
+}
+
+priv fn co_cross(i:u64,j:u64,first:f64,second:f64) -> V fails {Error} {
+    let a=first
+    let b=second
+    for k in 0..18 {
+        let d=vminus(co_position(j,b,0.0),co_position(i,a,0.0))
+        if norm(d)<1.0e-12 {return V{x:a,y:b}}
+        let p=co_derivative(i,a)
+        let q=co_derivative(j,b)
+        let det=ge_cross(p,q)
+        if std.f64.abs(det)<1.0e-12 {fail Error{reason:"tangent projection"}}
+        a+=ge_cross(d,q)/det
+        b+=ge_cross(d,p)/det
+    }
+    fail Error{reason:"spring intersection did not converge"}
+}
+
+priv fn co_path(inner:bool) -> Vec<GearSpan> fails {Error} {
+    let pi=std.f64.PI
+    let tau=2.0*pi
+    // The transverse drift is less than one wire radius per turn.
+    // Adjacent turns cut the outside. The inside is clipped by the
+    // extremal (first and last) turns instead of each successive turn.
+    let l=std.f64.atan2(1.0,3.0)+pi*0.5
+    let h=l+pi
+    if inner {
+        let p=co_cross(1,1,l,l+2.0*tau)?
+        let q=co_cross(1,1,h,h+2.0*tau)?
+        let r=co_cross(1,3,2.0*tau+0.2,2.0*pi/3.0)?
+        return [GearSpan{kind:1,a:p.x,b:q.x,n:5},GearSpan{kind:1,a:q.y,b:3.0*tau,n:3},
+            GearSpan{kind:3,a:pi,b:r.y,n:2},GearSpan{kind:1,a:r.x,b:p.y,n:3}]
+    }
+    let p=co_cross(0,0,l,l+tau)?
+    let q=co_cross(0,0,h,h+tau)?
+    let r=co_cross(0,2,tau-0.2,-pi/3.0)?
+    [GearSpan{kind:0,a:0.0,b:p.x,n:4},GearSpan{kind:0,a:p.y,b:p.x+tau},
+        GearSpan{kind:0,a:p.y+tau,b:q.y+tau,n:6},GearSpan{kind:0,a:q.x+tau,b:q.y},
+        GearSpan{kind:0,a:q.x,b:r.x,n:3},GearSpan{kind:2,a:r.y,b:0.0,n:2}]
+}
+
+priv fn co_cut() -> str fails {Error} {
+    let w=raised(false)
+    let ids:Vec<u64>=[]
+    for j in 0..2 {
+        let s=PatchShell{}
+        let inner=j==1
+        let path=co_path(inner)?
+        let low:Vec<V>=[]
+        let high:Vec<V>=[]
+        for e in path {
+            low.push(co_position(e.kind,e.a,0.0))
+            high.push(co_position(e.kind,e.a,4.0))
+            sp_patch(mut s,mut w,e.n,1,inner) { u,v =>
+                co_position(e.kind,sp_blend(e.a,e.b,u),v*4.0)
+            }?
+        }
+        if inner {
+            sp_end(mut s,mut w,low,[],false)?
+            sp_end(mut s,mut w,high,[],true)?
+        } else {
+            let blank=sd_plate(mut s,mut w,SlideTool{length:30.0,width:30.0},-15.0,0.0)?
+            sp_end(mut s,mut w,blank,low,false)?
+            sp_end(mut s,mut w,sd_level(blank,4.0),high,true)?
+        }
+        ids.push(sd_solid(mut w,s)?)
+    }
+    sd_components(move w,ids)
+}

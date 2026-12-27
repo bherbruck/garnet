@@ -1,0 +1,120 @@
+namespace garnet.loft
+
+pub struct Pairs {
+    pub lower: Vec<Span>,
+    pub upper: Vec<Span>,
+}
+
+@derive(Copy)
+priv struct PairH { x: f64, y: f64, w: f64 }
+
+priv fn check_section(spans: [Span]) fails { LoftError } {
+    if spans.is_empty() || spans.len() > 64 {
+        fail LoftError { reason: "Expected 1 to 64 spans per section" }
+    }
+    for span in spans {
+        if span.points.len() < 2 || span.points.len() > 21 {
+            fail LoftError { reason: "Expected Bezier degree 1 to 20" }
+        }
+        for p in span.points {
+            if !std.f64.is_finite(p.x) || !std.f64.is_finite(p.y) ||
+               !std.f64.is_finite(p.w) || p.w <= 0.0 {
+                fail LoftError { reason: "Expected finite coordinates and positive finite weights" }
+            }
+        }
+    }
+}
+
+priv fn pair_point(h: PairH) -> P fails { LoftError } {
+    if h.w <= 0.0 || !std.f64.is_finite(h.w) ||
+       !std.f64.is_finite(h.x / h.w) || !std.f64.is_finite(h.y / h.w) {
+        fail LoftError { reason: "Unrepresentable homogeneous subdivision" }
+    }
+    P { x: h.x / h.w, y: h.y / h.w, w: h.w }
+}
+
+// De Casteljau from left to right. Each row leaves its rightmost point in
+// place. At the end the same buffer holds the remaining right control net.
+priv fn take_left(mut tail: Vec<PairH>, start: P, t: f64) -> Span fails { LoftError } {
+    let points: Vec<P> = [start]
+    let s = 1.0 - t
+    for depth in 1..tail.len() {
+        for i in 0..tail.len() - depth {
+            let a = tail[i]
+            let b = tail[i + 1]
+            tail[i] = PairH { x: s*a.x + t*b.x, y: s*a.y + t*b.y, w: s*a.w + t*b.w }
+        }
+        points.push(pair_point(tail[0])?)
+    }
+    Span { points }
+}
+
+// In n*m integer ticks each source span is m ticks long. Interior multiples
+// of n are exactly the extra cuts. Coincident boundaries require no epsilon.
+priv fn partition_spans(spans: [Span], m: u64) -> Vec<Span> fails { LoftError } {
+    let n = spans.len()
+    let pieces: Vec<Span> = []
+    for k in 0..n {
+        let begin = k * m
+        let end = begin + m
+        let cut = (begin / n + 1) * n
+        if cut >= end {
+            pieces.push(spans[k].clone())
+            continue
+        }
+        let tail: Vec<PairH> = []
+        for p in spans[k].points {
+            tail.push(.{ x: p.x*p.w, y: p.y*p.w, w: p.w })
+        }
+        let start = spans[k].points[0]
+        while cut < end {
+            let t = (cut - begin).to_f64() / (end - begin).to_f64()
+            let left = take_left(mut tail, start, t)?
+            start = left.points[left.points.len() - 1]
+            pieces.push(move left)
+            begin = cut
+            cut += n
+        }
+        let points: Vec<P> = [start]
+        for i in 1..tail.len() - 1 { points.push(pair_point(tail[i])?) }
+        points.push(spans[k].points[tail.len() - 1])
+        pieces.push(Span { points })
+    }
+    pieces
+}
+
+/// Pair spans at the union of normalized span-index boundaries. Both input
+/// seams and traversal orders are retained. This is parameter subdivision,
+/// with no arc-length fitting, degree changes or automatic seam alignment.
+pub fn pair_sections(a: [Span], b: [Span]) -> Pairs fails { LoftError } {
+    check_section(a)?
+    check_section(b)?
+    Pairs { lower: partition_spans(a, b.len())?, upper: partition_spans(b, a.len())? }
+}
+
+test "split a weighted quadratic and retain the shared endpoint" {
+    let curve = Span { points: [.{ x: 0.0, y: 0.0 }, .{ x: 2.0, y: 2.0, w: 2.0 }, .{ x: 4.0, y: 0.0 }] }
+    let line = Span { points: [.{ x: 1.0, y: 1.0 }, .{ x: 2.0, y: 1.0 }] }
+    let pair = pair_sections([curve], [line.clone(), line])?
+    assert pair.lower.len() == 2 && pair.upper.len() == 2
+    let mid = pair.lower[0].points[2]
+    assert mid.x == 2.0 && mid.y == 4.0 / 3.0 && mid.w == 1.5
+    assert mid.y == pair.lower[1].points[0].y
+    assert pair.lower[0].points[0].x == 0.0 && pair.lower[1].points[2].x == 4.0
+    assert pair.upper[0].points.len() == 2
+}
+
+test "common partition preserves coincident knots and the original seam" {
+    let span = Span { points: [.{ x: 0.0, y: 1.0 }, .{ x: 6.0, y: 2.0 }] }
+    let two = [span.clone(), span.clone()]
+    let three = [span.clone(), span.clone(), span.clone()]
+    let pair = pair_sections(two, three)?
+    assert pair.lower.len() == 4 && pair.upper.len() == 4
+    assert pair.lower[0].points[1].x == 4.0
+    assert pair.upper[1].points[1].x == 3.0
+    let same = pair_sections(two, two)?
+    assert same.upper.len() == 2 && same.lower[1].points[1].x == 6.0
+    let split = pair_sections([span], three)?
+    assert split.lower[1].points[1].x == 4.0
+    assert split.lower[2].points[0].x == 4.0
+}

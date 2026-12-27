@@ -1,0 +1,125 @@
+namespace garnet.revolution
+
+priv fn nr_dist(q:TmMotion,sign:f64,close:bool) -> f64 {
+    let x=if close==(sign>0.0) {0.0024} else {0.0045}
+    x*std.f64.sqrt(q.r/0.08)
+}
+
+priv fn nr_contact(mut arcs:Vec<Vec<V>>,q:TmMotion,sign:f64,n:f64,last:V) -> f64 fails {Error} {
+    let pi=std.f64.PI
+    let da=nr_dist(q,sign,true)
+    let db=nr_dist(q,sign,false)
+    let xa=nr_root(q,sign,n,da,0.3,true)?
+    let xb=nr_root(q,sign,n,db,pi-0.3,true)?
+    let start=nr_root(q,sign,n,0.0,0.0,true)?
+    // Near the stops the roll is a better local coordinate than
+    // azimuth. Continue in azimuth only along the two middle arcs.
+    for j in 0..4 {
+        let pts:Vec<V>=[]
+        let count:u64=if j==0 || j==3 {5} else {8}
+        let x=if j==0 {start} else {xb}
+        let d=if j==1 {da} else {db}
+        for i in 0..=10*count {
+            let u=i.to_f64()/(10*count).to_f64()
+            if j==0 || j==3 {
+                d=if j==0 {da*u} else {sp_blend(db,last.y,u)}
+                x=nr_root(q,sign,n,d,x,true)?
+            } else {
+                x=if j==1 {sp_blend(xa,pi/2.0,u)} else {sp_blend(pi/2.0,xb,u)}
+                d=nr_root(q,sign,n,x,d,false)?
+            }
+            let hit=nr_hit(q,sign,n,x,d)
+            if !(d>=0.0 && d<0.05 && hit.y>= -1.0e-9 && hit.y<0.4) {
+                fail Error{reason:"outside cap sector"}
+            }
+            pts.push(nr_moving(q,sign,n,x,d))
+        }
+        arcs.push(sp_controls(pts,10,count,cardinal(10)))
+    }
+    start
+}
+
+priv fn nr_base(mut arcs:Vec<Vec<V>>,q:TmMotion,sign:f64,n:f64,start:f64,other:V) {
+    let pi=std.f64.PI
+    let g=nr_gap(sign)
+    let m=g-n*pi/2.0
+    let end=other.z
+    while end>m+pi {end-=2.0*pi}
+    while end<m-pi {end+=2.0*pi}
+    tc_trace(mut arcs,6,g+n*start,m) { x => nr_point(q,sign,x,n*pi,0.0) }
+    tc_trace(mut arcs,6,m,end) { x => nr_point(q,sign,x,n*pi,0.0) }
+}
+
+priv fn nr_lift(mut arcs:Vec<Vec<V>>,q:TmMotion,sign:f64,n:f64) fails {Error} {
+    let pi=std.f64.PI
+    let a=nr_gap(sign)+n*pi/2.0
+    let d=nr_root(q,sign,n,pi/2.0,0.007,false)?
+    tc_trace(mut arcs,12,0.0,n*(pi-d)) { t => nr_point(q,sign,a,t,0.0) }
+    tc_trace(mut arcs,12,0.0,n*pi) { t => nr_point(q,sign,a-n*pi,t,0.0) }
+}
+
+priv fn nr_face(mut s:PatchShell,mut w:Writer,arcs:[Vec<V>],q:TmMotion,sign:f64,n:f64,
+    chart:u64,ids:[i64]) fails {Error} {
+    let pi=std.f64.PI
+    let a=nr_gap(sign)
+    let ring=tc_ring(mut s,mut w,arcs,ids,true)?
+    let cap=chart==2
+    let nu:u64=12
+    let nv:u64=if cap {1} else {12}
+    let net=sp_surface(nu,nv) { u,v =>
+        if cap {
+            let x=a-n*0.5*pi+(u-0.5)*(pi+0.01)
+            nr_point(q,sign,x,n*pi,0.4*n*sign*v)
+        } else {
+            let x=a+pi*(u-0.5+chart.to_f64())
+            nr_point(q,sign,x,n*pi*v,0.0)
+        }
+    }
+    let support=polynomial_patch(mut w,net,10*nv+1,equal_spans(10,nu),equal_spans(10,nv))
+    s.faces.push(w.face(ring,support,n>0.0))
+}
+
+priv fn nr_shell(mut w:Writer,q:TmMotion,sign:f64) -> u64 fails {Error} {
+    let pi=std.f64.PI
+    let s=PatchShell{}
+    let z:Vec<Vec<V>>=[[]]
+    let p=nr_corner(q,sign,1.0)?
+    let m=nr_corner(q,sign,-1.0)?
+    let a=nr_contact(mut z,q,sign,1.0,p)?
+    let b=nr_contact(mut z,q,sign,-1.0,m)?
+    nr_base(mut z,q,sign,1.0,a,m)
+    nr_base(mut z,q,sign,-1.0,b,p)
+    let seam:Vec<V>=[]
+    for i in 0..=10 {seam.push(nr_bridge(q,sign,p,m,i.to_f64()/10.0)?)}
+    z.push(sp_controls(seam,10,1,cardinal(10)))
+    tc_trace(mut z,1,nr_tilt(q,sign,1.0,a),nr_tilt(q,sign,-1.0,b)) { x => nr_lip(q,sign,x) }
+    let g=nr_gap(sign)
+    for i in 0..4 {
+        let x=g+pi*(i.to_f64()-1.0)/2.0
+        tc_trace(mut z,6,x,x+pi/2.0) { u => nr_point(q,sign,u,0.0,0.0) }
+    }
+    nr_lift(mut z,q,sign,1.0)?
+    nr_lift(mut z,q,sign,-1.0)?
+    // Four moving-surface charts and one stationary patch per end.
+    // These are oriented as independent closed shells. The body
+    // reverses the negative offset when using it as a void.
+    nr_face(mut s,mut w,z,q,sign,1.0,0,[-2,-1,9,-20,15,16,19])?
+    nr_face(mut s,mut w,z,q,sign,1.0,1,[10,13,-4,-3,-19,17,18,20])?
+    nr_face(mut s,mut w,z,q,sign,-1.0,0,[-6,-5,11,-22,-16,-15,21])?
+    nr_face(mut s,mut w,z,q,sign,-1.0,1,[12,-13,-8,-7,-21,-18,-17,22])?
+    nr_face(mut s,mut w,z,q,sign,1.0,2,[5,6,7,8,-10,-9,14])?
+    nr_face(mut s,mut w,z,q,sign,-1.0,2,[1,2,3,4,-12,-11,-14])?
+    for check in s.senses {if check!=2 {fail Error{reason:"unpaired near roll trim"}}}
+    w.record("CLOSED_SHELL('',(${refs(s.faces)}))")
+}
+
+priv fn nr_torus(thick:bool) -> str fails {Error} {
+    let q=tm_motion(1.01,89.0,1.0,0.0,if thick {0.16} else {0.08},180.0)
+    let w=raised(false)
+    let a=nr_shell(mut w,q,1.0)?
+    let b=nr_shell(mut w,q,-1.0)?
+    let hole=w.record("ORIENTED_CLOSED_SHELL('',*,#$b,.F.)")
+    let obj=w.record("BREP_WITH_VOIDS('Garnet',#$a,(#$hole))")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$obj),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

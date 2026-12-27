@@ -1,0 +1,51 @@
+namespace garnet
+
+priv fn direct_prism(s:Prism,picks:[XYZ],erase:bool,delta:f64,motion:Option<Placement>) -> WireSolid fails {RectError} {
+    let shaped=false
+    for d in s.treatments {if d!=0.0 {shaped=true}}
+    if shaped {
+        let ring:Vec<SwEdge>=[]
+        for i in 0..s.path.len() {
+            let p=s.path[i]
+            let q=s.path[(i+1)%s.path.len()]
+            let a=de_xy(p.r,p.z)
+            let b=de_xy(q.r,q.z)
+            if p.arc==0 {ring.push(ed_line(a,b))}
+            else {ring.push(ed_arc(a,b,de_xy(p.cr,p.cz),p.arc.to_f64()))}
+        }
+        let stock=ed_input(s.f,s.h,[move ring])?
+        return de_profile(stock,picks,erase,delta,motion)?
+    }
+    let vertices:Vec<XYZ>=[]
+    for z in [0.0f64,s.h] {
+        for p in s.polygon {vertices.push(rx_world(s.f,XYZ{z,..p}))}
+    }
+    let h=convex_hull(vertices)?
+    direct_convex(h.vertices,h.facets,picks,erase,delta,motion)?
+}
+
+// Translate a cap along the generator axis. The slope is invariant, so a
+// moved end reaching the cone apex is the limiting admissible position.
+priv fn direct_round_move(s:RoundBody,picks:[XYZ],t:Placement) -> WireSolid fails {RectError} {
+    if s.mode!=0 || (s.kind!=4 && s.kind!=2) {fail .Unsupported}
+    if rx_len(rx_sub(rx_vector(t,s.frame.z),s.frame.z))>1e-9 {fail .Unsupported}
+    let dz=rx_dot(s.frame.z,t.origin)
+    let lo=0.0
+    let hi=s.h
+    for p in picks {
+        let q=rx_inverse(s.frame,rx_sub(p,s.frame.origin))
+        let r=std.f64.hypot(q.x,q.y)
+        if r<s.inner {fail .Invalid}
+        if direct_near(q.z,0.0) && r<s.r {lo=dz}
+        else if direct_near(q.z,s.h) && r<s.top {hi=s.h+dz}
+        else {fail .Unsupported}
+    }
+    let slope=(s.top-s.r)/s.h
+    let bottom=s.r+lo*slope
+    let top=s.top+(hi-s.h)*slope
+    if hi<=lo || bottom<0.0 || top<0.0 {fail .Invalid}
+    let f=s.frame
+    f.origin=rx_add(f.origin,rx_scale(f.z,lo))
+    .Round(.{frame:f,r:bottom,top,h:hi-lo,..s})
+}
+

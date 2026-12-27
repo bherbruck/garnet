@@ -1,0 +1,146 @@
+namespace garnet
+
+// Along a semicircular rim the arclength law is affine in the polar
+// angle. The meridian radius changes with angle, introducing an extra
+// tangential component of the gradient and of the area element.
+@derive(Copy)
+pub struct VariableArc {f:Placement,big:f64,h:f64,a:f64,k:f64}
+
+priv fn ga_variable(s:SweptBody,req:PrRequest,pick:XYZ) -> BlendBody fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=1 || s.profile[0].len()!=2 || s.clip is .Some(_) {fail .Unsupported}
+    let i=if s.profile[0][0].arc is .Some(_) {0u64} else {1u64}
+    let .Some(c)=s.profile[0][i].arc else {fail .Unsupported}
+    if std.f64.abs(c.sweep-std.f64.PI)>1e-10 || s.profile[0][1-i].line.len()!=2 {fail .Unsupported}
+    let origin=rx_world(s.frame,sw_xy(c.center)?)
+    let x=rx_vector(s.frame,pr_xy(std.f64.cos(c.start),std.f64.sin(c.start)))
+    let f=Placement {origin,x,y:rx_cross(s.frame.z,x),z:s.frame.z}
+    let p=pr_local(f,pick)
+    let start=pr_local(f,wire_vector(req.from)?)
+    let big=c.radius
+    if std.f64.abs(p.z-s.height)>1e-7 || std.f64.abs(std.f64.hypot(p.x,p.y)-big)>1e-7 ||
+        p.y<=0.0 || std.f64.abs(start.y)>1e-7 || std.f64.abs(start.z-s.height)>1e-7 ||
+        std.f64.abs(std.f64.abs(start.x)-big)>1e-7 {fail .Unsupported}
+    let a=if start.x>0.0 {req.r_from} else {req.r_to}
+    let b=if start.x>0.0 {req.r_to} else {req.r_from}
+    if std.num.max(a,b)>=std.num.min(big,s.height) {fail .Invalid}
+    .Extended(.Angular(.{f,big,h:s.height,a,k:(b-a)/std.f64.PI}))
+}
+
+priv fn ga_measure(s:VariableArc) -> Vec<f64> {
+    let pi=std.f64.PI
+    let b=s.a+pi*s.k
+    let volume=0.5*pi*s.big*s.big*s.h
+    let area=pi*s.big*s.big+(pi+2.0)*s.big*s.h-(1.0-pi/4.0)*(s.a*s.a+b*b)
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let r=s.a+s.k*pi*g[0]
+        let w=pi*g[1]
+        volume-=w*r*r*((1.0-pi/4.0)*s.big-r*(5.0/6.0-pi/4.0))
+        area-=w*r*(2.0*s.big-0.5*r)
+        for j in 0..16 {
+            let pair=pr_gauss(j)
+            let angle=pair[0]*std.f64.HALF_PI
+            let cos=std.f64.cos(angle)
+            let sin=std.f64.sin(angle)
+            let rho=s.big-r*(1.0-cos)
+            area+=w*pair[1]*r*std.f64.HALF_PI*std.f64.hypot(rho,s.k*(cos+sin-1.0))
+        }
+    }
+    [volume,area]
+}
+
+priv fn ga_pick(s:VariableArc,p:XYZ) -> SmoothPick {
+    let rho=std.f64.hypot(p.x,p.y)
+    let theta=std.f64.atan2(std.num.max(0.0,p.y),p.x)
+    let r=s.a+s.k*theta
+    let x=std.num.max(0.0,r+rho-s.big)
+    let y=std.num.max(0.0,r+p.z-s.h)
+    let len=std.f64.hypot(x,y)
+    let near=SmoothPick {gap:len-r,n:rx_zero(),k:0.0}
+    if len>0.0 {
+        let n=XYZ{x:0.0,y:0.0,z:y/len}
+        if x>0.0 && rho>0.0 {
+            let tangential=s.k*((x+y)/len-1.0)/rho
+            n.x=(p.x*(x/len)-p.y*tangential)/rho
+            n.y=(p.y*(x/len)+p.x*tangential)/rho
+        }
+        let a=rx_len(n)
+        near.gap/=a
+        near.n=rx_scale(n,1.0/a)
+    }
+    near=sm_better(near,.{gap: -p.y,n:.{x:0.0,y: -1.0,z:0.0},k:0.0})
+    sm_better(near,.{gap: -p.z,n:.{x:0.0,y:0.0,z: -1.0},k:0.0})
+}
+
+priv fn ga_query(s:VariableArc,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(ga_measure(s)[1])
+        "volume" => std.json.encode(ga_measure(s)[0])
+        "betti" => "[1,0,0]"
+        "check" => {
+            let m=ga_measure(s)
+            if !(m[0]>0.0 && m[1]>0.0) {fail .Failed}
+            "[]"
+        }
+        "raycast" => std.json.encode(ga_ray(s,points)?)
+        "classify" | "normal" => {
+            let items:Vec<str>=[]
+            for p in points {
+                let q=ga_pick(s,pr_local(s.f,p))
+                if cmd=="classify" {
+                    items.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if q.crease || std.f64.abs(q.gap)>1.01e-7 {items.push("null")}
+                else {items.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let result=std.text.join(items,",")
+            "[$result]"
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn ga_ray(s:VariableArc,points:[XYZ]) -> Vec<f64> fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let o=pr_local(s.f,points[0])
+    let d=rb_local(s.f,rb_unit(points[1])?)
+    let lo=0.0
+    let hi=1e300
+    for i in 0..3 {
+        let a=rx_at(o,i)+(if i==0 {s.big} else {0.0})
+        let b=rx_at(d,i)
+        let w=if i==0 {2.0*s.big} else if i==1 {s.big} else {s.h}
+        if b==0.0 {
+            if a<0.0 || a>w {return []}
+            continue
+        }
+        let u= -a/b
+        let v=(w-a)/b
+        lo=std.num.max(lo,std.num.min(u,v))
+        hi=std.num.min(hi,std.num.max(u,v))
+    }
+    if lo>hi {return []}
+    let hits:Vec<f64>=[]
+    let last=lo
+    let value=ga_pick(s,rx_add(o,rx_scale(d,lo))).gap
+    if std.f64.abs(value)<1e-10 {hits.push(lo)}
+    for j in 1..33 {
+        let t=lo+(hi-lo)*j.to_f64()/32.0
+        let q=ga_pick(s,rx_add(o,rx_scale(d,t))).gap
+        if value*q<0.0 {
+            let a=last
+            let b=t
+            for _ in 0..48 {
+                let m=0.5*(a+b)
+                let gap=ga_pick(s,rx_add(o,rx_scale(d,m))).gap
+                if (gap<0.0)==(value<0.0) {a=m} else {b=m}
+            }
+            let pos=0.5*(a+b)
+            if hits.is_empty() || pos-hits[hits.len()-1]>1e-9 {hits.push(pos)}
+        }
+        if std.f64.abs(q)<1e-10 && (hits.is_empty() || t-hits[hits.len()-1]>1e-9) {hits.push(t)}
+        last=t
+        value=q
+    }
+    hits
+}
+

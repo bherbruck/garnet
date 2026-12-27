@@ -1,0 +1,206 @@
+namespace garnet
+
+// An edit names a supporting surface by a point in the relative interior
+// of a face. Resolve every pick on the original body before moving anything.
+@derive(Copy)
+priv struct DirectPlane {normal:XYZ, distance:f64}
+
+priv fn direct_near(a:f64,b:f64) -> bool {std.f64.abs(a-b)<=1e-8}
+
+priv fn direct_plane(n:XYZ,p:XYZ,delta:f64,motion:Option<Placement>) -> DirectPlane {
+    if motion is .Some(t) {
+        let d=rx_vector(t,n)
+        return .{normal:d,distance:rx_dot(d,rx_world(t,p))}
+    }
+    .{normal:n,distance:rx_dot(n,p)+delta}
+}
+
+// Reintersect the *surviving* planes, including newly adjacent supports
+// after an edge bevel disappears. No old vertex identities are required.
+priv fn direct_convex(points:[XYZ],loops:[Vec<u64>],picks:[XYZ],erase:bool,
+                      delta:f64,motion:Option<Placement>) -> WireSolid fails {RectError} {
+    if points.len()>128 || loops.len()>96 {fail .Unsupported}
+    let selected=Vec.filled(picks.len(),false)
+    let planes:Vec<DirectPlane>=[]
+    for face in loops {
+        if face.len()<3 {fail .Invalid}
+        let p=points[face[0]]
+        let n=rb_unit(rx_cross(rx_sub(points[face[1]],p),rx_sub(points[face[face.len()-1]],p)))?
+        let d=rx_dot(n,p)
+        for x in points {if rx_dot(n,x)>d+1e-7 {fail .Unsupported}}
+        let picked=false
+        for i in 0..picks.len() {
+            let v=picks[i]
+            if std.f64.abs(rx_dot(v,n)-d)>1.01e-7 {continue}
+            let inside=true
+            for j in 0..face.len() {
+                let a=points[face[j]]
+                let b=points[face[(j+1)%face.len()]]
+                if rx_dot(n,rx_cross(rx_sub(b,a),rx_sub(v,a)))< -1e-8 {inside=false}
+            }
+            if inside {picked=true;selected[i]=true}
+        }
+        if picked && erase {continue}
+        let plane=if picked {direct_plane(n,p,delta,motion)} else {DirectPlane{normal:n,distance:d}}
+        let exists=false
+        for q in planes {
+            if rx_len(rx_sub(q.normal,plane.normal))<1e-10 && direct_near(q.distance,plane.distance) {exists=true}
+        }
+        if !exists {planes.push(plane)}
+    }
+    for hit in selected {if !hit {fail .Invalid}}
+    if planes.len()<4 {fail .Invalid}
+    let corners:Vec<XYZ>=[]
+    for i in 0..planes.len() {
+        let a=planes[i]
+        for j in 0..i {
+            let b=planes[j]
+            let ab=rx_cross(a.normal,b.normal)
+            if rx_len(ab)<1e-11 {continue}
+            // Every feasible direction at infinity of a full 3D polytope
+            // has an extreme ray parallel to an intersection of two planes.
+            let positive=true
+            let negative=true
+            for q in planes {
+                let side=rx_dot(ab,q.normal)
+                if side>1e-11 {positive=false}
+                if side< -1e-11 {negative=false}
+            }
+            if positive || negative {fail .Invalid}
+            for k in 0..j {
+                let c=planes[k]
+                let det=rx_dot(ab,c.normal)
+                if std.f64.abs(det)<1e-11 {continue}
+                let bc=rx_cross(b.normal,c.normal)
+                let ca=rx_cross(c.normal,a.normal)
+                let v=rx_scale(rx_add(rx_add(rx_scale(bc,a.distance),rx_scale(ca,b.distance)),rx_scale(ab,c.distance)),1.0/det)
+                let accept=true
+                for q in planes {if rx_dot(q.normal,v)>q.distance+1e-8 {accept=false;break}}
+                if !accept {continue}
+                for q in corners {if rx_len(rx_sub(q,v))<1e-9 {accept=false;break}}
+                if accept {corners.push(v)}
+            }
+        }
+    }
+    if corners.len()<4 {fail .Invalid}
+    .Change(.Hull(convex_hull(corners)?))
+}
+
+@derive(Copy)
+priv struct DirectLevel {axis:u64, before:f64, after:f64}
+
+priv fn direct_set(p:XYZ,k:u64,x:f64) -> XYZ {
+    if k==0 {return .{x,..p}}
+    if k==1 {return .{y:x,..p}}
+    .{z:x,..p}
+}
+
+priv fn direct_map(p:XYZ,levels:[DirectLevel]) -> XYZ {
+    let q=p
+    for e in levels {
+        if direct_near(rx_at(p,e.axis),e.before) {q=direct_set(q,e.axis,e.after)}
+    }
+    q
+}
+
+priv fn direct_cells(s:RectBody,picks:[XYZ],erase:bool,delta:f64,motion:Option<Placement>)
+    -> WireSolid fails {RectError} {
+    let f=rb_frame(s.frame) ?? fail .Unsupported
+    if s.cells.is_empty() {fail .Invalid}
+    let low=s.cells[0].lo
+    let high=s.cells[0].hi
+    for c in s.cells {low=rx_min(low,c.lo);high=rx_max(high,c.hi)}
+    let levels:Vec<DirectLevel>=[]
+    let normals:Vec<XYZ>=[]
+    for point in picks {
+        let n=s.normal(point) ?? fail .Invalid
+        let plane=direct_plane(n,point,delta,motion)
+        if rx_len(rx_sub(n,plane.normal))>1e-10 {
+            let poly=poly_from_rect(s)?
+            return direct_convex(poly.vertices,poly.facets,picks,erase,delta,motion)?
+        }
+        let local=rx_inverse(f,n)
+        let k:u64=if std.f64.abs(local.x)>0.5 {0} else if std.f64.abs(local.y)>0.5 {1} else {2}
+        let t=rx_at(rx_inverse(f,rx_sub(point,f.origin)),k)
+        let to=t+(plane.distance-rx_dot(n,point))*rx_at(local,k)
+        for cell in s.cells {
+            for x in [rx_at(cell.lo,k),rx_at(cell.hi,k)] {
+                if std.f64.abs(to-x)<=2e-13*(1.0+std.f64.abs(x)) {to=x}
+            }
+        }
+        if erase {
+            if direct_near(t,rx_at(low,k)) || direct_near(t,rx_at(high,k)) {fail .Invalid}
+        }
+        levels.push(.{axis:k,before:t,after:to})
+        normals.push(local)
+    }
+    if erase {
+        // A rectangular notch or through pocket: each face inside the
+        // envelope must be selected before it can be filled.
+        for q in s.quads() {
+            let p=rx_scale(rx_add(s.points()[q.a],s.points()[q.c]),0.5)
+            let v=rx_inverse(f,rx_sub(p,f.origin))
+            let n=rx_inverse(f,s.normal(p) ?? fail .Unsupported)
+            let outer=false
+            let picked=false
+            for k in 0..3 {
+                if std.f64.abs(rx_at(n,k))<0.5 {continue}
+                if direct_near(rx_at(v,k),rx_at(low,k)) || direct_near(rx_at(v,k),rx_at(high,k)) {outer=true}
+                for i in 0..levels.len() {
+                    if levels[i].axis==k && direct_near(rx_at(v,k),levels[i].before) && rx_dot(n,normals[i])>0.99 {picked=true}
+                }
+            }
+            if !outer && !picked {fail .Unsupported}
+        }
+        return .Rect(from_bricks(f,[Brick{lo:low,hi:high}])?)
+    }
+    let cells:Vec<Brick>=[]
+    for c in s.cells {
+        let a=direct_map(c.lo,levels)
+        let b=direct_map(c.hi,levels)
+        let h=rx_sub(b,a)
+        if h.x< -1e-8 || h.y< -1e-8 || h.z< -1e-8 {fail .Invalid}
+        if h.x>1e-10 && h.y>1e-10 && h.z>1e-10 {cells.push(.{lo:a,hi:b})}
+    }
+    if cells.is_empty() {fail .Invalid}
+    .Rect(from_bricks(f,cells)?)
+}
+
+priv fn direct_edit(s:WireSolid,faces:[XYZ],erase:bool,delta:f64,motion:Option<Placement>)
+    -> WireSolid fails {RectError} {
+    if faces.is_empty() || !std.f64.is_finite(delta) {fail .Invalid}
+    if erase && s is .Pair(pair) && (pair.op==.Union || pair.op==.Cut) {
+        let a=pair.a
+        let stock=RoundBody{frame:a.f,kind:a.kind,r:a.r,top:a.top,h:a.h}
+        return de_suppress(de_attachment(stock,pair.b,pair.op==.Union)?,faces)?
+    }
+    if erase && s is .RimPlate(r) {return de_remove_rims(r,faces)?}
+    if s is .Blend(q) {
+        if erase && q is .Extended(e) {
+            if e is .Caps(r) {return de_strip_caps(r,faces)?}
+            if e is .Corner(r) {return de_strip_vertex(r,faces)?}
+        }
+        if erase && q is .Full(r) {return de_unround(r,faces)?}
+        if q is .Prism(p) {return direct_prism(p,faces,erase,delta,motion)?}
+    }
+    if s is .Round(q) {
+        if motion is .Some(t) {return direct_round_move(q,faces,t)?}
+    }
+    if s is .Swept(q) {return de_profile(q,faces,erase,delta,motion)?}
+    if s is .Rect(q) {return direct_cells(q,faces,erase,delta,motion)?}
+    if s is .Poly(q) {return direct_convex(q.vertices,q.facets,faces,erase,delta,motion)?}
+    if s is .Change(q) {
+        if q is .Hull(h) {return direct_convex(h.vertices,h.facets,faces,erase,delta,motion)?}
+    }
+    fail .Unsupported
+}
+
+pub fn direct_faces(s:WireSolid,cmd:str,faces:[XYZ],value:f64) -> WireSolid fails {RectError} {
+    if cmd!="delete_faces" && cmd!="offset_faces" {fail .Unsupported}
+    direct_edit(s,faces,cmd=="delete_faces",value,.None)?
+}
+
+pub fn direct_move(s:WireSolid,faces:[XYZ],matrix:[Vec<f64>]) -> WireSolid fails {RectError} {
+    let t=rb_frame(wire_transform(matrix)?)?
+    direct_edit(s,faces,false,0.0,.Some(t))?
+}

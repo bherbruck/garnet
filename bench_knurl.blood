@@ -1,0 +1,98 @@
+namespace garnet.revolution
+
+priv fn knurl_wall(mut s:PatchShell,mut w:Writer,a:V,b:V,lo:f64,hi:f64,r:f64) fails {Error} {
+    let p=V{x:a.x,y:a.y,z:lo}
+    let q=V{x:b.x,y:b.y,z:lo}
+    let x=V{x:a.x,y:a.y,z:hi}
+    let y=V{x:b.x,y:b.y,z:hi}
+    let ring:Vec<u64>=[]
+    let k=bezier_basis(2)
+    sp_link(mut s,mut w,mut ring,p,q,[],k,true,r)?
+    sp_link(mut s,mut w,mut ring,q,y,[],k,true)?
+    sp_link(mut s,mut w,mut ring,x,y,[],k,false,r)?
+    sp_link(mut s,mut w,mut ring,p,x,[],k,false)?
+    let support=if r>0.0 {
+        let axis=w.frame(V{},V{z:1.0},V{x:1.0})
+        w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")
+    } else {
+        let d=vminus(q,p)
+        plane_at(mut w,p,d,V{x:d.y,y:-d.x})?
+    }
+    s.faces.push(w.face(ring,support,true))
+}
+
+priv fn cap_point(radius:f64,phase:f64,z:f64) -> V {
+    sp_point(radius,phase+2.0*std.f64.PI*(z-2.0)/2.7,z)
+}
+
+priv fn knurled_cap() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let outer:Vec<V>=[]
+    let top:Vec<V>=[]
+    let r=14.75
+    let pitch=std.f64.PI/45.0
+    for i in 0..90 {
+        let a=i.to_f64()*pitch
+        let left=sp_point(r,a,0.0)
+        let right=sp_point(r,a+0.5*pitch,0.0)
+        let end=sp_point(r,a+pitch,0.0)
+        let p:[V;4]=[right,sp_point(15.05,a+0.625*pitch,0.0),sp_point(15.05,a+0.875*pitch,0.0),end]
+        for j in 0..2 {
+            let u=if j==0 {left} else {right}
+            let v=if j==0 {right} else {end}
+            outer.push(u)
+            top.push(V{x:u.x,y:u.y,z:11.6})
+            knurl_wall(mut s,mut w,u,v,0.0,1.0,r)?
+            knurl_wall(mut s,mut w,u,v,10.2,11.6,r)?
+        }
+        knurl_wall(mut s,mut w,left,right,1.0,10.2,r)?
+        for j in 0..3 {knurl_wall(mut s,mut w,p[j],p[j+1],1.0,10.2,0.0)?}
+        for h in 0..2 {
+            let z=if h==0 {1.0} else {10.2}
+            let tooth:Vec<V>=[]
+            for q in p {tooth.push(V{x:q.x,y:q.y,z})}
+            sp_end(mut s,mut w,tooth,[],h==1)?
+        }
+    }
+    let pi=std.f64.PI
+    let inner=13.85
+    let crest=12.8
+    let alpha=pi*0.675/2.7
+    let beta=alpha+2.0*pi*(inner-crest)/(2.7*std.f64.sqrt(3.0))
+    let radii:[f64;7]=[inner,inner,crest,crest,crest,inner,inner]
+    let phi:[f64;7]=[-pi,-beta,-alpha,0.0,alpha,beta,pi]
+    let neck:Vec<V>=[]
+    let panel:Vec<V>=[]
+    for i in 0..6 {
+        let a=phi[i]
+        let b=phi[i+1]
+        let x=radii[i]
+        let y=radii[i+1]
+        neck.push(sp_point(inner,a,0.0))
+        let h=cap_point(inner,a,8.8)
+        panel.push(V{x:h.x,y:h.y,z:10.4})
+        sp_patch(mut s,mut w,2,12,false) { u,v =>
+            cap_point(sp_blend(x,y,u),sp_blend(a,b,u),sp_blend(2.0,8.8,v))
+        }?
+        sp_patch(mut s,mut w,2,1,false) { u,v =>
+            let z=2.0*v
+            sp_point(inner,sp_blend(a,b,u),z)
+        }?
+        sp_patch(mut s,mut w,2,1,false) { u,v =>
+            let p=cap_point(inner,sp_blend(a,b,u),8.8)
+            V{x:p.x,y:p.y,z:sp_blend(8.8,10.4,v)}
+        }?
+    }
+    for j in 0..2 {
+        let z=if j==0 {2.0} else {8.8}
+        let fin:Vec<V>=[]
+        for i in 1..6 {fin.push(cap_point(inner,phi[i],z))}
+        for i in 0..3 {fin.push(cap_point(crest,phi[4-i],z))}
+        sp_end(mut s,mut w,fin,[],j==1)?
+    }
+    sp_end(mut s,mut w,top,[],true)?
+    sp_end(mut s,mut w,outer,neck,false)?
+    sp_end(mut s,mut w,panel,[],false)?
+    seal_shell(move w,s)?
+}

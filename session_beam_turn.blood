@@ -1,0 +1,108 @@
+namespace garnet
+
+// Contiguous coaxial annuli with a common bore have a single valued
+// outer radius over each open axial band. Remove internal caps and keep
+// every exposed radial shoulder in the merged meridian.
+@derive(Copy)
+priv struct AdBand {lo:f64,hi:f64,r:f64}
+priv fn ad_annulus(a:WireSolid,b:RoundBody) -> WireSolid fails {RectError} {
+    if b.kind!=2 || b.inner<=0.0 {fail .Unsupported}
+    let f=rb_origin_frame()
+    let bands:Vec<AdBand>=[]
+    if a is .Round(c) {
+        if c.kind!=2 || std.f64.abs(c.inner-b.inner)>1e-10 {fail .Unsupported}
+        f=c.frame
+        bands.push(.{lo:0.0,hi:c.h,r:c.r})
+    } else if a is .Swept(c) {
+        if c.mode!="revolve" || c.profile.len()!=1 || std.f64.abs(c.angle-2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+        f=c.frame
+        let bore=false
+        for segment in c.profile[0] {
+            let d=de_span(segment)?
+            if d.radius!=0.0 {fail .Unsupported}
+            if std.f64.abs(d.a.y-d.b.y)<1e-11 {continue}
+            if std.f64.abs(d.a.x-d.b.x)>1e-11 {fail .Unsupported}
+            if d.a.y>d.b.y {
+                if bore || std.f64.abs(d.a.x-b.inner)>1e-10 {fail .Unsupported}
+                bore=true
+            } else {
+                if d.a.x<=b.inner {fail .Unsupported}
+                bands.push(.{lo:d.a.y,hi:d.b.y,r:d.a.x})
+            }
+        }
+        if !bore {fail .Unsupported}
+    } else {fail .Unsupported}
+    let local=pr_local(f,b.frame.origin)
+    if std.f64.hypot(local.x,local.y)>1e-10 || rx_len(rx_cross(f.z,b.frame.z))>1e-11 {fail .Unsupported}
+    let z=if rx_dot(f.z,b.frame.z)>0.0 {local.z} else {local.z-b.h}
+    bands.push(.{lo:z,hi:z+b.h,r:b.r})
+    let cuts:Vec<f64>=[]
+    for band in bands {cuts.push(band.lo);cuts.push(band.hi)}
+    let levels=ly_levels(mut cuts,1e-10)
+    let points:Vec<XYZ>=[ly_xy(b.inner,levels[0])]
+    let radius=b.inner
+    for i in 1..levels.len() {
+        let middle=0.5*(levels[i-1]+levels[i])
+        let outer=0.0f64
+        for band in bands {if middle>band.lo && middle<band.hi {outer=std.num.max(outer,band.r)}}
+        if outer<=b.inner {fail .Unsupported}
+        if outer!=radius {
+            if i>1 {points.push(ly_xy(radius,levels[i-1]))}
+            points.push(ly_xy(outer,levels[i-1]))
+            radius=outer
+        }
+    }
+    points.push(ly_xy(radius,levels[levels.len()-1]))
+    points.push(ly_xy(b.inner,levels[levels.len()-1]))
+    let path:Vec<SwEdge>=[]
+    for i in 0..points.len() {path.push(ss_sw_line(points[i],points[(i+1)%points.len()]))}
+    let rings:Vec<Vec<SwEdge>>=[move path]
+    let section=sw_profile(rings,0.0,0.0)?
+    let angle=2.0*std.f64.PI
+    let volume=section.mx*angle
+    let area=section.helix*angle
+    .Swept(SweptBody{frame:f,mode:"revolve",height:0.0,angle,rise:0.0,scale:1.0,
+                     section:move section,volume,area,profile:move rings})
+}
+
+priv fn ad_members(mut list:Vec<PrimitivePatch>,s:WireSolid) fails {RectError} {
+    if s is .Bores(b) && !b.cut {
+        list.push(b.stock)
+        for t in b.tools {list.push(t)}
+    } else if s is .Pair(p) && p.op==.Union {
+        list.push(p.a)
+        list.push(p.b)
+    } else if s is .Chained(c) {
+        for node in c.nodes {
+            if node.op!=.Union {fail .Unsupported}
+            list.push(node.p)
+        }
+    } else {list.push(patch(s)?)}
+}
+
+priv fn ad_union(a:WireSolid,b:WireSolid) -> WireSolid fails {RectError} {
+    if b is .Round(r) && r.inner>0.0 {return ad_annulus(a,r)?}
+    if a is .Round(r) && r.inner>0.0 {return ad_annulus(b,r)?}
+    if !(a is .Bores(_) || b is .Bores(_) || a is .Chained(_) || b is .Chained(_)) {fail .Unsupported}
+    let list:Vec<PrimitivePatch>=[]
+    ad_members(mut list,a)?
+    ad_members(mut list,b)?
+    if list.len()>64 {fail .Unsupported}
+    let nodes:Vec<ChainTerm>=[]
+    let mass=moments(list[0].f.origin)
+    let area=0.0
+    for i in 0..list.len() {
+        let p=list[i]
+        let box=ad_bounds(ad_cyl(p)?)
+        for j in 0..i {
+            let b0=ad_bounds(ad_cyl(list[j])?)
+            let g=rx_sub(rx_max(box.lo,b0.lo),rx_min(box.hi,b0.hi))
+            if g.x<=0.0 && g.y<=0.0 && g.z<=0.0 {fail .Unsupported}
+        }
+        nodes.push(.{p,op:.Union})
+        full_moments(mut mass,p,1.0)
+        area+=p.area
+    }
+    .Chained(.{nodes:move nodes,area,volume:mass.v,mass:move mass})
+}
+

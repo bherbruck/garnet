@@ -1,0 +1,20 @@
+# Slotted bracket. All lengths in micrometres.
+# 96 x 60 x 8 mm foot and 56 mm high back plate
+box -48000 -30000 0 48000 30000 8000
+box -48000 22000 8000 48000 30000 56000
+union
+# Raised shoulders at the heel
+box -48000 8000 8000 -40000 22000 24000
+union
+box 40000 8000 8000 48000 22000 24000
+union
+# Pair of 10 x 26 mm through slots
+box -33000 -20000 -1000 -23000 6000 9000
+cut
+box 23000 -20000 -1000 33000 6000 9000
+cut
+# Cable window and open top notch
+box -22000 21000 20000 22000 31000 38000
+cut
+box -10000 21000 48000 10000 31000 57000
+cut

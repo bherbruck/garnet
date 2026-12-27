@@ -1,0 +1,193 @@
+namespace garnet
+
+// Paired trims share indices at every side/cap join. The planar
+// triangulator accepts a doubled connector as a zero-width cut.
+priv struct HrSkin {mesh:RbMesh,local:Vec<XYZ>,f:Placement}
+priv fn ht_loop(mut skin:HrSkin,points:[XYZ],z:f64) -> Vec<u64> {
+    let ids:Vec<u64>=[]
+    for p in points {
+        let q=XYZ{z,..p}
+        ids.push(skin.local.len())
+        skin.local.push(q)
+        skin.mesh.positions.push(rx_array(rx_world(skin.f,q)))
+    }
+    ids
+}
+priv fn ht_path(nodes:[garnet.revolution.Node],tol:f64) -> Vec<XYZ> fails {RectError} {
+    let pts:Vec<XYZ>=[]
+    for i in 0..nodes.len() {
+        let a=nodes[i]
+        pts.push(de_xy(a.r,a.z))
+        if a.arc==0 {continue}
+        let r=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+        let span=ch_angle(a,nodes[(i+1)%nodes.len()])
+        let angle=std.f64.atan2(a.z-a.cz,a.r-a.cr)
+        let step=std.num.min(0.145,std.f64.sqrt(8.0*tol/r))
+        let n=std.f64.ceil(std.f64.abs(span)/step).to_u64()
+        if n>2048 {fail .Unsupported}
+        for j in 1..n {
+            let t=angle+span*j.to_f64()/n.to_f64()
+            pts.push(de_xy(a.cr+r*std.f64.cos(t),a.cz+r*std.f64.sin(t)))
+        }
+    }
+    pts
+}
+
+// Connect the closest visible vertices of a boundary and a hole.
+// Iterate across every unconnected hole so a bridge cannot jump over
+// another boundary. The visibility check includes previous bridges.
+priv fn ht_blocked(p:[XYZ],a:u64,b:u64,path:[u64]) -> bool {
+    let v=p[a]
+    let w=p[b]
+    for i in 0..path.len() {
+        let j=path[i]
+        let k=path[(i+1)%path.len()]
+        if j==a || j==b || k==a || k==b {continue}
+        let r=p[j]
+        let s=p[k]
+        if std.num.min(r.x,s.x)>std.num.max(v.x,w.x) || std.num.max(r.x,s.x)<std.num.min(v.x,w.x) ||
+            std.num.min(r.y,s.y)>std.num.max(v.y,w.y) || std.num.max(r.y,s.y)<std.num.min(v.y,w.y) {continue}
+        if swc_turn(v,w,r)*swc_turn(v,w,s)<=0.0 && swc_turn(r,s,v)*swc_turn(r,s,w)<=0.0 {return true}
+    }
+    false
+}
+priv fn ht_cap(mut mesh:RbMesh,p:[XYZ],outer:[u64],holes:[Vec<u64>],up:bool) fails {RectError} {
+    let edge:Vec<u64>=[]
+    for i in outer {edge.push(i)}
+    let used=Vec.filled(holes.len(),false)
+    for pass in 0..holes.len() {
+        let best=1e300f64
+        let a=0u64
+        let b=0u64
+        let k=0u64
+        for h in 0..holes.len() {
+            if used[h] {continue}
+            for i in 0..edge.len() {
+                for j in 0..holes[h].len() {
+                    let x=edge[i]
+                    let y=holes[h][j]
+                    let v=rx_sub(p[x],p[y])
+                    let d=v.x*v.x+v.y*v.y
+                    if d>=best || ht_blocked(p,x,y,edge) {continue}
+                    let blocked=false
+                    for g in 0..holes.len() {
+                        if !used[g] && ht_blocked(p,x,y,holes[g]) {blocked=true;break}
+                    }
+                    if blocked {continue}
+                    a=i
+                    b=j
+                    k=h
+                    best=d
+                }
+            }
+        }
+        if best==1e300 {fail .Failed}
+        used[k]=true
+        let merged:Vec<u64>=[]
+        for i in 0..edge.len() {
+            merged.push(edge[i])
+            if i!=a {continue}
+            let n=holes[k].len()
+            for j in 0..=n {merged.push(holes[k][(b+n-j)%n])}
+            merged.push(edge[i])
+        }
+        edge=move merged
+    }
+    let before=mesh.triangles.len()
+    swc_close(mut mesh,p,edge,true)?
+    if !up {
+        for i in before..mesh.triangles.len() {
+            let j=mesh.triangles[i][0]
+            mesh.triangles[i][0]=mesh.triangles[i][1]
+            mesh.triangles[i][1]=j
+        }
+    }
+}
+
+priv fn ht_strip(mut m:RbMesh,a:[u64],b:[u64],inward:bool) {
+    for i in 0..a.len() {
+        let j=(i+1)%a.len()
+        if inward {m.triangles.push([a[i],b[j],a[j]]);m.triangles.push([a[i],b[i],b[j]])}
+        else {m.triangles.push([a[i],a[j],b[j]]);m.triangles.push([a[i],b[j],b[i]])}
+    }
+}
+
+priv fn ht_walls(mut s:HrSkin,a:[u64],b:[u64],inward:bool,ports:[PrimitivePatch]) -> Vec<Vec<u64>> fails {RectError} {
+    let rows:Vec<Vec<u64>>=[]
+    for i in 0..ports.len() {rows.push([])}
+    for i in 0..a.len() {
+        let j=(i+1)%a.len()
+        let p=s.local[a[i]]
+        let q=s.local[a[j]]
+        let holes:Vec<Vec<u64>>=[]
+        let u=rb_unit(rx_sub(q,p))?
+        for k in 0..ports.len() {
+            let box=ports[k]
+            let axis=if p.x==q.x {0u64} else if p.y==q.y {1u64} else {continue}
+            let h=rx_at(p,axis)
+            if h<=rx_at(box.lo,axis) || h>=rx_at(box.hi,axis) {continue}
+            let t0=rx_dot(rx_sub(box.lo,p),u)
+            let t1=rx_dot(rx_sub(box.hi,p),u)
+            if std.num.min(t0,t1)<=0.0 || std.num.max(t0,t1)>=rx_len(rx_sub(q,p)) {continue}
+            let left=rx_add(p,rx_scale(u,std.num.min(t0,t1)))
+            let right=rx_add(p,rx_scale(u,std.num.max(t0,t1)))
+            let low=ht_loop(mut s,[left,right],box.lo.z)
+            let high=ht_loop(mut s,[left,right],box.hi.z)
+            let ids:Vec<u64>=[low[0],low[1],high[1],high[0]]
+            holes.push(ids.clone())
+            rows[k]=move ids
+        }
+        let face=[a[i],a[j],b[j],b[i]]
+        if holes.is_empty() {
+            if inward {s.mesh.triangles.push([a[i],b[j],a[j]]);s.mesh.triangles.push([a[i],b[i],b[j]])}
+            else {s.mesh.triangles.push([a[i],a[j],b[j]]);s.mesh.triangles.push([a[i],b[j],b[i]])}
+        } else {
+            let flat:Vec<XYZ>=[]
+            for v in s.local {flat.push(de_xy(rx_dot(v,u),v.z))}
+            ht_cap(mut s.mesh,flat,face,holes,!inward)?
+        }
+    }
+    for row in rows {if row.len()!=4 {fail .Unsupported}}
+    rows
+}
+
+priv fn ht_mesh(t:HrTray,tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let f=t.tray.f
+    let s=HrSkin{mesh:.{positions:[],triangles:[]},local:[],f}
+    let outer=ht_path(t.tray.outer,tol)?
+    let inner=ht_path(t.tray.inner,tol)?
+    let low=ht_loop(mut s,outer,0.0)
+    let rim=ht_loop(mut s,outer,t.tray.h)
+    let lip=ht_loop(mut s,inner,t.tray.h)
+    let floor=ht_loop(mut s,inner,t.tray.lo)
+    let out=ht_walls(mut s,low,rim,false,t.ports)?
+    let inside=ht_walls(mut s,floor,lip,true,t.ports)?
+    for k in 0..out.len() {ht_strip(mut s.mesh,out[k],inside[k],false)}
+    ht_cap(mut s.mesh,s.local,low,[],false)?
+    ht_cap(mut s.mesh,s.local,rim,[move lip],true)?
+    let bases:Vec<Vec<u64>>=[]
+    for post in t.posts {
+        let o=pr_local(f,post.f.origin)
+        let ring=ht_path(ch_circle(o.x,o.y,post.r),tol)?
+        let bottom=ht_loop(mut s,ring,o.z)
+        let top=ht_loop(mut s,ring,o.z+post.h)
+        ht_strip(mut s.mesh,bottom,top,false)
+        bases.push(move bottom)
+        let holes:Vec<Vec<u64>>=[]
+        for hole in t.holes {
+            if hr_center(post,hole.f.origin)>=post.r {continue}
+            let x=pr_local(f,hole.f.origin)
+            let loop_pts=ht_path(ch_circle(x.x,x.y,hole.r),tol)?
+            let start=ht_loop(mut s,loop_pts,x.z)
+            let end=ht_loop(mut s,loop_pts,x.z+hole.h)
+            ht_strip(mut s.mesh,start,end,true)
+            ht_cap(mut s.mesh,s.local,start,[],true)?
+            holes.push(move end)
+        }
+        ht_cap(mut s.mesh,s.local,top,holes,true)?
+    }
+    ht_cap(mut s.mesh,s.local,floor,bases,true)?
+    s.mesh
+}
+

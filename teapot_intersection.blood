@@ -1,0 +1,182 @@
+namespace garnet.revolution
+
+priv fn te_eval(p:[V],i:u64,t:f64) -> V {
+    let a=1.0-t
+    let c=addv(mul(p[i],a*a*a),mul(p[i+1],3.0*a*a*t))
+    let d=addv(mul(p[i+2],3.0*a*t*t),mul(p[i+3],t*t*t))
+    addv(c,d)
+}
+
+priv fn te_cut(p:[V],v:f64) -> Vec<V> {
+    [te_eval(p,0,v),te_eval(p,4,v),te_eval(p,8,v),te_eval(p,12,v)]
+}
+
+// The body is monotone in height and azimuth. Invert those two cubics
+// rather than approximating any ring by a circle.
+priv fn te_inside(profile:[V],p:V) -> bool {
+    let i:u64=if p.z>=0.9 {0} else {3}
+    let lo=0.0
+    let hi=1.0
+    for j in 0..44 {
+        let t=0.5*(lo+hi)
+        if te_eval(profile,i,t).z>p.z {lo=t} else {hi=t}
+    }
+    let r=te_eval(profile,i,0.5*(lo+hi)).x
+    let x=std.f64.abs(p.x)
+    let y=std.f64.abs(p.y)
+    lo=0.0
+    hi=1.0
+    for j in 0..44 {
+        let b=(lo+hi)*0.5
+        let a=1.0-b
+        let u=a*(a*a+3.0*a*b+1.68*b*b)
+        let v=b*(b*b+3.0*a*b+1.68*a*a)
+        if x*v<y*u {lo=b} else {hi=b}
+    }
+    let a=1.0-hi
+    x<r*a*(a*a+3.0*a*hi+1.68*hi*hi)
+}
+
+priv fn te_root(profile:[V],crossing:[V],back:bool) -> f64 {
+    let lo=0.0
+    let hi=1.0
+    for j in 0..45 {
+        let m=(lo+hi)*0.5
+        let point=te_eval(crossing,0,m)
+        if te_inside(profile,point)!=back {lo=m} else {hi=m}
+    }
+    (lo+hi)*0.5
+}
+
+priv fn te_intersection(profile:[V],cp:[V],v:f64,back:bool) -> V {
+    let section=te_cut(cp,v)
+    te_eval(section,0,te_root(profile,section,back))
+}
+
+priv fn te_trace(profile:[V],cp:[V],a:f64,b:f64,back:bool) -> Vec<V> {
+    let points:Vec<V>=[]
+    for j in 0..=80 {
+        let v=sp_blend(a,b,j.to_f64()/80.0)
+        points.push(te_intersection(profile,cp,v,back))
+    }
+    sp_controls(points,10,8,cardinal(10))
+}
+
+// Trim the two boundary cubics at exactly the same roots used by
+// the common curve. Restricting a cubic retains its endpoint tangents.
+priv fn te_split(p:[V],t:f64,first:bool) -> Vec<V> {
+    let r=1.0-t
+    let a=addv(mul(p[0],r),mul(p[1],t))
+    let b=addv(mul(p[1],r),mul(p[2],t))
+    let c=addv(mul(p[2],r),mul(p[3],t))
+    let m=te_eval(p,0,t)
+    if first {[p[0],a,addv(mul(a,r),mul(b,t)),m]}
+    else {[m,addv(mul(b,r),mul(c,t)),c,p[3]]}
+}
+
+priv fn te_side(profile:[V],cp:[V],v:f64,id:u64) -> Vec<V> {
+    let section=te_cut(cp,v)
+    if id==1 {return section}
+    let t=te_root(profile,section,id==3)
+    te_split(section,t,id==3)
+}
+
+priv fn te_row(cp:[V],start:bool) -> Vec<V> {
+    let k:u64=if start {0} else {12}
+    [cp[k],cp[k+1],cp[k+2],cp[k+3]]
+}
+
+priv fn te_pair(mut s:PatchShell,mut w:Writer,id:u64) -> u64 fails {Error} {
+    let p=tea_profile(1)
+    let loop_pts:Vec<V>=[]
+    let back=id==3
+    for side in 0..2 {
+        let forward=side==1
+        let cp=tea_features(id,forward)
+        let start=te_side(p,cp,0.0,id)
+        let end=te_side(p,cp,1.0,id)
+        // Split the trace at the body equator if it passes from one
+        // bicubic support span to the next.
+        let cut=0.5
+        if id==0 {
+            let a=0.0
+            let b=1.0
+            for j in 0..43 {
+                let m=(a+b)*0.5
+                if te_intersection(p,cp,m,false).z>0.9 {a=m} else {b=m}
+            }
+            cut=0.5*(a+b)
+        }
+        let row=te_row(cp,id==1 || id==3)
+        let first=if id==1 {te_split(te_row(cp,false),cut,true)} else {te_trace(p,cp,0.0,cut,back)}
+        let last=if id==1 {te_split(te_row(cp,false),cut,false)} else {te_trace(p,cp,cut,1.0,back)}
+        let trace=if id==1 || back {forward} else {!forward}
+        if trace {loop_pts.push(last[last.len()-1])}
+        else {loop_pts.push(first[0])}
+        loop_pts.push(last[0])
+        let ring:Vec<u64>=[]
+        let at_end=id==1 || back
+        if forward {tea_use(mut s,mut w,mut ring,start,true)?}
+        else {tea_use(mut s,mut w,mut ring,end,true)?}
+        if at_end {
+            if forward {
+                sp_use(mut s,mut w,mut ring,first,equal_spans(if id==1 {3} else {10},if id==1 {1} else {8}),true)?
+                sp_use(mut s,mut w,mut ring,last,equal_spans(if id==1 {3} else {10},if id==1 {1} else {8}),true)?
+            } else {
+                sp_use(mut s,mut w,mut ring,last,equal_spans(if id==1 {3} else {10},if id==1 {1} else {8}),false)?
+                sp_use(mut s,mut w,mut ring,first,equal_spans(if id==1 {3} else {10},if id==1 {1} else {8}),false)?
+            }
+        } else {
+            if forward {
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,true),true)?
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,false),true)?
+            } else {
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,false),false)?
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,true),false)?
+            }
+        }
+        if forward {tea_use(mut s,mut w,mut ring,end,false)?}
+        else {tea_use(mut s,mut w,mut ring,start,false)?}
+        if at_end {
+            if forward {
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,false),false)?
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,true),false)?
+            } else {
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,true),true)?
+                tea_use(mut s,mut w,mut ring,te_split(row,0.5,false),true)?
+            }
+        } else {
+            if forward {
+                sp_use(mut s,mut w,mut ring,last,equal_spans(10,8),false)?
+                sp_use(mut s,mut w,mut ring,first,equal_spans(10,8),false)?
+            } else {
+                sp_use(mut s,mut w,mut ring,first,equal_spans(10,8),true)?
+                sp_use(mut s,mut w,mut ring,last,equal_spans(10,8),true)?
+            }
+        }
+        let support=polynomial_patch(mut w,cp,4,bezier_basis(4),bezier_basis(4))
+        s.faces.push(w.face(ring,support,forward))
+    }
+    sp_bound(mut s,mut w,loop_pts,id==1,id==1)?
+}
+
+pub fn teapot() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let spout=te_pair(mut s,mut w,0)?
+    let lip=te_pair(mut s,mut w,1)?
+    let handle=te_pair(mut s,mut w,2)?
+    let foot=te_pair(mut s,mut w,3)?
+    let plane=plane_at(mut w,V{z:2.4},V{x:1.0},V{z:1.0})?
+    s.faces.push(face_loops(mut w,[lip],plane))
+    for i in 0..5 {
+        if i==1 {
+            tea_body(mut s,mut w,i,3,[spout])?
+            tea_body(mut s,mut w,i,1,[handle,foot])?
+        } else {
+            for j in 0..4 {tea_body(mut s,mut w,i,j,[])?}
+        }
+    }
+    sp_end(mut s,mut w,tea_around(1.4),tea_around(1.3),true)?
+    seal_shell(move w,s)?
+}

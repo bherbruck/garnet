@@ -1,0 +1,283 @@
+namespace garnet
+
+/// A rotational solid with a simple meridian of directed lines and arcs.
+/// Each arc is trimmed to at most a half turn, so the nearest point
+/// and the axial stationary points use only signed cross products.
+pub struct ChTurn {pub f:Placement,pub p:Vec<garnet.revolution.Node>}
+
+pub fn ch_cap(f:Placement,r:f64,h:f64) -> ChangeShape fails {RectError} {
+    if !(r>0.0 && h>0.0 && h<=2.0*r) {fail .Invalid}
+    let p:Vec<garnet.revolution.Node>=[]
+    let w=std.f64.sqrt(h*(2.0*r-h))
+    p.push(garnet.revolution.arc(w,0.0,0.0,h-r,1))
+    if h>r {p.push(garnet.revolution.arc(r,h-r,0.0,h-r,1))}
+    p.push(garnet.revolution.node(0.0,h))
+    if w>0.0 {p.push(garnet.revolution.node(0.0,0.0))}
+    .Turn(.{f,p:move p})
+}
+
+priv fn ch_grow_cone(s:RoundBody,d:f64) -> ChTurn {
+    let u=s.top-s.r
+    let length=std.f64.hypot(s.h,u)
+    let dr=d*s.h/length
+    let dz= -d*u/length
+    let p:Vec<garnet.revolution.Node>=[]
+    p.push(garnet.revolution.arc(s.r,-d,s.r,0.0,1))
+    p.push(garnet.revolution.node(s.r+dr,dz))
+    p.push(garnet.revolution.arc(s.top+dr,s.h+dz,s.top,s.h,1))
+    p.push(garnet.revolution.node(s.top,s.h+d))
+    if s.top>0.0 {p.push(garnet.revolution.node(0.0,s.h+d))}
+    if s.r>0.0 {p.push(garnet.revolution.node(0.0,-d))}
+    .{f:s.frame,p:move p}
+}
+
+priv fn ch_spindle(f:Placement,r:f64,t:f64) -> ChTurn {
+    let z=std.f64.sqrt((t-r)*(t+r))
+    let p:Vec<garnet.revolution.Node>=[
+        garnet.revolution.arc(0.0,-z,r,0.0,1),
+        garnet.revolution.arc(r,-t,r,0.0,1),
+        garnet.revolution.arc(r+t,0.0,r,0.0,1),
+        garnet.revolution.arc(r,t,r,0.0,1)]
+    if z>0.0 {p.push(garnet.revolution.node(0.0,z))}
+    .{f,p:move p}
+}
+
+priv fn ch_turn_step(s:ChTurn) -> str fails {RectError} {
+    let b=garnet.revolution.turn(s.p.clone())
+    garnet.revolution.step(rs_place(s.f,move b)) catch {_ => fail .Failed}
+}
+
+priv fn ch_angle(a:garnet.revolution.Node,b:garnet.revolution.Node) -> f64 {
+    let u=a.r-a.cr
+    let v=a.z-a.cz
+    let x=b.r-a.cr
+    let y=b.z-a.cz
+    std.f64.atan2(std.f64.abs(u*y-v*x),u*x+v*y)*a.arc.to_f64()
+}
+
+priv fn ch_eval(a:garnet.revolution.Node,b:garnet.revolution.Node,t:f64) -> RimSample {
+    if a.arc==0 {return rim_eval(a,b,t)}
+    let angle=ch_angle(a,b)
+    let u=a.r-a.cr
+    let v=a.z-a.cz
+    let r=std.f64.hypot(u,v)
+    let c=std.f64.cos(angle*t)
+    let s=std.f64.sin(angle*t)
+    let x=u*c-v*s
+    let y=u*s+v*c
+    let k=a.arc.to_f64()/r
+    .{r:a.cr+x,z:a.cz+y,nr:x*k,nz:y*k,speed:r*std.f64.abs(angle)}
+}
+
+priv fn ch_contains(a:garnet.revolution.Node,b:garnet.revolution.Node,x:f64,y:f64) -> bool {
+    let sign=a.arc.to_f64()
+    sign*((a.r-a.cr)*y-(a.z-a.cz)*x)>=0.0 && sign*((b.r-a.cr)*y-(b.z-a.cz)*x)<=0.0
+}
+
+priv fn ch_near(a:garnet.revolution.Node,b:garnet.revolution.Node,r:f64,z:f64) -> RimSample {
+    if a.arc==0 {return rim_near(a,b,r,z)}
+    let x=r-a.cr
+    let y=z-a.cz
+    let length=std.f64.hypot(x,y)
+    if length>0.0 && ch_contains(a,b,x,y) {
+        let h=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+        let k=a.arc.to_f64()/length
+        return .{r:a.cr+h*x/length,z:a.cz+h*y/length,nr:x*k,nz:y*k,speed:h*std.f64.abs(ch_angle(a,b))}
+    }
+    let closer=std.f64.hypot(a.r-r,a.z-z)<=std.f64.hypot(b.r-r,b.z-z)
+    ch_eval(a,b,if closer {0.0} else {1.0})
+}
+
+priv fn ch_inside(p:[garnet.revolution.Node],r:f64,z:f64) -> bool {
+    let inside=false
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.arc==0 {
+            if (a.z>z)!=(b.z>z) && a.r+(b.r-a.r)*(z-a.z)/(b.z-a.z)>r {inside= !inside}
+        } else {
+            let rad=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+            let y=z-a.cz
+            if std.f64.abs(y)>=rad {continue}
+            let x=std.f64.sqrt((rad-y)*(rad+y))
+            for u in [-x,x] {
+                if a.cr+u<=r || !ch_contains(a,b,u,y) {continue}
+                let upward=a.arc.to_f64()*u>0.0
+                if (z==b.z && upward) || (z==a.z && !upward) {continue}
+                inside= !inside
+            }
+        }
+    }
+    inside
+}
+
+// Green's theorem over the meridian. Integrate pi*r^2 dz for mass,
+// pi*r^4/2 dz for polar moment and 2*pi*r ds for exposed area.
+// 16-point Gauss-Legendre on each span is exact on the straight
+// generators and integrates smooth semicircle terms numerically.
+priv fn ch_turn_mass(p:[garnet.revolution.Node]) -> RbMass {
+    let x:Vec<f64>=[0.09501250983763744,0.2816035507792589,0.4580167776572274,0.6178762444026438,
+        0.755404408355003,0.8656312023878318,0.9445750230732326,0.9894009349916499]
+    let w:Vec<f64>=[0.1894506104550685,0.1826034150449236,0.16915651939500254,0.14959598881657673,
+        0.12462897125553387,0.09515851168249278,0.06225352393864789,0.027152459411754095]
+    let vol=0.0
+    let area=0.0
+    let polar=0.0
+    let z=0.0
+    let zz=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        for j in 0..x.len() {
+            for sign in [-1.0f64,1.0] {
+                let m=ch_eval(a,b,0.5*(1.0+sign*x[j]))
+                let da=std.f64.PI*m.r*m.speed*w[j]
+                let dv=0.5*da*m.r*m.nr
+                area+=da
+                vol+=dv
+                z+=m.z*dv
+                zz+=m.z*m.z*dv
+                polar+=0.5*m.r*m.r*dv
+            }
+        }
+    }
+    z/=vol
+    .{vol,area,z,axial:polar/vol,transverse:(zz+0.5*polar)/vol-z*z}
+}
+
+
+priv fn ch_turn_point(f:Placement,p:[garnet.revolution.Node],cmd:str,point:XYZ) -> str {
+    let q=rb_local(f,rx_sub(point,f.origin))
+    let r=std.f64.hypot(q.x,q.y)
+    let z=q.z
+    let inside=ch_inside(p,r,z)
+    let best:f64=1e300
+    let foot=ch_eval(p[0],p[1],0.0)
+    let crease=false
+    let bend=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.r==0.0 && b.r==0.0 {continue}
+        let m=ch_near(a,b,r,z)
+        let d=std.f64.hypot(r-m.r,z-m.z)
+        if std.f64.hypot(m.r-foot.r,m.z-foot.z)<=1e-9 && best<1e300 {
+            if std.f64.hypot(m.nr-foot.nr,m.nz-foot.nz)>1e-8 {crease=true}
+            best=std.num.min(best,d)
+        } else if d<best {
+            best=d
+            foot=m
+            crease=false
+            bend=if a.arc==0 {0.0} else {ch_angle(a,b)/m.speed}
+        }
+    }
+    if cmd=="classify" {
+        if best<=1.01e-7 {return r#""on""#}
+        return if inside {r#""in""#} else {r#""out""#}
+    }
+    let radial=if r==0.0 {f.x} else {rb_world(f,.{x:q.x/r,y:q.y/r,z:0.0})}
+    if cmd=="closest" {
+        if inside {return std.json.encode(rx_array(point))}
+        let offset=rx_add(rx_scale(radial,foot.r),rx_scale(f.z,foot.z))
+        return std.json.encode(rx_array(rx_add(f.origin,offset)))
+    }
+    if crease || (foot.r<=1e-10 && std.f64.abs(foot.nr)>1e-8) {return "null"}
+    if cmd=="curvature" {
+        let k=if foot.r<=1e-10 {bend} else {foot.nr/foot.r}
+        return "[${std.num.max(k,bend)},${std.num.min(k,bend)}]"
+    }
+    if best>1e-6 {return "null"}
+    std.json.encode(rx_array(rx_add(rx_scale(radial,foot.nr),rx_scale(f.z,foot.nz))))
+}
+
+priv fn ch_turn_support(p:[garnet.revolution.Node],u:f64,v:f64) -> f64 {
+    let m= -1e300
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        m=std.num.max(m,u*a.r+v*a.z)
+        if a.arc!=0 && ch_contains(a,b,u,v) {
+            m=std.num.max(m,u*a.cr+v*a.cz+std.f64.hypot(a.r-a.cr,a.z-a.cz)*std.f64.hypot(u,v))
+        }
+    }
+    m
+}
+
+priv fn ch_turn_bounds(f:Placement,p:[garnet.revolution.Node]) -> Vec<Vec<f64>> {
+    let origin=rx_array(f.origin)
+    let x=rx_array(f.x)
+    let y=rx_array(f.y)
+    let z=rx_array(f.z)
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    for k in 0..3 {
+        let u=std.f64.hypot(x[k],y[k])
+        lo.push(origin[k]-ch_turn_support(p,u,-z[k]))
+        hi.push(origin[k]+ch_turn_support(p,u,z[k]))
+    }
+    [move lo,move hi]
+}
+
+
+
+priv fn ch_turn_transform(a:ChTurn,matrix:[Vec<f64>]) -> ChTurn fails {RectError} {
+    let marker=round_transform(round_make("sphere",a.f,1.0,0.0)?,matrix)?
+    let p:Vec<garnet.revolution.Node>=[]
+    for n in a.p {p.push(.{r:n.r*marker.r,z:n.z*marker.r,cr:n.cr*marker.r,cz:n.cz*marker.r,arc:n.arc})}
+    .{f:marker.frame,p:move p}
+}
+
+priv fn ch_turn_mesh(a:ChTurn,tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let radius=0.0
+    for n in a.p {
+        radius=std.num.max(radius,n.r)
+        if n.arc!=0 {radius=std.num.max(radius,n.cr+std.f64.hypot(n.r-n.cr,n.z-n.cz))}
+    }
+    let count=rb_chords(radius,tol*0.25)?
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let rings:Vec<RbRing>=[]
+    for k in 0..a.p.len() {
+        let s=a.p[k]
+        let t=a.p[(k+1)%a.p.len()]
+        let pieces=if s.arc==0 {1u64} else {count/2}
+        if (rings.len()+pieces)*count>400000 {fail .Unsupported}
+        rings.push(rb_ring(mut mesh,a.f,count,s.r,s.z))
+        for i in 1..pieces {
+            let q=ch_eval(s,t,i.to_f64()/pieces.to_f64())
+            rings.push(rb_ring(mut mesh,a.f,count,q.r,q.z))
+        }
+    }
+    for k in 0..rings.len() {
+        let s=rings[k]
+        let t=rings[(k+1)%rings.len()]
+        if !s.pole || !t.pole {rb_strip(mut mesh,count,s,t)}
+    }
+    mesh
+}
+
+priv fn ch_turn_query(a:ChTurn,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let m=ch_turn_mass(a.p)
+    if !(m.vol>0.0 && m.area>0.0 && std.f64.is_finite(m.vol+m.area)) {fail .Failed}
+    match cmd {
+        "check" => {let _=ch_turn_step(a)?; "[]"}
+        "volume" => std.json.encode(m.vol)
+        "area" => std.json.encode(m.area)
+        "centroid" => std.json.encode(rx_array(rx_add(a.f.origin,rx_scale(a.f.z,m.z))))
+        "inertia" => std.json.encode(rb_inertia(round_make("sphere",a.f,1.0,0.0)?,m))
+        "write_step" => std.json.encode(ch_turn_step(a)?)
+        "mesh" => std.json.encode(ch_turn_mesh(a,tol)?)
+        "bounding_box" => std.json.encode(ch_turn_bounds(a.f,a.p))
+        "betti" => {
+            let axis=for p in a.p {if p.r==0.0 {break true}} else {false}
+            if axis {"[1,0,0]"} else {"[1,1,0]"}
+        }
+        "classify" | "normal" | "curvature" | "closest" => {
+            let out:Vec<str>=[]
+            for p in points {out.push(ch_turn_point(a.f,a.p,cmd,p))}
+            let joined=std.text.join(out,",")
+            "[$joined]"
+        }
+        _ => fail .Unsupported
+    }
+}

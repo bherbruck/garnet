@@ -1,0 +1,95 @@
+namespace garnet
+
+priv fn rb_chords(radius:f64,tolerance:f64) -> u64 fails {RectError} {
+    let k=std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt(radius/(1.8*tolerance)))
+    if !(k<=20000.0) {fail .Unsupported}
+    4*std.num.max(3u64,k.to_u64())
+}
+
+// The ellipse is a linear image of a circle. Its largest semiaxis
+// bounds the second derivative in eccentric angle and hence chord error.
+priv fn rb_ellipse(center:XYZ,x:XYZ,y:XYZ,tol:f64) -> Vec<Vec<f64>> fails {RectError} {
+    let n=rb_chords(std.num.max(rx_len(x),rx_len(y)),tol)?
+    let out:Vec<Vec<f64>>=[]
+    for i in 0..n {
+        let a=2.0*std.f64.PI*i.to_f64()/n.to_f64()
+        let p=rx_add(rx_scale(x,std.f64.cos(a)),rx_scale(y,std.f64.sin(a)))
+        out.push(rx_array(rx_add(center,p)))
+    }
+    let first=out[0].clone()
+    out.push(move first)
+    out
+}
+
+priv fn rb_rectangle(c:XYZ,x:XYZ,z:XYZ) -> Vec<Vec<f64>> {
+    let a=rx_sub(c,x)
+    let b=rx_add(c,x)
+    [rx_array(a),rx_array(b),rx_array(rx_add(b,z)),rx_array(rx_add(a,z)),rx_array(a)]
+}
+
+pub fn round_section(s:RoundBody,origin:XYZ,normal:XYZ,tolerance:f64) -> str fails {RectError} {
+    if s.kind==5 {fail .Unsupported}
+    if !(tolerance>0.0) {fail .Invalid}
+    let f=s.frame
+    let n=rb_unit(normal)?
+    let z=rx_dot(n,f.z)
+    let d=rx_dot(n,rx_sub(origin,f.origin))
+    let q=rx_len(rx_cross(n,f.z))
+    let out:Vec<Vec<Vec<f64>>>=[]
+    if s.kind==1 {
+        if std.f64.abs(d)>=s.r {return "[]"}
+        let c=rx_add(f.origin,rx_scale(n,d))
+        let x=rb_unit(rx_cross(n,if std.f64.abs(z)<0.8 {f.z} else {f.x}))?
+        let r=std.f64.sqrt((s.r-d)*(s.r+d))
+        out.push(rb_ellipse(c,rx_scale(x,r),rx_scale(rx_cross(n,x),r),tolerance)?)
+    } else if q<1e-13 {
+        let w=d/z
+        let c=rx_add(f.origin,rx_scale(f.z,w))
+        if s.kind==3 {
+            if std.f64.abs(w)>=s.h {return "[]"}
+            let a=std.f64.sqrt((s.h-w)*(s.h+w))
+            for r in [s.r+a,s.r-a] {
+                if r>0.0 {out.push(rb_ellipse(c,rx_scale(f.x,r),rx_scale(f.y,r),tolerance)?)}
+            }
+        } else {
+            if w< -1e-10 || w>s.h+1e-10 {return "[]"}
+            let a=s.r+(s.top-s.r)*std.num.clamp(w/s.h,0.0,1.0)
+            for r in [a,s.inner] {
+                if r>0.0 {out.push(rb_ellipse(c,rx_scale(f.x,r),rx_scale(f.y,r),tolerance)?)}
+            }
+        }
+    } else if std.f64.abs(z)<1e-13 {
+        let x=rb_unit(rx_cross(f.z,n))?
+        if s.kind==3 && std.f64.abs(d)<1e-10 {
+            for a in [s.r,-s.r] {
+                let c=rx_add(f.origin,rx_scale(x,a))
+                out.push(rb_ellipse(c,rx_scale(x,s.h),rx_scale(f.z,s.h),tolerance)?)
+            }
+        } else if s.kind==2 {
+            if std.f64.abs(d)>=s.r {return "[]"}
+            let w=std.f64.sqrt((s.r-d)*(s.r+d))
+            let c=rx_add(f.origin,rx_scale(n,d))
+            let h=rx_scale(f.z,s.h)
+            if std.f64.abs(d)>=s.inner {
+                out.push(rb_rectangle(c,rx_scale(x,w),h))
+            } else {
+                let t=std.f64.sqrt((s.inner-d)*(s.inner+d))
+                for a in [0.5*(w+t),-0.5*(w+t)] {
+                    out.push(rb_rectangle(rx_add(c,rx_scale(x,a)),rx_scale(x,0.5*(w-t)),h))
+                }
+            }
+        } else {fail .Unsupported}
+    } else if s.kind==2 {
+        let w=d/z
+        let a=std.f64.abs(q*s.r/z)
+        if w+a<=0.0 || w-a>=s.h {return "[]"}
+        if w-a<0.0 || w+a>s.h {fail .Unsupported}
+        let c=rx_add(f.origin,rx_scale(f.z,w))
+        let x=rb_unit(rx_cross(f.z,n))?
+        let y=rx_scale(rx_cross(n,x),1.0/std.f64.abs(z))
+        for r in [s.r,s.inner] {
+            if r>0.0 {out.push(rb_ellipse(c,rx_scale(x,r),rx_scale(y,r),tolerance)?)}
+        }
+    } else {fail .Unsupported}
+    std.json.encode(out)
+}

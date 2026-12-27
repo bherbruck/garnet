@@ -1,0 +1,306 @@
+namespace garnet
+
+@derive(Copy, Show)
+pub struct Inspection {
+    pub solids: u64 = 0,
+    pub shells: u64 = 0,
+    pub faces: u64 = 0,
+    pub loops: u64 = 0,
+    pub edges: u64 = 0,
+    pub vertices: u64 = 0,
+    pub euler: i64 = 0,
+}
+
+/// Ordered by shell, face and bound. Start and end are CARTESIAN_POINT
+/// instance ids. Forward is relative to the edge, independent of curve sense.
+@derive(Show)
+pub struct EdgeUse {
+    pub shell: u64,
+    pub face: u64,
+    pub surface: u64,
+    pub bound: u64,
+    pub ring: u64,
+    pub edge: u64,
+    pub start: u64,
+    pub end: u64,
+    pub forward: bool,
+}
+
+priv struct StepShell {
+    uses: Vec<EdgeUse>,
+    origins: Vec<u64>,
+    next: Vec<u64>,
+    first: Map<u64, u64>,
+    twins: Vec<u64>,
+    faces: Set<u64>,
+    poles: Set<u64>,
+    loops: u64,
+}
+
+priv fn vertex_point(file: Map<u64, StepEntity>, id: u64) -> u64 fails { StepError } {
+    let .Some(e) = file.get_view(id) else { fail StepError { id, message: "Missing vertex" } }
+    if e.kind != "VERTEX_POINT" || e.refs.len() != 1 {
+        fail StepError { id, message: "Expected VERTEX_POINT" }
+    }
+    let point = e.refs[0]
+    let .Some(p) = file.get_view(point) else {
+        fail StepError { id: point, message: "Missing point" }
+    }
+    if p.kind != "CARTESIAN_POINT" { fail StepError { id: point, message: "Expected CARTESIAN_POINT" } }
+    point
+}
+
+priv fn read_ring(file: Map<u64, StepEntity>, mut graph: StepShell, shell: u64,
+                  face: u64, surface: u64, bound: u64) fails { StepError } {
+    let .Some(b) = file.get_view(bound) else { fail StepError { id: bound, message: "Missing bound" } }
+    if (b.kind != "FACE_OUTER_BOUND" && b.kind != "FACE_BOUND") || b.refs.len() != 1 {
+        fail StepError { id: bound, message: "Expected FACE_BOUND or FACE_OUTER_BOUND" }
+    }
+    let .Some(sense) = b.sense else { fail StepError { id: bound, message: "Missing bound sense" } }
+    let ring = b.refs[0]
+    let .Some(r) = file.get_view(ring) else { fail StepError { id: ring, message: "Missing loop" } }
+    if r.kind == "VERTEX_LOOP" {
+        // A point bound at a pole contributes a vertex and a loop but no
+        // edge use. It cannot also belong to an ordinary half-edge fan.
+        if r.refs.len() != 1 {
+            fail StepError { id: ring, message: "Expected one isolated loop vertex" }
+        }
+        let v = r.refs[0]
+        let _ = vertex_point(file, v)?
+        if !graph.poles.insert(v) {
+            fail StepError { id: v, message: "Repeated isolated loop vertex" }
+        }
+        graph.loops += 1
+        return
+    }
+    if r.kind != "EDGE_LOOP" || r.refs.is_empty() {
+        fail StepError { id: ring, message: "Expected nonempty EDGE_LOOP" }
+    }
+    graph.loops += 1
+    let base = graph.uses.len()
+    let previous: u64 = 0
+    for i in 0..r.refs.len() {
+        let oriented = r.refs[if sense { i } else { r.refs.len() - i - 1 }]
+        let .Some(o) = file.get_view(oriented) else {
+            fail StepError { id: oriented, message: "Missing oriented edge" }
+        }
+        if o.kind != "ORIENTED_EDGE" || o.refs.len() != 1 {
+            fail StepError { id: oriented, message: "Expected ORIENTED_EDGE" }
+        }
+        let .Some(dir) = o.sense else {
+            fail StepError { id: oriented, message: "Missing edge orientation" }
+        }
+        let forward = sense == dir
+        let edge = o.refs[0]
+        let .Some(c) = file.get_view(edge) else { fail StepError { id: edge, message: "Missing edge" } }
+        if c.kind != "EDGE_CURVE" || c.refs.len() != 3 || c.sense.is_none() {
+            fail StepError { id: edge, message: "Expected EDGE_CURVE with curve sense" }
+        }
+        if !file.contains(c.refs[2]) { fail StepError { id: c.refs[2], message: "Missing curve" } }
+        let v = c.refs[if forward { 0u64 } else { 1u64 }]
+        if i > 0 && previous != v {
+            fail StepError { id: oriented, message: "Disconnected edge in loop" }
+        }
+        previous = c.refs[if forward { 1u64 } else { 0u64 }]
+        let start = vertex_point(file, v)?
+        let end = vertex_point(file, previous)?
+        let h = graph.uses.len()
+        graph.uses.push(EdgeUse { shell, face, surface, bound, ring, edge, start, end, forward })
+        graph.origins.push(v)
+        graph.next.push(if i + 1 == r.refs.len() { base } else { h + 1 })
+        if graph.first.lookup(edge) is .Some(k) {
+            if graph.twins[k] != k || graph.uses[k].forward == forward {
+                fail StepError { id: edge, message: "Expected exactly two opposite uses" }
+            }
+            graph.twins[k] = h
+            graph.twins.push(k)
+        } else {
+            graph.first.insert(edge, h)
+            graph.twins.push(h)
+        }
+    }
+    if previous != graph.origins[base] { fail StepError { id: ring, message: "Open loop" } }
+}
+
+priv fn check_shell(graph: StepShell) -> u64 fails { StepError } {
+    if graph.uses.is_empty() {
+        // For example, a spherical surface bounded only at its two poles.
+        if graph.faces.len() != 1 || graph.poles.is_empty() {
+            fail StepError { id: 0, message: "Disconnected or empty point-only shell" }
+        }
+        return graph.poles.len()
+    }
+    let seen = Vec.filled(graph.uses.len(), false)
+    let vertices: Set<u64> = Set.new()
+    for h in 0..graph.uses.len() {
+        if graph.twins[h] == h {
+            fail StepError { id: graph.uses[h].edge, message: "Edge used only once" }
+        }
+        if seen[h] { continue }
+        let v = graph.origins[h]
+        if graph.poles.contains(v) {
+            fail StepError { id: v, message: "Loop vertex also belongs to an edge" }
+        }
+        if !vertices.insert(v) { fail StepError { id: v, message: "Disconnected vertex fan" } }
+        let k = h
+        while !seen[k] {
+            seen[k] = true
+            k = graph.next[graph.twins[k]]
+        }
+    }
+
+    // Iterate all uses of each face, including the rings around its holes.
+    let reached: Set<u64> = Set.new()
+    let pending: Vec<u64> = [0]
+    let _ = reached.insert(graph.uses[0].face)
+    let index: u64 = 0
+    while index < pending.len() {
+        let h = pending[index]
+        let f = graph.uses[h].face
+        index += 1
+        while h > 0 && graph.uses[h - 1].face == f { h -= 1 }
+        while h < graph.uses.len() && graph.uses[h].face == f {
+            let twin = graph.twins[h]
+            if reached.insert(graph.uses[twin].face) { pending.push(twin) }
+            h += 1
+        }
+    }
+    if reached.len() != graph.faces.len() {
+        fail StepError { id: graph.uses[0].shell, message: "Disconnected closed shell" }
+    }
+    vertices.len() + graph.poles.len()
+}
+
+priv fn inspect_shell(file: Map<u64, StepEntity>, shell: u64,
+                      mut report: Inspection, mut uses: Vec<EdgeUse>, allow_poles: bool) fails { StepError } {
+    let .Some(s) = file.get_view(shell) else { fail StepError { id: shell, message: "Missing shell" } }
+    if s.kind != "CLOSED_SHELL" || s.refs.is_empty() {
+        fail StepError { id: shell, message: "Expected nonempty CLOSED_SHELL" }
+    }
+    let graph = StepShell {
+        uses: [], origins: [], next: [], first: Map.new(), twins: [], faces: Set.new(), poles: Set.new(), loops: 0,
+    }
+    for face in s.refs {
+        if !graph.faces.insert(face) { fail StepError { id: face, message: "Repeated face" } }
+        let .Some(f) = file.get_view(face) else { fail StepError { id: face, message: "Missing face" } }
+        if f.kind != "ADVANCED_FACE" || f.refs.len() < 2 || f.sense.is_none() {
+            fail StepError { id: face, message: "Expected bounded ADVANCED_FACE with surface sense" }
+        }
+        let n = f.refs.len() - 1
+        let surface = f.refs[n]
+        if !file.contains(surface) { fail StepError { id: surface, message: "Missing surface" } }
+        for i in 0..n { read_ring(file, mut graph, shell, face, surface, f.refs[i])? }
+    }
+    if !allow_poles && graph.poles.len() > 0 {
+        fail StepError { id: shell, message: "Orthogonal transfer does not support point bounds" }
+    }
+    report.vertices += check_shell(graph)?
+    report.edges += graph.first.len()
+    report.faces += graph.faces.len()
+    report.shells += 1
+    report.loops += graph.loops
+    for item in graph.uses { uses.push(item.clone()) }
+}
+
+// Inspect every explicit manifold root, including the BREP_WITH_VOIDS
+// subtype. This checks shell incidence, not containment or intersections.
+priv fn inspect_records(entities: Map<u64, StepEntity>, mut uses: Vec<EdgeUse>, topology_only: bool) -> Inspection fails { StepError } {
+    let report = Inspection {}
+    let staged: Vec<EdgeUse> = []
+    for id in entities.keys_view() {
+        let .Some(e) = entities.get_view(id) else { continue }
+        let voided = e.kind == "BREP_WITH_VOIDS"
+        if !topology_only && (voided || e.kind == "OPEN_SHELL" || e.kind == "FACETED_BREP") {
+            fail StepError { id, message: "Orthogonal transfer requires one ordinary closed solid" }
+        }
+        if !voided && e.kind != "MANIFOLD_SOLID_BREP" { continue }
+        if voided {
+            if e.refs.len() < 2 { fail StepError { id, message: "Expected at least one void shell" } }
+        } else if e.refs.len() != 1 { fail StepError { id, message: "Expected one outer shell" } }
+        inspect_shell(entities, e.refs[0], mut report, mut staged, topology_only)?
+        if voided {
+            let seen: Set<u64> = Set.new()
+            let _ = seen.insert(e.refs[0])
+            for i in 1..e.refs.len() {
+                let wrapper = e.refs[i]
+                let .Some(inner) = entities.get_view(wrapper) else {
+                    fail StepError { id: wrapper, message: "Missing oriented void shell" }
+                }
+                if inner.kind != "ORIENTED_CLOSED_SHELL" || inner.refs.len() != 1 ||
+                   !(inner.sense is .Some(false)) {
+                    fail StepError { id: wrapper, message: "Expected reversed closed void shell" }
+                }
+                let shell = inner.refs[0]
+                if !seen.insert(shell) { fail StepError { id: shell, message: "Repeated shell in solid" } }
+                inspect_shell(entities, shell, mut report, mut staged, true)?
+            }
+        }
+        report.solids += 1
+    }
+    if report.solids == 0 { fail StepError { id: 0, message: "No MANIFOLD_SOLID_BREP" } }
+    // A planar-domain face with b loops contributes 2 - b. A pole
+    // contributes one vertex, canceling the puncture of its point loop.
+    report.euler = report.vertices.to_i64() - report.edges.to_i64() +
+                   2 * report.faces.to_i64() - report.loops.to_i64()
+    uses = move staged
+    report
+}
+
+/// Publish ordered edge uses only after every shell passes. The orthogonal
+/// reconstruction consumes edge loops exclusively. Reject any point bounds
+/// here so they cannot disappear during geometric transfer.
+pub fn inspect_entities(entities: Map<u64, StepEntity>, mut uses: Vec<EdgeUse>) -> Inspection fails { StepError } {
+    inspect_records(entities, mut uses, false)?
+}
+
+pub fn inspect_advanced(text: str) -> Inspection fails { StepError } {
+    let uses: Vec<EdgeUse> = []
+    inspect_records(parse_step(text)?, mut uses, true)?
+}
+
+test "point-bounded sphere counts isolated vertices without inventing edges" {
+    let source = """
+    DATA;
+    #1=MANIFOLD_SOLID_BREP('',#2);
+    #2=CLOSED_SHELL('',(#3));
+    #3=ADVANCED_FACE('',(#4,#5),#20,.T.);
+    #4=FACE_BOUND('',#6,.T.);
+    #5=FACE_BOUND('',#7,.T.);
+    #6=VERTEX_LOOP('',#8);
+    #7=VERTEX_LOOP('',#9);
+    #8=VERTEX_POINT('',#10);
+    #9=VERTEX_POINT('',#11);
+    #10=CARTESIAN_POINT('',(0.,0.,-1.));
+    #11=CARTESIAN_POINT('',(0.,0.,1.));
+    #20=SPHERICAL_SURFACE();
+    ENDSEC;
+    """
+    let report = inspect_advanced(source)?
+    assert report.faces == 1 && report.vertices == 2 && report.edges == 0
+    assert report.loops == 2 && report.euler == 2
+    let uses: Vec<EdgeUse> = []
+    assert (try inspect_entities(parse_step(source)?, mut uses)) is .Err
+    assert (try inspect_advanced(source.replace("#7=VERTEX_LOOP('',#9)", "#7=VERTEX_LOOP('',#8)"))) is .Err
+    assert (try inspect_advanced(source.replace("#9=VERTEX_POINT", "#9=BAD_VERTEX"))) is .Err
+    assert (try inspect_advanced(source.replace("#9=VERTEX_POINT('',#11)", "#9=VERTEX_POINT('',#99)"))) is .Err
+    let cavity = source.replace("#1=MANIFOLD_SOLID_BREP('',#2);", """
+        #1=BREP_WITH_VOIDS('',#2,(#21));
+        #21=ORIENTED_CLOSED_SHELL('',*,#22,.F.);
+        #22=CLOSED_SHELL('',(#23));
+        #23=ADVANCED_FACE('',(#24,#25),#30,.T.);
+        #24=FACE_BOUND('',#26,.T.);
+        #25=FACE_BOUND('',#27,.T.);
+        #26=VERTEX_LOOP('',#28);
+        #27=VERTEX_LOOP('',#29);
+        #28=VERTEX_POINT('',#31);
+        #29=VERTEX_POINT('',#32);
+        #30=SPHERICAL_SURFACE();
+        #31=CARTESIAN_POINT('',(0.,0.,-0.5));
+        #32=CARTESIAN_POINT('',(0.,0.,0.5));
+        """)
+    let nested = inspect_advanced(cavity)?
+    assert nested.solids == 1 && nested.shells == 2 && nested.euler == 4
+    assert (try inspect_advanced(cavity.replace("#22,.F.", "#2,.F."))) is .Err
+    assert (try inspect_advanced(cavity.replace("#22,.F.", "#22,.T."))) is .Err
+    assert (try inspect_entities(parse_step(cavity)?, mut uses)) is .Err
+}

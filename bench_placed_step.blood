@@ -1,0 +1,76 @@
+namespace garnet
+
+// Write STEP reals with a decimal point and an optional capital E exponent.
+// Blood's JSON formatter emits shortest round-trippable digits.
+priv fn placed_real(x: f64) -> str {
+    let raw = std.json.encode(x).replace("e", "E")
+    if raw.contains(".") { return raw }
+    if raw.contains("E") { return raw.replace("E", ".E") }
+    "$raw."
+}
+
+priv fn placed_triple(p: XYZ) -> str {
+    "(${placed_real(p.x)},${placed_real(p.y)},${placed_real(p.z)})"
+}
+
+priv fn placed_unit(p: XYZ) -> XYZ fails { RectError } {
+    let length = rx_len(p)
+    if !std.f64.is_finite(length) || length <= 0.0 { fail .Failed }
+    rx_scale(p, 1.0/length)
+}
+
+/// A placed rectilinear solid written directly from its oriented world-space
+/// boundary. The placement may include reflection and shear, so derive each
+/// face's plane from the outgoing boundary edges instead of the local axes.
+pub fn RectBody.step(body: RectBody) -> str fails { RectError } {
+    if body.topology().shells == 0 { fail .Unsupported }
+    let faces: Vec<Vec<u64>> = []
+    for q in body.quads() { faces.push([q.a,q.b,q.c,q.d]) }
+    if body.topology().shells > 1 { return rect_compound_step(body,faces)? }
+    placed_facets(body.points(),faces)?
+}
+
+priv fn placed_entities(points: [XYZ], faces: [Vec<u64>]) -> str fails { RectError } {
+    let text = step_preamble()
+    let first: u64 = 25
+    for i in 0..points.len() {
+        text.push("#${first+i}=CARTESIAN_POINT('',${placed_triple(points[i])});\n")
+    }
+    let base = first + points.len()
+    for i in 0..faces.len() {
+        let q = faces[i]
+        let a = points[q[0]]
+        let u = placed_unit(rx_sub(points[q[1]], a))?
+        let v = placed_unit(rx_sub(points[q[q.len()-1]], a))?
+        let normal = placed_unit(rx_cross(u,v))?
+        let n = base + 7*i
+        text.push("#$n=POLY_LOOP('',(")
+        for j in 0..q.len() {
+            if j > 0 { text.push(",") }
+            text.push("#${first+q[j]}")
+        }
+        text.push("));\n")
+        text.push("#${n+1}=FACE_OUTER_BOUND('',#$n,.T.);\n")
+        text.push("#${n+2}=DIRECTION('',${placed_triple(normal)});\n")
+        text.push("#${n+3}=DIRECTION('',${placed_triple(u)});\n")
+        text.push("#${n+4}=AXIS2_PLACEMENT_3D('',#${first+q[0]},#${n+2},#${n+3});\n")
+        text.push("#${n+5}=PLANE('',#${n+4});\n")
+        text.push("#${n+6}=FACE_SURFACE('',(#${n+1}),#${n+5},.T.);\n")
+    }
+    text
+}
+
+priv fn placed_facets(points: [XYZ], faces: [Vec<u64>]) -> str fails { RectError } {
+    let text = placed_entities(points,faces)?
+    let base = 25+points.len()
+    text.push("#22=CLOSED_SHELL('',(")
+    for i in 0..faces.len() {
+        if i > 0 { text.push(",") }
+        if i > 0 && i % 8 == 0 { text.push("\n") }
+        text.push("#${base+7*i+6}")
+    }
+    text.push("));\n#23=FACETED_BREP('Garnet',#22);\n")
+    text.push("#24=FACETED_BREP_SHAPE_REPRESENTATION('',(#23),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    text
+}
+

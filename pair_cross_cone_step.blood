@@ -1,0 +1,125 @@
+namespace garnet
+
+priv fn xd_trim(mut w:BxWriter,g:XdSetup,sign:f64) -> BxRim fails {RectError} {
+    let points:Vec<XYZ>=[]
+    let edges:Vec<u64>=[]
+    let nodes:Vec<u64>=[]
+    let h=0.5*std.f64.PI
+    for i in 0..4 {
+        let p=xd_point(g,sign,i.to_f64()*h).p
+        points.push(p)
+        nodes.push(bxw_vertex(mut w,p))
+    }
+    for i in 0..4 {
+        let t=i.to_f64()*h
+        let q=xd_point(g,sign,t)
+        let r=xd_point(g,sign,t+h)
+        let curve=x_interval(mut w,.Drill(g),sign,0.0,q,r,t,t+h)?
+        edges.push(bxw_edge(mut w,nodes[i],nodes[(i+1)%4],curve))
+    }
+    .{points:move points,nodes:move nodes,edges:move edges}
+}
+
+priv fn xd_strip(mut w:BxWriter,mut faces:Vec<u64>,surface:u64,
+                 lo:BxRim,hi:BxRim,outer:bool) fails {RectError} {
+    let sides:Vec<u64>=[]
+    for i in 0..4 {
+        let d=rb_unit(rx_sub(hi.points[i],lo.points[i]))?
+        let line=bxw_line(mut w,lo.points[i],d)
+        sides.push(bxw_edge(mut w,lo.nodes[i],hi.nodes[i],line))
+    }
+    for i in 0..4 {
+        xb_quad(mut w,mut faces,surface,lo.edges[i],sides[(i+1)%4],hi.edges[i],sides[i],outer)
+    }
+}
+
+priv fn xd_cap(mut w:BxWriter,mut faces:Vec<u64>,f:Placement,rim:BxRim,top:bool) {
+    if rim.edges[0]==0 {return}
+    let edge=bxw_ring(mut w,rim.edges,top,true)
+    let normal=if top {f.z} else {rx_scale(f.z,-1.0)}
+    let surface=bxw_plane(mut w,rim.points[0],normal,f.x)
+    faces.push(bxw_face(mut w,edge,0,surface,true))
+}
+
+priv fn xd_step(s:PairBody) -> str fails {RectError} {
+    let g=xd_setup(s.a,s.b)?
+    if s.op==.Cut && s.a.kind!=4 {fail .Unsupported}
+    let w=BxWriter{text:step_preamble()}
+    let faces:Vec<u64>=[]
+    let lo=xd_trim(mut w,g,-1.0)?
+    let hi=xd_trim(mut w,g,1.0)?
+    let c=g.cone
+    let z=c.f.z
+    let f=Placement{origin:c.f.origin,x:g.f.y,y:rx_cross(z,g.f.y),z}
+    let ax=bxw_ax(mut w,rx_add(c.f.origin,rx_scale(z,c.h*0.5)),
+                 if g.k<0.0 {rx_scale(z,-1.0)} else {z},f.x)
+    let angle=placed_real(std.f64.atan(std.f64.abs(g.k)))
+    let radius=placed_real((c.r+c.top)*0.5)
+    let cone=bxw_add(mut w,"CONICAL_SURFACE('',#$ax,$radius,$angle)")
+    let axis=bxw_ax(mut w,g.f.origin,g.f.z,g.f.x)
+    let drill=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$axis,${placed_real(g.drill.r)})")
+    let p=f.origin
+    if s.op==.Common {
+        let a=bxw_ring(mut w,lo.edges,false,true)
+        let b=bxw_ring(mut w,hi.edges,true,true)
+        faces.push(bxw_face(mut w,a,0,cone,true))
+        faces.push(bxw_face(mut w,b,0,cone,true))
+    } else {
+        let stock=BxSlice{f,ball:false,lo:p,hi:p,r:c.r,start:0.0,stop:c.h}
+        let bottom=bxw_latitude(mut w,stock,0.0,false)
+        let top=bxw_latitude(mut w,BxSlice{r:c.top,..stock},c.h,false)
+        xd_cap(mut w,mut faces,f,bottom,false)
+        xd_cap(mut w,mut faces,f,top,true)
+        let lines:Vec<u64>=[]
+        for i in [0u64,2u64] {
+            let dir=rb_unit(rx_sub(top.points[i],bottom.points[i]))?
+            let line=bxw_line(mut w,bottom.points[i],dir)
+            lines.push(bxw_edge(mut w,bottom.nodes[i],top.nodes[i],line))
+        }
+        for i in 0..2 {
+            let ids:Vec<u64>=[]
+            bxw_use_edge(mut w,mut ids,bottom.edges[2*i],true)
+            bxw_use_edge(mut w,mut ids,bottom.edges[2*i+1],true)
+            bxw_use_edge(mut w,mut ids,lines[1-i],true)
+            bxw_use_edge(mut w,mut ids,top.edges[2*i+1],false)
+            bxw_use_edge(mut w,mut ids,top.edges[2*i],false)
+            bxw_use_edge(mut w,mut ids,lines[i],false)
+            let outside=bxw_bound(mut w,ids,true)
+            let hole=if i==0 {bxw_ring(mut w,lo.edges,true,false)} else {bxw_ring(mut w,hi.edges,false,false)}
+            faces.push(bxw_face(mut w,outside,hole,cone,true))
+        }
+    }
+    if s.op==.Union {
+        let tool=BxSlice{f:g.f,ball:false,lo:p,hi:p,r:g.drill.r,start:-g.shift,stop:g.drill.h-g.shift}
+        let bottom=bxw_latitude(mut w,tool,tool.start,false)
+        let top=bxw_latitude(mut w,tool,tool.stop,false)
+        xd_cap(mut w,mut faces,g.f,bottom,false)
+        xd_cap(mut w,mut faces,g.f,top,true)
+        xd_strip(mut w,mut faces,drill,bottom,lo,true)?
+        xd_strip(mut w,mut faces,drill,hi,top,true)?
+    } else {
+        xd_strip(mut w,mut faces,drill,lo,hi,s.op==.Common)?
+    }
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "cross drilled frustum shares both spline loops for all three solid operations" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:-9.0,y:0.15,z:4.0},x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_cone(f,4.0,1.0,8.0)?)
+    let b=WireSolid.Round(round_make("cylinder",g,1.0,18.0)?)
+    let full=crossed(a,b,"union")?
+    let core=crossed(a,b,"intersection")?
+    let cut=crossed(a,b,"difference")?
+    assert std.f64.abs(cut.volume+core.volume-full.a.volume)<1e-10
+    assert std.f64.abs(full.area+core.area-full.a.area-full.b.area)<1e-10
+    assert inspect_advanced(pair_step(full)?)?.euler==2
+    let .Pair(readback)=read_analytic_step(pair_step(full)?)? else {assert false;return}
+    assert std.f64.abs(readback.volume-full.volume)<1e-10
+    assert inspect_advanced(pair_step(core)?)?.euler==2
+    assert inspect_advanced(pair_step(cut)?)?.euler==0
+    let mesh=std.json.decode<RbMesh>(pair_mesh(core,0.01)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

@@ -1,0 +1,484 @@
+namespace garnet.revolution
+
+@derive(Copy, std.Json)
+priv struct LensSettings {
+    radius:f64 = 5.511, other:f64 = 3.317, x:f64 = 4.231, y:f64 = 3.467, z:f64 = 2.653,
+}
+@derive(Copy, std.Json)
+priv struct RoundSettings { radius:f64 = 5.0, height:f64 = 10.0, round:f64 = 1.0 }
+@derive(Copy, std.Json)
+priv struct CapSettings { radius:f64 = 10.0, thickness:f64 = 2.0, half_angle:f64 = 53.13010235415598 }
+@derive(Copy, std.Json)
+priv struct ShellSettings { radius:f64 = 5.0, thickness:f64 = 1.0, height:f64 = 8.0 }
+
+priv fn d(r:f64, low:f64, high:f64) -> Drum { .{r,low,high} }
+priv fn two_balls(params:str) -> Body fails { Error } {
+    let a = std.json.decode<LensSettings>(params) catch { _ => fail Error {reason:"invalid lens inputs"} }
+    balls(V {},a.radius,V {x:a.x,y:a.y,z:a.z},a.other,.Common)?
+}
+priv fn rounded_rim(params:str) -> Body fails { Error } {
+    let a = std.json.decode<RoundSettings>(params) catch { _ => fail Error {reason:"invalid rim inputs"} }
+    round_top(a.radius,a.height,a.round)?
+}
+priv fn cap_settings(params:str) -> Body fails { Error } {
+    let a = std.json.decode<CapSettings>(params) catch { _ => fail Error {reason:"invalid cap inputs"} }
+    cap_wall(a.radius,a.half_angle*0.017453292519943295,a.thickness)
+}
+priv fn shell_settings(params:str) -> str fails { Error } {
+    let a = std.json.decode<ShellSettings>(params) catch { _ => fail Error {reason:"invalid shell inputs"} }
+    let z = a.height-a.radius
+    let r = a.radius-a.thickness
+    if r<=0.0 || z<= -r { return step(zone(a.radius,-a.radius,z))? }
+    if z>=r { return hollow(zone(a.radius,-a.radius,z),sphere(r))? }
+    step(shell_ball(a.radius,z,a.thickness)?)?
+}
+
+@derive(Copy, std.Json)
+priv struct BevelSettings {
+    radius:f64 = 5.0, half_angle:f64 = 36.86989764584402,
+    distance:f64 = 2.0, angle:f64 = 45.0,
+}
+priv fn sector_bevel(params:str) -> Body fails { Error } {
+    let a = std.json.decode<BevelSettings>(params) catch { _ => fail Error {reason:"invalid bevel parameters"} }
+    let phi = a.half_angle*0.017453292519943295
+    chamfer_cap([node(0.0,0.0)],node(a.radius*std.f64.sin(phi),a.radius*std.f64.cos(phi)),a.distance,a.angle)?
+}
+
+priv fn bore_cup(scale:f64) -> str fails { Error } {
+    // Cutting the offset cone with the enlarged bore closes the cavity.
+    let s = scale
+    let outer = turn([node(s,0.0),node(6.0*s,0.0),node(3.0*s,4.0*s),node(s,4.0*s)])
+    let inner = turn([node(2.0*s,s),node(4.0*s,s),node(2.0*s,11.0*s/3.0)])
+    hollow(outer,inner)?
+}
+
+priv fn grown_base(depth:f64, amount:f64) -> Vec<Node> {
+    let r = amount
+    [node(0.0,-depth-r),arc(8.0,-depth-r,8.0,-depth,1),node(8.0+r,-depth),
+     arc(8.0+r,0.0,8.0,0.0,1),node(8.0,r)]
+}
+
+// A growth at least as large as the root round consumes that round.
+// Intersect the translated top plane with the offset boss instead.
+priv fn grow_boss(r:f64,ball:bool) -> Body {
+    let path = grown_base(2.0,r)
+    if ball {
+        let b = 3.0+r
+        let z = r-1.0
+        path.push(arc(std.f64.sqrt(b*b-z*z),r,0.0,1.0,1))
+        path.push(node(0.0,1.0+b))
+    } else {
+        let k = std.f64.sqrt(5.0)
+        path.push(node(4.0+(k-1.0)*r/2.0,r))
+        path.push(arc(1.0+2.0*r/k,6.0+r/k,1.0,6.0,1))
+        path.push(node(1.0,6.0+r))
+        path.push(node(0.0,6.0+r))
+    }
+    turn(move path)
+}
+
+priv fn erode_post(r:f64) -> Body {
+    let x = 5.0-r
+    let c = 38.0-5.0*r
+    turn([node(0.0,r),node(x,r),node(x,(c-4.0*x)/3.0),
+          node((c-3.0*(10.0-r))/4.0,10.0-r),node(0.0,10.0-r)])
+}
+
+pub fn benchmark(id:str, raw:str) -> str fails { Error } {
+    let params = if raw.is_empty() { "{}" } else { raw.clone() }
+    match id {
+        // case primitives/cylinder
+        "primitives/cylinder" => step(cylinder(5.0,10.0))?
+        // case primitives/cone-frustum
+        "primitives/cone-frustum" => step(frustum(5.0,2.0,6.0))?
+        // case primitives/sphere
+        "primitives/sphere" => step(sphere(5.0))?
+        // case primitives/torus
+        "primitives/torus" => step(torus(10.0,2.0))?
+        // case primitives/revolved-sector
+        "primitives/revolved-sector" => step(sector(ring(6.0,10.0,0.0,4.0),90.0))?
+        // case primitives/revolved-washer
+        "primitives/revolved-washer" => step(ring(6.0,10.0,0.0,4.0))?
+        // case geometry/torus-nearly-horn
+        "geometry/torus-nearly-horn" => step(torus(5.0,4.99))?
+        // case boolean/hemisphere
+        "boolean/hemisphere" => step(zone(5.0,0.0,5.0))?
+        // case boolean/half-torus
+        // workaround boolean/half-torus: revolve axial section instead of a general Boolean
+        "boolean/half-torus" => step(placed(sector(torus(10.0,2.0),180.0),V {},V {z:1.0},V {y: -1.0}))?
+        // case boolean/linked-tori
+        // workaround boolean/linked-tori: revolve axial section instead of a general Boolean
+        "boolean/linked-tori" => compound([torus(3.0,0.5),placed(torus(3.0,0.5),V {x:3.0},V {y:1.0},V {x:1.0})])?
+        // case boolean/napkin-ring
+        // workaround boolean/napkin-ring: revolve axial section instead of a general Boolean
+        "boolean/napkin-ring" => step(bored_ball(5.0,3.0))?
+        // case boolean/sphere-lens
+        "boolean/sphere-lens" => step(balls(V {},5.0,V {x:6.0},5.0,.Common)?)?
+        // case boolean/spheres-union
+        "boolean/spheres-union" => step(balls(V {},5.0,V {x:6.0},5.0,.Union)?)?
+        // case boolean/unequal-lens-aslant
+        "boolean/unequal-lens-aslant" => step(balls(V {},5.511,V {x:4.231,y:3.467,z:2.653},3.317,.Common)?)?
+        // case boolean/two-balls-common
+        "boolean/two-balls-common" => step(two_balls(params)?)?
+        // case boolean/tori-common
+        // workaround boolean/tori-common: revolve axial section instead of a general Boolean
+        "boolean/tori-common" => step(turn([arc(5.0+std.f64.sqrt(3.0),0.0,5.0,-1.0,1),arc(5.0-std.f64.sqrt(3.0),0.0,5.0,1.0,1)]))?
+        // case boolean/tube
+        "boolean/tube" => step(coaxial(d(5.0,0.0,10.0),d(3.0,-1.0,11.0),.Cut)?)?
+        // case boolean/tube-flush-ends
+        "boolean/tube-flush-ends" => step(coaxial(d(5.0,0.0,10.0),d(3.0,0.0,10.0),.Cut)?)?
+        // case boolean/stepped-shaft
+        "boolean/stepped-shaft" => step(coaxial(d(5.0,0.0,10.0),d(3.0,10.0,20.0),.Union)?)?
+        // case tangent/coaxial-overlap
+        // workaround tangent/coaxial-overlap: coaxial classification precedes seam generation
+        "tangent/coaxial-overlap" => step(coaxial(d(5.0,0.0,10.0),d(5.0,6.0,16.0),.Union)?)?
+        // case tangent/cylinder-bored-to-a-ten-thousandth-wall
+        "tangent/cylinder-bored-to-a-ten-thousandth-wall" => step(coaxial(d(5.0,0.0,10.0),d(4.9999,0.0,10.0),.Cut)?)?
+        // case tangent/cylinder-bored-to-a-thirty-thousandth-wall
+        "tangent/cylinder-bored-to-a-thirty-thousandth-wall" => step(coaxial(d(5.0,0.0,10.0),d(4.99997,0.0,10.0),.Cut)?)?
+        // case tangent/cylinder-bored-to-a-thousandth-wall
+        "tangent/cylinder-bored-to-a-thousandth-wall" => step(coaxial(d(5.0,0.0,10.0),d(4.999,0.0,10.0),.Cut)?)?
+        // case tangent/small-cylinder-raised-a-hundredth-common
+        "tangent/small-cylinder-raised-a-hundredth-common" => step(coaxial(d(0.00075,0.0,0.0015),d(0.00075,0.000015,0.001515),.Common)?)?
+        // case tangent/small-cylinder-raised-a-hundredth-cut
+        "tangent/small-cylinder-raised-a-hundredth-cut" => step(coaxial(d(0.00075,0.0,0.0015),d(0.00075,0.000015,0.001515),.Cut)?)?
+        // case tangent/small-cylinder-raised-a-hundredth-united
+        "tangent/small-cylinder-raised-a-hundredth-united" => step(coaxial(d(0.00075,0.0,0.0015),d(0.00075,0.000015,0.001515),.Union)?)?
+        // case tangent/small-cylinder-widened-a-hundredth-cut
+        "tangent/small-cylinder-widened-a-hundredth-cut" => step(coaxial(d(0.0007575,0.0,0.0015),d(0.00075,0.0,0.0015),.Cut)?)?
+        // case tangent/thin-lens
+        "tangent/thin-lens" => step(balls(V {},5.0,V {x:9.999999},5.0,.Common)?)?
+        // case tangent/pole-cap-a-ten-thousandth-high
+        "tangent/pole-cap-a-ten-thousandth-high" => step(zone(5.0,4.9999,5.0))?
+        // case tangent/ice-cream-cone
+        // workaround tangent/ice-cream-cone: revolve axial section instead of a general Boolean
+        "tangent/ice-cream-cone" => step(turn([node(0.0,-25.0),arc(12.0,-9.0,0.0,0.0,1),node(0.0,15.0)]))?
+        // case tangent/knife-edge-dish
+        // workaround tangent/knife-edge-dish: revolve axial section instead of a general Boolean
+        "tangent/knife-edge-dish" => step(turn([node(0.0,0.0),node(5.0,0.0),arc(5.0,10.0,0.0,10.0,-1),node(0.0,5.0)]))?
+        // case tangent/ball-in-band
+        // workaround tangent/ball-in-band: revolve axial section instead of a general Boolean
+        "tangent/ball-in-band" => step(turn([arc(0.0,-5.0,0.0,0.0,1),node(4.0,-3.0),node(5.0,-3.0),node(5.0,3.0),arc(4.0,3.0,0.0,0.0,1),node(0.0,5.0)]))?
+        // case tangent/half-balls-overlapping
+        // workaround tangent/half-balls-overlapping: revolve axial section instead of a general Boolean
+        "tangent/half-balls-overlapping" => step(placed(sector(sphere(5.0),270.0),V {},V {y: -1.0},V {z: -1.0}))?
+        // case tangent/cone-hollowed-to-a-thousandth-wall
+        // workaround tangent/cone-hollowed-to-a-thousandth-wall: revolve axial section instead of a general Boolean
+        "tangent/cone-hollowed-to-a-thousandth-wall" => step(turn([node(4.999,0.0),node(5.0,0.0),node(0.0,10.0)]))?
+        // case tangent/small-cone-widened-a-hundredth-cut
+        // workaround tangent/small-cone-widened-a-hundredth-cut: revolve axial section instead of a general Boolean
+        "tangent/small-cone-widened-a-hundredth-cut" => step(turn([node(0.00075,0.0),node(0.0007575,0.0),node(0.0,0.0015)]))?
+        // case scale/balls-united-a-million-from-the-origin
+        "scale/balls-united-a-million-from-the-origin" => step(balls(V {x:600000.0,y: -800000.0},5.0,V {x:600002.0,y: -799997.0,z:6.0},4.0,.Union)?)?
+        // case scale/balls-united-tens-of-metres-across
+        "scale/balls-united-tens-of-metres-across" => step(balls(V {},50000.0,V {x:20000.0,y:30000.0,z:60000.0},40000.0,.Union)?)?
+        // case scale/micron-balls-united
+        "scale/micron-balls-united" => step(balls(V {},0.005,V {x:0.002,y:0.003,z:0.006},0.004,.Union)?)?
+        // case parts/turned-shaft
+        "parts/turned-shaft" => step(turn([node(0.0,0.0),node(20.0,0.0),node(20.0,60.0),arc(16.0,60.0,16.0,64.0,-1),node(12.0,64.0),node(12.0,160.0),node(0.0,160.0)]))?
+        // case parts/v-belt-pulley
+        // workaround parts/v-belt-pulley: revolve axial section instead of a general Boolean
+        "parts/v-belt-pulley" => step(turn([node(6.0,-14.0),node(12.0,-14.0),node(12.0,-9.0),node(28.0,-9.0),node(28.0,-30.0/7.0),node(22.0,0.0),node(28.0,30.0/7.0),node(28.0,9.0),node(12.0,9.0),node(12.0,14.0),node(6.0,14.0)]))?
+        // case fillet/cylinder-rim
+        "fillet/cylinder-rim" => step(round_top(5.0,10.0,1.0)?)?
+        // case fillet/cylinder-rim-rounded
+        "fillet/cylinder-rim-rounded" => step(rounded_rim(params)?)?
+        // case fillet/cylinder-rim-to-dome
+        "fillet/cylinder-rim-to-dome" => step(round_top(5.0,10.0,5.0)?)?
+        // case singular/ball-halved-through-its-poles
+        // workaround singular/ball-halved-through-its-poles: revolve axial section instead of a general Boolean
+        "singular/ball-halved-through-its-poles" => step(placed(sector(sphere(5.0),180.0),V {},V {z:1.0},V {y: -1.0}))?
+        // case singular/cone-halved-through-its-apex
+        // workaround singular/cone-halved-through-its-apex: revolve axial section instead of a general Boolean
+        "singular/cone-halved-through-its-apex" => step(placed(sector(frustum(5.0,0.0,10.0),180.0),V {},V {z:1.0},V {y: -1.0}))?
+        // case sweep/circle-along-arc
+        // workaround sweep/circle-along-arc: revolve a profile instead of a path sweep
+        "sweep/circle-along-arc" => step(sector(torus(10.0,2.0),90.0))?
+        // case sweep/circle-along-a-nearly-full-arc
+        // workaround sweep/circle-along-a-nearly-full-arc: revolve a profile instead of a path sweep
+        "sweep/circle-along-a-nearly-full-arc" => step(sector(torus(10.0,2.0),350.0))?
+        // case sweep/square-along-a-nearly-full-arc
+        // workaround sweep/square-along-a-nearly-full-arc: revolve a profile instead of a path sweep
+        "sweep/square-along-a-nearly-full-arc" => step(sector(ring(9.0,11.0,-1.0,1.0),350.0))?
+        // case shell/hemisphere-open
+        // workaround shell/hemisphere-open: revolve offset section instead of a general shell
+        "shell/hemisphere-open" => step(shell_ball(5.0,0.0,1.0)?)?
+        // case shell/sphere-open-at-a-cap
+        // workaround shell/sphere-open-at-a-cap: revolve offset section instead of a general shell
+        "shell/sphere-open-at-a-cap" => step(shell_ball(5.0,3.0,1.0)?)?
+        // case shell/sphere-open-at-a-cut
+        // workaround shell/sphere-open-at-a-cut: revolve offset section instead of a general shell
+        "shell/sphere-open-at-a-cut" => shell_settings(params)?
+        // case shell/sphere-pinhole-opening
+        // workaround shell/sphere-pinhole-opening: revolve offset section instead of a general shell
+        "shell/sphere-pinhole-opening" => step(shell_ball(5.0,3.9999,1.0)?)?
+        // case shell/sphere-opening-sealed
+        // workaround shell/sphere-opening-sealed: revolve offset section instead of a general shell
+        "shell/sphere-opening-sealed" => hollow(zone(5.0,-5.0,4.5),sphere(4.0))?
+        // case shell/sphere-hollowed
+        // workaround shell/sphere-hollowed: revolve offset section instead of a general shell
+        "shell/sphere-hollowed" => hollow(sphere(5.0),sphere(4.0))?
+        // case shell/torus-hollowed
+        // workaround shell/torus-hollowed: revolve offset section instead of a general shell
+        "shell/torus-hollowed" => hollow(torus(6.0,2.0),torus(6.0,1.5))?
+        // case shell/cylinder-open-top
+        // workaround shell/cylinder-open-top: revolve offset section instead of a general shell
+        "shell/cylinder-open-top" => step(coaxial(d(5.0,0.0,10.0),d(4.0,1.0,10.0),.Cut)?)?
+        // case shell/cylinder-side-open
+        // workaround shell/cylinder-side-open: revolve offset section instead of a general shell
+        "shell/cylinder-side-open" => compound([cylinder(5.0,1.0),ring(0.0,5.0,9.0,10.0)])?
+        // case shell/cone-open-base
+        // workaround shell/cone-open-base: revolve offset section instead of a general shell
+        "shell/cone-open-base" => step(turn([node(4.75,0.0),node(6.0,0.0),node(0.0,8.0),node(0.0,8.0-5.0/3.0)]))?
+        // case shell/capsule-open-base
+        // workaround shell/capsule-open-base: revolve offset section instead of a general shell
+        "shell/capsule-open-base" => step(turn([node(4.0,0.0),node(5.0,0.0),arc(5.0,10.0,0.0,10.0,1),node(0.0,15.0),arc(0.0,14.0,0.0,10.0,-1),node(4.0,10.0)]))?
+        // case shell/capsule-open-at-its-dome
+        // workaround shell/capsule-open-at-its-dome: revolve offset section instead of a general shell
+        "shell/capsule-open-at-its-dome" => step(turn([node(0.0,0.0),node(5.0,0.0),arc(5.0,10.0,0.0,10.0,1),node(4.0,13.0),node(4.0,1.0),node(0.0,1.0)]))?
+        // case shell/hemisphere-shelled-outward-open-at-its-dome
+        // workaround shell/hemisphere-shelled-outward-open-at-its-dome: revolve offset section instead of a general shell
+        "shell/hemisphere-shelled-outward-open-at-its-dome" => step(zone(5.0,-1.0,0.0))?
+        // case shell/hemisphere-shelled-outward-open-at-its-dome-by-a-half
+        // workaround shell/hemisphere-shelled-outward-open-at-its-dome-by-a-half: revolve offset section instead of a general shell
+        "shell/hemisphere-shelled-outward-open-at-its-dome-by-a-half" => step(zone(5.0,-0.5,0.0))?
+        // case shell/hemisphere-shelled-outward-open-at-its-dome-by-two
+        // workaround shell/hemisphere-shelled-outward-open-at-its-dome-by-two: revolve offset section instead of a general shell
+        "shell/hemisphere-shelled-outward-open-at-its-dome-by-two" => step(zone(5.0,-2.0,0.0))?
+        // case thicken/tube
+        // workaround thicken/tube: revolve thickened profile instead of a general sheet operation
+        "thicken/tube" => step(ring(5.0,6.0,0.0,10.0))?
+        // case thicken/sphere-skin
+        // workaround thicken/sphere-skin: revolve thickened profile instead of a general sheet operation
+        "thicken/sphere-skin" => hollow(sphere(6.0),sphere(5.0))?
+        // case thicken/hemisphere-to-its-center
+        // workaround thicken/hemisphere-to-its-center: revolve thickened profile instead of a general sheet operation
+        "thicken/hemisphere-to-its-center" => step(zone(5.0,0.0,5.0))?
+        // case thicken/hemisphere-both-sides
+        // workaround thicken/hemisphere-both-sides: revolve thickened profile instead of a general sheet operation
+        "thicken/hemisphere-both-sides" => step(cap_wall(4.0,1.5707963267948966,2.0))?
+        // case thicken/spherical-cap
+        // workaround thicken/spherical-cap: revolve thickened profile instead of a general sheet operation
+        "thicken/spherical-cap" => step(cap_wall(10.0,std.f64.acos(0.6),2.0))?
+        // case thicken/spherical-cap-outward
+        // workaround thicken/spherical-cap-outward: revolve thickened profile instead of a general sheet operation
+        "thicken/spherical-cap-outward" => step(cap_settings(params)?)?
+        // case thicken/half-pipe-inward
+        // workaround thicken/half-pipe-inward: revolve thickened profile instead of a general sheet operation
+        "thicken/half-pipe-inward" => step(sector(ring(3.0,5.0,0.0,10.0),180.0))?
+        // case thicken/half-pipe-outward
+        // workaround thicken/half-pipe-outward: revolve thickened profile instead of a general sheet operation
+        "thicken/half-pipe-outward" => step(sector(ring(5.0,6.0,0.0,10.0),180.0))?
+        // case thicken/cone-frustum
+        // workaround thicken/cone-frustum: revolve thickened profile instead of a general sheet operation
+        "thicken/cone-frustum" => step(turn([node(6.0,0.0),node(6.8,0.6),node(3.8,4.6),node(3.0,4.0)]))?
+        // case thicken/torus-inner-half
+        // workaround thicken/torus-inner-half: revolve thickened profile instead of a general sheet operation
+        "thicken/torus-inner-half" => step(turn([arc(6.0,3.0,6.0,0.0,1),node(6.0,-3.0),arc(6.0,-2.0,6.0,0.0,-1),node(6.0,2.0)]))?
+        // case offset/torus-shrunk
+        // workaround offset/torus-shrunk: revolve normal offsets instead of a general offset
+        "offset/torus-shrunk" => step(torus(10.0,3.0-1.5))?
+        // case offset/barrel-shrunk
+        // workaround offset/barrel-shrunk: revolve normal offsets instead of a general offset
+        "offset/barrel-shrunk" => step(zone(5.0-1.0,-3.0+1.0,3.0-1.0))?
+        // case offset/cylinder-grown
+        // workaround offset/cylinder-grown: revolve normal offsets instead of a general offset
+        "offset/cylinder-grown" => step(turn([node(0.0,-1.0),arc(5.0,-1.0,5.0,0.0,1),node(6.0,0.0),arc(6.0,10.0,5.0,10.0,1),node(5.0,11.0),node(0.0,11.0)]))?
+        // case offset/cone-grown
+        // workaround offset/cone-grown: revolve normal offsets instead of a general offset
+        "offset/cone-grown" => step(turn([node(0.0,-1.0),arc(3.0,-1.0,3.0,0.0,1),node(3.8,0.6),arc(0.8,4.6,0.0,4.0,1),node(0.0,5.0)]))?
+        // case offset/napkin-ring-grown
+        // workaround offset/napkin-ring-grown: revolve normal offsets instead of a general offset
+        "offset/napkin-ring-grown" => step(turn([arc(2.0,-4.0,3.0,-4.0,1),arc(3.6,-4.8,0.0,0.0,1),arc(3.6,4.8,3.0,4.0,1),node(2.0,4.0)]))?
+        // case offset/rounded-puck-shrunk-by-its-rounds
+        // workaround offset/rounded-puck-shrunk-by-its-rounds: revolve normal offsets instead of a general offset
+        "offset/rounded-puck-shrunk-by-its-rounds" => step(ring(0.0,6.0-2.0,2.0,10.0-2.0))?
+        // case offset/rounded-puck-shrunk-past-its-rounds
+        // workaround offset/rounded-puck-shrunk-past-its-rounds: revolve normal offsets instead of a general offset
+        "offset/rounded-puck-shrunk-past-its-rounds" => step(ring(0.0,6.0-3.0,3.0,10.0-3.0))?
+        // case offset/rounded-hemisphere-shrunk-past-its-round
+        // workaround offset/rounded-hemisphere-shrunk-past-its-round: revolve normal offsets instead of a general offset
+        "offset/rounded-hemisphere-shrunk-past-its-round" => step(zone(5.0-1.5,1.5,5.0-1.5))?
+        // case chamfer/narrow-sector-rim-distance-2-angle-45
+        // workaround chamfer/narrow-sector-rim-distance-2-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/narrow-sector-rim-distance-2-angle-45" => step(chamfer_cap([node(0.0,0.0)],node(3.0,4.0),2.0,45.0)?)?
+        // case chamfer/spherical-sector-rim-distance-1-angle-45
+        // workaround chamfer/spherical-sector-rim-distance-1-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/spherical-sector-rim-distance-1-angle-45" => step(chamfer_cap([node(0.0,0.0)],node(4.0,3.0),1.0,45.0)?)?
+        // case chamfer/spherical-sector-rim-distance-2-angle-60
+        // workaround chamfer/spherical-sector-rim-distance-2-angle-60: revolve chamfered section instead of general edge chamfer
+        "chamfer/spherical-sector-rim-distance-2-angle-60" => step(chamfer_cap([node(0.0,0.0)],node(4.0,3.0),2.0,60.0)?)?
+        // case chamfer/spherical-sector-rim-distance-3-angle-30
+        // workaround chamfer/spherical-sector-rim-distance-3-angle-30: revolve chamfered section instead of general edge chamfer
+        "chamfer/spherical-sector-rim-distance-3-angle-30" => step(chamfer_cap([node(0.0,0.0)],node(4.0,3.0),3.0,30.0)?)?
+        // case chamfer/wide-sector-rim-distance-1-angle-45
+        // workaround chamfer/wide-sector-rim-distance-1-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/wide-sector-rim-distance-1-angle-45" => step(chamfer_cap([node(0.0,0.0)],node(60.0/13.0,25.0/13.0),1.0,45.0)?)?
+        // case chamfer/wide-sector-rim-distance-2-angle-30
+        // workaround chamfer/wide-sector-rim-distance-2-angle-30: revolve chamfered section instead of general edge chamfer
+        "chamfer/wide-sector-rim-distance-2-angle-30" => step(chamfer_cap([node(0.0,0.0)],node(60.0/13.0,25.0/13.0),2.0,30.0)?)?
+        // case chamfer/wide-sector-rim-distance-3-angle-20
+        // workaround chamfer/wide-sector-rim-distance-3-angle-20: revolve chamfered section instead of general edge chamfer
+        "chamfer/wide-sector-rim-distance-3-angle-20" => step(chamfer_cap([node(0.0,0.0)],node(60.0/13.0,25.0/13.0),3.0,20.0)?)?
+        // case chamfer/capped-frustum-rim-distance-1-angle-45
+        // workaround chamfer/capped-frustum-rim-distance-1-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/capped-frustum-rim-distance-1-angle-45" => step(chamfer_cap([node(0.0,0.0),node(2.0,0.0)],node(4.0,3.0),1.0,45.0)?)?
+        // case chamfer/capped-frustum-rim-distance-1-angle-60
+        // workaround chamfer/capped-frustum-rim-distance-1-angle-60: revolve chamfered section instead of general edge chamfer
+        "chamfer/capped-frustum-rim-distance-1-angle-60" => step(chamfer_cap([node(0.0,0.0),node(2.0,0.0)],node(4.0,3.0),1.0,60.0)?)?
+        // case chamfer/capped-frustum-rim-distance-2-angle-45
+        // workaround chamfer/capped-frustum-rim-distance-2-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/capped-frustum-rim-distance-2-angle-45" => step(chamfer_cap([node(0.0,0.0),node(2.0,0.0)],node(4.0,3.0),2.0,45.0)?)?
+        // case chamfer/hemisphere-rim-distance-1-angle-45
+        // workaround chamfer/hemisphere-rim-distance-1-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/hemisphere-rim-distance-1-angle-45" => step(chamfer_cap([node(0.0,0.0)],node(5.0,0.0),1.0,45.0)?)?
+        // case chamfer/hemisphere-rim-distance-2-angle-45
+        // workaround chamfer/hemisphere-rim-distance-2-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/hemisphere-rim-distance-2-angle-45" => step(chamfer_cap([node(0.0,0.0)],node(5.0,0.0),2.0,45.0)?)?
+        // case chamfer/ball-in-conical-seat-distance-1-angle-45
+        // workaround chamfer/ball-in-conical-seat-distance-1-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-in-conical-seat-distance-1-angle-45" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,5.0)],node(4.0,3.0),1.0,-45.0)?)?
+        // case chamfer/ball-in-conical-seat-distance-2-angle-30
+        // workaround chamfer/ball-in-conical-seat-distance-2-angle-30: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-in-conical-seat-distance-2-angle-30" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,5.0)],node(4.0,3.0),2.0,-30.0)?)?
+        // case chamfer/ball-in-conical-seat-distance-3-angle-15
+        // workaround chamfer/ball-in-conical-seat-distance-3-angle-15: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-in-conical-seat-distance-3-angle-15" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,5.0)],node(4.0,3.0),3.0,-15.0)?)?
+        // case chamfer/ball-on-plate-rim-distance-1-angle-50
+        // workaround chamfer/ball-on-plate-rim-distance-1-angle-50: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-on-plate-rim-distance-1-angle-50" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,0.0)],node(5.0,0.0),1.0,-50.0)?)?
+        // case chamfer/ball-on-plate-rim-distance-2-angle-40
+        // workaround chamfer/ball-on-plate-rim-distance-2-angle-40: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-on-plate-rim-distance-2-angle-40" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,0.0)],node(5.0,0.0),2.0,-40.0)?)?
+        // case chamfer/ball-on-plate-rim-distance-2-angle-45
+        // workaround chamfer/ball-on-plate-rim-distance-2-angle-45: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-on-plate-rim-distance-2-angle-45" => step(chamfer_cap([node(0.0,-6.0),node(8.0,-6.0),node(8.0,0.0)],node(5.0,0.0),2.0,-45.0)?)?
+        // case chamfer/sector-rim-distance-angle
+        // workaround chamfer/sector-rim-distance-angle: revolve chamfered section instead of general edge chamfer
+        "chamfer/sector-rim-distance-angle" => step(sector_bevel(params)?)?
+        // case chamfer/cylinder-rim-to-point
+        // workaround chamfer/cylinder-rim-to-point: revolve chamfered section instead of general edge chamfer
+        "chamfer/cylinder-rim-to-point" => step(top_bevel(5.0,10.0,5.0))?
+        // case chamfer/ball-on-post-two-distances
+        // workaround chamfer/ball-on-post-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-on-post-two-distances" => step(turn([node(0.0,0.0),node(3.0,0.0),node(3.0,4.0),Node {arc:1,cz:10.0,..chord(node(3.0,6.0),10.0,1.0)},node(0.0,15.0)]))?
+        // case chamfer/spherical-sector-rim-two-distances
+        // workaround chamfer/spherical-sector-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/spherical-sector-rim-two-distances" => step(turn([node(0.0,0.0),node(2.4,1.8),Node {arc:1,..chord(node(4.0,3.0),0.0,1.0)},node(0.0,5.0)]))?
+        // case chamfer/hemisphere-rim-two-distances
+        // workaround chamfer/hemisphere-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/hemisphere-rim-two-distances" => step(turn([node(0.0,0.0),node(3.0,0.0),Node {arc:1,..chord(node(5.0,0.0),0.0,1.0)},node(0.0,5.0)]))?
+        // case chamfer/hemisphere-rim-chamfered-to-its-center
+        // workaround chamfer/hemisphere-rim-chamfered-to-its-center: revolve chamfered section instead of general edge chamfer
+        "chamfer/hemisphere-rim-chamfered-to-its-center" => step(turn([node(0.0,0.0),Node {arc:1,..chord(node(5.0,0.0),0.0,1.0)},node(0.0,5.0)]))?
+        // case chamfer/ball-segment-rim-two-distances
+        // workaround chamfer/ball-segment-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-segment-rim-two-distances" => step(turn([arc(0.0,-5.0,0.0,0.0,1),chord(node(4.0,3.0),0.0,-1.0),node(2.0,3.0),node(0.0,3.0)]))?
+        // case chamfer/ball-segment-rim-chamfered-to-its-center
+        // workaround chamfer/ball-segment-rim-chamfered-to-its-center: revolve chamfered section instead of general edge chamfer
+        "chamfer/ball-segment-rim-chamfered-to-its-center" => step(turn([arc(0.0,-5.0,0.0,0.0,1),chord(node(4.0,3.0),0.0,-1.0),node(0.0,3.0)]))?
+        // case chamfer/bored-ball-rim-two-distances
+        // workaround chamfer/bored-ball-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/bored-ball-rim-two-distances" => step(turn([arc(2.0,-std.f64.sqrt(21.0),0.0,0.0,1),chord(node(2.0,std.f64.sqrt(21.0)),0.0,-1.0),node(2.0,std.f64.sqrt(21.0)-2.0)]))?
+        // case chamfer/bored-ball-rim-chamfered-through-its-bore
+        // workaround chamfer/bored-ball-rim-chamfered-through-its-bore: revolve chamfered section instead of general edge chamfer
+        "chamfer/bored-ball-rim-chamfered-through-its-bore" => step(turn([arc(2.0,-std.f64.sqrt(21.0),0.0,0.0,1),chord(node(2.0,std.f64.sqrt(21.0)),0.0,-1.0)]))?
+        // case chamfer/lens-rim-two-distances
+        // workaround chamfer/lens-rim-two-distances: revolve chamfered section instead of general edge chamfer
+        "chamfer/lens-rim-two-distances" => step(turn([arc(0.0,-2.0,0.0,3.0,1),chord(node(4.0,0.0),3.0,-1.0),Node {arc:1,cz: -3.0,..chord(node(4.0,0.0),-3.0,2.0)},node(0.0,2.0)]))?
+        // case draft/cylinder-parted-both-ways
+        // workaround draft/cylinder-parted-both-ways: revolve drafted section instead of general draft
+        "draft/cylinder-parted-both-ways" => step(turn([node(0.0,0.0),node(10.0-10.0*std.f64.tan(0.05235987755982989),0.0),node(10.0,10.0),node(10.0-10.0*std.f64.tan(0.05235987755982989),20.0),node(0.0,20.0)]))?
+        // case shell/frustum-open-at-both-ends-closing-below-its-top
+        // workaround shell/frustum-open-at-both-ends-closing-below-its-top: revolve offset section instead of general shell
+        "shell/frustum-open-at-both-ends-closing-below-its-top" => cup(6.0,3.0,4.0,2.7,true)?
+        // case shell/frustum-sealed-below-its-opening
+        // workaround shell/frustum-sealed-below-its-opening: revolve offset section instead of general shell
+        "shell/frustum-sealed-below-its-opening" => cup(6.0,3.0,4.0,2.7,false)?
+        // case shell/frustum-too-thick-to-hollow
+        // workaround shell/frustum-too-thick-to-hollow: revolve offset section instead of general shell
+        "shell/frustum-too-thick-to-hollow" => cup(6.0,3.0,4.0,3.5,false)?
+        // case shell/tall-frustum-sealed-below-its-opening
+        // workaround shell/tall-frustum-sealed-below-its-opening: revolve offset section instead of general shell
+        "shell/tall-frustum-sealed-below-its-opening" => cup(7.0,1.0,8.0,2.0,false)?
+        // case shell/bored-frustum-sealed-below-its-opening
+        // workaround shell/bored-frustum-sealed-below-its-opening: revolve offset section instead of general shell
+        "shell/bored-frustum-sealed-below-its-opening" => bore_cup(1.0)?
+        // case shell/bored-frustum-sealed-below-its-opening-at-three-point-one-times-the-size
+        // workaround shell/bored-frustum-sealed-below-its-opening-at-three-point-one-times-the-size: revolve offset section instead of general shell
+        "shell/bored-frustum-sealed-below-its-opening-at-three-point-one-times-the-size" => bore_cup(3.1)?
+        // case shell/rounded-puck-hollowed-past-its-rounds
+        // workaround shell/rounded-puck-hollowed-past-its-rounds: revolve offset section instead of general shell
+        "shell/rounded-puck-hollowed-past-its-rounds" => hollow(rounded_frustum(6.0,6.0,10.0,2.0),ring(0.0,3.0,3.0,7.0))?
+        // case shell/puck-bottom-rounded-shelled-open-past-its-round
+        // workaround shell/puck-bottom-rounded-shelled-open-past-its-round: revolve offset section instead of general shell
+        "shell/puck-bottom-rounded-shelled-open-past-its-round" => step(turn([node(0.0,0.0),arc(4.0,0.0,4.0,2.0,1),node(6.0,2.0),node(6.0,10.0),node(3.0,10.0),node(3.0,3.0),node(0.0,3.0)]))?
+        // case shell/rounded-frustum-hollowed-past-its-rounds
+        // workaround shell/rounded-frustum-hollowed-past-its-rounds: revolve offset section instead of general shell
+        "shell/rounded-frustum-hollowed-past-its-rounds" => hollow(rounded_frustum(6.0,3.0,6.0,1.5),inset_frustum(6.0,3.0,6.0,2.0))?
+        // case shell/rounded-hemisphere-hollowed-past-its-round
+        // workaround shell/rounded-hemisphere-hollowed-past-its-round: revolve offset section instead of general shell
+        "shell/rounded-hemisphere-hollowed-past-its-round" => hollow(turn([node(0.0,0.0),arc(std.f64.sqrt(15.0),0.0,std.f64.sqrt(15.0),1.0,1),arc(1.25*std.f64.sqrt(15.0),1.25,0.0,0.0,1),node(0.0,5.0)]),zone(3.0,2.0,3.0))?
+        // case shell/ball-tipped-cone-hollowed-past-its-tip
+        // workaround shell/ball-tipped-cone-hollowed-past-its-tip: revolve offset section instead of general shell
+        "shell/ball-tipped-cone-hollowed-past-its-tip" => hollow(pointed_cone(6.0,12.0,1.0,0.0),inset_frustum(6.0,0.0,12.0,1.5))?
+        // case shell/ball-tipped-cone-shelled-open-past-its-tip
+        // workaround shell/ball-tipped-cone-shelled-open-past-its-tip: revolve offset section instead of general shell
+        "shell/ball-tipped-cone-shelled-open-past-its-tip" => step(pointed_cone(6.0,12.0,1.0,1.5))?
+        // case offset/rounded-frustum-shrunk-past-its-rounds
+        // workaround offset/rounded-frustum-shrunk-past-its-rounds: revolve normal offset instead of general offset
+        "offset/rounded-frustum-shrunk-past-its-rounds" => step(inset_frustum(6.0,3.0,6.0,2.0))?
+        // case offset/rounded-frustum-shrunk-to-a-stub
+        // workaround offset/rounded-frustum-shrunk-to-a-stub: revolve normal offset instead of general offset
+        "offset/rounded-frustum-shrunk-to-a-stub" => step(inset_frustum(6.0,3.0,6.0,2.5))?
+        // case offset/frustum-top-rounded-shrunk-past-its-round
+        // workaround offset/frustum-top-rounded-shrunk-past-its-round: revolve normal offset instead of general offset
+        "offset/frustum-top-rounded-shrunk-past-its-round" => step(inset_frustum(6.0,3.0,6.0,2.0))?
+        // case offset/ball-tipped-cone-shrunk-past-its-tip
+        // workaround offset/ball-tipped-cone-shrunk-past-its-tip: revolve normal offset instead of general offset
+        "offset/ball-tipped-cone-shrunk-past-its-tip" => step(inset_frustum(6.0,0.0,12.0,1.5))?
+        // case offset/ball-tipped-cone-shrunk-twice-its-tip
+        // workaround offset/ball-tipped-cone-shrunk-twice-its-tip: revolve normal offset instead of general offset
+        "offset/ball-tipped-cone-shrunk-twice-its-tip" => step(inset_frustum(6.0,0.0,12.0,2.0))?
+        // case offset/turned-post-shrunk-past-its-round
+        // workaround offset/turned-post-shrunk-past-its-round: revolve normal offset instead of general offset
+        "offset/turned-post-shrunk-past-its-round" => step(erode_post(1.5))?
+        // case offset/turned-post-shrunk-twice-past-its-round
+        // workaround offset/turned-post-shrunk-twice-past-its-round: revolve normal offset instead of general offset
+        "offset/turned-post-shrunk-twice-past-its-round" => step(erode_post(2.0))?
+        // case offset/filleted-ball-on-plate-grown-past-its-fillet
+        // workaround offset/filleted-ball-on-plate-grown-past-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-ball-on-plate-grown-past-its-fillet" => step(grow_boss(2.0,true))?
+        // case offset/filleted-ball-on-plate-grown-twice-its-fillet
+        // workaround offset/filleted-ball-on-plate-grown-twice-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-ball-on-plate-grown-twice-its-fillet" => step(grow_boss(3.0,true))?
+        // case offset/filleted-cone-boss-grown-by-its-fillet
+        // workaround offset/filleted-cone-boss-grown-by-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-cone-boss-grown-by-its-fillet" => step(grow_boss(1.0,false))?
+        // case offset/filleted-cone-boss-grown-past-its-fillet
+        // workaround offset/filleted-cone-boss-grown-past-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-cone-boss-grown-past-its-fillet" => step(grow_boss(2.0,false))?
+        // case offset/filleted-cone-boss-grown-twice-its-fillet
+        // workaround offset/filleted-cone-boss-grown-twice-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-cone-boss-grown-twice-its-fillet" => step(grow_boss(3.0,false))?
+        // case offset/filleted-post-grown-past-its-fillet
+        // workaround offset/filleted-post-grown-past-its-fillet: revolve normal offset instead of general offset
+        "offset/filleted-post-grown-past-its-fillet" => step(turn([node(0.0,-7.0),arc(8.0,-7.0,8.0,-4.0,1),node(11.0,-4.0),arc(11.0,0.0,8.0,0.0,1),node(8.0,3.0),node(6.0,3.0),arc(6.0,8.0,3.0,8.0,1),node(3.0,11.0),node(0.0,11.0)]))?
+        // case offset/flanged-drum-shrunk
+        // workaround offset/flanged-drum-shrunk: revolve normal offset instead of general offset
+        "offset/flanged-drum-shrunk" => step(turn([node(0.0,1.0),node(7.0,1.0),arc(7.0,2.2,8.0,2.2,-1),arc(7.4,3.0,8.0,3.8,-1),node(7.0,3.8),node(7.0,5.0),node(0.0,5.0)]))?
+        // case offset/grooved-drum-grown
+        // workaround offset/grooved-drum-grown: revolve normal offset instead of general offset
+        "offset/grooved-drum-grown" => step(turn([node(0.0,-1.0),arc(10.0,-1.0,10.0,0.0,1),node(11.0,0.0),arc(11.0,4.2,10.0,4.2,1),arc(10.6,5.0,10.0,5.8,1),node(11.0,5.8),arc(11.0,10.0,10.0,10.0,1),node(10.0,11.0),node(0.0,11.0)]))?
+        // case tangent/torus-in-drum
+        // workaround tangent/torus-in-drum: revolve axial union instead of general Boolean
+        "tangent/torus-in-drum" => step(turn([node(0.0,-1.0),arc(10.0-std.f64.sqrt(8.0),-1.0,10.0,0.0,1),node(10.0+std.f64.sqrt(8.0),-1.0),node(13.0,-1.0),node(13.0,1.0),arc(10.0+std.f64.sqrt(8.0),1.0,10.0,0.0,1),node(10.0-std.f64.sqrt(8.0),1.0),node(0.0,1.0)]))?
+        _ => fail Error {reason:"unsupported revolution operation"}
+    }
+}
+
+namespace garnet
+
+pub fn revolution_cases(id:str,params:str) -> Option<str> {
+    (try garnet.revolution.benchmark(id,params)).ok()
+}

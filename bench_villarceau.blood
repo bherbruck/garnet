@@ -1,0 +1,46 @@
+namespace garnet.revolution
+
+/// A bitangent section projects to two circles of radius R separated by
+/// 2r in the cutting plane. Each planar crescent is bounded by their arcs.
+/// Use the bottom latitude to split the pinched full meridian at P.
+pub fn bitangent_torus(big:f64,r:f64) -> str fails {Error} {
+    if !(big>r && r>0.0) {fail Error{reason:"a ring torus is required"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let sn=r/big
+    let cs=std.f64.sqrt(1.0-sn*sn)
+    let p=V{x:big*cs*cs,z:r*cs}
+    let n=mul(p,-1.0)
+    let o=V{}
+    let axis=w.frame(o,V{z:1.0},V{x:1.0})
+    let surf=w.record("TOROIDAL_SURFACE('',#$axis,${number(big)},${number(r)})")
+    let out=V{x:-sn,z:cs}
+    let co=V{x:big}
+    let l=V{x:big-r}
+    let d=V{x:big,z:-r}
+    let e=V{x:big+r}
+    register_minor(mut s,mut w,co,p,l)?
+    register_minor(mut s,mut w,co,l,d)?
+    register_minor(mut s,mut w,co,d,e)?
+    register_minor(mut s,mut w,co,e,p)?
+    for sy in [-1.0f64,1.0] {
+        let a=V{y:sy*(big+r)}
+        let b=V{y:sy*(big-r)}
+        let c=V{y:sy*big,z:-r}
+        let hi=V{y:sy*r}
+        let lo=V{y:-sy*r}
+        register_minor(mut s,mut w,hi,p,a)?
+        register_minor(mut s,mut w,hi,a,n)?
+        register_minor(mut s,mut w,lo,p,b)?
+        register_minor(mut s,mut w,lo,b,n)?
+        register_minor(mut s,mut w,V{y:c.y},a,c)?
+        register_minor(mut s,mut w,V{y:c.y},c,b)?
+        register_minor(mut s,mut w,V{z:-r},c,d)?
+        flat_face(mut s,mut w,[p,a,n,b],out)?
+        patch_face(mut s,mut w,[p,a,c,d,e],V{x:1.0,y:sy},surf,true)?
+        patch_face(mut s,mut w,[p,b,c,d,l],V{x:-1.0,y:-sy},surf,true)?
+        patch_face(mut s,mut w,[n,a,c,b],V{z:-1.0},surf,true)?
+    }
+    seal_shell(move w,s)?
+}
+

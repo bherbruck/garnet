@@ -1,0 +1,162 @@
+{
+  "pitch": 0.85,
+  "features": [
+    {
+      "id": "skin",
+      "op": "base",
+      "kind": "transition",
+      "lower": {
+        "kind": "circle",
+        "length": 42
+      },
+      "upper": {
+        "kind": "organic",
+        "length": 65,
+        "width": 48,
+        "lobes": 0.14,
+        "skew": 0.08,
+        "square": -0.025,
+        "dx": 6,
+        "dy": -3
+      },
+      "neck": 10,
+      "height": 48,
+      "collar": 10
+    },
+    {
+      "id": "foot",
+      "op": "join",
+      "anchor": "skin",
+      "profile": "skin",
+      "port": "lower",
+      "profile_scale": 1.45,
+      "face": "bottom",
+      "height": 8,
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 2
+      },
+      "rim": 1.2,
+      "blend": 1.4
+    },
+    {
+      "id": "mouth",
+      "op": "join",
+      "anchor": "skin",
+      "profile": "skin",
+      "port": "upper",
+      "profile_scale": 1.25,
+      "face": "top",
+      "height": 8,
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 2
+      },
+      "rim": 1.2,
+      "blend": 1.4
+    },
+    {
+      "id": "lumen",
+      "op": "cut",
+      "kind": "transition",
+      "lower": {
+        "kind": "circle",
+        "length": 33
+      },
+      "upper": {
+        "kind": "organic",
+        "length": 54,
+        "width": 37,
+        "lobes": 0.14,
+        "skew": 0.08,
+        "square": -0.025,
+        "dx": 6,
+        "dy": -3
+      },
+      "neck": 22,
+      "height": 48,
+      "collar": 22,
+      "blend": 0.9
+    },
+    {
+      "id": "bolt-1",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": 25.8,
+        "y": 0,
+        "z": -36
+      },
+      "blend": 0.45
+    },
+    {
+      "id": "bolt-2",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": 12.900000000000004,
+        "y": 22.343455417638516,
+        "z": -36
+      },
+      "blend": 0.45
+    },
+    {
+      "id": "bolt-3",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": -12.899999999999995,
+        "y": 22.34345541763852,
+        "z": -36
+      },
+      "blend": 0.45
+    },
+    {
+      "id": "bolt-4",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": -25.8,
+        "y": 3.1595887418001715e-15,
+        "z": -36
+      },
+      "blend": 0.45
+    },
+    {
+      "id": "bolt-5",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": -12.900000000000011,
+        "y": -22.34345541763851,
+        "z": -36
+      },
+      "blend": 0.45
+    },
+    {
+      "id": "bolt-6",
+      "op": "cut",
+      "kind": "circle",
+      "length": 4,
+      "height": 14,
+      "at": {
+        "x": 12.900000000000004,
+        "y": -22.343455417638516,
+        "z": -36
+      },
+      "blend": 0.45
+    }
+  ]
+}

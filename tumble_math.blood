@@ -1,0 +1,146 @@
+namespace garnet.revolution
+
+// A circular generating wire undergoing two rigid rotations.
+// The swept torus is the tube of radius r about that moving wire.
+priv struct TmMotion {
+    k:f64,axis:V,origin:V,r:f64,stop:f64,
+}
+
+priv fn tm_motion(k:f64,alpha:f64,latitude:f64,height:f64,r:f64,roll:f64) -> TmMotion {
+    let d=std.f64.PI/180.0
+    let a=alpha*d
+    let b=latitude*d
+    let h=std.f64.cos(b)
+    let s=std.f64.sin(b)
+    let origin=V{y:height*h,z:height*s}
+    let axis=V{x:std.f64.cos(a),y:std.f64.sin(a)*h,z:std.f64.sin(a)*s}
+    TmMotion{k,axis,origin,r,stop:roll*d}
+}
+
+priv fn tm_z(v:V) -> V {V{x:-v.y,y:v.x}}
+
+priv fn tm_roll(q:TmMotion,v:V,t:f64) -> V {
+    let c=std.f64.cos(t)
+    addv(addv(mul(v,c),mul(cross(q.axis,v),std.f64.sin(t))),mul(q.axis,inner3(q.axis,v)*(1.0-c)))
+}
+
+priv fn tm_pose(q:TmMotion,p:V,t:f64) -> V {
+    let a=V{x:2.0}
+    let x=addv(vminus(a,q.origin),rotate_flat(vminus(p,a),q.k*t))
+    addv(q.origin,tm_roll(q,x,-t))
+}
+
+priv fn tm_inverse(q:TmMotion,p:V,t:f64) -> V {
+    let a=V{x:2.0}
+    let x=addv(vminus(q.origin,a),tm_roll(q,vminus(p,q.origin),t))
+    addv(a,rotate_flat(x,-q.k*t))
+}
+
+priv fn tm_center() -> V {V{x:3.0,z:2.0}}
+priv fn tm_ray(u:f64) -> V {V{x:std.f64.cos(u),y:std.f64.sin(u)}}
+
+// The projection of velocity onto the local radial section of
+// the tube. A contacting normal is perpendicular to this vector.
+priv fn tm_uv(q:TmMotion,x:V,t:f64) -> V {
+    let p=addv(V{x:1.0,z:2.0},x)
+    let axis=rotate_flat(q.axis,-q.k*t)
+    let d=addv(p,rotate_flat(vminus(V{x:2.0},q.origin),-q.k*t))
+    let v=vminus(mul(tm_z(p),q.k),cross(axis,d))
+    V{x:inner3(v,x),y:v.z}
+}
+
+priv fn tm_position(q:TmMotion,u:f64,t:f64,eta:f64) -> V {
+    let x=tm_ray(u)
+    let y=tm_uv(q,x,t)
+    let z=rotate_flat(V{x:y.y,y:-y.x},eta)
+    let ratio=q.r/norm(y)
+    let p=addv(mul(x,1.0+z.x*ratio),V{z:z.y*ratio})
+    tm_pose(q,addv(tm_center(),p),t)
+}
+
+priv fn tm_parameters(q:TmMotion,p:V,t:f64) -> V {
+    let d=vminus(tm_inverse(q,p,t),tm_center())
+    let u=std.f64.atan2(d.y,d.x)
+    let y=tm_uv(q,tm_ray(u),t)
+    let a=std.f64.sqrt(d.x*d.x+d.y*d.y)-1.0
+    let eta=std.f64.atan2(a*y.x+d.z*y.y,a*y.y-d.z*y.x)
+    V{x:u,y:t,z:if eta<0.0 {eta+2.0*std.f64.PI} else {eta}}
+}
+
+// At a bitangent trim the same world point has two closest poses.
+// F=(|p|²-1-r²)²+4p_z²-4r² in torus coordinates vanishes with its
+// first derivative at both poses. Evaluate F'' and F''' analytically
+// to avoid taking differences of nearly coincident double roots.
+priv fn tm_jet(q:TmMotion,p:V,t:f64) -> V {
+    let k=q.k
+    let a=tm_roll(q,vminus(p,q.origin),t)
+    let b=cross(q.axis,a)
+    let c=cross(q.axis,b)
+    let d=cross(q.axis,c)
+    let w=rotate_flat(addv(vminus(q.origin,V{x:2.0}),a),-k*t)
+    let z1=rotate_flat(b,-k*t)
+    let z2=rotate_flat(c,-k*t)
+    let z3=rotate_flat(d,-k*t)
+    let x=vminus(w,V{x:1.0,z:2.0})
+    let y=vminus(z1,mul(tm_z(w),k))
+    let z=vminus(z2,mul(tm_z(addv(z1,y)),k))
+    let h=vminus(z3,mul(tm_z(addv(addv(z2,z),vminus(z2,mul(tm_z(z1),k)))),k))
+    let f=inner3(x,x)-1.0-q.r*q.r
+    let g=2.0*inner3(x,y)
+    let j=2.0*(inner3(y,y)+inner3(x,z))
+    let m=2.0*(3.0*inner3(y,z)+inner3(x,h))
+    V{x:2.0*(g*g+f*j)+8.0*(y.z*y.z+x.z*z.z),y:2.0*(3.0*g*j+f*m)+8.0*(3.0*y.z*z.z+x.z*h.z)}
+}
+
+// Divided differences F(t+d)/d² and (F'(t+d)-2F(t+d)/d)/d²
+// written as integrals over the unit interval. At gap zero the roots
+// coalesce at an envelope cusp. Six-node Gauss quadrature.
+priv fn tm_residual(q:TmMotion,t:f64,u:f64,gap:f64) -> V {
+    let p=tm_position(q,u,t,std.f64.PI)
+    let x:[f64;3]=[0.2386191860831969,0.6612093864662645,0.9324695142031521]
+    let w:[f64;3]=[0.4679139345726910,0.3607615730481386,0.1713244923791704]
+    let sum=V{}
+    for i in 0..3 {
+        let a=0.5*(1.0-x[i])
+        let b=1.0-a
+        let l=tm_jet(q,p,t+gap*a)
+        let r=tm_jet(q,p,t+gap*b)
+        sum.x+=0.5*w[i]*(b*l.x+a*r.x)
+        sum.y+=0.5*w[i]*a*b*(l.y+r.y)
+    }
+    sum
+}
+
+priv fn tm_newton(q:TmMotion,seed:V,gap:f64,joint:bool) -> V fails {Error} {
+    let t=seed.x
+    let u=seed.y
+    let e=1.0e-6
+    for i in 0..30 {
+        let d=if joint {q.stop-t} else {gap}
+        let r=tm_residual(q,t,u,d)
+        if norm(r)<1.0e-11 {return V{x:t,y:u}}
+        let h=if joint {e} else {0.0}
+        let x=vminus(tm_residual(q,t+e,u,d-h),tm_residual(q,t-e,u,d+h))
+        let y=vminus(tm_residual(q,t,u+e,d),tm_residual(q,t,u-e,d))
+        let det=x.x*y.y-x.y*y.x
+        if std.f64.abs(det)<1.0e-23 {fail Error{reason:"degenerate double contact"}}
+        t-=2.0*e*(r.x*y.y-r.y*y.x)/det
+        u-=2.0*e*(x.x*r.y-x.y*r.x)/det
+    }
+    fail Error{reason:"contact pair did not converge"}
+}
+
+priv fn tm_caproot(q:TmMotion,gap:f64,seed:f64) -> f64 fails {Error} {
+    let u=seed
+    let h=1.0e-6
+    let t=q.stop-gap
+    for i in 0..40 {
+        let r=tm_residual(q,t,u,gap).x
+        if std.f64.abs(r)<1e-12 {return u}
+        let d=tm_residual(q,t,u+h,gap).x-tm_residual(q,t,u-h,gap).x
+        if std.f64.abs(d)<1e-18 {fail Error{reason:"singular finishing trace"}}
+        u-=2.0*h*r/d
+    }
+    fail Error{reason:"end contact did not converge"}
+}
+

@@ -1,0 +1,100 @@
+namespace garnet.revolution
+
+// A planar stock with independent corners. A drill or a horizontal capsule
+// removes a complete interval of the stock along z. Store only the tool's
+// axis segment and radius until boundary extraction.
+@derive(Copy, std.Json)
+pub struct Slot { pub x:f64, pub y:f64, pub radius:f64, pub half_travel:f64=0.0 }
+
+@derive(std.Json)
+pub struct Plate {
+    pub x:f64=0.0, pub y:f64=0.0, pub z:f64=0.0, pub height:f64,
+    pub width:f64=0.0, pub length:f64=0.0, pub disk:f64=0.0,
+    pub corners:Vec<f64> = [0.0,0.0,0.0,0.0], pub cuts:Vec<Slot> = []
+}
+
+// The distance of two capsules is that of their spines less their radii.
+// For a circular stock testing both endpoints suffices by convexity.
+priv fn validate_plate(p:Plate) fails {Error} {
+    if !(p.height>0.0) || p.corners.len()!=4 || p.cuts.len()>25000 {fail Error{reason:"plate limits"}}
+    let l=p.length
+    let w=p.width
+    let r=p.corners.view_of()
+    if p.disk==0.0 {
+        if !(l>0.0 && w>0.0) || r[0]+r[1]>l || r[1]+r[2]>w || r[2]+r[3]>l || r[3]+r[0]>w {
+            fail Error{reason:"rounds consume more than a side"}
+        }
+    } else if !(p.disk>0.0) || l!=0.0 || w!=0.0 {fail Error{reason:"ambiguous stock"}}
+    let sharp=true
+    for c in r {
+        if c<0.0 {fail Error{reason:"negative round"}}
+        if c>0.0 {sharp=false}
+    }
+    if !sharp && (p.disk>0.0 || !p.cuts.is_empty()) {fail Error{reason:"round stock and cuts cannot be combined here"}}
+    let order:Vec<u64>=[]
+    for i in 0..p.cuts.len() {
+        let a=p.cuts[i]
+        if a.radius<=0.0 || a.half_travel<0.0 {fail Error{reason:"invalid slot dimensions"}}
+        let dx=std.f64.abs(a.x-p.x)+a.half_travel
+        let dy=std.f64.abs(a.y-p.y)
+        if p.disk>0.0 {
+            if hypot(dx,dy)+a.radius>=p.disk {fail Error{reason:"cut opens the circular rim"}}
+        } else if a.x-a.half_travel-a.radius<=p.x || a.x+a.half_travel+a.radius>=p.x+l ||
+                  a.y-a.radius<=p.y || a.y+a.radius>=p.y+w {fail Error{reason:"cut opens an outer wall"}}
+        order.push(i)
+    }
+    let cuts=p.cuts.view_of()
+    order.sort_by { (i:u64,j:u64) -> Ordering =>
+        let a=cuts[i]
+        let b=cuts[j]
+        let x=a.x-a.half_travel-a.radius
+        let y=b.x-b.half_travel-b.radius
+        if x<y {.Less} else if x>y {.Greater} else {.Equal}
+    }
+    for i in 0..order.len() {
+        let a=cuts[order[i]]
+        for j in i+1..order.len() {
+            let b=cuts[order[j]]
+            if b.x-b.half_travel-b.radius>a.x+a.half_travel+a.radius {break}
+            let x=std.num.max(0.0,std.f64.abs(a.x-b.x)-a.half_travel-b.half_travel)
+            let y=b.y-a.y
+            if x*x+y*y<=(a.radius+b.radius)*(a.radius+b.radius) {fail Error{reason:"overlapping or touching tools"}}
+        }
+    }
+}
+
+@derive(Copy)
+priv struct Station { p:V, center:V=V{}, radius:f64=0.0, reverse:bool=false }
+priv fn post(x:f64,y:f64) -> Station { .{p:.{x,y}} }
+priv fn bend(x:f64,y:f64,dx:f64,dy:f64,r:f64) -> Station {
+    .{p:.{x:x+dx*r,y:y+dy*r},center:.{x,y},radius:r}
+}
+priv fn outline(p:Plate) -> Vec<Station> {
+    if p.disk>0.0 {return [bend(p.x,p.y,1.0,0.0,p.disk)]}
+    let a=p.x
+    let b=p.y
+    let x=a+p.length
+    let y=b+p.width
+    let r=p.corners.view_of()
+    let nodes:Vec<Station>=[]
+    if p.length>r[2]+r[3] {nodes.push(post(a+r[2],b))}
+    if r[3]>0.0 {nodes.push(bend(x-r[3],b+r[3],0.0,-1.0,r[3]))}
+    if p.width>r[3]+r[0] {nodes.push(post(x,b+r[3]))}
+    if r[0]>0.0 {nodes.push(bend(x-r[0],y-r[0],1.0,0.0,r[0]))}
+    if p.length>r[0]+r[1] {nodes.push(post(x-r[0],y))}
+    if r[1]>0.0 {nodes.push(bend(a+r[1],y-r[1],0.0,1.0,r[1]))}
+    if p.width>r[1]+r[2] {nodes.push(post(a,y-r[1]))}
+    if r[2]>0.0 {nodes.push(bend(a+r[2],b+r[2],-1.0,0.0,r[2]))}
+    nodes
+}
+
+priv fn tool_profile(s:Slot) -> Vec<Station> {
+    let x=s.x
+    let y=s.y
+    let r=s.radius
+    let d=s.half_travel
+    if d==0.0 {return [bend(x,y,1.0,0.0,r)]}
+    [post(x-d,y+r),bend(x+d,y,0.0,1.0,r),post(x+d,y-r),bend(x-d,y,0.0,-1.0,r)]
+}
+
+priv struct Skins { walls:Vec<u64>=[], bottom:Vec<u64>=[], top:Vec<u64>=[] }

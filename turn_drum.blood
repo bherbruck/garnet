@@ -1,0 +1,67 @@
+namespace garnet.revolution
+
+// The oblique cylinder is entirely to the positive side of y = 0.
+// Its flat ends therefore have strict opposite normal velocities. On
+// the barrel the two zeroes are diametrically opposed at each station.
+priv fn td_at(station:f64,quadrant:f64,t:f64) -> V {
+    let tilt=5.0*std.f64.PI/36.0
+    let s=std.f64.sin(tilt)
+    let c=std.f64.cos(tilt)
+    let x=5.0+station*s
+    let a=std.f64.atan2(1.2*c,x)+quadrant*std.f64.HALF_PI
+    let p=V{x:x+c*std.f64.cos(a),y:1.2+std.f64.sin(a),z:c*station-s*std.f64.cos(a)}
+    rotate_flat(p,t)
+}
+
+priv fn td_cavity(mut w:Writer) -> u64 fails {Error} {
+    let s=PatchShell{}
+    let angle=5.0*std.f64.PI/9.0
+    for i in 0..2 {
+        let start=i==0
+        let t=if start {0.0} else {angle}
+        let h=if start {1.5} else {-1.5}
+        let a=if start {0.0} else {2.0}
+        let cap:Vec<V>=[]
+        for q in 0..4 {
+            let pos=if start {q} else {3-q}
+            cap.push(td_at(h,pos.to_f64(),t))
+        }
+        for k in 0..2 {
+            let q=k.to_f64()
+            sp_patch(mut s,mut w,2,2,true) { u,v =>
+                td_at(3.0*v-1.5,2.0-a+q+u,t)
+            }?
+            sp_patch(mut s,mut w,2,2,false) { u,v =>
+                td_at(h,a+q+u,angle*v)
+            }?
+        }
+        sp_patch(mut s,mut w,2,2,start) { u,v =>
+            td_at(3.0*v-1.5,a,angle*u)
+        }?
+        tb_plane(mut s,mut w,cap)?
+    }
+    for x in s.senses {if x!=2 {fail Error{reason:"open turn"}}}
+    w.record("CLOSED_SHELL('',(${refs(s.faces)}))")
+}
+
+priv fn td_turn() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let outer:Vec<V>=[]
+    let bore:Vec<V>=[]
+    for j in 0..4 {
+        let t=j.to_f64()*std.f64.HALF_PI
+        outer.push(sp_point(8.0,t,-2.5))
+        bore.push(sp_point(3.0,t,-2.5))
+        for i in 0..2 {
+            let r=if i==0 {8.0} else {3.0}
+            sp_patch(mut s,mut w,2,1,i==0) { u,v =>
+                sp_point(r,t+std.f64.HALF_PI*u,5.0*v-2.5)
+            }?
+        }
+    }
+    sp_end(mut s,mut w,outer,bore,false)?
+    sp_end(mut s,mut w,sd_level(outer,2.5),sd_level(bore,2.5),true)?
+    let cavity=td_cavity(mut w)?
+    tb_shell(move w,s.faces,cavity)
+}

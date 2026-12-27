@@ -1,0 +1,215 @@
+namespace garnet.revolution
+
+/// Ball swept on a circular helix, including contacts between successive
+/// turns and intersections of the developing envelope with both end balls.
+/// The independent parameter is angle in radians, not arc length.
+@derive(Copy)
+pub struct ScrewRail {pub radius:f64,pub pitch:f64,pub turns:f64,pub ball:f64}
+
+@derive(Copy)
+priv struct HelixSweep {big:f64,k:f64,speed:f64,r:f64,extent:f64,lag:f64=0.0,bound:f64=0.0}
+
+priv fn screw_center(h:HelixSweep,t:f64) -> V {
+    V{x:h.big*std.f64.cos(t),y:h.big*std.f64.sin(t),z:h.k*t}
+}
+
+/// Sweep point on a normal section. Its displacement is a linear
+/// combination of the outward radial vector and the unit binormal.
+priv fn screw_section(h:HelixSweep,t:f64,angle:f64) -> V {
+    let x=h.r*std.f64.cos(angle)
+    let b=h.r*std.f64.sin(angle)/h.speed
+    let p=rotate_flat(V{x,y:-h.k*b,z:h.big*b},t)
+    addv(screw_center(h,t),p)
+}
+
+/// On the positive binormal side the limiting contacts are ahead by u.
+/// Subtracting r² from the squared distance to that second center gives
+///     C + A cos(angle) - B sin(angle).
+/// Its first positive angular zero bounds the exposed normal interval.
+priv fn screw_contact(h:HelixSweep,u:f64) -> f64 {
+    if u==0.0 {return std.f64.acos(-h.speed*h.speed/(h.big*h.r))}
+    let half=std.f64.sin(0.5*u)
+    let omitted=if u<0.01 {u*u*u*(1.0/6.0-u*u*(1.0/120.0-u*u/5040.0))} else {u-std.f64.sin(u)}
+    let a=4.0*h.big*h.r*half*half
+    let b=2.0*h.big*h.r*h.k*omitted/h.speed
+    let c=4.0*h.big*h.big*half*half+h.k*h.k*u*u
+    let den=std.f64.sqrt(a*a+b*b)
+    if c>=den {return 3.141592653589793}
+    std.f64.acos(-c/den)-std.f64.atan2(b,a)
+}
+
+/// At a symmetric double contact the common point has half the axial
+/// displacement from either center. Bracket the first sign change, then
+/// bisect to double precision. A section farther than 2r along z cannot
+/// affect visibility.
+priv fn contact_height(h:HelixSweep,u:f64) -> f64 {
+    2.0*h.r*h.big/h.speed*std.f64.sin(screw_contact(h,u))-h.k*u
+}
+
+priv fn solve_screw_rail(spec:ScrewRail) -> HelixSweep fails {Error} {
+    let tau=6.283185307179586
+    let k=spec.pitch/tau
+    let big=spec.radius
+    let speed=std.f64.sqrt(big*big+k*k)
+    let h=HelixSweep{big,k,speed,r:spec.ball,extent:tau*spec.turns}
+    if !(k>0.0 && big>0.0 && h.r*big>speed*speed && spec.pitch<2.0*h.r && spec.pitch>h.r && spec.turns<=5.0) {
+        fail Error{reason:"requires a folded tube with single neighboring turn contact"}
+    }
+    let lo=0.0
+    let hi=0.0
+    for i in 1..=2048 {
+        hi=tau*i.to_f64()/2048.0
+        if contact_height(h,hi)<0.0 {break}
+        lo=hi
+    }
+    if lo==hi {fail Error{reason:"screw contact not bracketed"}}
+    for i in 0..60 {
+        let mid=0.5*(lo+hi)
+        if contact_height(h,mid)>0.0 {lo=mid} else {hi=mid}
+    }
+    let lag=0.5*(lo+hi)
+    let angle=screw_contact(h,lag)
+    if !(2.0*lag<h.extent && angle>0.0 && angle<1.5707963267948966) {
+        fail Error{reason:"insufficient rail length or ambiguous contact"}
+    }
+    let a=screw_section(h,lag,-angle)
+    let b=screw_section(h,0.0,angle)
+    if norm(vminus(a,b))>1e-10*h.r {fail Error{reason:"failed contact residual"}}
+    // Check that no other turn enters the selected angular interval.
+    for i in 0..=2048 {
+        let u=2.0*h.r*i.to_f64()/(2048.0*k)
+        if screw_contact(h,u)+1e-11<angle {fail Error{reason:"additional turn covers seam"}}
+    }
+    HelixSweep{lag,bound:angle,..h}
+}
+
+@derive(Copy)
+priv struct SectionNet {a:V,b:V,c:V,weight:f64}
+
+priv fn screw_row(h:HelixSweep,sign:f64,u:f64,cap:bool) -> SectionNet {
+    let t=if sign<0.0 {u} else {h.extent-u}
+    let theta=sign*(if cap {screw_contact(h,u)} else {h.bound})
+    let p=screw_center(h,t)
+    let q=std.f64.cos(theta*0.5)
+    let a=screw_section(h,t,0.0)
+    let m=screw_section(h,t,theta*0.5)
+    let c=screw_section(h,t,theta)
+    SectionNet{a,b:addv(m,mul(p,q-1.0)),c,weight:q}
+}
+
+/// Homogeneous tensor interpolation retains each boundary trace in the
+/// same control net. The circular parameter has degree two.
+priv fn screw_rows(h:HelixSweep,sign:f64,cap:bool,n:u64) -> Vec<SectionNet> {
+    let basis=cardinal(8)
+    let lo=if cap {0.0} else {h.lag}
+    let hi=if cap {h.lag} else {h.extent}
+    let out:Vec<SectionNet>=[]
+    for i in 0..n {
+        let a:Vec<V>=[]
+        let b:Vec<V>=[]
+        let c:Vec<V>=[]
+        let wt:Vec<V>=[]
+        for j in 0..=8 {
+            let u=lo+(hi-lo)*(8*i+j).to_f64()/(8*n).to_f64()
+            let row=screw_row(h,sign,u,cap)
+            a.push(row.a)
+            b.push(row.b)
+            c.push(row.c)
+            wt.push(V{x:row.weight})
+        }
+        let ac=interpolating_control(a,basis)
+        let bc=interpolating_control(b,basis)
+        let cc=interpolating_control(c,basis)
+        let wc=interpolating_control(wt,basis)
+        for j in 0..8 {out.push(SectionNet{a:ac[j],b:bc[j],c:cc[j],weight:wc[j].x})}
+    }
+    out.push(screw_row(h,sign,hi,cap))
+    out
+}
+
+priv fn screw_skin(mut s:PatchShell,mut w:Writer,h:HelixSweep,sign:f64,cap:bool,p:V,q:V) -> u64 fails {Error} {
+    let spans:u64=if cap {56} else {std.f64.ceil(4.0*(h.extent-h.lag)).to_u64()}
+    let rows=screw_rows(h,sign,cap,spans)
+    let points=""
+    let wt=""
+    let trace:Vec<V>=[]
+    for row in rows {
+        if !(row.weight>0.0) {fail Error{reason:"invalid angular weights"}}
+        let a=w.point(row.a)
+        let b=w.point(mul(row.b,1.0/row.weight))
+        let c=w.point(row.c)
+        if !points.is_empty() {points.push(",");wt.push(",")}
+        points.push("(#$a,#$b,#$c)")
+        wt.push("(1.,${number(row.weight)},1.)")
+        trace.push(row.c)
+    }
+    let u=equal_spans(8,spans)
+    if !has_shared_curve(mut s,mut w,p,q) {
+        trace[0]=p
+        trace[trace.len()-1]=q
+        let curve=polynomial_curve(mut w,trace,u)
+        add_curve(mut s,mut w,p,q,curve)
+    }
+    net_surface(mut w,points,wt,u,bezier_basis(3))
+}
+
+priv fn screw_trace(mut s:PatchShell,mut w:Writer,h:HelixSweep,t0:f64,t1:f64) {
+    let spans=std.f64.ceil(5.0*(t1-t0)).to_u64()
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for i in 0..spans {
+        let samples:Vec<V>=[]
+        for j in 0..=8 {
+            let t=t0+(t1-t0)*(8*i+j).to_f64()/(8*spans).to_f64()
+            samples.push(screw_section(h,t,0.0))
+        }
+        let c=interpolating_control(samples,basis)
+        for j in 0..8 {cp.push(c[j])}
+    }
+    let b=screw_section(h,t1,0.0)
+    cp.push(b)
+    let curve=polynomial_curve(mut w,cp,equal_spans(8,spans))
+    add_curve(mut s,mut w,cp[0],b,curve)
+}
+
+priv fn directed_patch(mut s:PatchShell,mut w:Writer,points:[V],support:u64,same:bool) fails {Error} {
+    let n=V{}
+    for i in 0..points.len() {n=addv(n,cross(points[i],points[(i+1)%points.len()]))}
+    patch_face(mut s,mut w,points,n,support,same)?
+}
+
+pub fn sweep_ball_screw(spec:ScrewRail,frame:Option<AxisMap>) -> str fails {Error} {
+    let h=solve_screw_rail(spec)?
+    let s=PatchShell{}
+    let w=raised(false)
+    w.position=frame
+    let t:[f64;4]=[0.0,h.lag,h.extent-h.lag,h.extent]
+    for i in 0..3 {screw_trace(mut s,mut w,h,t[i],t[i+1])}
+    let left=screw_section(h,0.0,h.bound)
+    let right=screw_section(h,h.extent,-h.bound)
+    for sign in [-1.0f64,1.0] {
+        let start=sign<0.0
+        let first=if start {left} else {right}
+        let last=if start {right} else {left}
+        let st=if start {0.0} else {h.extent}
+        let cut=if start {h.lag} else {h.extent-h.lag}
+        let a=screw_section(h,st,0.0)
+        let b=screw_section(h,cut,0.0)
+        let c=screw_section(h,if start {h.extent-h.lag} else {h.lag},0.0)
+        let d=screw_section(h,h.extent-st,0.0)
+        let lim=screw_section(h,st,sign*screw_contact(h,0.0))
+        let center=screw_center(h,st)
+        register_minor(mut s,mut w,center,a,lim)?
+        ensure_minor(mut s,mut w,center,a,first)?
+        ensure_minor(mut s,mut w,screw_center(h,h.extent-st),d,last)?
+        register_minor(mut s,mut w,screw_center(h,cut),b,first)?
+        let end_skin=screw_skin(mut s,mut w,h,sign,true,lim,first)?
+        let long_skin=screw_skin(mut s,mut w,h,sign,false,first,last)?
+        let cap=sphere_surface(mut w,BallSite{p:center,r:h.r})
+        directed_patch(mut s,mut w,[a,lim,first,b],end_skin,false)?
+        directed_patch(mut s,mut w,[b,first,last,d,c],long_skin,false)?
+        directed_patch(mut s,mut w,[a,first,lim],cap,true)?
+    }
+    seal_shell(move w,s)?
+}
+

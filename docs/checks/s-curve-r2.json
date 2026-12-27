@@ -1,0 +1,32 @@
+{
+  "source": "s-curve-r2.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 14,
+  "edges": 28,
+  "face_types": {
+    "SurfaceOfExtrusion": 2,
+    "Plane": 4,
+    "BSplineSurface": 4,
+    "Cylinder": 4
+  },
+  "edge_types": {
+    "Line": 12,
+    "BSplineCurve": 16
+  },
+  "bounds_mm": [
+    -40.000000206895926,
+    -24.433756798469528,
+    -7.000000100000218,
+    40.00000020689651,
+    24.433756798471975,
+    7.000000100000162
+  ],
+  "area_mm2": 6195.0234276334495,
+  "volume_mm3": 21992.383509103704
+}

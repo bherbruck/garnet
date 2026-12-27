@@ -1,0 +1,188 @@
+namespace garnet
+
+// The two caps and all adjacent walls share the same sampled traces.
+// A tangent meeting is an edge with zero turn. Lines drawn merely to
+// unfold a periodic cylinder are kept in the separate seam collection.
+priv struct SdSpan {points:Vec<XYZ>, normals:Vec<XYZ>, line:bool}
+
+priv fn sd_face() -> RbFace {RbFace{positions:[],normals:[],triangles:[]}}
+priv fn sd_edge(mut out:RbDisplay,move path:Vec<Vec<f64>>,a:u64,b:u64,turn:f64,split:bool) {
+    out.edges.push(move path)
+    out.edge_faces.push([a,b])
+    out.edge_turns.push([turn,turn])
+    out.edge_split.push(split)
+}
+
+priv fn sd_at(f:Placement,p:XYZ,h:f64) -> Vec<f64> {
+    rx_array(rx_world(f,XYZ{x:p.x,y:p.y,z:h}))
+}
+
+priv fn sd_sides(mut out:RbDisplay,f:Placement,h:f64,walls:[SdSpan],first:u64,closed:bool) {
+    for i in 0..walls.len() {
+        let s=walls[i]
+        let face=sd_face()
+        let low:Vec<Vec<f64>>=[]
+        let high:Vec<Vec<f64>>=[]
+        for j in 0..s.points.len() {
+            let n=rx_vector(f,s.normals[j])
+            let a=sd_at(f,s.points[j],0.0)
+            let b=sd_at(f,s.points[j],h)
+            low.push(a.clone())
+            high.push(b.clone())
+            face.positions.push(move a)
+            face.positions.push(move b)
+            face.normals.push(rx_array(n))
+            face.normals.push(rx_array(n))
+            if j>0 {
+                let k=2*j-2
+                face.triangles.push([k,k+2,k+3])
+                face.triangles.push([k,k+3,k+1])
+            }
+        }
+        let id=first+i
+        out.faces.push(move face)
+        let vertical:Vec<Vec<f64>>=[low[0].clone(),high[0].clone()]
+        sd_edge(mut out,move low,id,0,std.f64.HALF_PI,false)
+        sd_edge(mut out,move high,id,1,std.f64.HALF_PI,false)
+        if closed {
+            let j=(i+walls.len()-1)%walls.len()
+            let prev=walls[j]
+            let v=prev.normals[prev.normals.len()-1]
+            let u=s.normals[0]
+            let cross=rx_cross(v,u).z
+            let angle=if std.f64.abs(cross)<1e-12 {0.0} else {std.f64.atan2(cross,rx_dot(v,u))}
+            sd_edge(mut out,move vertical,first+j,id,angle,prev.line && s.line && angle==0.0)
+        } else {out.seams.push(move vertical)}
+    }
+}
+
+priv fn sd_caps(mut out:RbDisplay,f:Placement,h:f64,rim:[XYZ],bore:[XYZ],center:XYZ) {
+    let n=rim.len()
+    for k in 0..2 {
+        let d=if k==0 {0.0} else {h}
+        let face=sd_face()
+        let normal=rx_scale(f.z,if k==0 {-1.0} else {1.0})
+        for p in rim {
+            face.positions.push(sd_at(f,p,d))
+            face.normals.push(rx_array(normal))
+        }
+        if bore.is_empty() {
+            face.positions.push(sd_at(f,center,d))
+            face.normals.push(rx_array(normal))
+        } else {
+            for p in bore {
+                face.positions.push(sd_at(f,p,d))
+                face.normals.push(rx_array(normal))
+            }
+        }
+        for i in 0..n {
+            let j=(i+1)%n
+            let a=if k==0 {j} else {i}
+            let b=if k==0 {i} else {j}
+            if bore.is_empty() {face.triangles.push([a,b,n])}
+            else {
+                face.triangles.push([a,b,b+n])
+                face.triangles.push([a,b+n,a+n])
+            }
+        }
+        out.faces.push(move face)
+    }
+}
+
+priv fn sd_count(r:f64,t:f64,tol:f64) -> u64 fails {RectError} {
+    if tol<=0.0 {fail .Invalid}
+    let n=std.f64.ceil(std.f64.abs(t)*std.f64.sqrt(r/(2.0*tol)))
+    if !(n<=8192.0) {fail .Unsupported}
+    std.num.max(2u64,n.to_u64())
+}
+
+priv fn sd_prism(p:Prism,tol:f64) -> str fails {RectError} {
+    let out=RbDisplay {}
+    let walls:Vec<SdSpan>=[]
+    let rim:Vec<XYZ>=[]
+    let center=rx_zero()
+    if rx_det(p.f)<=0.0 || p.path.len()<2 {fail .Unsupported}
+    for i in 0..p.path.len() {
+        let a=p.path[i]
+        let b=p.path[(i+1)%p.path.len()]
+        let u=pr_xy(a.r,a.z)
+        let v=pr_xy(b.r,b.z)
+        let span=SdSpan {points:[],normals:[],line:a.arc==0}
+        if a.arc==0 {
+            let n=rb_unit(pr_xy(v.y-u.y,u.x-v.x))?
+            span.points=[u,v]
+            span.normals=[n,n]
+        } else {
+            if a.arc!=1 {fail .Unsupported}
+            let c=pr_xy(a.cr,a.cz)
+            let x=rx_sub(u,c)
+            let y=rx_sub(v,c)
+            let t=ly_theta(x,y)
+            if t<=0.0 {fail .Unsupported}
+            let angle=std.f64.atan2(x.y,x.x)
+            let r=rx_len(x)
+            let n=sd_count(r,t,tol)?
+            for j in 0..(n+1) {
+                let dir=ly_direction(angle+t*j.to_f64()/n.to_f64())
+                span.points.push(if j==0 {u} else if j==n {v} else {rx_add(c,rx_scale(dir,r))})
+                span.normals.push(dir)
+            }
+        }
+        for j in 0..(span.points.len()-1) {
+            let point=span.points[j]
+            rim.push(point)
+            center=rx_add(center,point)
+        }
+        walls.push(move span)
+    }
+    center=rx_scale(center,1.0/rim.len().to_f64())
+    let empty:Vec<XYZ>=[]
+    sd_caps(mut out,p.f,p.h,rim,empty,center)
+    sd_sides(mut out,p.f,p.h,walls,2,true)
+    std.json.encode(out)
+}
+
+priv fn sd_drilled(p:PairBody,tol:f64) -> str fails {RectError} {
+    if p.a.kind!=0 || p.b.kind!=2 || p.op!=.Cut {fail .Unsupported}
+    let s=bx_slice(p.a,p.b)?
+    if s.start>s.lo.z || s.stop<s.hi.z {fail .Unsupported}
+    let f=s.f
+    f.origin=rx_add(f.origin,rx_scale(f.z,s.lo.z))
+    let h=s.hi.z-s.lo.z
+    let points=[ly_xy(s.lo.x,s.lo.y),ly_xy(s.hi.x,s.lo.y),ly_xy(s.hi.x,s.hi.y),ly_xy(s.lo.x,s.hi.y)]
+    let walls:Vec<SdSpan>=[]
+    let rim:Vec<XYZ>=[]
+    let bore:Vec<XYZ>=[]
+    for i in 0..4 {
+        let a=points[i]
+        let b=points[(i+1)%4]
+        let normal=rb_unit(ly_xy(b.y-a.y,a.x-b.x))?
+        let t=ly_theta(a,b)
+        let start=std.f64.atan2(a.y,a.x)
+        let n=sd_count(s.r,t,tol)?
+        let side=SdSpan{points:[],normals:[],line:true}
+        for j in 0..n {
+            let dir=ly_direction(start+t*j.to_f64()/n.to_f64())
+            let point=if j==0 {a} else {rx_scale(dir,rx_dot(normal,a)/rx_dot(normal,dir))}
+            side.points.push(point)
+            side.normals.push(normal)
+            rim.push(point)
+            bore.push(rx_scale(dir,s.r))
+        }
+        side.points.push(b)
+        side.normals.push(normal)
+        walls.push(move side)
+    }
+    let out=RbDisplay {}
+    sd_caps(mut out,f,h,rim,bore,rx_zero())
+    sd_sides(mut out,f,h,walls,2,true)
+    let barrel=SdSpan {points:[],normals:[],line:false}
+    for i in 0..(bore.len()+1) {
+        let q=bore[(bore.len()-i)%bore.len()]
+        barrel.points.push(q)
+        barrel.normals.push(rx_scale(q,-1.0/s.r))
+    }
+    let inner:Vec<SdSpan>=[move barrel]
+    sd_sides(mut out,f,h,inner,6,false)
+    std.json.encode(out)
+}

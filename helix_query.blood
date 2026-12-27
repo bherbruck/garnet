@@ -1,0 +1,76 @@
+namespace garnet
+
+priv fn hx_move(s:SweptBody,map:Placement) -> WireSolid fails {RectError} {
+    if !(s.helix is .Some(_) || (s.mode=="revolve" && s.zone is .None && s.pipe is .None && s.clip is .None)) {fail .Unsupported}
+    let m=rb_frame(map) ?? fail .Unsupported
+    let result=s.clone()
+    result.frame=ss_compose(m,s.frame)
+    .Swept(move result)
+}
+priv fn hx_gap(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let f=hx_frame(a)?
+    let nodes:Vec<HxNode>=[]
+    hx_capture(a,f,mut nodes)?
+    hx_capture(b,f,mut nodes)?
+    nodes.push(.{kind:3,op:.Common})
+    let h=hx_measure(move nodes)?
+    if cmd=="distance" {"0.0"} else {"{\"gap\":0.0,\"volume\":${h.mass.v}}"}
+}
+priv fn hx_chamfer(s:SweptBody,h:HxBody,edge:XYZ,d:f64) -> WireSolid fails {RectError} {
+    let p=pr_local(s.frame,edge)
+    let r=std.f64.hypot(p.x,p.y)
+    if !(d>0.0 && d<r) {fail .Invalid}
+    let z=p.z
+    let eps=d*1e-6
+    for dz in [1.0f64,-1.0] {
+        let u=rx_scale(pr_xy(p.x,p.y),1.0/r)
+        let inner=rx_scale(u,r-eps)
+        inner.z=z-dz*eps
+        let above=inner
+        above.z=z+dz*eps
+        if !hx_contains(h.nodes,inner) || hx_contains(h.nodes,above) || hx_contains(h.nodes,rx_add(inner,rx_scale(u,2.0*eps))) {continue}
+        let nodes=h.nodes.clone()
+        nodes.push(.{kind:0,path:hx_polygon([pr_xy(r-d,z),pr_xy(r,z-dz*d),pr_xy(r,z)])})
+        nodes.push(.{kind:3,op:.Cut})
+        return hx_result(s.frame,move nodes)?
+    }
+    fail .Unsupported
+}
+priv fn hx_world(m:Moments,f:Placement) -> Moments {
+    let world=moments(f.origin)
+    world.first=rx_vector(f,m.first)
+    world.v=m.v
+    for i in 0..3 {for j in 0..3 {
+        for a in 0..3 {for b in 0..3 {
+            world.second[3*i+j]+=rx_at(bx_axis(f,a),i)*rx_at(bx_axis(f,b),j)*m.second[3*a+b]
+        }}
+    }}
+    world
+}
+priv fn hx_location(nodes:[HxNode],p:XYZ) -> str {
+    let inside=hx_contains(nodes,p)
+    let eps=5e-8
+    for d in [pr_xy(eps,0.0),pr_xy(0.0,eps),XYZ{x:0.0,y:0.0,z:eps}] {
+        if hx_contains(nodes,rx_sub(p,d))!=inside || hx_contains(nodes,rx_add(p,d))!=inside {return "on"}
+    }
+    if inside {"in"} else {"out"}
+}
+priv fn hx_query(s:SweptBody,h:HxBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(h.mass.v)
+        "mesh"=>std.json.encode(hx_mesh(s.frame,h.nodes,tol)?)
+        "section_area"=>std.json.encode(pt_section(hx_mesh(s.frame,h.nodes,0.004)?,points[0],points[1])?)
+        "raycast"=>std.json.encode(hx_raycast(s.frame,h.nodes,points)?)
+        "write_step"=>std.json.encode(hx_step(s.frame,h.nodes)?)
+        "area"=>std.json.encode(h.area)
+        "check"=>if h.mass.v>0.0 && h.area>0.0 && !h.nodes.is_empty() {"[]"} else {r#"["invalid helical solid"]"#}
+        "classify"=>{
+            let result:Vec<str>=[]
+            for p in points {result.push(hx_location(h.nodes,pr_local(s.frame,p)))}
+            std.json.encode(result)
+        }
+        "centroid" | "inertia"=>if h.angular {sw_mass_query(hx_world(h.mass,s.frame),cmd)} else {fail .Unsupported}
+        _=>fail .Unsupported
+    }
+}
+

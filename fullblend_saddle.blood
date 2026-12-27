@@ -1,0 +1,176 @@
+namespace garnet
+
+// A bilinear height field z=h+k*x*y meets a flat top along x=0.
+// Work from the flush point. Fold y and z about zero on the convex
+// side so both halves use the same unsigned envelope construction.
+@derive(Copy)
+priv struct SdRun {f:Placement,lo:XYZ,hi:XYZ,k:f64,r:f64,round:bool}
+pub struct SaddleBlend {run:SdRun,area:f64,m:Moments}
+
+priv fn sd_profile(q:HeightJoin,p:XYZ,r:f64,round:bool) -> SdRun fails {RectError} {
+    if q.op!=.Union || q.orbit is .Some(_) || !(r>0.0) {fail .Unsupported}
+    let a=q.left
+    let b=q.right
+    let h=b.hi.z
+    if std.f64.abs(b.hi.x)>1e-10 || b.lo.x>=0.0 || std.f64.abs(b.lo.z)>1e-10 ||
+        std.f64.abs(b.lo.y)>1e-10 || std.f64.abs(b.hi.y-a.hi.y)>1e-10 {fail .Unsupported}
+    for row in q.b.net {for t in row {if std.f64.abs(t-h)>1e-10 {fail .Unsupported}}}
+    let lower=sj_top(q.a,q.frame,a.hi.x,0.0)-h
+    let upper=sj_top(q.a,q.frame,a.hi.x,a.hi.y)-h
+    if lower*upper>=0.0 {fail .Unsupported}
+    let k=(upper-lower)/(a.hi.x*a.hi.y)
+    let y0= -lower/(k*a.hi.x)
+    // Bicubic B-splines reproduce affine coordinates at their Greville
+    // sites. Check the whole control net, rather than sampled points.
+    for i in 0..q.a.net.len() {
+        let x=(q.a.u[i+1]+q.a.u[i+2]+q.a.u[i+3])*a.hi.x/3.0
+        for j in 0..q.a.net[i].len() {
+            let y=(q.a.v[j+1]+q.a.v[j+2]+q.a.v[j+3])*a.hi.y/3.0-y0
+            if std.f64.abs(q.a.net[i][j]-h-k*x*y)>1e-10 {fail .Unsupported}
+        }
+    }
+    let t=pr_local(q.frame,p)
+    if std.f64.abs(t.x)>1e-7 || std.f64.abs(t.z-h)>1e-7 || t.y<=0.0 || t.y>=a.hi.y {fail .Unsupported}
+    if r>=std.num.min(a.hi.x,-b.lo.x) || (round && std.f64.abs(k)*r>=0.45) {fail .Unsupported}
+    let sign=fb_sign(k)
+    let f=Placement{origin:rx_world(q.frame,.{x:0.0,y:y0,z:h}),y:rx_scale(q.frame.y,sign),..q.frame}
+    let lo=XYZ{x:b.lo.x,y:if k>0.0 {-y0} else {y0-a.hi.y},z: -h}
+    let hi=XYZ{x:a.hi.x,y:lo.y+a.hi.y,z:a.hi.z-h}
+    .{f,lo,hi,k:std.f64.abs(k),r,round}
+}
+
+// A sphere tangent to the plane and the saddle at (u,v,k*u*v)
+// has centre at z=r. Set g=u/v. Rationalizing 1-1/sqrt(1+m)
+// removes the zero denominator at the flush point. The small root
+// gives the nearer, regular sheet of the offset.
+priv fn sd_contact(s:SdRun,v:f64) -> XYZ {
+    let t=s.k*s.r
+    let a=s.k*v
+    let g=0.0
+    for _ in 0..20 {
+        let b=1.0+g*g
+        let q=std.f64.sqrt(1.0+b*a*a)
+        let u=t*b/(q*(q+1.0))
+        if std.f64.abs(g-u)<1e-15 {g=u;break}
+        g=u
+    }
+    let n=t/std.f64.sqrt(1.0+a*a*(1.0+g*g))
+    .{x:v*(g-n),y:v*(1.0-n*g),z:g}
+}
+
+// Left and right contacts of the strip at a fixed section. The
+// plane contact is directly over the spine, the saddle contact is
+// already parameterized by its own y coordinate.
+priv fn sd_span(s:SdRun,y:f64) -> XYZ {
+    let t=std.f64.abs(y)
+    if !s.round {return pr_xy(-s.r,s.r/std.f64.hypot(1.0,s.k*t))}
+    let v=t
+    let u=t*sd_contact(s,t).z
+    for _ in 0..20 {
+        let c=sd_contact(s,v)
+        let d=t-c.y
+        if std.f64.abs(d)<1e-14 {return pr_xy(c.x,u)}
+        v+=d
+    }
+    pr_xy(sd_contact(s,v).x,u)
+}
+
+// Return the two height derivatives and the height. At the closest
+// point of the spine the section displacement is normal to (-g,1).
+// Subtracting the saddle contact instead of the centre eliminates
+// the normal offset and gives v=(|y|-g*x)/(1-g*g).
+priv fn sd_field(s:SdRun,x:f64,y:f64) -> XYZ {
+    if !s.round {
+        let m=s.k*y
+        let q=std.f64.hypot(1.0,m)
+        let dx=m/(q+1.0)
+        return .{x:dx,y:(x+s.r)*s.k/(q*(q+1.0)),z:(x+s.r)*dx}
+    }
+    let t=std.f64.abs(y)
+    let v=t
+    for _ in 0..20 {
+        let g=sd_contact(s,v).z
+        let u=(t-x*g)/(1.0-g*g)
+        if std.f64.abs(u-v)<1e-14 {v=u;break}
+        v=u
+    }
+    let c=sd_contact(s,v)
+    let dx=x-c.x
+    let dy=t-c.y
+    let d2=dx*dx+dy*dy
+    let nz=std.f64.sqrt(std.num.max(0.0,s.r*s.r-d2))
+    let sign=fb_sign(y)
+    .{x:sign*dx/nz,y:dy/nz,z:sign*d2/(s.r+nz)}
+}
+
+// Integrate signed vertical fibres, split at x=0 for the original
+// normal jump and y=0 for the convexity change. The same fibres give
+// the end-face corrections. No projection of a clipped spine needed.
+priv fn sd_blend(q:HeightJoin,p:XYZ,r:f64,round:bool) -> BlendBody fails {RectError} {
+    let s=sd_profile(q,p,r,round)?
+    let m=q.mass.clone()
+    let area=q.a.area+q.b.area+2.0*(s.hi.y-s.lo.y)*s.lo.z
+    for end in [s.lo.y,s.hi.y] {
+        for j in 0..17 {
+            let g:Vec<f64>=if j==16 {[1.0f64,0.0]} else {pr_gauss(j)}
+            let y=end*g[0]
+            let dy=std.f64.abs(end)*g[1]
+            let span=sd_span(s,y)
+            if span.x<=s.lo.x || span.y>=s.hi.x {fail .Unsupported}
+            for side in [span.x,span.y] {
+                for i in 0..16 {
+                    let u=pr_gauss(i)
+                    let x=side*u[0]
+                    let dx=std.f64.abs(side)*u[1]
+                    let old=if x<0.0 {rx_zero()} else {XYZ{x:s.k*y,y:s.k*x,z:s.k*x*y}}
+                    let now=sd_field(s,x,y)
+                    let dz=now.z-old.z
+                    if j==16 {area+=dx*dz;continue}
+                    let base=std.f64.sqrt(1.0+old.x*old.x+old.y*old.y)
+                    let skin=std.f64.sqrt(1.0+now.x*now.x+now.y*now.y)
+                    area+=dx*dy*(skin-base)
+                    let point=rx_world(s.f,.{x,y,z:0.5*(now.z+old.z)})
+                    let vol=dx*dy*dz
+                    lump(mut m,point,vol)
+                    dyad(mut m,s.f.z,vol*dz*dz/12.0)
+                }
+            }
+        }
+    }
+    if !(area>0.0 && m.v>0.0 && std.f64.is_finite(area+m.v)) {fail .Unsupported}
+    .Extended(.Saddle(.{run:s,area,m:move m}))
+}
+
+priv fn sd_gap(s:SdRun,p:XYZ) -> f64 {
+    let d=std.num.max(std.num.max(s.lo.x-p.x,p.x-s.hi.x),std.num.max(s.lo.y-p.y,p.y-s.hi.y))
+    d=std.num.max(d,s.lo.z-p.z)
+    if d>1e-7 {return d}
+    let field=if p.x<0.0 {rx_zero()} else {XYZ{x:s.k*p.y,y:s.k*p.x,z:s.k*p.x*p.y}}
+    if std.f64.abs(p.x)<=s.r {
+        let span=sd_span(s,p.y)
+        if p.x>=span.x && p.x<=span.y {field=sd_field(s,p.x,p.y)}
+    }
+    std.num.max(d,(p.z-field.z)/std.f64.sqrt(1.0+field.x*field.x+field.y*field.y))
+}
+
+priv fn sd_query(b:SaddleBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(b.m.v)
+        "area"=>std.json.encode(b.area)
+        "centroid" | "inertia"=>sw_mass_query(b.m,cmd)
+        "betti"=>"[1,0,0]"
+        "check"=>{
+            if !(b.area>0.0 && b.m.v>0.0 && std.f64.is_finite(b.area+b.m.v)) {fail .Failed}
+            "[]"
+        }
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {
+                let g=sd_gap(b.run,pr_local(b.run.f,p))
+                out.push(if g>1.01e-7 {"out"} else if g< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}

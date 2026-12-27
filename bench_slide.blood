@@ -1,0 +1,50 @@
+namespace garnet.revolution
+
+pub fn slide_case(id:str,params:str) -> str fails {Error} {
+    match id {
+        "swept/ball-on-a-leaning-stem-swung-partway" => bs_cut()?
+        // workaround swept/helicon-face-gear-hobbed-by-its-worm: solve the screw envelope in polar sections
+        "swept/helicon-face-gear-hobbed-by-its-worm" => hel_wheel()?
+        "swept/worm-wheel-hobbed-by-its-worm" => wm_gear()?
+        "swept/drum-leaning-across-a-turn" => td_turn()?
+        "swept/coil-spring-pushed-aslant-through-plate" => co_cut()?
+        "swept/plus-cut-wheel" => ge_model(true)?
+        "swept/square-on-a-planet-carrier" => ge_model(false)?
+        "swept/drum-plunged-aslant-into-plate" => pl_cut()?
+        "swept/drum-leaning-to-a-screw" => ln_cut()?
+        "swept/ring-pushed-in-at-a-lean" => ln_bore(false)?
+        "swept/bull-nose-pushed-in-at-a-lean" => ln_bore(true)?
+        "swept/ball-end-mill-screwed-across-ring-sector" => se_cut("ball")?
+        "swept/drum-screwed-across-ring-sector" => se_cut("drum")?
+        "swept/frustum-screwed-across-ring-sector" => se_cut("frustum")?
+        "swept/drum-swung-partway-into-ring-sector" => sw_case("drum")?
+        "swept/half-drum-swung-partway-into-ring-sector" => sw_case("half")?
+        "swept/bull-nose-swung-partway-into-ring-sector" => sw_case("bull")?
+        "swept/flat-ring-swung-partway-into-ring-sector" => sw_case("ring")?
+        "swept/drill-swung-partway-into-ring-sector" => sw_case("drill")?
+        "swept/domed-mill-swung-partway-into-ring-sector" => sw_case("dome")?
+        "swept/pin-swung-through-ring-sector" => tr_sweep("pin")?
+        "swept/creased-bar-turned-through-ring-sector" => tr_sweep("crease")?
+        "swept/bar-end-turned-into-a-floor" => tr_sweep("floor")?
+        "swept/torus-turned-across-block" => tr_sweep("torus")?
+        "swept/v-wheel-turned-once-round-rod" => tr_sweep("flank")?
+        "swept/ellipsoid-pushed-aslant-through-plate" => elliptic_punch(
+            SlideEllipse{a:3.0,b:2.0,c:1.5,dx:1.0/3.0,dy:0.25},30.0,0.0)?
+        // A tube pushed along its axis cuts the annulus between two oblique cylinders.
+        "swept/core-drill-pushed-aslant-through-plate" => elliptic_punch(
+            SlideEllipse{a:2.5,b:2.5,c:2.5,dx:1.0/std.f64.sqrt(3.0),dy:0.0},20.0,1.5)?
+        "swept/drum-pushed-aslant-through-plate" | "swept/drum-with-rounded-ends-pushed-through-plate" => {
+            let q=if params.is_empty() {SlideTool{}}
+                else {std.json.decode<SlideTool>(params) catch {_=>fail Error{reason:"invalid drum"}}}
+            drum_through(q)?
+        }
+        "swept/torus-slid-past-its-hole" => {
+            let q=if params.is_empty() {SlideRing{}}
+                else {std.json.decode<SlideRing>(params) catch {_=>fail Error{reason:"invalid ring"}}}
+            slide_ring(q)?
+        }
+        "swept/ring-slid-flat-past-its-hole" => slide_ring(SlideRing{major:6.0,minor:2.0,travel:15.0})?
+        "swept/ring-slid-flat-short-of-its-hole" => slide_ring(SlideRing{major:6.0,minor:2.0,travel:6.0})?
+        _ => fail Error{reason:"unsupported slide"}
+    }
+}

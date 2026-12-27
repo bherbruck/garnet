@@ -1,0 +1,28 @@
+Garnet
+Copyright 2026 Garnet contributors
+
+The original kernel and project tools are licensed under Apache-2.0.
+Third-party material retains its own terms.
+
+BRep Bench
+The benchmark case descriptions, reference implementations used by the
+optional comparison tools and harness output are from bmander/brep-bench.
+The upstream revision is recorded in docs/native-summary.json. The MIT
+notice is in docs/BRep-Bench-MIT.txt. The measured hull data comes from
+the CC0 release of 3DBenchy. See docs/boat-survey.md.
+
+Springcraft
+The protocol, suite-generated reports, viewer and replay material use
+springcraft-ai/brep-conformance under the MIT terms reproduced in
+docs/BRep-Conformance-MIT.txt. tools/spring_checks.py adapts selected
+boolean test assertions from springcraft-ai/springrep. Its MIT notice
+is in docs/Springrep-MIT.txt. The kernel implements the protocol in Blood.
+
+CADFS
+Selected sketch contours, derived parts and example histories adapt
+CADFS by Pyatov et al. under CC BY 4.0. Attribution, provenance and
+modifications are described in docs/cadfs.md and docs/cadfs-profiles.md.
+https://creativecommons.org/licenses/by/4.0/
+
+The Blood compiler, Open Cascade and third-party benchmark executables
+are external dependencies. They are not distributed in this source tree.

@@ -1,0 +1,57 @@
+namespace garnet
+
+// Reconstruct the finite operands from the two support surfaces and
+// their rim extrema. Arity and orientation are checked by comparing
+// the entire regenerated STEP graph, including every curve and trim.
+priv fn xd_extent(file:Map<u64,StepEntity>,uses:[EdgeUse],surface:u64,f:Placement) -> XYZ fails {RectError} {
+    let lo=1e300f64
+    let hi= -1e300f64
+    let r=0.0f64
+    for edge in uses {
+        if edge.surface!=surface {continue}
+        let p=rx_sub(ar_xyz(file,edge.start,"CARTESIAN_POINT")?,f.origin)
+        let z=rx_dot(p,f.z)
+        if z<lo {lo=z}
+        if z>hi {hi=z}
+        r=std.num.max(r,rx_len(rx_cross(p,f.z)))
+    }
+    if !(hi>lo && r>0.0) {fail .Unsupported}
+    .{x:lo,y:hi,z:r}
+}
+
+priv fn xd_read(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> PairBody fails {RectError} {
+    let cone=0u64
+    let tube=0u64
+    for edge in uses {
+        let .Some(e)=file.get_view(edge.surface) else {fail .Invalid}
+        if e.kind=="CONICAL_SURFACE" {cone=edge.surface}
+        else if e.kind=="CYLINDRICAL_SURFACE" {tube=edge.surface}
+        else if e.kind!="PLANE" {fail .Unsupported}
+    }
+    if cone==0 || tube==0 {fail .Unsupported}
+    let c=require_entity(file,cone,"CONICAL_SURFACE",1) ?? fail .Invalid
+    let d=require_entity(file,tube,"CYLINDRICAL_SURFACE",1) ?? fail .Invalid
+    let a=ar_frame(file,c.refs[0])?
+    let b=ar_frame(file,d.refs[0])?
+    let slope=std.f64.tan(ar_radius(c,1)?)
+    if rx_dot(rx_cross(a.z,b.z),b.y)<0.0 {
+        slope= -slope
+        a.z=rx_scale(a.z,-1.0)
+        a.y=rx_scale(a.y,-1.0)
+    }
+    let x=xd_extent(file,uses,cone,a)?
+    let y=xd_extent(file,uses,tube,b)?
+    let r=ar_radius(c,2)?
+    let bottom=r+slope*x.x
+    let top=r+slope*x.y
+    if std.f64.abs(top)<1e-12 {top=0.0}
+    if std.f64.abs(bottom)<1e-12 {bottom=0.0}
+    a.origin=rx_add(a.origin,rx_scale(a.z,x.x))
+    b.origin=rx_add(b.origin,rx_scale(b.z,y.x))
+    let first=round_cone(a,bottom,top,x.y-x.x)?
+    let second=round_make("cylinder",b,y.z,y.y-y.x)?
+    let pair=crossed(.Round(first),.Round(second),"union")?
+    let fresh=pair_step(pair)?
+    if !ar_matches(file,fresh) {fail .Unsupported}
+    pair
+}

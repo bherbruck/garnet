@@ -1,0 +1,153 @@
+namespace garnet
+
+priv fn ly_edge(mut w:BxWriter,body:LayerBody,local:PolySolid,verts:[u64],
+                i:u64,j:u64,eps:f64) -> u64 fails {RectError} {
+    let a=local.vertices[i]
+    let b=local.vertices[j]
+    let p=body.solid.vertices[i]
+    let q=body.solid.vertices[j]
+    let curve=if body.ball && lg_circ(a,b,body.radius,eps) {
+        let dim=lg_plane(a,b,eps)?
+        let n=bx_axis(body.frame,dim)
+        let d=rx_at(a,dim)
+        let center=rx_add(body.frame.origin,rx_scale(n,d))
+        let axis=if ly_theta(lg_xy(a,dim),lg_xy(b,dim))>0.0 {n} else {rx_scale(n,-1.0)}
+        let radius=std.f64.sqrt((body.radius-d)*(body.radius+d))
+        bxw_circle(mut w,center,axis,bx_axis(body.frame,(dim+1)%3),radius)
+    } else if !body.ball && ly_arc(a,b,body.radius,eps) {
+        let frame=body.frame
+        let center=rx_add(frame.origin,rx_scale(frame.z,a.z))
+        let axis=if ly_theta(a,b)>0.0 {frame.z} else {rx_scale(frame.z,-1.0)}
+        bxw_circle(mut w,center,axis,frame.x,body.radius)
+    } else {bxw_line(mut w,p,placed_unit(rx_sub(q,p))?)}
+    bxw_edge(mut w,verts[i],verts[j],curve)
+}
+
+pub fn LayerBody.step(body:LayerBody) -> str fails {RectError} {
+    let s=ly_to_local(body.solid,body.frame)?
+    let eps=pp_eps(s)*4.0
+    let groups=pp_shells(s)?
+    if groups.is_empty() {fail .Unsupported}
+    let w=BxWriter {text:step_preamble()}
+    let axis=bxw_ax(mut w,body.frame.origin,body.frame.z,body.frame.x)
+    let surf=if body.ball {"SPHERICAL_SURFACE"} else {"CYLINDRICAL_SURFACE"}
+    let cylinder=bxw_add(mut w,"$surf('',#$axis,${placed_real(body.radius)})")
+    let verts:Vec<u64>=[]
+    for p in body.solid.vertices {verts.push(bxw_vertex(mut w,p))}
+    let edges:Map<HalfEdge,u64>=Map.new()
+    let faces:Vec<u64>=[]
+    let curved=false
+    for f in s.facets {
+        let ring:Vec<u64>=[]
+        for k in 0..f.len() {
+            let i=f[k]
+            let j=f[(k+1)%f.len()]
+            let reverse=HalfEdge {source:j,target:i}
+            if edges.lookup(reverse) is .Some(edge) {
+                bxw_use_edge(mut w,mut ring,edge,false)
+            } else {
+                let edge=ly_edge(mut w,body,s,verts,i,j,eps)?
+                edges.insert(HalfEdge {source:i,target:j},edge)
+                bxw_use_edge(mut w,mut ring,edge,true)
+            }
+        }
+        let outer=bxw_bound(mut w,ring,true)
+        let a=s.vertices[f[0]]
+        let b=s.vertices[f[1]]
+        let d=s.vertices[f[f.len()-1]]
+        if body.ball && lg_skin_face(s,f,body.radius,eps) {
+            curved=true
+            faces.push(bxw_face(mut w,outer,0,cylinder,lg_sense(s,f)>0.0))
+        } else if !body.ball && std.f64.abs(d.z-a.z)>eps && ly_arc(a,b,body.radius,eps) {
+            curved=true
+            faces.push(bxw_face(mut w,outer,0,cylinder,ly_theta(a,b)>0.0))
+        } else {
+            let n=if !body.ball && std.f64.abs(d.z-a.z)<=eps {
+                let sign=pp_plane(s,f)?.n.z
+                if sign>0.0 {body.frame.z} else {rx_scale(body.frame.z,-1.0)}
+            } else {pp_plane(body.solid,f)?.n}
+            let p=body.solid.vertices[f[0]]
+            let e=placed_unit(rx_sub(body.solid.vertices[f[1]],p))?
+            let plane=bxw_plane(mut w,p,n,e)
+            faces.push(bxw_face(mut w,outer,0,plane,true))
+        }
+    }
+    if !curved {return body.solid.step()?}
+    let solids:Vec<u64>=[]
+    for g in groups {
+        let ids:Vec<u64>=[]
+        let volume=0.0
+        for i in g {
+            ids.push(faces[i])
+            let f=s.facets[i]
+            let first=s.vertices[f[0]]
+            if body.ball {
+                for j in 2..f.len() {volume+=rx_dot(first,rx_cross(s.vertices[f[j-1]],s.vertices[f[j]]))/6.0}
+                continue
+            }
+            if std.f64.abs(first.z-s.vertices[f[f.len()-1]].z)>eps {continue}
+            let m=LyMom {}
+            for j in 0..f.len() {
+                ly_add(mut m,s.vertices[f[j]],s.vertices[f[(j+1)%f.len()]],body.radius,eps)
+            }
+            volume+=first.z*m.a
+        }
+        if !(volume>0.0) {fail .Unsupported}
+        solids.push(bxw_solid(mut w,ids,0))
+    }
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('Garnet layers',(${bx_refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+// Recover the graph from actual vertex, edge and loop entities. Reject
+// alternate dialects or lost relationships by comparing the complete graph.
+pub fn read_layer_step(source:str) -> LayerBody fails {RectError} {
+    let text=source.replace("\r\n","\n")
+    if !text.starts_with(step_preamble()) {fail .Unsupported}
+    let file=parse_step(text) ?? fail .Invalid
+    let .Some(cylinder)=file.lookup(29) else {fail .Unsupported}
+    let ball=cylinder.kind=="SPHERICAL_SURFACE"
+    if (!ball && cylinder.kind!="CYLINDRICAL_SURFACE") || cylinder.refs.len()!=1 {fail .Invalid}
+    let radius=ar_radius(cylinder,1)?
+    if !(radius>0.0) {fail .Invalid}
+    let axis=require_entity(file,cylinder.refs[0],"AXIS2_PLACEMENT_3D",3) ?? fail .Invalid
+    let origin=ar_xyz(file,axis.refs[0],"CARTESIAN_POINT")?
+    let z=ar_xyz(file,axis.refs[1],"DIRECTION")?
+    let x=ar_xyz(file,axis.refs[2],"DIRECTION")?
+    let frame=Placement {origin,x,y:rx_cross(z,x),z}
+    if std.f64.abs(rx_det(frame)-1.0)>1e-10 {fail .Invalid}
+    let solid=PolySolid {vertices:[],facets:[]}
+    let index:Map<u64,u64>=Map.new()
+    for id in 30..=(file.len()+2) {
+        let .Some(record)=file.lookup(id) else {continue}
+        if record.kind=="VERTEX_POINT" && record.refs.len()==1 {
+            index.insert(id,solid.vertices.len())
+            solid.vertices.push(ar_xyz(file,record.refs[0],"CARTESIAN_POINT")?)
+        } else if record.kind=="EDGE_LOOP" {
+            let f:Vec<u64>=[]
+            for orient in record.refs {
+                let use=require_entity(file,orient,"ORIENTED_EDGE",1) ?? fail .Invalid
+                let edge=require_entity(file,use.refs[0],"EDGE_CURVE",3) ?? fail .Invalid
+                let v=if use.sense is .Some(true) {edge.refs[0]} else {edge.refs[1]}
+                let .Some(i)=index.lookup(v) else {fail .Invalid}
+                f.push(i)
+            }
+            if f.len()<3 || f.len()>6 {fail .Unsupported}
+            solid.facets.push(move f)
+        }
+    }
+    let body=LayerBody {frame,radius,solid:move solid,ball}
+    if body.step()?!=text {fail .Unsupported}
+    body
+}
+
+pub fn layer_pair_step(s:PairBody) -> str fails {RectError} {
+    let a=if s.a.kind==0 {s.a} else {s.b}
+    let b=if s.a.kind==0 {s.b} else {s.a}
+    if a.kind!=0 || (b.kind!=2 && b.kind!=1) {fail .Unsupported}
+    let box=from_bricks(a.f,[Brick {lo:a.lo,hi:a.hi}])?
+    let tool=round_make(if b.kind==2 {"cylinder"} else {"sphere"},b.f,b.r,b.h)?
+    let cmd=match s.op {.Union=>"union",.Common=>"intersection",.Cut=>"difference",_=>fail .Unsupported}
+    ly_build(poly_from_rect(box)?,tool,cmd,s.a.kind!=0)?.step()?
+}
+

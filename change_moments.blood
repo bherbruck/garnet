@@ -1,0 +1,118 @@
+namespace garnet
+
+priv struct ChMom { a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0 }
+
+priv fn ch_gauss(k:u64) -> XYZ {
+    let x=[0.09501250983763744f64,0.2816035507792589,0.4580167776572274,0.6178762444026438,
+        0.755404408355003,0.8656312023878318,0.9445750230732326,0.9894009349916499]
+    let w=[0.1894506104550685f64,0.1826034150449236,0.16915651939500254,0.14959598881657673,
+        0.12462897125553387,0.09515851168249278,0.06225352393864789,0.027152459411754095]
+    .{x:0.5*(1.0+(if k<8 {-x[k]} else {x[k-8]})),y:0.5*w[k%8],z:0.0}
+}
+
+// Sweep signed infinitesimal sectors from the profile's local origin.
+// The radial density is 2t dt, with first and second moments 2/3 and 1/2.
+priv fn ch_section_mom(p:[garnet.revolution.Node]) -> ChMom {
+    let m=ChMom {}
+    for i in 0..p.len() {
+        let a=p[i]
+        let b=p[(i+1)%p.len()]
+        for k in 0..16 {
+            let g=ch_gauss(k)
+            let q=ch_eval(a,b,g.x)
+            let x=q.r
+            let y=q.z
+            let area=0.5*g.y*q.speed*(x*q.nr+y*q.nz)
+            m.a+=area
+            m.x+=2.0*area*x/3.0
+            m.y+=2.0*area*y/3.0
+            m.xx+=0.5*area*x*x
+            m.xy+=0.5*area*x*y
+            m.yy+=0.5*area*y*y
+        }
+    }
+    m
+}
+
+priv fn ch_add_layer(mut m:Moments,s:ChMom,f:Placement,z:f64,weight:f64,variance:f64) {
+    let mean=rx_vector(f,.{x:s.x,y:s.y,z:s.a*z})
+    m.first=rx_add(m.first,rx_scale(mean,weight))
+    m.v+=s.a*weight
+    let a=[f.x,f.y,f.z]
+    let entries=[s.xx,s.xy,s.x*z,s.xy,s.yy,s.y*z,s.x*z,s.y*z,s.a*(z*z+variance)]
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                for l in 0..3 {
+                    m.second[i*3+j]+=weight*entries[3*k+l]*rx_at(a[k],i)*rx_at(a[l],j)
+                }
+            }
+        }
+    }
+}
+
+priv fn ch_section_at(s:ChTray,t:f64) -> ChMom fails {RectError} {
+    if t==0.0 {return ch_section_mom(s.outer)}
+    let p=ch_nodes(s.outer)?
+    let loop_points=ch_parallel(p,Vec.filled<f64>(p.len(),0.0),t)?
+    let m=ch_section_mom(loop_points)
+    if !s.inner.is_empty() {
+        let b=s.inner[0]
+        let radius=std.f64.hypot(b.r-b.cr,b.z-b.cz)-t
+        if radius>0.0 {
+            let area=std.f64.PI*radius*radius
+            m.a-=area
+            m.x-=area*b.cr
+            m.y-=area*b.cz
+            m.xx-=area*(b.cr*b.cr+0.25*radius*radius)
+            m.xy-=area*b.cr*b.cz
+            m.yy-=area*(b.cz*b.cz+0.25*radius*radius)
+        }
+    }
+    m
+}
+
+priv fn ch_moments(s:ChTray,d:f64,cmd:str) -> str fails {RectError} {
+    let m=moments(s.f.origin)
+    let mid=0.5*s.h
+    ch_add_layer(mut m,ch_section_at(s,d)?,s.f,mid,s.h,s.h*s.h/12.0)
+    if d>0.0 {
+        // With z=d sin(theta), the expansion of the XY cross section
+        // is d cos(theta). Split the integral if a circular bore closes.
+        let cuts:Vec<f64>=[0.0]
+        if !s.inner.is_empty() {
+            let b=s.inner[0]
+            let r=std.f64.hypot(b.r-b.cr,b.z-b.cz)
+            if r<d {cuts.push(std.f64.acos(r/d))}
+        }
+        cuts.push(std.f64.HALF_PI)
+        for i in 1..cuts.len() {
+            let da=cuts[i]-cuts[i-1]
+            for k in 0..16 {
+                let g=ch_gauss(k)
+                let angle=cuts[i-1]+da*g.x
+                let t=d*std.f64.cos(angle)
+                let dz=mid+d*std.f64.sin(angle)
+                ch_add_layer(mut m,ch_section_at(s,t)?,s.f,mid,2.0*da*g.y*t,dz*dz)
+            }
+        }
+    } else if !s.inner.is_empty() {
+        let h=s.hi-s.lo
+        ch_add_layer(mut m,ch_section_mom(s.inner),s.f,0.5*(s.hi+s.lo),-h,h*h/12.0)
+        if !s.hole.is_empty() {
+            let disk=ch_section_mom(s.hole)
+            ch_add_layer(mut m,disk,s.f,mid,-s.h,s.h*s.h/12.0)
+            let post=if s.post.is_empty() {ch_section_mom(s.hole)} else {ch_section_mom(s.post)}
+            ch_add_layer(mut m,post,s.f,0.5*(s.hi+s.lo),h,h*h/12.0)
+        }
+    }
+    if s.rim>0.0 {
+        ch_floor_mom(mut m,s.outer,s.f,0.0,s.rim,1.0)?
+        ch_floor_mom(mut m,s.inner,s.f,s.lo,s.inside_rim,-1.0)?
+    }
+    if !(m.v>0.0) {fail .Failed}
+    let c=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_add(m.refpoint,c)))}
+    dyad(mut m,c,-m.v)
+    ss_inertia(m.second)
+}

@@ -1,0 +1,70 @@
+namespace garnet
+
+priv fn shared_levels(a: Solid, b: Solid, axis: u64) -> Vec<i64> {
+    let values: Vec<i64> = []
+    for p in a.points() { values.push(coord(p, axis)) }
+    for p in b.points() { values.push(coord(p, axis)) }
+    unique(move values)
+}
+
+// A solid that was already validated only needs one winding computation.
+// Supply just the two z-directed edges of each x-normal quad.
+priv fn occupancy(s: Solid, x: [i64], y: [i64], z: [i64]) -> Vec<bool> fails { StepError } {
+    let nx = x.len() - 1
+    let ny = y.len() - 1
+    let cells = Vec.filled(nx * ny * (z.len() - 1), false)
+    let segments: Vec<Segment> = []
+    let points = s.points()
+    for q in s.quads() {
+        let a = points[q.a]
+        let b = points[q.b]
+        let c = points[q.c]
+        let d = points[q.d]
+        if a.x != b.x || a.x != d.x { continue }
+        if a.z != b.z {
+            segments.push(.{ a, b, axis: 0, face: 0 })
+            segments.push(.{ a: c, b: d, axis: 0, face: 0 })
+        } else {
+            segments.push(.{ a: b, b: c, axis: 0, face: 0 })
+            segments.push(.{ a: d, b: a, axis: 0, face: 0 })
+        }
+    }
+    sweep(segments, 0, y, z, x, nx, nx * ny, 1, mut cells)?
+    cells
+}
+
+/// Apply a regularized Boolean to two already built or imported bodies.
+/// Both inputs stay intact on success and on failure.
+pub fn boolean(a: Solid, op: Op, b: Solid) -> Solid fails { StepError, ModelError, TopologyError } {
+    if a.points().is_empty() && b.points().is_empty() { return a.clone() }
+    let x = shared_levels(a, b, 0)
+    let y = shared_levels(a, b, 1)
+    let z = shared_levels(a, b, 2)
+    let nx = x.len() - 1
+    let ny = y.len() - 1
+    let nz = z.len() - 1
+    if nx * ny * nz > 1000000 { fail .GridLimit }
+    let left = occupancy(a, x, y, z)?
+    let right = occupancy(b, x, y, z)?
+    for i in 0..left.len() {
+        let value = combine(op, left[i], right[i])
+        left[i] = value
+    }
+    finish(measured_grid(move x, move y, move z, move left))?
+}
+
+test "editing a body after STEP transfer agrees with evaluating the original tree" {
+    let stock = "box -100 -100 -100 100 100 100"
+    let tool = "box -40 -20 -101 40 20 101"
+    let a = build(parse(stock)?)?
+    let b = build(parse(tool)?)?
+    let decoded = from_step(a.step()?)?
+    let cut = boolean(decoded, .Cut, b)?
+    let expected = build(parse("$stock\n$tool\ncut")?)?
+    assert cut.step()? == expected.step()?
+    assert cut.topology().euler == 0
+    let none = boolean(decoded, .Xor, a)?
+    assert none.points().is_empty()
+    assert boolean(none, .Union, cut)?.measures() == expected.measures()
+    assert boolean(none, .Common, none)?.points().is_empty()
+}

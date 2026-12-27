@@ -1,0 +1,433 @@
+namespace garnet.revolution
+
+// NIST CTC-05, in drawing units (inches). Use the STEP representation's
+// unit declaration so that all features retain their nominal dimensions.
+priv fn inch_writer() -> Writer {
+    let w=Writer{data:header().replace("#10=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));",
+        "#10=(CONVERSION_BASED_UNIT('INCH',#17) LENGTH_UNIT() NAMED_UNIT(#18));\n#16=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#17=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#16);\n#18=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);"),id:18}
+    w
+}
+
+priv fn shaft_torus(mut w:Writer,o:V,r:f64) -> u64 {
+    let f=w.frame(o,V{z:1.0},V{x:1.0})
+    w.record("TOROIDAL_SURFACE('',#$f,${number(r)},0.25)")
+}
+
+priv fn shaft_cone(mut s:PatchShell,mut w:Writer,a:[V],b:[V],outer:bool) fails {Error} {
+    let x=V{x:1.0}
+    let r=norm(z_at(a[0],0.0))
+    let next=norm(z_at(b[0],0.0))
+    let sign=if (next-r)*(b[0].z-a[0].z)>0.0 {1.0} else {-1.0}
+    let cone=conic_generator(mut w,V{z:a[0].z},V{z:sign},x,r,0.7853981633974483)
+    for i in 0..a.len() {
+        let j=(i+1)%a.len()
+        ensure_minor(mut s,mut w,V{z:a[i].z},a[i],a[j])?
+        ensure_minor(mut s,mut w,V{z:b[i].z},b[i],b[j])?
+        let n=z_at(addv(a[i],a[j]),0.0)
+        patch_face(mut s,mut w,[a[i],a[j],b[j],b[i]],if outer {n} else {mul(n,-1.0)},cone,outer)?
+    }
+}
+
+/// Turned pin with a rounded shoulder and broken upper edge.
+priv fn shaft_pin(mut s:PatchShell,mut w:Writer,mut deck:CtcCap) fails {Error} {
+    let a=ctc_ring(V{z:11.0},1.5)
+    let b=ctc_ring(V{z:11.25},1.25)
+    let c=ctc_ring(V{z:18.75},1.25)
+    let d=ctc_ring(V{z:19.0},1.0)
+    let torus=shaft_torus(mut w,V{z:11.25},1.5)
+    for i in 0..4 {
+        let j=(i+1)%4
+        ensure_minor(mut s,mut w,V{z:11.0},a[i],a[j])?
+        ensure_minor(mut s,mut w,z_at(a[i],11.25),a[i],b[i])?
+        ensure_minor(mut s,mut w,z_at(a[j],11.25),a[j],b[j])?
+        z_strip(mut s,mut w,V{},b[i],b[j],11.25,18.75,true)?
+        patch_face(mut s,mut w,[a[i],a[j],b[j],b[i]],V{z:1.0},torus,false)?
+    }
+    ctc_hole(mut s,mut w,mut deck,a)?
+    shaft_cone(mut s,mut w,c,d,true)?
+    flat_face(mut s,mut w,d,V{z:1.0})?
+}
+
+priv fn root_meet(mut s:PatchShell,mut w:Writer,a:V,b:V,side:f64,front:bool) {
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for i in 0..6 {
+        let row:Vec<V>=[]
+        for j in 0..=8 {
+            let f=(i*8+j).to_f64()/48.0
+            let t=if front {1.3526301702956054+0.2181661564992912*f} else {1.5707963267948966*f}
+            let r=0.25*std.f64.sin(t)
+            let z=5.25-0.25*std.f64.cos(t)
+            let x=if front {3.75-r} else {2.75-r}
+            let y=if front {-1.999832+(z-11.0)*std.f64.tan(0.2181661564992912)}
+                else {-2.0+std.f64.sqrt((5.25-r)*(5.25-r)-x*x)}
+            row.push(V{x:x*side,y,z})
+        }
+        let control=interpolating_control(row,basis)
+        for j in 0..8 {cp.push(control[j])}
+    }
+    cp[0]=a;cp.push(b)
+    quadrant_trim(mut s,mut w,cp,equal_spans(8,6))
+}
+
+/// A shoulder runs from the circular back through the two stepped flats
+/// to the inclined wall. Blend cylinders miter at the steps, but where
+/// their tangency levels differ the other limiting plane trims the arc.
+priv fn shaft_block(mut s:PatchShell,mut w:Writer,mut floor:CtcCap) fails {Error} {
+    let z=V{z:1.0}
+    let y=V{y:1.0}
+    let x=V{x:1.0}
+    let angle=0.2181661564992912
+    let sn=std.f64.sin(angle)
+    let cs=std.f64.cos(angle)
+    let slope=sn/cs
+    let front= -1.999832
+    let back=front+2.0/cs
+    let fy=front-5.75*slope-0.25/cs
+    let by=back-5.75*slope+0.25/cs
+    let root:Vec<V>=[]
+    let deck:Vec<V>=[]
+    let lower:Vec<V>=[]
+    let upper:Vec<V>=[]
+    for side in [1.0f64,-1.0] {
+        let a=V{x:side*2.75,y:std.f64.sqrt(20.0)-2.0,z:5.0}
+        let b=V{x:a.x,y:by,z:5.0}
+        let c=V{x:side*3.75,y:by,z:5.0}
+        let d=V{x:c.x,y:fy,z:5.0}
+        let e=V{x:side*2.5,y:std.f64.sqrt(18.75)-2.0,z:5.25}
+        let f=V{x:e.x,y:by-0.25,z:5.25}
+        let g=V{x:side*3.5,y:f.y,z:f.z}
+        let h=V{x:g.x,y:front-5.75*slope,z:g.z}
+        let i=V{x:side*(3.75-0.25*cs),y:fy+0.25*cs,z:5.25-0.25*sn}
+        let j=V{x:e.x,y:by-0.25*cs,z:5.25+0.25*sn}
+        let k=x_at(j,g.x)
+        let l=z_at(e,11.0)
+        let m=V{x:e.x,y:back,z:11.0}
+        let n=x_at(m,g.x)
+        let p=V{x:g.x,y:front,z:11.0}
+        if side>0.0 {
+            for pt in [a,b,c,d] {root.push(pt)}
+            for pt in [l,m,n,p] {deck.push(pt)}
+        } else {
+            for pt in [d,c,b,a] {root.push(pt)}
+            for pt in [p,n,m,l] {deck.push(pt)}
+        }
+        lower.push(i);upper.push(h);upper.push(p)
+        root_meet(mut s,mut w,a,e,side,false)
+        root_meet(mut s,mut w,i,h,side,true)
+        ctc_diagonal(mut s,mut w,b,z_at(f,5.0),f)
+        ctc_diagonal(mut s,mut w,c,z_at(g,5.0),g)
+        // The front miter is a clipped elliptic quarter.
+        let control=V{x:side*(3.75-0.25*cs/(1.0+sn)),y:fy+0.25*cs/(1.0+sn),z:5.0}
+        let ids:[u64;3]=[w.point(d),w.point(control),w.point(i)]
+        let conic=spline_edge(mut w,ids,"1.,${number(std.f64.sqrt((1.0+sn)*0.5))},1.",bezier_basis(3))
+        add_curve(mut s,mut w,d,i,conic)
+        register_minor(mut s,mut w,V{x:e.x,y:by,z:5.25},f,j)?
+        register_minor(mut s,mut w,V{x:g.x,y:by,z:5.25},g,k)?
+        let c1=round_tube_face(mut w,z_at(b,5.25),y,z,0.25)
+        let c2=round_tube_face(mut w,z_at(c,5.25),y,z,0.25)
+        let c3=round_tube_face(mut w,z_at(c,5.25),x,z,0.25)
+        patch_face(mut s,mut w,[a,b,f,e],z,c1,false)?
+        patch_face(mut s,mut w,[c,d,i,h,g],z,c2,false)?
+        patch_face(mut s,mut w,[b,c,g,k,j,f],z,c3,false)?
+        if side<0.0 {flat_face(mut s,mut w,[e,f,j,m,l],V{x:side})?}
+        else {
+            let lip=patch_loop(mut s,mut w,[e,f,j,m,l],x)?
+            let loops:Vec<u64>=[bound_loop(mut w,lip,true)]
+            engrave_stamp(mut s,mut w,mut loops)?
+            close_rectangle(mut s,mut w,loops,e,z,x)?
+        }
+        flat_face(mut s,mut w,[j,k,n,m],V{y:1.0,z:-slope})?
+        let wall=patch_loop(mut s,mut w,[h,g,k,n,p],V{x:side})?
+        let holes:Vec<u64>=[bound_loop(mut w,wall,true)]
+        for level in [6.75f64,8.125,9.5] {
+            let o=V{x:g.x,y:0.5*(front+back)+(level-11.0)*slope,z:level}
+            holes.push(ctc_blind(mut s,mut w,o,V{x:-side},z,0.21095,1.2,1.0297442586766545)?)
+        }
+        close_rectangle(mut s,mut w,holes,h,z,V{x:side})?
+    }
+    let u=V{y:-2.0,z:5.25}
+    let torus=shaft_torus(mut w,u,5.25)
+    let left=z_at(deck[0],5.25)
+    let right=z_at(deck[7],5.25)
+    register_minor(mut s,mut w,z_at(u,5.0),root[0],root[7])?
+    z_strip(mut s,mut w,u,left,right,5.25,11.0,true)?
+    patch_face(mut s,mut w,[root[0],root[7],right,left],z,torus,false)?
+    let face=round_tube_face(mut w,V{y:fy,z:5.25},x,z,0.25)
+    patch_face(mut s,mut w,[root[3],root[4],lower[1],lower[0]],z,face,false)?
+    flat_face(mut s,mut w,[lower[0],lower[1],upper[2],upper[3],upper[1],upper[0]],V{y:-1.0,z:slope})?
+    ctc_hole(mut s,mut w,mut floor,root)?
+    let cap=CtcCap{z:11.0,up:true}
+    shaft_pin(mut s,mut w,mut cap)?
+    ctc_close(mut s,mut w,cap,deck)?
+}
+
+priv fn roll_rib(t:f64,v:f64) -> V {
+    let x=std.f64.sqrt(39.0625-t*t)
+    let z=std.f64.sqrt(68.0625-t*t)
+    let a=V{x:x/6.25,y:t/6.25}
+    let b=V{y:t/8.25,z:z/8.25}
+    let n=addv(mul(a,1.0-v),mul(b,v))
+    vminus(V{x,y:t,z:z-5.75},mul(n,0.25/norm(n)))
+}
+
+priv fn rib_t(v:f64,end:bool) -> f64 {
+    let lo=if end {2.7} else {1.2}
+    let hi=if end {3.0} else {1.4}
+    for k in 0..52 {
+        let t=(lo+hi)*0.5
+        let p=roll_rib(t,v)
+        let r=if end {std.f64.sqrt(30.0625)-p.x} else {6.25-std.f64.sqrt(p.x*p.x+p.y*p.y)}
+        let d=if r<0.0 {0.25} else if r>=0.25 {0.0} else {std.f64.sqrt(0.0625-r*r)}
+        if (end && p.y+d>3.0) || (!end && p.z+d<2.4) {hi=t} else {lo=t}
+    }
+    (lo+hi)*0.5
+}
+
+priv fn rib_flip(p:V,x:f64,y:f64) -> V { V{x:p.x*x,y:p.y*y,z:p.z} }
+
+priv fn rib_eval(i:u64,f:f64,m:f64) -> V {
+    if i==5 {
+        let p=roll_rib(rib_t(1.0,false),1.0)
+        let a=f*std.f64.asin((6.25-std.f64.sqrt(p.x*p.x+p.y*p.y))*4.0)
+        let z=2.4-0.25*std.f64.cos(a)
+        let r=6.25-0.25*std.f64.sin(a)
+        let y=std.f64.sqrt(64.0-(z+5.75)*(z+5.75))
+        return V{x:std.f64.sqrt(r*r-y*y),y,z}
+    }
+    if i==0 {return roll_rib(rib_t(f,false),f)}
+    if i==1 || i==2 {
+        let v=if i==1 {f*m} else {m+(1.0-m)*f}
+        return roll_rib(rib_t(v,true),v)
+    }
+    let v=if i==3 {0.0} else {1.0}
+    roll_rib((1.0-f)*rib_t(v,false)+f*rib_t(v,true),v)
+}
+
+priv fn rib_blend(mut s:PatchShell,mut w:Writer,x:f64,y:f64) -> Vec<V> fails {Error} {
+    let basis=cardinal(8)
+    let lo=0.0
+    let hi=1.0
+    for i in 0..50 {
+        let m=0.5*(lo+hi)
+        if roll_rib(rib_t(m,true),m).x<std.f64.sqrt(30.0625) {lo=m} else {hi=m}
+    }
+    let pt:Vec<V>=[]
+    for i in 0..6 {
+        let cp:Vec<V>=[]
+        for j in 0..10 {
+            let row:Vec<V>=[]
+            for k in 0..=8 {row.push(rib_flip(rib_eval(i,(8*j+k).to_f64()/80.0,lo),x,y))}
+            let q=interpolating_control(row,basis)
+            for k in 0..8 {cp.push(q[k])}
+            if j==9 {cp.push(q[8])}
+        }
+        if i==0 {pt.push(cp[0]);pt.push(cp[80])}
+        if i==1 {pt.push(cp[0]);pt.push(cp[80])}
+        if i==2 {cp[0]=pt[3];pt.push(cp[80])}
+        if i==3 {cp[0]=pt[0];cp[80]=pt[2]}
+        if i==4 {cp[0]=pt[1];cp[80]=pt[4]}
+        if i==5 {pt.push(cp[0]);cp[80]=pt[1]}
+        quadrant_trim(mut s,mut w,cp,equal_spans(8,10))
+    }
+    let net:Vec<V>=[]
+    for i in 0..3 {
+        let rows:Vec<Vec<V>>=[]
+        for j in 0..=8 {
+            let row:Vec<V>=[]
+            for h in 0..6 {
+                let a:Vec<V>=[]
+                for k in 0..=8 {
+                    let p=roll_rib(1.15+1.95*(8*i+j).to_f64()/24.0,(8*h+k).to_f64()/48.0)
+                    a.push(rib_flip(p,x,y))
+                }
+                let cp=interpolating_control(a,basis)
+                for k in 0..8 {row.push(cp[k])}
+                if h==5 {row.push(cp[8])}
+            }
+            rows.push(row)
+        }
+        let cols:Vec<Vec<V>>=[]
+        for j in 0..49 {
+            let a:Vec<V>=[]
+            for k in 0..=8 {a.push(rows[k][j])}
+            cols.push(interpolating_control(a,basis))
+        }
+        for k in 0..=8 {if k!=8 || i==2 {for j in 0..49 {net.push(cols[j][k])}}}
+    }
+    let surf=polynomial_patch(mut w,net,49,equal_spans(8,3),equal_spans(8,6))
+    patch_face(mut s,mut w,[pt[0],pt[2],pt[3],pt[4],pt[1]],V{z:1.0},surf,x*y<0.0)?
+    pt
+}
+
+priv fn rib_section(mut s:PatchShell,mut w:Writer,x:f64,y:f64) -> Vec<V> fails {Error} {
+    let z=V{z:1.0}
+    let u=V{x:1.0}
+    let end=10.375*x
+    let c=V{x:x*std.f64.sqrt(30.0625),y:3.0*y,z:1.25}
+    let a=z_at(c,1.0)
+    let d=y_at(c,2.75*y)
+    let e=z_at(mul(c,0.96),1.25)
+    let j=V{y:6.25*y,z:1.0}
+    let k=V{y:6.0*y,z:1.25}
+    let m=V{x:end,y:3.0*y,z:1.0}
+    let n=V{x:end,y:2.75*y,z:1.25}
+    ensure_minor(mut s,mut w,c,a,d)?
+    ensure_minor(mut s,mut w,c,a,e)?
+    ensure_minor(mut s,mut w,c,e,d)?
+    ensure_minor(mut s,mut w,x_at(c,end),m,n)?
+    ensure_minor(mut s,mut w,V{y:j.y,z:1.25},j,k)?
+    ensure_minor(mut s,mut w,V{z:1.0},a,j)?
+    ensure_minor(mut s,mut w,V{z:1.25},e,k)?
+    let f=w.frame(c,z,u)
+    let ball=w.record("SPHERICAL_SURFACE('',#$f,0.25)")
+    patch_face(mut s,mut w,[a,d,e],z,ball,false)?
+    let side=round_tube_face(mut w,c,u,z,0.25)
+    patch_face(mut s,mut w,[a,d,n,m],z,side,false)?
+    let tor=shaft_torus(mut w,V{z:1.25},6.25)
+    patch_face(mut s,mut w,[a,e,k,j],z,tor,false)?
+    let p=rib_blend(mut s,mut w,x,y)?
+    let fillet=round_tube_face(mut w,c,z,u,0.25)
+    patch_face(mut s,mut w,[d,e,p[2],p[3]],V{y},fillet,false)?
+    let r=x_at(p[4],end)
+    let t=x_at(p[5],end)
+    flat_face(mut s,mut w,[d,n,r,p[4],p[3]],V{y})?
+    ensure_minor(mut s,mut w,V{x:end,z:-5.75},r,t)?
+    let roof=round_tube_face(mut w,V{z:-5.75},u,z,8.0)
+    patch_face(mut s,mut w,[p[1],p[4],r,t,p[5]],z,roof,true)?
+    let h=V{x:6.0*x,z:2.4}
+    let g=V{x:6.25*x,z:2.15}
+    let o=V{x:g.x,z:2.4}
+    ensure_minor(mut s,mut w,o,h,g)?
+    ensure_minor(mut s,mut w,V{z:g.z},g,p[5])?
+    ensure_minor(mut s,mut w,V{z:h.z},h,p[0])?
+    let roll=shaft_torus(mut w,V{z:2.4},6.25)
+    patch_face(mut s,mut w,[h,g,p[5],p[1],p[0]],z,roll,false)?
+    let cyl=round_tube_face(mut w,V{},z,u,6.0)
+    patch_face(mut s,mut w,[z_at(h,4.75),z_at(k,4.75),k,e,p[2],p[0],h],V{x,y},cyl,true)?
+    let edge=V{x:end,y:y*std.f64.sqrt(121.0-end*end)}
+    z_strip(mut s,mut w,V{},edge,V{y:11.0*y},0.0,1.0,true)?
+    let b=V{x:end,y:y*0.75,z:2.15}
+    let l=x_at(b,8.0*x)
+    let mid=V{x:7.25*x,z:2.15}
+    z_strip(mut s,mut w,V{x:l.x},l,mid,1.8,2.15,false)?
+    z_flat(mut s,mut w,b,l,1.8,2.15,V{y:-y})?
+    flat_face(mut s,mut w,[g,p[5],t,b,l,mid],z)?
+    [edge,z_at(edge,1.0),m,n,r,t,b,z_at(b,1.8),z_at(l,1.8),a]
+}
+
+pub fn nist_shaft() -> str fails {Error} {
+    let w=inch_writer()
+    let s=PatchShell{}
+    let root=CtcCap{z:5.0,up:true}
+    shaft_block(mut s,mut w,mut root)?
+    let a=ctc_ring(V{z:5.0},5.75)
+    let b=ctc_ring(V{z:4.75},6.0)
+    shaft_cone(mut s,mut w,b,a,true)?
+    ctc_close(mut s,mut w,root,a)?
+
+    let bottom=CtcCap{z:0.0,up:false}
+    let rim=ctc_ring(V{},5.375)
+    let bore=ctc_ring(V{z:0.375},5.0)
+    let blind=ctc_ring(V{z:4.0},5.0)
+    shaft_cone(mut s,mut w,rim,bore,false)?
+    for i in 0..4 {z_strip(mut s,mut w,V{},bore[i],bore[(i+1)%4],0.375,4.0,false)?}
+    flat_face(mut s,mut w,blind,V{z:-1.0})?
+    ctc_hole(mut s,mut w,mut bottom,rim)?
+    let sides:Vec<Vec<V>>=[]
+    for x in [1.0f64,-1.0] {
+        let p=rib_section(mut s,mut w,x,1.0)?
+        let q=rib_section(mut s,mut w,x,-1.0)?
+        let pts:Vec<V>=[]
+        for i in 0..8 {pts.push(p[i])}
+        for i in 0..8 {pts.push(q[7-i])}
+        flat_face(mut s,mut w,pts,V{x})?
+        let slot=CtcCap{z:1.8,up:true}
+        for x0 in [8.0f64,9.25] {
+            slot.holes.push(ctc_blind(mut s,mut w,V{x:x*x0,z:1.8},V{z:-1.0},V{x:1.0},0.15625,1.2,1.0297442586766545)?)
+        }
+        ctc_close(mut s,mut w,slot,[p[7],p[8],V{x:7.25*x},q[8],q[7]])?
+        sides.push(p);sides.push(q)
+    }
+    for i in 0..2 {
+        let y=if i==0 {1.0} else {-1.0}
+        let flange=CtcCap{z:1.0,up:true}
+        for pos in [V{x:7.577722,y:4.375},V{x:4.374519,y:7.578},V{y:8.75},V{x:-4.374519,y:7.578},V{x:-7.577722,y:4.375}] {
+            let ctr=V{x:pos.x,y:pos.y*y}
+            let shoulder=CtcCap{z:0.5,up:true}
+            ctc_bore(mut s,mut w,mut bottom,mut shoulder,ctr,0.375)?
+            let lip=ctc_ring(ctr,0.75)
+            for k in 0..4 {z_strip(mut s,mut w,ctr,lip[k],lip[(k+1)%4],0.5,1.0,false)?}
+            ctc_close(mut s,mut w,shoulder,lip)?
+            ctc_hole(mut s,mut w,mut flange,lip)?
+        }
+        let p=sides[i]
+        let q=sides[i+2]
+        ctc_close(mut s,mut w,flange,[p[1],p[2],p[9],V{y:6.25*y},q[9],q[2],q[1],V{y:11.0*y}])?
+    }
+    ctc_close(mut s,mut w,bottom,[sides[0][0],V{y:11.0},sides[2][0],sides[3][0],V{y:-11.0},sides[1][0]])?
+
+    seal_shell(move w,s)?
+}
+
+// The NIST mark is a connected IST glyph and a separate N. Use a pair
+// of machined pockets in the cheek. Each corner specifies a 2D arc
+// center in the engraving plane or the default for a straight line.
+priv fn mill_letter(mut s:PatchShell,mut w:Writer,pts:[V],centers:[V]) -> u64 fails {Error} {
+    let x=V{x:1.0}
+    let lip:Vec<V>=[]
+    let floor:Vec<V>=[]
+    for p in pts {
+        lip.push(V{x:2.5,y:p.y,z:10.5-p.x})
+        floor.push(V{x:2.42,y:p.y,z:10.5-p.x})
+    }
+    let area=0.0
+    for i in 0..pts.len() {area+=cross(pts[i],pts[(i+1)%pts.len()]).z}
+    for i in 0..pts.len() {
+        let j=(i+1)%pts.len()
+        let a=lip[i]
+        let b=lip[j]
+        let normal=mul(cross(x,vminus(b,a)),area)
+        let panel:[V;4]=[a,b,floor[j],floor[i]]
+        if centers[i].y==0.0 {flat_face(mut s,mut w,panel,normal)?}
+        else {
+            let c=V{x:2.5,y:centers[i].y,z:10.5-centers[i].x}
+            // Microinch drawing precision. Reproject the center to
+            // the perpendicular bisector to keep both radii identical.
+            let t=unit(vminus(b,a))?
+            let mid=mul(addv(a,b),0.5)
+            let center=addv(c,mul(t,inner3(t,vminus(mid,c))))
+            register_minor(mut s,mut w,center,a,b)?
+            register_minor(mut s,mut w,x_at(center,2.42),floor[i],floor[j])?
+            let support=round_tube_face(mut w,center,x,V{y:1.0},norm(vminus(a,center)))
+            patch_face(mut s,mut w,panel,normal,support,inner3(normal,vminus(mid,center))>0.0)?
+        }
+    }
+    flat_face(mut s,mut w,floor,x)?
+    let loop_ids=patch_loop(mut s,mut w,lip,V{x:-1.0})?
+    bound_loop(mut w,loop_ids,false)
+}
+
+priv fn engrave_stamp(mut s:PatchShell,mut w:Writer,mut loops:Vec<u64>) fails {Error} {
+    let bottom=1.25
+    let top=1.840551
+    let bar=1.716102
+    let n:[V;12]=[
+        V{y:bottom},V{y:1.728823},V{x:0.222645,y:1.815987},V{x:0.626773,y:1.378963},
+        V{x:0.655026,y:1.391412},V{x:0.655026,y:top},V{x:0.778343,y:top},V{x:0.778343,y:1.38847},
+        V{x:0.531764,y:1.301946},V{x:0.159042,y:1.707048},V{x:0.122145,y:1.692657},V{x:0.122145,y:bottom}]
+    let nc:[V;12]=[V{},V{x:0.128385,y:1.728823},V{},V{x:0.638759,y:1.390046},V{},V{},V{},
+        V{x:0.639873,y:1.38847},V{},V{x:0.1434,y:1.692657},V{},V{}]
+    let ist:[V;22]=[
+        V{x:0.857524,y:top},V{x:0.857524,y:1.415187},V{x:1.02271,y:bottom},V{x:1.621154,y:bottom},
+        V{x:1.621154,y:1.605233},V{x:1.242148,y:1.605233},V{x:1.1866213,y:1.66076},V{x:1.246675,y:bar},V{x:1.864394,y:bar},
+        V{x:1.864394,y:bottom},V{x:1.98654,y:bottom},V{x:1.98654,y:bar},V{x:2.238874,y:bar},
+        V{x:2.238874,y:top},V{x:1.230871,y:top},V{x:1.0518662,y:1.661546},V{x:1.244412,y:1.483054},V{x:1.600783,y:1.483054},
+        V{x:1.603047,y:1.372172},V{x:1.023855,y:1.372172},V{x:0.980841,y:1.415187},V{x:0.980841,y:top}]
+    let ic:[V;22]=[V{},V{x:1.02271,y:1.415187},V{},V{x:1.59287,y:1.427617},V{},V{x:1.242148,y:1.66076},V{x:1.242148,y:1.66076},
+        V{},V{},V{},V{},V{},V{},V{},V{x:1.230871,y:1.661546},V{x:1.230871,y:1.661546},V{},V{x:1.595952,y:1.427492},V{},
+        V{x:1.023855,y:1.415187},V{},V{}]
+    loops.push(mill_letter(mut s,mut w,n,nc)?)
+    loops.push(mill_letter(mut s,mut w,ist,ic)?)
+}
+

@@ -1,0 +1,166 @@
+namespace garnet
+
+// A line of intersection can pass through a node and switch between
+// a ridge and a valley. Label each open interval by the four incident
+// volume quadrants. A selected run stops at the first label change.
+@derive(Copy)
+priv struct SwLabel {count:u64,x:f64,y:f64}
+@derive(Copy)
+priv struct SwRun {
+    p:XYZ,t:XYZ,u:XYZ,v:XYZ,r:f64,length:f64,cut:bool,
+    first:bool,last:bool,range:Brick
+}
+priv struct SwInterrupted {base:RectBody,runs:Vec<SwRun>}
+priv fn sri_in(s:RectBody,q:XYZ) -> bool {
+    for b in s.cells {
+        if q.x>=b.lo.x && q.y>=b.lo.y && q.z>=b.lo.z && q.x<=b.hi.x && q.y<=b.hi.y && q.z<=b.hi.z {return true}
+    }
+    false
+}
+priv fn sri_label(s:RectBody,p:XYZ,u:XYZ,v:XYZ,r:f64) -> SwLabel {
+    let count:u64=0
+    let x=0.0
+    let y=0.0
+    for a in [-1.0f64,1.0] {
+        for b in [-1.0f64,1.0] {
+            if sri_in(s,rx_add(p,rx_scale(rx_add(rx_scale(u,a),rx_scale(v,b)),0.5*r))) {
+                count+=1
+                x+=a
+                y+=b
+            }
+        }
+    }
+    // With three occupied quadrants, the negative sum locates the void.
+    if count==3 {.{count,x: -x,y: -y}} else {.{count,x,y}}
+}
+priv fn sri_same(a:SwLabel,b:SwLabel) -> bool {a.count==b.count && a.x==b.x && a.y==b.y}
+priv fn sri_snap(s:RectBody,axis:u64,x:f64,r:f64) -> f64 fails {RectError} {
+    let levels=rx_levels(s.cells,[],axis)
+    let found=false
+    let y=0.0
+    for t in levels {
+        if std.f64.abs(t-x)<1e-7 {
+            if found {fail .Unsupported}
+            y=t
+            found=true
+        } else if std.f64.abs(t-x)<=r+1e-7 {fail .Unsupported}
+    }
+    if !found {fail .Unsupported}
+    y
+}
+priv fn sri_along(s:RectBody,q:XYZ,k:u64,r:f64) -> SwRun fails {RectError} {
+    let i=(k+1)%3
+    let j=(k+2)%3
+    let x=sri_snap(s,i,rx_at(q,i),r)?
+    let y=sri_snap(s,j,rx_at(q,j),r)?
+    let z=rx_at(q,k)
+    let u=bx_axis(rb_origin_frame(),i)
+    let v=bx_axis(rb_origin_frame(),j)
+    let t=bx_axis(rb_origin_frame(),k)
+    let origin=rx_add(rx_scale(u,x),rx_scale(v,y))
+    let levels=rx_levels(s.cells,[],k)
+    let hi=rx_rank(levels,z)
+    if hi==0 || hi>=levels.len() || std.f64.abs(levels[hi]-z)<1e-8 {fail .Unsupported}
+    let lo=hi-1
+    let label=sri_label(s,rx_add(origin,rx_scale(t,z)),u,v,r)
+    if !(label.count==1 || label.count==3) {fail .Unsupported}
+    let flip=false
+    let before=levels[0]-r
+    let after=levels[levels.len()-1]+r
+    while lo>0 {
+        before=0.5*(levels[lo]+levels[lo-1])
+        let prev=sri_label(s,rx_add(origin,rx_scale(t,before)),u,v,r)
+        if !sri_same(label,prev) {
+            if prev.count+label.count==4 {flip=true}
+            break
+        }
+        lo-=1
+    }
+    while hi+1<levels.len() {
+        after=0.5*(levels[hi]+levels[hi+1])
+        let next=sri_label(s,rx_add(origin,rx_scale(t,after)),u,v,r)
+        if !sri_same(label,next) {
+            if next.count+label.count==4 {flip=true}
+            break
+        }
+        hi+=1
+    }
+    if !flip {fail .Unsupported}
+    if lo==0 {before=levels[lo]-r}
+    if hi+1==levels.len() {after=levels[hi]+r}
+    u=rx_scale(u,label.x)
+    v=rx_scale(v,label.y)
+    let p=rx_add(origin,rx_scale(t,levels[lo]))
+    let length=levels[hi]-levels[lo]
+    let cut=label.count==1
+    let center=rx_add(origin,rx_scale(rx_add(u,v),0.5*r))
+    let first=sri_in(s,rx_add(center,rx_scale(t,before)))==cut
+    let last=sri_in(s,rx_add(center,rx_scale(t,after)))==cut
+    let corner=rx_add(rx_add(p,rx_scale(t,length)),rx_scale(rx_add(u,v),r))
+    .{p,t,u,v,r,length,cut,first,last,range:Brick{lo:rx_min(corner,p),hi:rx_max(corner,p)}}
+}
+priv fn sri_blend(s:RectBody,edges:[XYZ],values:[f64]) -> WireSolid fails {RectError} {
+    if s.cells.len()<2 || s.cells.len()>512 || edges.is_empty() || edges.len()!=values.len() {fail .Unsupported}
+    let f=rb_frame(s.frame)?
+    let volume=s.volume()
+    let area=s.area()
+    let runs:Vec<SwRun>=[]
+    for i in 0..edges.len() {
+        let q=rb_local(f,rx_sub(edges[i],f.origin))
+        let r=values[i]
+        if !(r>1e-7) {fail .Unsupported}
+        let chosen:Option<SwRun> = .None
+        for k in 0..3 {
+            if (try sri_along(s,q,k,r)) is .Ok(run) {
+                if chosen is .Some(_) {fail .Unsupported}
+                chosen=.Some(run)
+            }
+        }
+        let .Some(a)=chosen else {fail .Unsupported}
+        for b in runs {
+            let d=rx_sub(rx_min(a.range.hi,b.range.hi),rx_max(a.range.lo,b.range.lo))
+            if d.x>=0.0 && d.y>=0.0 && d.z>=0.0 && (d.x*d.y+d.y*d.z+d.x*d.z)>0.0 {fail .Unsupported}
+        }
+        let cross=r*r*(1.0-std.f64.PI*0.25)
+        volume+=cross*a.length*(if a.cut {-1.0} else {1.0})
+        area+=r*a.length*(std.f64.PI*0.5-2.0)
+        // On a terminal plane, an equal adjacent occupancy opens a new
+        // face. An opposite occupancy erases a patch of existing skin.
+        area+=if a.first {cross} else {-cross}
+        area+=if a.last {cross} else {-cross}
+        runs.push(a)
+    }
+    let section=SwProfile{low:rx_zero(),high:rx_zero()}
+    let edit=SwInterrupted{base:s.clone(),runs:move runs}
+    .Swept(SweptBody{frame:f,mode:"interrupted",height:0.0,angle:0.0,rise:0.0,scale:1.0,volume,area,profile:[],
+        section:move section,interrupted:.Some(move edit)})
+}
+priv fn sri_loc(s:SwInterrupted,p:XYZ) -> str {
+    let q=rb_local(s.base.frame,rx_sub(p,s.base.frame.origin))
+    for a in s.runs {
+        let d=rx_sub(q,a.p)
+        let u=rx_dot(d,a.u)
+        let v=rx_dot(d,a.v)
+        let t=rx_dot(d,a.t)
+        if u< -1e-7 || v< -1e-7 || u>a.r || v>a.r || t< -1e-7 || t>a.length+1e-7 {continue}
+        let gap=std.f64.hypot(a.r-u,a.r-v)-a.r
+        if gap< -1e-7 {continue}
+        if gap<=1e-7 || (t<1e-7 && a.first) || (t>a.length-1e-7 && a.last) {return "on"}
+        return if a.cut {"out"} else {"in"}
+    }
+    match s.base.locate(p) {.Interior=>"in",.Boundary=>"on",.Exterior=>"out"}
+}
+priv fn sri_query(s:SweptBody,b:SwInterrupted,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if b.runs.is_empty() || !(s.volume>0.0 && s.area>0.0) {r#"["invalid rolling interval"]"#} else {"[]"}
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {out.push(sri_loc(b,p))}
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+

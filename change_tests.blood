@@ -1,0 +1,51 @@
+namespace garnet
+
+test "direct changes keep a closed draft apex and correct tetrahedral mass" {
+    let f=rb_origin_frame()
+    let s=rect_box(f,.{x:4.0,y:4.0,z:8.0})?
+    let p:Vec<XYZ>=[.{x:0.0,y:2.0,z:1.0},.{x:4.0,y:2.0,z:1.0},.{x:2.0,y:0.0,z:1.0},.{x:2.0,y:4.0,z:1.0}]
+    let result=change_rect(s,"draft",p,std.f64.PI/4.0,f.origin,f.z)?
+    let .Change(a)=result else {assert false;return}
+    let v=std.json.decode<f64>(change_query(a,"volume",[],0.0)?)?
+    assert std.f64.abs(v-32.0/3.0)<1e-10
+    assert change_query(a,"classify",[.{x:2.0,y:2.0,z:3.0}],0.0)?==r#"["out"]"#
+}
+
+test "direct changes round-trip limiting cone offsets and a spindle via shared generators" {
+    let f=rb_origin_frame()
+    for k in 0..4 {
+        let a=if k==3 {ch_spindle(f,4.0,6.0)} else {
+            let r=if k==0 {0.0} else {5.0}
+            let t=if k==1 {0.0} else {3.0}
+            ch_grow_cone(round_cone(f,r,t,9.0)?,1.125)
+        }
+        let text=ch_turn_step(a)?
+        let .Turn(b)=ch_read_turn(parse_step(text)?)? else {assert false;return}
+        let m=ch_turn_mass(a.p)
+        let v=ch_turn_mass(b.p)
+        assert std.f64.abs(m.vol-v.vol)<1e-8 && std.f64.abs(m.area-v.area)<1e-8
+    }
+}
+
+test "direct changes keep holes and reject walls beyond their clearance" {
+    let f=rb_origin_frame()
+    let box=rect_box(f,.{x:6.0,y:8.0,z:9.0})?
+    let .Rect(frame)=change_rect(box,"shell",[.{x:3.0,y:3.0,z:0.0},.{x:3.0,y:3.0,z:9.0}],1.0,f.origin,f.z)?
+        else {assert false;return}
+    assert frame.volume()==216.0
+    assert (try change_rect(box,"shell",[],3.0,f.origin,f.z)) is .Err
+    let stock=round_make("cylinder",f,4.0,8.0)?
+    let .Round(shell)=change_round(stock,"shell",[],1.0)? else {assert false;return}
+    assert round_step(shell)?.contains("BREP_WITH_VOIDS")
+}
+
+test "direct changes preserve both drilled plate wall loops and a bore opening" {
+    let f=rb_origin_frame()
+    for i in 0..3 {
+        let a=ch_perforated(f,20.0,22.0,8.0,8.0,11.0,3.0,1.0,i==0,i==1)?
+        let source=ch_tray_step(a)?
+        let .Tray(b)=ch_read_turn(parse_step(source)?)? else {assert false;return}
+        assert ch_tray_query(a,"volume",[],0.0)?==ch_tray_query(b,"volume",[],0.0)?
+        assert ch_tray_query(a,"area",[],0.0)?==ch_tray_query(b,"area",[],0.0)?
+    }
+}

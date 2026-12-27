@@ -1,0 +1,194 @@
+namespace garnet
+
+/// Intersection of a primitive of revolution and the closed positive
+/// halfspace of a plane. Keep the curved boundary implicit, including caps.
+pub struct RoundSlice {
+    source:RoundBody, origin:XYZ, normal:XYZ, area:f64, m:Moments
+}
+
+@derive(Copy)
+priv struct CutDisk {
+    area:f64=0.0, first:f64=0.0, xx:f64=0.0, yy:f64=0.0,
+    arc:f64=0.0, chord:f64=0.0,
+}
+
+// Disk x²+y² <= r² clipped to x >= t. Integrate by the polar substitution
+// x = r cos(theta). The only nonzero first moment is parallel to the cut.
+priv fn ss_cap(r:f64,t:f64) -> CutDisk {
+    if t>=r || r<=0.0 {return CutDisk {}}
+    let rr=r*r
+    if t<= -r {
+        let tot=std.f64.PI*rr
+        return CutDisk {area:tot,xx:tot*rr/4.0,yy:tot*rr/4.0,arc:2.0*std.f64.PI*r}
+    }
+    let a=std.f64.sqrt((r-t)*(r+t))
+    let angle=std.f64.atan2(a,t)
+    let sin2=2.0*t*a/rr
+    let sin4=2.0*sin2*(t*t-a*a)/rr
+    CutDisk {area:rb_cap2(r,t),first:2.0*a*a*a/3.0,arc:2.0*r*angle,chord:2.0*a,
+             xx:rr*rr*(angle/4.0-sin4/16.0),yy:rr*rr*(angle/4.0-sin2/6.0+sin4/48.0)}
+}
+
+priv fn ss_crossing(mut levels:Vec<f64>,lo:f64,hi:f64,z:f64) {
+    if z>lo && z<hi {levels.push(z)}
+}
+
+// Isolate every height where a chord starts or stops intersecting a circle.
+// These are line/meridian intersections at the two radial extrema.
+priv fn ss_slice_levels(s:RoundBody,d:f64,q:f64,u:f64) -> Vec<f64> {
+    let curved=s.kind==1 || s.kind==3
+    let a=if s.kind==1 {s.r} else {s.h}
+    let lo=if curved {-a} else {0.0}
+    let list:Vec<f64>=[lo,a]
+    for sign in [-1.0f64,1.0] {
+        if curved {
+            let b=if s.kind==1 {d} else {d-sign*q*s.r}
+            if std.f64.abs(b)>a {continue}
+            let x=q*std.f64.sqrt(std.num.max(0.0,(a-b)*(a+b)))
+            ss_crossing(mut list,lo,a,u*b-x)
+            ss_crossing(mut list,lo,a,u*b+x)
+        } else {
+            let slope=u+sign*q*(s.top-s.r)/s.h
+            if slope!=0.0 {ss_crossing(mut list,lo,a,(d-sign*q*s.r)/slope)}
+            if s.inner>0.0 && u!=0.0 {ss_crossing(mut list,lo,a,(d-sign*q*s.inner)/u)}
+        }
+    }
+    list.sort_by { (x:f64,y:f64) -> Ordering =>
+        if x<y {.Less} else if y<x {.Greater} else {.Equal}
+    }
+    list
+}
+
+priv fn ss_end_face(r:f64,i:f64,q:f64,h:f64) -> f64 {
+    if q<1e-12 {return if h<=0.0 {std.f64.PI*(r*r-i*i)} else {0.0}}
+    rb_cap2(r,h/q)-rb_cap2(i,h/q)
+}
+
+priv fn ss_slice(s:RoundBody,o:XYZ,n:XYZ) -> RoundSlice fails {RectError} {
+    if s.kind>4 {fail .Unsupported}
+    let axis=s.frame.z
+    let u=rx_dot(n,axis)
+    let q=rx_len(rx_cross(n,axis))
+    let d=rx_dot(n,rx_sub(o,s.frame.origin))
+    let x=if q>1e-12 {rb_unit(rx_sub(n,rx_scale(axis,u)))?} else {s.frame.x}
+    let y=rx_cross(axis,x)
+    let m=moments(s.frame.origin)
+    let levels=ss_slice_levels(s,d,q,u)
+    let area=0.0
+    let curved=s.kind==1 || s.kind==3
+    let radius=if s.kind==1 {s.r} else {s.h}
+    let low=if curved {-radius} else {0.0}
+    // Parameterize the circular meridian by angle even when a cut lies
+    // extremely close to its pole. This removes the pole's singularity on
+    // neighboring intervals as well as on the interval touching that pole.
+    if curved {
+        for i in 0..levels.len() {
+            levels[i]=std.f64.asin(std.num.clamp(levels[i]/radius,-1.0,1.0))
+        }
+    }
+    if !curved {
+        area+=ss_end_face(s.r,s.inner,q,d)
+        area+=ss_end_face(s.top,s.inner,q,d-u*s.h)
+    }
+    if q<1e-12 && d/u>low && d/u<radius {
+        area+=rb_section(s,o,n)?
+    }
+    // Sine substitution at both ends of each interval regularizes the
+    // square-root behavior of a tangent chord or spherical pole.
+    let bands:u64=8
+    let span=std.f64.PI/bands.to_f64()
+    for i in 1..levels.len() {
+        let a=levels[i-1]
+        let b=levels[i]
+        if b-a<=1.0e-15*(if curved {1.0} else {radius}) {continue}
+        let half=0.5*(b-a)
+        for j in 0..bands {
+            for k in 0..8 {
+                let theta=span*(j.to_f64()+0.5*(1.0+slab_nodes(k)))
+                let z=a+half*(1.0-std.f64.cos(theta))
+                let dz=0.5*span*slab_weight(k)*half*std.f64.sin(theta)
+                let w=if curved {radius*std.f64.cos(z)} else {1.0}
+                if curved {
+                    dz*=w
+                    z=radius*std.f64.sin(z)
+                }
+                let t=if q<1e-12 {if u*z>=d {-1e300} else {1e300}} else {(d-u*z)/q}
+                let outer=0.0
+                let inner=s.inner
+                let du=0.0
+                let dv=1.0
+                if curved {
+                    if w==0.0 {continue}
+                    outer=if s.kind==1 {w} else {s.r+w}
+                    if s.kind==3 {inner=s.r-w}
+                    du=radius/w
+                    dv=du
+                } else {
+                    outer=s.r+(s.top-s.r)*(z/s.h)
+                    du=std.f64.hypot(s.h,s.top-s.r)/s.h
+                }
+                let large=ss_cap(outer,t)
+                let small=ss_cap(inner,t)
+                let cross_section=large.area-small.area
+                if cross_section<=0.0 {continue}
+                let mean=(large.first-small.first)/cross_section
+                let center=rx_add(s.frame.origin,rx_add(rx_scale(axis,z),rx_scale(x,mean)))
+                lump(mut m,center,cross_section*dz)
+                dyad(mut m,x,(large.xx-small.xx-cross_section*mean*mean)*dz)
+                dyad(mut m,y,(large.yy-small.yy)*dz)
+                area+=dz*(du*large.arc+dv*small.arc)
+                if q>=1e-12 {area+=dz*(large.chord-small.chord)/q}
+            }
+        }
+    }
+    if !std.f64.is_finite(area+m.v) {fail .Failed}
+    if m.v==0.0 {area=0.0}
+    RoundSlice {source:s,origin:o,normal:n,area,m:move m}
+}
+
+priv fn ss_round_split(s:RoundBody,o:XYZ,normal:XYZ) -> SessionSplit fails {RectError} {
+    let n=rb_unit(normal)?
+    let hi=ss_slice(s,o,n)?
+    let lo=ss_slice(s,o,rx_scale(n,-1.0))?
+    let original=rb_mass(s)
+    if std.f64.abs(hi.m.v+lo.m.v-original.vol)>1e-9*original.vol {fail .Failed}
+    SessionSplit {positive:.Slice(move hi),negative:.Slice(move lo)}
+}
+
+priv fn ss_slice_transform(s:RoundSlice,map:Placement,matrix:[Vec<f64>]) -> RoundSlice fails {RectError} {
+    let _=ss_scale(map)?
+    ss_slice(round_transform(s.source,matrix)?,rx_world(map,s.origin),rb_unit(rx_vector(map,s.normal))?)?
+}
+
+pub fn slice_query(s:RoundSlice,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="check" {
+        if s.m.v<0.0 || s.area<0.0 || (s.m.v==0.0)!=(s.area==0.0) {return r#"["invalid cut measures"]"#}
+        return "[]"
+    }
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {
+            let z=rx_dot(rx_sub(p,s.origin),s.normal)
+            let a=s.source
+            let q=rb_local(a.frame,rx_sub(p,a.frame.origin))
+            let r=std.f64.hypot(q.x,q.y)
+            let foot=rb_foot(a,r,q.z)
+            let l=std.f64.hypot(foot.rho-r,foot.z-q.z)
+            let gap=std.num.max(-z,if foot.inside {-l} else {l})
+            labels.push(if s.m.v==0.0 || gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(labels)
+    }
+    ss_moment_result(s.m,cmd)?
+}
+
+test "rotational split gives exact hemisphere formulas to roundoff" {
+    let f=bench_frame()
+    let ball=round_make("sphere",f,2.0,0.0)?
+    let side=ss_slice(ball,f.origin,f.x)?
+    assert std.f64.abs(side.m.v-16.0*std.f64.PI/3.0)<1e-9
+    assert std.f64.abs(side.area-12.0*std.f64.PI)<1e-9
+    assert std.f64.abs(side.m.first.x/side.m.v-0.75)<1e-9
+}
+

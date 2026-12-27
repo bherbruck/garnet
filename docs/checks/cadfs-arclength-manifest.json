@@ -1,0 +1,12 @@
+{
+  "arclength": true,
+  "steps": 32,
+  "limit": 60,
+  "sha256": {
+    "profiles.json": "36d58d4f12f952f013a012fbfcaba61593de5e6d4d5afdca7f7241a975550197",
+    "cadfs-seams.csv": "5d03cb195c52d454b463ce480f6d5ca5ae968b0b4fc3a2d6f19b3f33996d93eb",
+    "f08": "6c1f54b07299e6bcf3d53ef80c0267b0d095d01dd1881454ca5e14d633ef8764",
+    "rematch.py": "874f7fc61c1f8c2b02af8d99f8d92a92563eba47ee3392b84836e4370265404a",
+    "check_sweep.py": "dbd70d2e2d35ef9838ca83bcfbb986f59fb617124c4688bc9e6499fc91100098"
+  }
+}

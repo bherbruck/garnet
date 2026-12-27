@@ -1,0 +1,83 @@
+namespace garnet.revolution
+
+// The root of a broad square bar subtends precisely the interval between
+// angular positions of its upper and lower faces at the current height.
+// Its flanks are the two straight edges of the cutter at these positions.
+// A radial withdrawal removes no additional material when the bar extends
+// clear of the work on both sides and behind the contact.
+priv fn sb_phase(z:f64,growing:bool) -> f64 {
+    let turns=if growing {2.0*z/(6.0+std.f64.sqrt(36.0+1.2*z))} else {z/6.0}
+    turns*(2.0*std.f64.PI)
+}
+
+priv fn sb_point(i:u64,u:f64,z:f64,stop:f64,growing:bool) -> V {
+    let back=sb_phase(z-1.0,growing)
+    let front=sb_phase(std.num.min(stop,z+1.0),growing)
+    let angle=std.f64.atan2(3.0,4.0)
+    if i==0 {return sp_point(4.0,sp_blend(back,front,u),z)}
+    if i==1 {return rotate_flat(V{x:4.0,y:3.0*u,z},front)}
+    if i==6 {return rotate_flat(V{x:4.0,y:3.0*(u-1.0),z},back)}
+    let t=((i-2).to_f64()+u)*0.25
+    sp_point(5.0,sp_blend(front+angle,back+2.0*std.f64.PI-angle,t),z)
+}
+
+priv fn sb_root(mut s:PatchShell,mut w:Writer,end:f64) fails {Error} {
+    let a=sb_point(0,0.0,end-1.0,end,false)
+    let b=sb_point(0,1.0,end-1.0,end,false)
+    let c=sb_point(0,0.0,end+1.0,end,false)
+    let ring:Vec<u64>=[]
+    let l:[V;3]=[a,b,c]
+    for j in 0..3 {sp_link(mut s,mut w,mut ring,l[j],l[(j+1)%3],[],bezier_basis(2),true)?}
+    let axis=w.frame(V{},V{z:1.0},V{x:1.0})
+    let support=w.record("CYLINDRICAL_SURFACE('',#$axis,4.)")
+    s.faces.push(w.face(ring,support,true))
+}
+
+priv fn sb_finish(mut s:PatchShell,mut w:Writer,stop:f64) fails {Error} {
+    let z=stop+1.0
+    let theta=sb_phase(stop,false)
+    let half=std.f64.atan2(3.0,4.0)
+    let lower=theta-half
+    let upper=theta+half
+    let notch:Vec<V>=[sb_point(6,0.0,z,stop,false),sp_point(5.0,theta,z),sb_point(2,0.0,z,stop,false),
+        sb_point(1,0.0,z,stop,false)]
+    let top:Vec<V>=[]
+    for i in 0..6 {
+        let a=if i==0 {lower} else if i==1 {theta} else {sp_blend(upper,lower+2.0*std.f64.PI,(i-2).to_f64()/4.0)}
+        let b=if i==0 {theta} else if i==1 {upper} else {sp_blend(upper,lower+2.0*std.f64.PI,(i-1).to_f64()/4.0)}
+        top.push(sp_point(5.0,a,20.0))
+        sp_patch(mut s,mut w,1,1,true) { u,v =>
+            sp_point(5.0,sp_blend(a,b,u),sp_blend(z,20.0,v))
+        }?
+    }
+    sp_end(mut s,mut w,notch,[],false)?
+    sp_end(mut s,mut w,top,[],true)?
+}
+
+priv fn sb_cut(stop:f64,growing:bool) -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let end=std.num.min(stop-1.0,20.0)
+    let bottom:Vec<V>=[]
+    let top:Vec<V>=[]
+    for i in 0..7 {
+        bottom.push(sb_point(i,0.0,0.0,stop,growing))
+        sp_patch(mut s,mut w,2,18,true) { u,v =>
+            sb_point(i,u,end*v,stop,growing)
+        }?
+        if end<20.0 && i!=0 {
+            sp_patch(mut s,mut w,2,3,true) { u,v =>
+                sb_point(i,u,end+2.0*v,stop,false)
+            }?
+        }
+        top.push(sb_point(i,0.0,end,stop,growing))
+    }
+    sp_end(mut s,mut w,bottom,[],false)?
+    if end==20.0 {sp_end(mut s,mut w,top,[],true)?}
+    else {
+        sb_root(mut s,mut w,stop)?
+        sb_finish(mut s,mut w,stop)?
+    }
+    seal_shell(move w,s)?
+}
+

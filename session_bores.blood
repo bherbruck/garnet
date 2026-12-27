@@ -1,0 +1,241 @@
+namespace garnet
+
+/// A rectangular stock pierced by through holes, or a union of cylinders
+/// with a common axial extent. Original supports remain in world space.
+pub struct BoredPlate {
+    pub stock:PrimitivePatch, pub tools:Vec<PrimitivePatch>, pub cut:bool
+}
+
+@derive(Copy)
+priv struct BoreDisk { x:f64, y:f64, r:f64 }
+@derive(Copy)
+priv struct BoreSpan { lo:f64, hi:f64 }
+@derive(Copy)
+priv struct BoreBasis { f:Placement,w:f64,d:f64,h:f64 }
+@derive(Copy)
+priv struct BoreMom {
+    area:f64=0.0, boundary:f64=0.0, x:f64=0.0, y:f64=0.0,
+    xx:f64=0.0, xy:f64=0.0, yy:f64=0.0,
+}
+
+priv fn bore_basis(stock:PrimitivePatch,first:PrimitivePatch,cut:bool) -> BoreBasis fails {RectError} {
+    if first.kind!=2 {fail .Unsupported}
+    let f=stock.f
+    if !cut {
+        if stock.kind!=2 {fail .Unsupported}
+        return .{f,w:0.0,d:0.0,h:stock.h}
+    }
+    if stock.kind!=0 {fail .Unsupported}
+    let axes=[f.x,f.y,f.z]
+    let e=rx_sub(stock.hi,stock.lo)
+    for k in 0..3 {
+        if rx_len(rx_cross(axes[k],first.f.z))>1e-12 {continue}
+        let i=(k+1)%3
+        let j=(k+2)%3
+        let frame=Placement {origin:rx_world(f,stock.lo),x:axes[i],y:axes[j],z:axes[k]}
+        return .{f:frame,w:rx_at(e,i),d:rx_at(e,j),h:rx_at(e,k)}
+    }
+    fail .Unsupported
+}
+
+priv fn bore_disk(b:BoreBasis,s:PrimitivePatch,cut:bool) -> BoreDisk fails {RectError} {
+    if s.kind!=2 || s.r<=0.0 || rx_len(rx_cross(s.f.z,b.f.z))>1e-12 {fail .Unsupported}
+    let c=rb_local(b.f,rx_sub(s.f.origin,b.f.origin))
+    let end=c.z+s.h*rx_dot(s.f.z,b.f.z)
+    let low=std.num.min(c.z,end)
+    let high=std.num.max(c.z,end)
+    if low>1e-10 || high<b.h-1e-10 {fail .Unsupported}
+    if cut {
+        if c.x<s.r || c.y<s.r || b.w-c.x<s.r || b.d-c.y<s.r {fail .Unsupported}
+    } else if low< -1e-10 || high>b.h+1e-10 {fail .Unsupported}
+    .{x:c.x,y:c.y,r:s.r}
+}
+
+pub fn bored_plate(stock:PrimitivePatch,tools:[PrimitivePatch],cut:bool) -> BoredPlate fails {RectError} {
+    if tools.is_empty() {fail .Invalid}
+    if tools.len()>4096 {fail .Unsupported}
+    let b=bore_basis(stock,tools[0],cut)?
+    let list:Vec<PrimitivePatch>=[]
+    for t in tools {
+        let _=bore_disk(b,t,cut)?
+        list.push(t)
+    }
+    BoredPlate {stock,tools:move list,cut}
+}
+
+priv fn bore_add(s:WireSolid,t:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    let cut=cmd=="difference"
+    if !cut && cmd!="union" {fail .Unsupported}
+    let next=patch(t)?
+    let tools:Vec<PrimitivePatch>=[]
+    if s is .Pair(p) {
+        if (cut && p.op!=.Cut) || (!cut && p.op!=.Union) {fail .Unsupported}
+        tools.push(p.b)
+        tools.push(next)
+        return .Bores(bored_plate(p.a,tools,cut)?)
+    }
+    let .Bores(p)=s else {fail .Unsupported}
+    if cut!=p.cut {fail .Unsupported}
+    for item in p.tools {tools.push(item)}
+    tools.push(next)
+    .Bores(bored_plate(p.stock,tools,cut)?)
+}
+
+priv fn session_batch(target:WireSolid,bank:[WireSolid],base:u64,ids:[u64],op:Op)
+    -> WireSolid fails {RectError} {
+    if ids.is_empty() {fail .Invalid}
+    if ids[0]<base || ids[0]-base>=bank.len() {fail .Failed}
+    if target is .Rect(body) {
+        if bank[ids[0]-base] is .Rect(_) {return .Rect(body.batch(bank,base,ids,op)?)}
+    }
+    let tools:Vec<PrimitivePatch>=[]
+    for id in ids {
+        if id<base || id-base>=bank.len() {fail .Failed}
+        tools.push(patch(bank[id-base])?)
+    }
+    .Bores(bored_plate(patch(target)?,tools,op==.Cut)?)
+}
+
+// Integrate exposed arcs. Green's theorem gives the signed monomial
+// integrals from x^i y^j (x dy-y dx)/(2+i+j). Analytic area and perimeter
+// use the endpoints, the remaining low-order trigonometric moments use an
+// eight-point Gauss rule on spans of at most a quadrant.
+priv fn bore_arc(mut m:BoreMom,c:BoreDisk,a:f64,b:f64) {
+    if b<=a {return}
+    let r=c.r
+    m.area+=0.5*r*(r*(b-a)+c.x*(std.f64.sin(b)-std.f64.sin(a))+c.y*(std.f64.cos(a)-std.f64.cos(b)))
+    m.boundary+=r*(b-a)
+    let u=a
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    while u<b {
+        let v=std.num.min(b,u+0.5*std.f64.PI)
+        let half=0.5*(v-u)
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0] {
+                let t=u+half*(1.0+sign*nodes[j])
+                let co=std.f64.cos(t)
+                let si=std.f64.sin(t)
+                let x=c.x+r*co
+                let y=c.y+r*si
+                let w=weights[j]*half*r*(x*co+y*si)
+                m.x+=w*x/3.0
+                m.y+=w*y/3.0
+                m.xx+=w*x*x*0.25
+                m.xy+=w*x*y*0.25
+                m.yy+=w*y*y*0.25
+            }
+        }
+        u=v
+    }
+}
+
+// For each disk take the complement of the union of covered intervals.
+// Overlaps of any multiplicity are removed just once, including containment.
+priv fn bore_exposed(mut m:BoreMom,all:[BoreDisk],i:u64) {
+    let c=all[i]
+    let tau=2.0*std.f64.PI
+    let covered:Vec<BoreSpan>=[]
+    for j in 0..all.len() {
+        if j==i {continue}
+        let q=all[j]
+        let x=q.x-c.x
+        let y=q.y-c.y
+        let d=std.f64.hypot(x,y)
+        if d==0.0 && q.r==c.r {
+            if j<i {return}
+            continue
+        }
+        if d+c.r<=q.r {return}
+        if d+q.r<=c.r || d>=(c.r+q.r)*(1.0-4.0e-15) {continue}
+        let t=std.f64.atan2(y,x)
+        if t<0.0 {t+=tau}
+        let foot=0.5*(d+(c.r-q.r)*(c.r+q.r)/d)
+        let delta=std.f64.atan2(std.f64.sqrt(std.num.max(0.0,(c.r-foot)*(c.r+foot))),foot)
+        let lo=t-delta
+        let hi=t+delta
+        if lo<0.0 {covered.push(.{lo:lo+tau,hi:tau})}
+        if hi>tau {covered.push(.{lo:0.0,hi:hi-tau})}
+        covered.push(.{lo:std.num.max(0.0,lo),hi:std.num.min(tau,hi)})
+    }
+    covered.sort_by { (a:BoreSpan,b:BoreSpan) -> Ordering =>
+        if a.lo<b.lo {.Less} else if a.lo>b.lo {.Greater} else {.Equal}
+    }
+    let from=0.0
+    for span in covered {
+        bore_arc(mut m,c,from,span.lo)
+        from=std.num.max(from,span.hi)
+    }
+    bore_arc(mut m,c,from,tau)
+}
+
+priv fn bore_section(b:BoreBasis,cut:bool,list:[BoreDisk]) -> BoreMom {
+    let m=BoreMom {}
+    for i in 0..list.len() {bore_exposed(mut m,list,i)}
+    if !cut {return m}
+    let area=b.w*b.d
+    .{area:area-m.area,boundary:2.0*(b.w+b.d)+m.boundary,
+      x:area*b.w*0.5-m.x,y:area*b.d*0.5-m.y,
+      xx:area*b.w*b.w/3.0-m.xx,xy:area*area*0.25-m.xy,yy:area*b.d*b.d/3.0-m.yy}
+}
+
+priv fn ss_inertia(q:[f64]) -> str {
+    let rows:Vec<Vec<f64>>=[
+        [q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]
+    ]
+    std.json.encode(rows)
+}
+
+priv fn bore_locate(b:BoreBasis,cut:bool,disks:[BoreDisk],p:XYZ) -> str {
+    let q=rb_local(b.f,rx_sub(p,b.f.origin))
+    let radial=1e300
+    for d in disks {radial=std.num.min(radial,std.f64.hypot(q.x-d.x,q.y-d.y)-d.r)}
+    let gap=std.num.max(-q.z,q.z-b.h)
+    if cut {
+        gap=std.num.max(gap,std.num.max(std.num.max(-q.x,q.x-b.w),std.num.max(-q.y,q.y-b.d)))
+        gap=std.num.max(gap,-radial)
+    } else {gap=std.num.max(gap,radial)}
+    if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"}
+}
+
+pub fn bore_query(s:BoredPlate,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="write_step" {return std.json.encode(de_bore_step(s)?)}
+    let b=bore_basis(s.stock,s.tools[0],s.cut)?
+    let all:Vec<BoreDisk>=[]
+    if !s.cut {all.push(bore_disk(b,s.stock,false)?)}
+    for t in s.tools {all.push(bore_disk(b,t,s.cut)?)}
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {labels.push(bore_locate(b,s.cut,all,p))}
+        return std.json.encode(labels)
+    }
+    let m=bore_section(b,s.cut,all)
+    let volume=m.area*b.h
+    let area=m.boundary*b.h+2.0*m.area
+    if cmd=="check" {
+        if !(volume>0.0 && area>0.0 && std.f64.is_finite(volume+area)) {return r#"["invalid swept section"]"#}
+        return "[]"
+    }
+    if cmd=="volume" {return std.json.encode(volume)}
+    if cmd=="area" {return std.json.encode(area)}
+    if cmd=="section_area" {
+        let n=rb_unit(points[1])?
+        if rx_len(rx_cross(n,b.f.z))>1e-12 {fail .Unsupported}
+        let z=rx_dot(b.f.z,rx_sub(points[0],b.f.origin))
+        return std.json.encode(if z< -1e-10 || z>b.h+1e-10 {0.0} else {m.area})
+    }
+    if cmd!="inertia" && cmd!="centroid" {fail .Unsupported}
+    let x=m.x/m.area
+    let y=m.y/m.area
+    let h=b.h
+    let center=rx_world(b.f,XYZ {x,y,z:h*0.5})
+    if cmd=="centroid" {return std.json.encode(rx_array(center))}
+    let a=moments(center)
+    let xy=(m.xy-x*m.y)*h
+    dyad(mut a,b.f.x,(m.xx-x*m.x)*h-xy)
+    dyad(mut a,b.f.y,(m.yy-y*m.y)*h-xy)
+    dyad(mut a,rx_add(b.f.x,b.f.y),xy)
+    dyad(mut a,b.f.z,volume*h*h/12.0)
+    ss_inertia(a.second)
+}
+

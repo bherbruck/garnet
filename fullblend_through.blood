@@ -1,0 +1,123 @@
+namespace garnet
+
+priv fn rc_alter(b:Brick,p:CurvePrism,boss:bool,marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let z=pr_local(p.f,marks[0]).z
+    if z>1e-7 && z<p.h-1e-7 {
+        let .Extended(.Sketch(cut))=sk_cut(p.f,p.h,p.path,marks,values,round)? else {fail .Unsupported}
+        let mask=Vec.filled(cut.path.len(),false)
+        return .Extended(.Recess(rc_make(b,cut,boss,move mask,0.0,round)?))
+    }
+    if !boss && z<=1e-7 {return fp_floor(b,p,marks,values,round)?}
+    rc_rim(b,p,boss,marks,values,round)?
+}
+
+priv fn rc_through(a:SweptBody,marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    if a.mode!="extrude" || a.profile.len()!=2 || a.clip is .Some(_) || a.profile[0].len()!=4 {fail .Unsupported}
+    let lo=fb_ones(1e300)
+    let hi=fb_ones(-1e300)
+    for e in a.profile[0] {
+        if e.line.len()!=2 {fail .Unsupported}
+        let v=sw_xy(e.line[0])?
+        let u=sw_xy(e.line[1])?
+        if v.x!=u.x && v.y!=u.y {fail .Unsupported}
+        lo=rx_min(lo,v)
+        hi=rx_max(hi,v)
+    }
+    let b=Brick {lo,hi:.{z:a.height,..hi}}
+    let edges:Vec<SkEdge>=[]
+    let hole=a.profile[1].view_of()
+    for k in 0..hole.len() {
+        let e=de_span(hole[hole.len()-k-1])?
+        if e.radius==0.0 {edges.push(sk_line(e.b,e.a))}
+        else {edges.push(.{a:e.b,b:e.a,c:e.center,sense: -fb_sign(e.sweep)})}
+    }
+    let path=sk_build(a.frame,a.height,move edges)?
+    rc_alter(b,path,false,marks,values,round)?
+}
+
+priv fn rc_moments(s:RecessBlend) -> PrMoments fails {RectError} {
+    if s.mass is .Some(m) {return m.clone()}
+    let m=PrMoments {}
+    let stock=rc_lines(s.b)
+    let depth=s.b.hi.z-s.b.lo.z
+    let h=s.p.h-s.r
+    let sign=if s.boss {1.0} else {-1.0}
+    for t in [0.21132486540518713f64,0.7886751345948129] {
+        gd_layer(mut m,stock,s.b.lo.z+t*depth,0.5*depth)?
+        let z=if s.boss {s.r+h*t} else {h*t}
+        gd_layer(mut m,s.p.path,z,0.5*sign*h)?
+    }
+    if s.r>0.0 {
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            let a=g[0]*std.f64.HALF_PI
+            let d=if s.round {s.r*(1.0-std.f64.cos(a))} else {s.r*g[0]}
+            let dz=if s.round {s.r*std.f64.HALF_PI*std.f64.cos(a)} else {s.r}
+            let rise=if s.round {s.r*std.f64.sin(a)} else {d}
+            let z=if s.boss {s.r-rise} else {h+rise}
+            gd_layer(mut m,gd_slice(s.p.path,s.chosen,-d)?,z,sign*g[1]*dz)?
+        }
+    }
+    m
+}
+
+priv fn rc_transform(s:RecessBlend,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let b=Brick {lo:rx_scale(s.b.lo,k),hi:rx_scale(s.b.hi,k)}
+    let path:Vec<SkEdge>=[]
+    for e in s.p.path {path.push(.{a:rx_scale(e.a,k),b:rx_scale(e.b,k),c:rx_scale(e.c,k),sense:e.sense})}
+    let p=sk_build(ss_place(map,s.p.f,k),s.p.h*k,move path)?
+    .Extended(.Recess(rc_make(b,p,s.boss,s.chosen.clone(),s.r*k,s.round)?))
+}
+
+priv fn rc_step(s:RecessBlend) -> str fails {RectError} {
+    if !s.sequence.is_empty() || s.boss || s.b.lo.z!=0.0 || s.r<=0.0 {fail .Unsupported}
+    let stock:Vec<garnet.revolution.Node>=[]
+    let lines=rc_lines(s.b)
+    for e in lines {stock.push(gd_line(e.a.x,e.a.y))}
+    let p:Vec<garnet.revolution.Node>=[]
+    for i in 0..s.p.path.len() {
+        if !s.chosen[i] {fail .Unsupported}
+        let e=s.p.path[i]
+        let next=s.p.path[(i+1)%s.p.path.len()]
+        if rx_dot(sk_tangent(e,e.b)?,sk_tangent(next,next.a)?)<1.0-1e-12 {fail .Unsupported}
+        let sign:i64=if e.sense>0.0 {1} else if e.sense<0.0 {-1} else {0}
+        p.push(gd_arc(e.a.x,e.a.y,e.c.x,e.c.y,sign))
+    }
+    garnet.revolution.rc_plate(blend_frame(s.p.f),stock,p,s.p.h,s.r,s.round) ?? fail .Failed
+}
+
+priv fn rc_read(file:Map<u64,StepEntity>,uses:[EdgeUse],f:Placement,h:f64,waist:f64) -> BlendBody fails {RectError} {
+    let lo=fb_ones(1e300)
+    let hi=fb_ones(-1e300)
+    let path:Vec<SkEdge>=[]
+    let round=false
+    let id=uses[0].surface
+    for e in uses {
+        let a=pr_local(f,ar_xyz(file,e.start,"CARTESIAN_POINT")?)
+        if e.surface!=id {
+            let .Some(g)=file.get_view(e.surface) else {fail .Invalid}
+            if g.kind=="TOROIDAL_SURFACE" {round=true}
+            continue
+        }
+        if !e.forward {
+            lo=rx_min(lo,a)
+            hi=rx_max(hi,a)
+            continue
+        }
+        let b=pr_local(f,ar_xyz(file,e.end,"CARTESIAN_POINT")?)
+        let curve=require_entity(file,e.edge,"EDGE_CURVE",3) ?? fail .Unsupported
+        let .Some(item)=file.get_view(curve.refs[2]) else {fail .Invalid}
+        let x=pr_xy(a.x,a.y)
+        let y=pr_xy(b.x,b.y)
+        if item.kind=="LINE" {path.push(sk_line(x,y));continue}
+        if item.kind!="CIRCLE" || item.refs.len()!=1 {fail .Unsupported}
+        let axis=ar_frame(file,item.refs[0])?
+        let c=pr_local(f,axis.origin)
+        path.push(.{a:x,b:y,c:pr_xy(c.x,c.y),sense:fb_sign(rx_dot(axis.z,f.z))})
+    }
+    if lo.x>=hi.x || path.len()<2 {fail .Unsupported}
+    let p=sk_build(f,h,move path)?
+    let body=rc_make(.{lo:.{z:0.0,..lo},hi:.{z:h,..hi}},p,false,Vec.filled(p.path.len(),true),h-waist,round)?
+    if !ar_matches(file,rc_step(body)?) {fail .Unsupported}
+    .Extended(.Recess(move body))
+}

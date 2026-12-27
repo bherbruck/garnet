@@ -1,0 +1,181 @@
+namespace garnet.revolution
+
+// Equal rectangular bars with a common draft, rounded before uniting.
+// The ball closing the inside corner has the same radius as the bars'
+// outward rounds. All points are derived from the inset frusta.
+@derive(Copy)
+priv struct DcSpec {extent:f64,width:f64,h:f64,r:f64,draft:f64}
+@derive(Copy)
+priv struct DcLevel {
+    l:f64,k:f64,z:f64,r:f64,c:f64,s:f64,sign:f64,angle:f64,weight:f64
+}
+priv fn dc_level(b:DcSpec,top:bool) -> DcLevel {
+    let c=std.f64.cos(b.draft)
+    let s=std.f64.sin(b.draft)
+    let z=if top {b.h-b.r} else {b.r}
+    let shift=(b.r+z*s)/c
+    let sign=if top {1.0f64} else {-1.0f64}
+    let angle=0.5*(b.draft+sign*std.f64.HALF_PI)
+    .{l:b.extent-shift,k:b.width-shift,z,r:b.r,c,s,sign,angle,weight:std.f64.cos(angle-b.draft)}
+}
+priv fn dc_xyz(q:u64,x:f64,y:f64,z:f64) -> V {
+    match q%4 {
+        0=>V{x,y,z}
+        1=>V{x:-y,y:x,z}
+        2=>V{x:-x,y:-y,z}
+        _=>V{x:y,y:-x,z}
+    }
+}
+
+// At a roll, the two barrel normals are X=(c,0,s) and Y=(0,c,s).
+// The ball center B=(k+2rc,k+2rc,z+2rs) moves along T=(-s,-s,c).
+// The contact arc lies in the plane perpendicular to T. Stereographic
+// parametrization from -X gives the *unit* direction
+//
+//   N(v) = ((a-v^2 c^2) X + 2 v c (T cross X)) / (a+v^2 c^2)
+//   a=1+s^2, v in [0,1], N(0)=X, N(1)=Y.
+//
+// Substitute the rational quadratic latitude c=C/D, s=S/D and multiply
+// the homogeneous Bernstein polynomials. B-rN is exactly bidegree (6,2).
+// In particular the limiting row contracts to the planar cap point.
+priv fn dc_canal(mut w:Writer,q:u64,b:DcLevel) -> u64 {
+    let c=[b.c,std.f64.cos(b.angle),0.0]
+    let s=[b.s,std.f64.sin(b.angle),b.sign]
+    let d=[1.0f64,b.weight,1.0]
+    let dd=bernstein_product(d,d)
+    let ss=bernstein_product(s,s)
+    let a:Vec<f64>=[]
+    for i in 0..5 {a.push(dd[i]+ss[i])}
+    let w0=bernstein_product(d,a)
+    let ca=bernstein_product(c,a)
+    let sa=bernstein_product(s,a)
+    let w2=bernstein_product(d,dd)
+    let cd=bernstein_product(c,dd)
+    let sd=bernstein_product(s,dd)
+    let cs=bernstein_product(c,ss)
+    let sc=bernstein_product(s,bernstein_product(c,c))
+    let points=""
+    let weights=""
+    for i in 0..7 {
+        let x=b.k*w0[i]+b.r*ca[i]
+        let y=b.k*w0[i]+2.0*b.r*ca[i]
+        let z=b.z*w0[i]+b.r*sa[i]
+        let p=w.point(dc_xyz(q,x/w0[i],y/w0[i],z/w0[i]))
+        let m=w.point(dc_xyz(q,(x+b.r*cs[i])/w0[i],(y-b.r*cd[i])/w0[i],(z-b.r*sc[i])/w0[i]))
+        let t=w.point(dc_xyz(q,b.k+2.0*b.r*cd[i]/w2[i],b.k+b.r*cd[i]/w2[i],b.z+b.r*sd[i]/w2[i]))
+        if i!=0 {points.push(",");weights.push(",")}
+        points.push("(#$p,#$m,#$t)")
+        weights.push("(${number(w0[i])},${number(w0[i])},${number(2.0*w2[i])})")
+    }
+    net_surface(mut w,points,weights,bezier_basis(7),bezier_basis(3))
+}
+
+// Poles, ball centers and both tangencies at the end of a crease.
+@derive(Copy)
+priv struct DcThroat {p:V,o:V,a:V,b:V}
+priv fn dc_throat(q:u64,l:DcLevel) -> DcThroat {
+    let u=l.k+l.r*l.c
+    let v=l.k+2.0*l.r*l.c
+    let z=l.z+l.r*l.s
+    .{p:dc_xyz(q,l.k,l.k,l.z+l.sign*l.r),
+      o:dc_xyz(q,v,v,l.z+2.0*l.r*l.s),a:dc_xyz(q,u,v,z),b:dc_xyz(q,v,u,z)}
+}
+
+priv fn dc_fill(mut sh:PatchShell,mut w:Writer,q:u64,l:DcLevel) fails {Error} {
+    let t=dc_throat(q,l)
+    register_minor(mut sh,mut w,t.o,t.a,t.b)?
+    let a=l.k+l.r*std.f64.cos(l.angle)/l.weight
+    let b=l.k+2.0*l.r*std.f64.cos(l.angle)/l.weight
+    let z=l.z+l.r*std.f64.sin(l.angle)/l.weight
+    for first in [true,false] {
+        let start=if first {t.a} else {t.b}
+        let mid=if first {dc_xyz(q,a,b,z)} else {dc_xyz(q,b,a,z)}
+        let cp=[w.point(start),w.point(mid),w.point(t.p)]
+        let support=spline_edge(mut w,cp,"1.,${number(l.weight)},1.",bezier_basis(3))
+        add_curve(mut sh,mut w,start,t.p,support)
+    }
+    let surface=dc_canal(mut w,q,l)
+    patch_face(mut sh,mut w,[t.a,t.b,t.p],dc_xyz(q,1.0,1.0,l.sign),surface,l.sign>0.0)?
+}
+
+priv fn dc_cylinder(mut sh:PatchShell,mut w:Writer,r:f64,a:V,b:V,out:V,points:[V],outer:bool) fails {Error} {
+    let dir=unit(vminus(b,a))?
+    let radial=unit(vminus(out,mul(dir,inner3(dir,out))))?
+    let axis=w.frame(a,dir,mul(radial,if outer {-1.0} else {1.0}))
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")
+    patch_face(mut sh,mut w,points,out,surface,outer)?
+}
+
+@derive(Copy)
+priv struct DcCorner {o:V,p:V,x:V,y:V}
+priv fn dc_corner(q:u64,l:DcLevel,sign:f64) -> DcCorner {
+    let x=l.l+l.r*l.c
+    let y=sign*(l.k+l.r*l.c)
+    let z=l.z+l.r*l.s
+    .{o:dc_xyz(q,l.l,sign*l.k,l.z),p:dc_xyz(q,l.l,sign*l.k,l.z+l.sign*l.r),
+      x:dc_xyz(q,x,sign*l.k,z),y:dc_xyz(q,l.l,y,z)}
+}
+priv fn dc_sphere(mut sh:PatchShell,mut w:Writer,t:DcCorner,r:f64) fails {Error} {
+    register_minor(mut sh,mut w,t.o,t.p,t.x)?
+    register_minor(mut sh,mut w,t.o,t.x,t.y)?
+    register_minor(mut sh,mut w,t.o,t.y,t.p)?
+    let out=unit(vminus(addv(t.p,addv(t.x,t.y)),mul(t.o,3.0)))?
+    let axis=w.frame(t.o,unit(vminus(t.x,t.y))?,mul(out,-1.0))
+    let ball=w.record("SPHERICAL_SURFACE('',#$axis,${number(r)})")
+    patch_face(mut sh,mut w,[t.p,t.x,t.y],out,ball,true)?
+}
+
+priv fn dc_arm(mut sh:PatchShell,mut w:Writer,q:u64,lo:DcLevel,hi:DcLevel) fails {Error} {
+    let r=lo.r
+    let a=dc_throat(q,lo)
+    let b=dc_throat(q,hi)
+    let diagonal=dc_xyz(q,lo.c,lo.c,2.0*lo.s)
+    dc_cylinder(mut sh,mut w,r,a.o,b.o,diagonal,[a.a,a.b,b.b,b.a],false)?
+    for sign in [-1.0f64,1.0] {
+        let p=dc_corner(q,lo,sign)
+        let u=dc_corner(q,hi,sign)
+        dc_sphere(mut sh,mut w,p,r)?
+        dc_sphere(mut sh,mut w,u,r)?
+        let out=dc_xyz(q,lo.c,sign*lo.c,2.0*lo.s)
+        dc_cylinder(mut sh,mut w,r,p.o,u.o,out,[p.x,p.y,u.y,u.x],true)?
+        let bottom=if sign>0.0 {a.b} else {dc_throat(q+3,lo).a}
+        let top=if sign>0.0 {b.b} else {dc_throat(q+3,hi).a}
+        let foot=if sign>0.0 {a.p} else {dc_throat(q+3,lo).p}
+        let head=if sign>0.0 {b.p} else {dc_throat(q+3,hi).p}
+        flat_face(mut sh,mut w,[bottom,p.y,u.y,top],dc_xyz(q,0.0,sign*lo.c,lo.s))?
+        let along=dc_xyz(q,1.0,0.0,0.0)
+        dc_cylinder(mut sh,mut w,r,p.o,addv(p.o,along),dc_xyz(q,0.0,sign,-1.0),[foot,p.p,p.y,bottom],true)?
+        dc_cylinder(mut sh,mut w,r,u.o,addv(u.o,along),dc_xyz(q,0.0,sign,1.0),[head,u.p,u.y,top],true)?
+    }
+    let m=dc_corner(q,lo,-1.0)
+    let n=dc_corner(q,lo,1.0)
+    let u=dc_corner(q,hi,-1.0)
+    let v=dc_corner(q,hi,1.0)
+    flat_face(mut sh,mut w,[m.x,n.x,v.x,u.x],dc_xyz(q,lo.c,0.0,lo.s))?
+    dc_cylinder(mut sh,mut w,r,m.o,n.o,dc_xyz(q,1.0,0.0,-1.0),[m.p,n.p,n.x,m.x],true)?
+    dc_cylinder(mut sh,mut w,r,u.o,v.o,dc_xyz(q,1.0,0.0,1.0),[u.p,v.p,v.x,u.x],true)?
+}
+
+pub fn drafted_cross_fill(extent:f64,width:f64,h:f64,r:f64,draft:f64) -> str fails {Error} {
+    if !(r>0.0 && 2.0*r<h && extent>width+2.0*r && std.f64.abs(draft)<0.4) {
+        fail Error{reason:"interfering rounds"}
+    }
+    let b=DcSpec{extent,width,h,r,draft}
+    let lo=dc_level(b,false)
+    let hi=dc_level(b,true)
+    if lo.k<=0.0 || hi.k<=0.0 {fail Error{reason:"vanishing core"}}
+    let sh=PatchShell{}
+    let w=raised(false)
+    for level in [lo,hi] {
+        let rim:Vec<V>=[]
+        for q in 0..4 {
+            dc_fill(mut sh,mut w,q,level)?
+            rim.push(dc_corner(q,level,-1.0).p)
+            rim.push(dc_corner(q,level,1.0).p)
+            rim.push(dc_throat(q,level).p)
+        }
+        flat_face(mut sh,mut w,rim,V{z:level.sign})?
+    }
+    for q in 0..4 {dc_arm(mut sh,mut w,q,lo,hi)?}
+    seal_shell(move w,sh)?
+}

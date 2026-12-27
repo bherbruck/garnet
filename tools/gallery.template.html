@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'">
+<title>Garnet · Surface studio</title>
+<style>
+:root{color-scheme:light;--ink:#192c34;--muted:#51646e;--line:#d5dede;--accent:#dc5725;--mono:'Cascadia Mono',Consolas,monospace;font:14px 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:66px 1fr}
+header,footer,.row,button{display:flex;align-items:center;gap:10px}
+header{padding:0 23px;border-bottom:1px solid var(--line)}
+header b{font-size:21px;letter-spacing:-.6px}
+header small{margin-left:7px;border-left:1px solid var(--line);padding:3px 0 3px 17px;font-size:14px;color:var(--muted)}
+button{color:inherit;font-family:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:6px;background:white;padding:9px 12px;cursor:pointer;justify-content:center}
+button:hover{background:#eef4f4;border-color:#adbbbb}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true],#open{background:var(--ink);color:white;border-color:var(--ink)}
+#open{margin-left:auto;padding:10px 15px}
+#open:hover{background:#35515d}
+main{display:grid;grid-template-columns:minmax(0,1fr) 318px;min-height:0}
+article{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto}
+section{position:relative;background:radial-gradient(circle,#acbdc141 .9px,transparent 1px) center/23px 23px,radial-gradient(ellipse at 48% 44%,#f5f9fa,#e7eef0);overflow:hidden}
+canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.tools{position:absolute;top:18px;left:17px;right:17px}
+.group{display:flex;background:white;border-radius:8px;box-shadow:0 2px 6px #24353710;padding:3px;border:1px solid var(--line)}
+.group button{border:none;padding:8px 11px}
+#fit{margin-left:auto;box-shadow:0 2px 5px #2435370e}
+#axis{position:absolute;bottom:10px;left:12px;width:100px;height:100px;pointer-events:none}
+#scale{position:absolute;bottom:22px;right:22px;text-align:center;font:12px var(--mono);pointer-events:none}
+#scale:after{content:"";display:block;height:5px;border:1.5px solid currentColor;border-top:none;margin-top:5px}
+footer{padding:12px 20px;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+footer b{font-weight:600;color:var(--ink);margin-right:3px}
+aside{border-left:1px solid var(--line);padding:0 22px;overflow:auto}
+h1{font-size:21px;margin:7px 0 2px;letter-spacing:-.45px;overflow-wrap:anywhere}
+h2{font-size:13px;font-weight:650;margin:0 0 16px}
+small{font-size:12px;color:var(--muted)}
+.label{font:600 11px var(--mono);letter-spacing:1.6px;text-transform:uppercase;color:#ac441c}
+.block{padding:22px 0}
+.block+.block{border-top:1px solid var(--line)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:13px;margin:0}
+dt{color:var(--muted);font-size:13px}
+dd{margin:0;font:14px var(--mono);text-align:right;overflow-wrap:anywhere}
+dt i{font:bold 13px var(--mono);display:inline-block;width:21px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#reset{width:100%;margin-top:12px}
+#notice{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 16px;max-width:80%;border-radius:7px;font-size:13px;pointer-events:none}
+.drag{box-shadow:inset 0 0 0 3px var(--accent)}
+#mobile{display:none}
+@media(max-height:860px){
+.block{padding:14px 0}h2{margin-bottom:10px}dl{gap:10px}
+}
+@media(max-width:810px){
+body{grid-template-rows:56px 1fr}
+header{padding:0 12px;gap:7px}
+header small{display:none}
+main{display:block;position:relative}
+article{height:100%}
+aside{position:absolute;right:0;top:0;bottom:0;background:white;width:min(294px,92vw);box-shadow:-6px 3px 20px #2341;display:none}
+aside.active,#mobile{display:block}
+.tools{top:10px;left:10px;right:10px;gap:4px}
+#fit{padding:10px}
+.group button{padding:8px}
+footer{gap:8px;justify-content:space-around;padding:10px 5px;font-size:11px}
+#axis{width:82px;height:82px;bottom:3px;left:5px}
+}
+@media(pointer:coarse){footer .mouse{display:none}}
+@media(pointer:fine){footer .touch{display:none}}
+
+#library{display:flex;gap:12px;align-items:center;margin-left:18px;min-width:0}
+#library label{font:600 11px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+select{font:600 13px 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:white;border:1px solid var(--line);border-radius:7px;padding:8px;cursor:pointer;min-width:0}
+#part{max-width:35vw;width:320px}
+#fit{margin:0;padding:10px}
+#view{margin-left:auto}
+#history{display:grid;gap:3px}
+#history button{border:0;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;justify-content:start;overflow-wrap:anywhere;padding:8px 10px}
+#history button b{font:12px var(--mono);color:#51646e}
+#history button svg{opacity:0}
+#history button[aria-pressed=true]{background:#fcf0e8;color:#993b15}
+#history button[aria-pressed=true] b{color:#a23a10}
+#history button[aria-pressed=true] svg{opacity:1}
+#history button.future{font-weight:400;color:#768791}
+#current{color:#526772;font:12px var(--mono);margin-left:auto}
+#desc{margin:13px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
+#ids{font:12px/1.6 var(--mono);color:#3f5a66;overflow-wrap:anywhere;margin-top:8px}
+#ids:empty{display:none}
+h1{font-size:22px;margin:6px 0 0}
+h2{display:flex;align-items:center}
+.block{padding:18px 0}
+@media(max-height:830px){.block{padding:12px 0}dl{gap:8px}#metrics{margin-bottom:8px}#desc{margin-top:8px}#history button{padding:7px 10px}}
+#metrics{margin-bottom:15px}
+#measure{font-size:12px;color:var(--muted);line-height:1.5}
+#export{width:100%;margin-bottom:12px}
+#home{margin-left:0}
+footer{font-size:12px}
+@media(max-width:980px){header small,#library label{display:none}#library{margin-left:6px}}
+@media(max-width:650px){
+body{grid-template-rows:100px 1fr}
+header{flex-wrap:wrap;align-content:center}
+#library{order:4;flex-basis:100%;margin:0}
+#part{max-width:none;width:100%;height:36px}
+#library label{display:block}
+#open,#mobile{padding:8px 10px}
+.group button{font-size:12px;padding:8px 6px}
+#view{font-size:12px;padding:7px 3px;max-width:85px}
+#fit{padding:9px}
+#fit span{display:none}
+footer{font-size:11px}
+}
+@media(max-width:355px){#view{width:67px}.group button{font-size:11px;padding:7px 4px}}
+#lod{position:absolute;left:17px;top:69px;gap:7px;color:#294553;background:#fbfdfde8;border-color:#c2d1d4;font:12px var(--mono);padding:7px 10px;box-shadow:0 2px 6px #2435370d}
+#lod[hidden]{display:none}
+#axis{background:radial-gradient(circle,#f7fafbae 0 54%,transparent 72%)}
+#scale{background:#fbfdfde6;padding:5px 8px 7px;box-sizing:content-box;border-radius:5px}
+#lod:before{content:"";height:7px;width:7px;border-radius:50%;background:#88979d}
+#lod[aria-pressed=true]:before{background:#11815d}
+#lod[data-state=working]:before{background:var(--accent)}
+#lod:hover{background:#fff;border-color:#839aa1}
+@media(max-width:810px){#lod{top:57px;left:10px;font-size:11px;padding:6px 8px}}
+</style>
+</head>
+<body>
+<header>
+<svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true"><path fill="#dc5725" d="M1 8L15 0l14 8-7 4-7-4-7 4v16l-7-4z"/><path fill="#192c34" d="M10 14l5-3 5 3-5 3v5l14-8v7l-19 11z"/></svg>
+<b>Garnet</b><small>Surface studio</small>
+<div id="library"><label for="part">Part</label><select id="part"></select></div>
+<button id="open"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1 13V3h5l2 2h5v2M1 13l2-6h12l-2 6z"/></svg>Open OBJ</button>
+<input id="file" type="file" accept=".obj" hidden>
+<button id="mobile" aria-expanded="false" aria-controls="details">Details</button>
+</header>
+<main>
+<article>
+<section id="stage">
+<canvas tabindex="0" aria-label="3D model. Arrow keys orbit, plus and minus zoom, F fits."></canvas>
+<div class="row tools">
+<div class="group" role="group" aria-label="Display style">
+<button data-mode="0" aria-pressed="true">Studio</button>
+<button data-mode="1" aria-pressed="false">Facets</button>
+<button data-mode="2" aria-pressed="false">Wireframe</button>
+</div>
+<select id="view" aria-label="View orientation">
+<option value="orbit" disabled>Free orbit</option>
+<option value="-67,38" selected>Home</option>
+<option value="-45,35.26439">Isometric</option>
+<option value="-90,90">Top</option>
+<option value="-90,0">Front</option>
+<option value="0,0">Right</option>
+<option value="90,0">Back</option>
+<option value="180,0">Left</option>
+<option value="-90,-90">Bottom</option>
+</select>
+<button id="fit" title="Fit model (F)" aria-label="Fit model"><svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M1 6V1H6M10 1h5v5m0 4v5h-5M6 15H1v-5"/></svg><span>Fit</span></button>
+</div>
+<button id="lod" hidden aria-pressed="true" aria-label="Adaptive display detail"></button>
+<svg id="axis" viewBox="-50 -50 100 100" aria-hidden="true"></svg><div id="scale"></div>
+<div hidden id="notice" role="status"></div>
+</section>
+<footer>
+<span class="mouse"><b>Drag</b> Orbit</span><span class="mouse"><b>Shift + drag</b> Pan</span><span class="mouse"><b>Scroll</b> Zoom</span>
+<span class="touch"><b>Drag</b> Orbit</span><span class="touch"><b>Two fingers</b> Pan &amp; zoom</span>
+</footer>
+</article>
+<aside id="details">
+<div class="block"><div class="label">Part inspector</div><h1 id="name"></h1></div>
+<div class="block"><h2>Build history <span id="current"></span></h2>
+<div id="history"></div>
+<p id="desc"></p><div id="ids"></div>
+</div>
+<div class="block"><h2>Measurements</h2><dl id="metrics">
+<dt>Volume</dt><dd id="vol"></dd><dt>Mesh area</dt><dd id="area"></dd>
+<dt><i style="color:#c04621">X</i>Width</dt><dd id="x"></dd>
+<dt><i style="color:#12805f">Y</i>Depth</dt><dd id="y"></dd>
+<dt><i style="color:#286cb7">Z</i>Height</dt><dd id="z"></dd>
+</dl><small id="measure"></small></div>
+<div class="block"><h2>Mesh</h2><dl>
+<dt>Shells</dt><dd id="shells"></dd><dt>Vertices</dt><dd id="vertices"></dd><dt>Source triangles</dt><dd id="faces"></dd>
+</dl></div>
+<div class="block"><button id="export">Save triangle OBJ</button><small>Drop a triangle OBJ to inspect it in millimetres. Adaptive display leaves measurements and exports unchanged.</small></div>
+</aside>
+</main>
+<script>
+'use strict';
+const parts = "REPLACE_DATA";
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
+const gl=canvas.getContext('webgl2',{antialias:false,alpha:true,depth:false});
+function notice(text){$('notice').textContent=text;$('notice').hidden=!text}
+function fail(text){notice(text);throw Error(text)}
+if(!gl)fail('This viewer requires WebGL 2. Enable hardware acceleration or use a WebGL 2 browser.');
+function program(vertex,fragment){
+  const p=gl.createProgram();
+  for(const [type,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const s=gl.createShader(type);
+    gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+code);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s));
+    gl.attachShader(p,s);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+  return p;
+}
+const surface=program(`
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+uniform mat3 camera;
+uniform vec2 scale,pan;
+out vec3 N,P,bary;
+void main(){
+  N=camera*normal;
+  P=camera*position;
+  bary=vec3(0.);bary[gl_VertexID%3]=1.;
+  gl_Position=vec4(P.xy*scale+pan,-.98*P.z,1.);
+}`,`
+in vec3 N,P,bary;
+uniform int mode;
+out vec4 color;
+void main(){
+  vec3 flatN=normalize(cross(dFdx(P),dFdy(P)));
+  vec3 n=mode==1?flatN:normalize(N);
+  if(n.z<0.)n=-n;
+  vec3 L=normalize(vec3(-.43,.83,.52));
+  vec3 H=normalize(vec3(-.45,.72,1.03));
+  float ambient=.5+.5*n.y;
+  float diffuse=max(0.,dot(n,L));
+  float spec=pow(max(0.,dot(n,H)),26.);
+  float rim=pow(1.-abs(n.z),3.);
+  vec3 col=vec3(.135,.23,.30)+vec3(.24,.265,.27)*ambient+diffuse*vec3(.34,.37,.385);
+  col+=spec*.23+rim*vec3(.11,.15,.17);
+  col+=vec3(.24,.21,.17)*pow(max(0.,dot(n,normalize(vec3(.75,.54,.34)))),12.);
+  if(mode==2){
+    vec3 w=fwidth(bary);
+    vec3 m=smoothstep(vec3(0.),w*1.05,bary);
+    col=mix(vec3(.08,.15,.21),mix(col,vec3(.85,.93,.96),.46),min(m.x,min(m.y,m.z)));
+  }
+  color=vec4(col,1.);
+}`);
+const finish=program(`
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+}`,`
+in vec2 uv;
+uniform highp sampler2D image,depthMap;
+uniform vec2 pixel;
+uniform float size;
+out vec4 color;
+void main(){
+  vec4 base=texture(image,uv);
+  if(base.a==0.){color=vec4(0.);return;}
+  float d=texture(depthMap,uv).r;
+  float outline=0.;
+  float occ=0.;
+  for(int i=0;i<8;i++){
+    float a=float(i)*.785398;
+    vec2 v=vec2(sin(a),cos(a))*pixel;
+    float edge=texture(depthMap,uv+v*1.25).r-d;
+    outline=max(outline,smoothstep(2.,10.,edge*size));
+    float delta=(d-texture(depthMap,uv+v*(5.+float(i%3)*3.)).r)*size;
+    occ+=smoothstep(1.5,8.,delta)*(1.-smoothstep(15.,55.,delta));
+  }
+  color=vec4(base.rgb*(1.-.27*outline-.036*occ),1.);
+}`);
+const buffer=gl.createBuffer(),fbo=gl.createFramebuffer(),image=gl.createTexture(),depth=gl.createTexture();
+function target(tex,internal,format,type,slot){
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,internal,canvas.width,canvas.height,0,format,type,null);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);
+}
+function resize(){
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  target(image,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.COLOR_ATTACHMENT0);
+  target(depth,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.DEPTH_ATTACHMENT);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)fail('Framebuffer unavailable.');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const cross=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function decode(s){
+  const raw=atob(s),bin=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bin[i]=raw.charCodeAt(i);
+  const view=new DataView(bin.buffer),np=view.getUint32(0,true),nt=view.getUint32(4,true);
+  const end=8+(np+nt)*12;
+  if(bin.length!==end&&bin.length!==end+nt*36)throw Error('Unexpected mesh size.');
+  return {xyz:new Float32Array(bin.buffer,8,np*3),tri:new Uint32Array(bin.buffer,8+np*12,nt*3),
+    cadMids:bin.length>end?new Float32Array(bin.buffer,end,nt*9):null};
+}
+function obj(text){
+  const xyz=[],tri=[];
+  for(const line of text.split('\n')){
+    const [tag,...args]=line.split('#',1)[0].trim().split(/\s+/);
+    if(tag==='v'&&args.length===3)xyz.push(...args.map(Number));
+    else if(tag==='f'&&args.length===3){
+      for(const ref of args){
+        const v=Number(ref.split('/')[0]);
+        if(!Number.isInteger(v)||!v||Math.abs(v)>xyz.length/3)throw Error('Invalid OBJ index.');
+        tri.push(v<0?xyz.length/3+v:v-1);
+      }
+    }else if(!['','vn','vt','g','o','s','mtllib','usemtl'].includes(tag))throw Error('Load a triangle OBJ. Quads and polygons need triangulation first.');
+  }
+  return {xyz:new Float32Array(xyz),tri:new Uint32Array(tri)};
+}
+/*GARNET_LOD*/
+const detailLayer=garnetDetail(gl,buffer,$('lod'),draw);
+function prepare({xyz,tri,cadMids}){
+  const np=xyz.length/3,nt=tri.length/3;
+  if(!np||!nt||np>1200000||nt>1600000)throw Error('Mesh is empty or exceeds the viewer limit.');
+  const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+  for(let i=0;i<xyz.length;i++){
+    const x=xyz[i],j=i%3;
+    if(!Number.isFinite(x)||Math.abs(x)>1e8)throw Error('Invalid coordinate.');
+    lo[j]=Math.min(lo[j],x);hi[j]=Math.max(hi[j],x);
+  }
+  const ext=sub(hi,lo),center=lo.map((x,i)=>x+ext[i]/2),r=Math.hypot(...ext)/2;
+  if(!r)throw Error('Degenerate mesh.');
+  const points=new Float32Array(xyz.length);
+  for(let i=0;i<xyz.length;i++)points[i]=(xyz[i]-center[i%3])/r;
+  // Store a linked list of incident corners at each vertex. Average by corner
+  // angle, skipping faces beyond the crease threshold. Mesh coordinates stay fixed.
+  const first=new Int32Array(np).fill(-1),link=new Int32Array(tri.length);
+  const normal=new Float32Array(tri.length),angle=new Float32Array(tri.length);
+  let area=0;
+  for(let i=0;i<tri.length;i+=3){
+    const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+    if(Math.max(a,b,c)>=xyz.length)throw Error('Mesh index out of range.');
+    const ux=xyz[b]-xyz[a],uy=xyz[b+1]-xyz[a+1],uz=xyz[b+2]-xyz[a+2];
+    const vx=xyz[c]-xyz[a],vy=xyz[c+1]-xyz[a+1],vz=xyz[c+2]-xyz[a+2];
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    const len=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(len===0)continue;
+    area+=len*.5;
+    normal[i]=nx/len;normal[i+1]=ny/len;normal[i+2]=nz/len;
+    const uv=ux*vx+uy*vy+uz*vz;
+    angle[i]=Math.atan2(len,uv);
+    angle[i+1]=Math.atan2(len,ux*ux+uy*uy+uz*uz-uv);
+    angle[i+2]=Math.PI-angle[i]-angle[i+1];
+    for(let j=i;j<i+3;j++){link[j]=first[tri[j]];first[tri[j]]=j}
+  }
+  if(!area)throw Error('Degenerate mesh.');
+  const data=new Float32Array(tri.length*6);
+  for(let j=0;j<tri.length;j++){
+    const v=tri[j],k=j*6,f=j-j%3;
+    let x=0,y=0,z=0,hops=0;
+    for(let p=first[v];p>=0&&hops++<96;p=link[p]){
+      const b=p-p%3;
+      if(normal[b]*normal[f]+normal[b+1]*normal[f+1]+normal[b+2]*normal[f+2]<.766)continue;
+      x+=angle[p]*normal[b];y+=angle[p]*normal[b+1];z+=angle[p]*normal[b+2];
+    }
+    const m=Math.sqrt(x*x+y*y+z*z);
+    data[k]=points[v*3];data[k+1]=points[v*3+1];data[k+2]=points[v*3+2];
+    data[k+3]=m?x/m:normal[f];data[k+4]=m?y/m:normal[f+1];data[k+5]=m?z/m:normal[f+2];
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  detailLayer.install({data,tri,normal,first,link,cadMids,center,r});
+  $('lod').hidden=false;
+  return {xyz,tri,points,r,ext,area,np,nt};
+}
+let model,mode=0,yaw=-67,pitch=38,zoom=1,dx=0,dy=0,fitScale=1,frame;
+const deg=Math.PI/180;
+function camera(){
+  const a=yaw*deg,b=pitch*deg;
+  const eye=[Math.cos(a)*Math.cos(b),Math.sin(a)*Math.cos(b),Math.sin(b)];
+  const right=[-Math.sin(a),Math.cos(a),0];
+  return {right,up:cross(eye,right),eye};
+}
+function fit(){
+  if(!model)return;
+  const {right,up}=camera(),p=model.points;
+  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+  for(let j=0;j<p.length;j+=3){
+    const x=p[j]*right[0]+p[j+1]*right[1]+p[j+2]*right[2];
+    const y=p[j]*up[0]+p[j+1]*up[1]+p[j+2]*up[2];
+    xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);
+    ymin=Math.min(y,ymin);ymax=Math.max(y,ymax);
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  fitScale=Math.min(w*.78/(xmax-xmin),Math.max(h*.4,h-164)*.9/(ymax-ymin));
+  dx=-(xmin+xmax)*fitScale/2;dy=(ymin+ymax)*fitScale/2;zoom=1;
+  draw();
+}
+function draw(){if(!frame)frame=requestAnimationFrame(paint)}
+function paint(){
+  frame=0;
+  if(!model)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(Math.max(1.6,devicePixelRatio),2.5,Math.sqrt(3200000/(w*h))),s=fitScale*zoom;
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(canvas.width!==width||canvas.height!==height||!initialized){
+    canvas.width=width;canvas.height=height;resize();initialized=true;
+  }
+  const {right,up,eye}=camera();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(surface);
+  const loc=name=>gl.getUniformLocation(surface,name);
+  gl.uniformMatrix3fv(loc('camera'),false,[right[0],up[0],eye[0],right[1],up[1],eye[1],right[2],up[2],eye[2]]);
+  gl.uniform1i(loc('mode'),mode);
+  gl.uniform2f(loc('scale'),s*2/w,s*2/h);
+  gl.uniform2f(loc('pan'),dx*2/w,-dy*2/h);
+  const displayTriangles=detailLayer.bind(right,up,s,dx,dy,w,h,zoom);
+  gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+  gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+  gl.drawArrays(gl.TRIANGLES,0,displayTriangles*3);
+  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.useProgram(finish);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,image);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,depth);
+  gl.uniform1i(gl.getUniformLocation(finish,'image'),0);
+  gl.uniform1i(gl.getUniformLocation(finish,'depthMap'),1);
+  gl.uniform2f(gl.getUniformLocation(finish,'pixel'),1/w,1/h);
+  gl.uniform1f(gl.getUniformLocation(finish,'size'),2*s);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  const axes=[0,1,2].sort((a,b)=>eye[a]-eye[b]).filter(i=>Math.abs(eye[i])<.995);
+  $('axis').innerHTML=axes.map(i=>{
+    const x=right[i],y=-up[i],color=['#c04621','#12805f','#286cb7'][i];
+    return '<g fill="'+color+'"><path stroke="'+color+'" stroke-width="2" d="M0 0L'+(x*31)+' '+(y*31)+'"/>'+
+      '<text x="'+x*42+'" y="'+y*42+'" dominant-baseline="middle" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold">'+'XYZ'[i]+'</text></g>';
+  }).join('')+'<circle r="3" fill="#192c34"/>';
+  const target=Math.min(115,w*.34)*model.r/s;
+  const decade=10**Math.floor(Math.log10(target));
+  const mm=([5,2,1].find(x=>x*decade<=target)??1)*decade;
+  $('scale').textContent=Number(mm.toPrecision(2))+' mm';
+  $('scale').style.width=mm*s/model.r+'px';
+}
+const fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:3});
+let initialized=false,active=0,step=0,importIndex=-1;
+const slot=$('part');
+parts.forEach((part,index)=>slot.add(new Option(part.title,index)));
+function show(index,n,home){
+  const part=parts[index],item=part.steps[n];
+  const next=prepare(item.file??decode(item.mesh));
+  model=next;active=index;step=n;slot.value=String(index);
+  $('name').textContent=part.title;
+  $('current').textContent=(n+1)+' / '+part.steps.length;
+  $('history').replaceChildren();
+  part.steps.forEach((value,j)=>{
+    const b=document.createElement('button'),label=document.createElement('b'),name=document.createElement('span');
+    label.textContent=String(j+1).padStart(2,'0');
+    name.textContent=value.name;
+    b.append(label,name);
+    b.insertAdjacentHTML('beforeend','<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8l3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>');
+    b.title=value.description||value.name;
+    b.setAttribute('aria-pressed',String(j===n));
+    if(j>n)b.className='future';
+    b.onclick=()=>{show(index,j,false);details(false)};
+    $('history').appendChild(b);
+  });
+  $('desc').textContent=item.description||'';
+  $('ids').textContent=[item.id!=null?'ID '+item.id:'',Array.isArray(item.ids)?item.ids.join(', '):item.ids].filter(Boolean).join(' · ');
+  ['x','y','z'].forEach((k,i)=>$(k).textContent=fmt(model.ext[i])+' mm');
+  $('vol').textContent=Number.isFinite(item.volume)?fmt(item.volume)+' mm³':'-';
+  $('area').textContent=fmt(model.area)+' mm²';
+  $('measure').textContent=item.file?'Area and extents use mesh coordinates.':item.ids?'Open Cascade volume. Area and extents use the source mesh.':'Measurements use the native Blood preview mesh.';
+  $('vertices').textContent=fmt(model.np);$('faces').textContent=fmt(model.nt);
+  $('shells').textContent=item.shells??'-';
+  notice('');
+  if(home){yaw=-67;pitch=38;$('view').value='-67,38'}
+  fit();
+}
+slot.onchange=()=>{request++;const i=Number(slot.value);show(i,parts[i].steps.length-1,true);details(false)};
+function details(on){$('details').classList.toggle('active',on);$('mobile').setAttribute('aria-expanded',String(on))}
+$('mobile').onclick=()=>details(!$('details').classList.contains('active'));
+$('fit').onclick=fit;
+$('view').onchange=()=>{[yaw,pitch]=$('view').value.split(',').map(Number);fit()};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+  mode=Number(b.dataset.mode);
+  document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  draw();
+});
+function orbit(x,y){
+  if(!x&&!y)return;
+  $('view').value='orbit';yaw=(yaw-x*.36)%360;pitch=Math.max(-90,Math.min(90,pitch+y*.36));draw();
+}
+function magnify(n,x,y){
+  $('view').value='orbit';
+  const rect=canvas.getBoundingClientRect(),u=x-rect.left-rect.width/2,v=y-rect.top-rect.height/2;
+  const next=Math.min(1024,Math.max(.03,zoom*n));
+  dx=u+(dx-u)*next/zoom;dy=v+(dy-v)*next/zoom;zoom=next;draw();
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onwheel=e=>{
+  e.preventDefault();
+  magnify(Math.exp(-Math.sign(e.deltaY)*Math.min(.24,Math.abs(e.deltaY)*(e.deltaMode ? .04 : .0018))),e.clientX,e.clientY);
+};
+const pointers=new Map();
+canvas.onpointerdown=e=>{
+  details(false);canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+};
+canvas.onpointermove=e=>{
+  const prev=pointers.get(e.pointerId);if(!prev)return;
+  const x=e.clientX,y=e.clientY,u=x-prev[0],v=y-prev[1];
+  pointers.set(e.pointerId,[x,y]);
+  if(pointers.size===2){
+    const [a,b]=Array.from(pointers).find(([id])=>id!==e.pointerId)[1];
+    const start=Math.hypot(prev[0]-a,prev[1]-b);
+    dx+=u/2;dy+=v/2;
+    if(start>1)magnify(Math.hypot(x-a,y-b)/start,(x+a)/2,(y+b)/2);
+  }else if(e.shiftKey||e.buttons&6){$('view').value='orbit';dx+=u;dy+=v;draw()}
+  else orbit(u,v);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+document.onkeydown=e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;
+  if(e.key==='Escape'){details(false);notice('')}
+  if(e.key.toLowerCase()==='f')fit();
+  if(e.key==='Home'){$('view').value='-67,38';$('view').onchange()}
+  if(e.key==='ArrowLeft')orbit(-20,0);
+  if(e.key==='ArrowRight')orbit(20,0);
+  if(e.key==='ArrowUp')orbit(0,20);
+  if(e.key==='ArrowDown')orbit(0,-20);
+  if(['+','=','-'].includes(e.key)){
+    const rect=canvas.getBoundingClientRect();
+    magnify(e.key==='-' ? .8 : 1.25,rect.left+rect.width/2,rect.top+rect.height/2);
+  }
+};
+let request=0;
+async function read(file){
+  if(!file)return;
+  const token=++request;
+  details(false);
+  try{
+    if(file.size>96*1024*1024)throw Error('Choose a triangle OBJ smaller than 96 MiB.');
+    const text=await file.text();
+    if(token!==request)return;
+    const item={title:file.name,steps:[{name:'Imported mesh',description:'Local triangle OBJ',file:obj(text)}]};
+    const index=importIndex<0?parts.length:importIndex,prev=parts[index];
+    parts[index]=item;
+    try{show(index,0,true)}catch(err){if(prev)parts[index]=prev;else parts.pop();throw err}
+    if(importIndex<0){slot.add(new Option(file.name,index));importIndex=index}
+    slot.options[index].textContent=file.name;slot.value=String(index);
+  }catch(err){notice(err.message)}
+}
+$('export').onclick=()=>{
+  if(!model)return;
+  const chunks=['# Garnet triangle mesh, mm\n'],p=model.xyz,t=model.tri;
+  for(const arr of [p,t]){
+    let block='';
+    for(let k=0;k<arr.length;k+=3){
+      block+=arr===p?'v '+p[k]+' '+p[k+1]+' '+p[k+2]+'\n':'f '+(t[k]+1)+' '+(t[k+1]+1)+' '+(t[k+2]+1)+'\n';
+      if(block.length>128000){chunks.push(block);block=''}
+    }
+    chunks.push(block);
+  }
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(chunks,{type:'text/plain'}));
+  a.download=parts[active].title.replace(/[^a-z0-9_-]+/gi,'-')+'-'+(step+1)+'.obj';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''};
+document.ondragover=e=>{e.preventDefault();$('stage').classList.add('drag')};
+document.ondragleave=e=>{if(!e.relatedTarget)$('stage').classList.remove('drag')};
+document.ondrop=e=>{e.preventDefault();$('stage').classList.remove('drag');read(e.dataTransfer.files[0])};
+new ResizeObserver(fit).observe(canvas);
+const landing=Math.max(0,parts.findIndex(p=>p.steps.at(-1).id===location.hash.slice(1)));
+show(landing,parts[landing].steps.length-1,true);
+</script>
+</body>
+</html>

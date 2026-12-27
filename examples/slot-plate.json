@@ -1,0 +1,12 @@
+{
+  "length": 72, "width": 40, "height": 6,
+  "cuts": [
+    {"x": 8, "y": 8, "radius": 3},
+    {"x": 8, "y": 32, "radius": 3},
+    {"x": 64, "y": 8, "radius": 3},
+    {"x": 64, "y": 32, "radius": 3},
+    {"x": 36, "y": 10, "radius": 2, "half_travel": 12},
+    {"x": 36, "y": 20, "radius": 3, "half_travel": 18},
+    {"x": 36, "y": 30, "radius": 2, "half_travel": 12}
+  ]
+}

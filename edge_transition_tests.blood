@@ -1,0 +1,60 @@
+namespace garnet
+
+test "edge transition rolling and chord contacts reach both the crown and the capsule" {
+    let g=XvBody{f:rb_origin_frame(),disc:21.0,big:80.0,c:-75.0,start:-3.0,stop:13.0,
+                 y:-2.1,width:1.5,top:17.0,r:0.8,round:true}
+    for k in 0..4 {
+        for i in 0..15 {
+            let u=i.to_f64()/14.0
+            let j=xv_frame(g,k,xv_length(g,k)*u)?
+            let arc=xv_roll(g,j)?
+            assert std.f64.abs(rx_len(rx_sub(arc.a,xv_center(g)))-g.big)<1e-11
+            assert std.f64.abs(rx_len(xv_delta(g,arc.b))-g.width)<1e-11
+            assert std.f64.abs(rx_len(rx_sub(arc.a,j.p))-g.r)<1e-11
+            assert std.f64.abs(rx_len(rx_sub(arc.b,j.p))-g.r)<1e-11
+            assert std.f64.abs(rx_dot(rx_sub(arc.a,j.p),j.t))<1e-11
+            let h=XvBody{round:false,..g}
+            let edge=xv_frame(h,k,xv_length(h,k)*u)?
+            let chord=xv_chord(h,edge)?
+            assert std.f64.abs(rx_len(rx_sub(chord.a,edge.p))-h.r)<1e-11
+            assert std.f64.abs(rx_len(rx_sub(chord.b,edge.p))-h.r)<1e-11
+            assert std.f64.abs(rx_dot(rx_sub(chord.b,chord.a),edge.t))<1e-11
+            assert std.f64.abs(rx_len(rx_sub(chord.a,xv_center(h)))-h.big)<1e-11
+            assert std.f64.abs(rx_len(xv_delta(h,chord.b))-h.width)<1e-11
+        }
+    }
+    assert inspect_advanced(xv_crown_step(g)?)?.euler==2
+}
+
+test "edge transition flat eave reduces to its extruded circular or triangular section" {
+    let f=rb_origin_frame()
+    let g=XeBody{f,span:15.0,depth:3.0,length:10.0,rim:0.8,
+        wall:.{n:f.x,p:pr_xy(-2.5,0.0)},back:.{n:rx_scale(f.x,-1.0),p:pr_xy(-8.0,0.0)},
+        lo:.{n:rx_scale(f.y,-1.0),p:pr_xy(0.0,-8.0)},hi:.{n:f.y,p:pr_xy(0.0,-2.0)},
+        base:.{n:f.z,p:rx_scale(f.z,3.0)},top:.{n:rx_scale(f.z,-1.0),p:rx_scale(f.z,-1.0)}}
+    let body=XgBody{shape:.Eave(g),volume:300.0,area:200.0}
+    let r=0.7
+    for i in 0..2 {
+        let round=i==0
+        let h=xe_edit(body,g,pr_xy(-2.5,-4.0),r,round)?
+        let patch=if round {1.0-std.f64.PI*0.25} else {0.5}
+        let length=if round {std.f64.PI*0.5} else {std.f64.sqrt(2.0)}
+        assert std.f64.abs(h.volume-body.volume-6.0*patch*r*r)<1e-9
+        assert std.f64.abs(h.area-body.area-6.0*(length-2.0)*r-2.0*patch*r*r)<1e-9
+    }
+}
+
+test "edge transition offset post is tangent across the deck generator" {
+    let f=rb_origin_frame()
+    let axis=Placement{origin:.{x:5.1,y:1.0,z:5.0},x:f.x,y:rx_scale(f.z,-1.0),z:f.y}
+    let g=XhBody{f,axis,length:12.0,width:3.0,height:10.0,corner:7.0,
+          radius:1.0,h:7.0,r:0.4,base_v:0.0,base_a:0.0,base_x:9.0}
+    for i in 0..36 {
+        let j=xh_jet(g,i.to_f64()*std.f64.PI/18.0)?
+        let p=rx_sub(j.c,rx_scale(j.n,g.r))
+        let q=pr_local(axis,rx_sub(j.c,rx_scale(j.e,g.r)))
+        assert std.f64.abs(xw_gap(g,p))<1e-11
+        assert std.f64.abs(std.f64.hypot(q.x,q.y)-g.radius)<1e-11
+        assert std.f64.abs(rx_dot(j.d,j.e))+std.f64.abs(rx_dot(j.d,j.n))<1e-11
+    }
+}

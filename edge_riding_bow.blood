@@ -1,0 +1,116 @@
+namespace garnet
+
+// Bowed wall extrusions have a parabolic wall, a parallel back and
+// two ends normal to the wall. Only this normal-end condition permits
+// the planar quarter-section end caps used by the rolling operation.
+priv fn xg_bowed(s:SweptBody,tool:PrimitivePatch) -> XgBody fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=1 || s.profile[0].len()!=4 ||
+       s.clip is .Some(_) || s.column is .Some(_) || !s.lips.is_empty() ||
+       s.patches is .Some(_) || tool.kind!=2 {fail .Unsupported}
+    let ring=s.profile[0].view_of()
+    for i in 0..4 {
+        let .Some(conic)=ring[i].conic else {continue}
+        if conic.w!=1.0 || ring[(i+1)%4].line.len()!=2 || ring[(i+2)%4].line.len()!=2 ||
+           ring[(i+3)%4].line.len()!=2 {fail .Unsupported}
+        let a=sw_xy(conic.a)?
+        let b=sw_xy(conic.b)?
+        let apex=sw_xy(conic.apex)?
+        let length=rx_len(rx_sub(b,a))
+        let dir=rb_unit(rx_sub(b,a))?
+        let x=pr_xy(dir.y,-dir.x)
+        let f=Placement{origin:rx_world(s.frame,a),x:rx_vector(s.frame,x),y:rx_vector(s.frame,dir),z:s.frame.z}
+        let offset=rx_sub(apex,a)
+        if std.f64.abs(rx_dot(offset,dir)-length*0.5)>1e-9 {fail .Unsupported}
+        let bow=2.0*rx_dot(offset,x)/(length*length)
+        let back0=rx_sub(sw_xy(ring[(i+2)%4].line[1])?,a)
+        let back1=rx_sub(sw_xy(ring[(i+2)%4].line[0])?,b)
+        let depth= -rx_dot(back0,x)
+        if !(bow>0.0 && depth>0.0 && bow*depth<0.5) {fail .Unsupported}
+        if std.f64.abs(rx_dot(back1,x)+depth)>1e-8 ||
+           std.f64.abs(rx_dot(back0,dir)-bow*length*depth)>1e-8 ||
+           std.f64.abs(rx_dot(back1,dir)+bow*length*depth)>1e-8 {fail .Unsupported}
+        let axis=rb_local(f,tool.f.z)
+        let origin=pr_local(f,tool.f.origin)
+        if axis.x-std.f64.abs(axis.y)*bow*length<0.25 {fail .Unsupported}
+        let g=XgWall{mode:.Room,f,length,height:s.height,depth,bow,tool,axis,origin}
+        return xg_bow_body(g)?
+    }
+    fail .Unsupported
+}
+
+priv fn xg_tub(box:PrimitivePatch,g:XgWall) -> XgBody fails {RectError} {
+    if g.mode!=.Room || g.r!=0.0 || box.kind!=0 ||
+       rx_len(rx_sub(box.f.x,g.f.x))+rx_len(rx_sub(box.f.y,g.f.y))+rx_len(rx_sub(box.f.z,g.f.z))>1e-10 {fail .Unsupported}
+    let p=pr_local(box.f,g.f.origin)
+    if !(p.z>box.lo.z && std.f64.abs(p.z+g.height-box.hi.z)<1e-8 &&
+         p.x-g.depth>box.lo.x && p.x+0.25*g.bow*g.length*g.length<box.hi.x &&
+         p.y>box.lo.y && p.y+g.length<box.hi.y) {fail .Unsupported}
+    let exit=box.hi.x-p.x
+    let c=rx_add(p,rx_add(g.origin,rx_scale(g.axis,(exit-g.origin.x)/g.axis.x)))
+    let ry=g.tool.r*std.f64.hypot(1.0,g.axis.y/g.axis.x)
+    let rz=g.tool.r*std.f64.hypot(1.0,g.axis.z/g.axis.x)
+    if c.y-ry<=box.lo.y || c.y+ry>=box.hi.y || c.z-rz<=box.lo.z || c.z+rz>=box.hi.z ||
+       g.origin.x+g.axis.x*g.tool.h-g.tool.r*pm_width(1.0,g.axis.x)<=exit {fail .Unsupported}
+    xg_bow_body(XgWall{mode:.Tub,stock:.Some(box),..g})?
+}
+
+// Integrate along lines parallel to the bore. For each line over its
+// normal disk a quadratic gives the first intersection with the wall.
+// The reciprocal cosine between the wall normal and the axis lifts
+// the projected disk to the mouth. Rim lengths give lateral area.
+priv fn xg_bow_chord(g:XgWall,p:XYZ) -> XYZ fails {RectError} {
+    let k=g.axis
+    let a=g.bow*k.y*k.y
+    let b=k.x-g.bow*k.y*(g.length-2.0*p.y)
+    let c=p.x-g.bow*p.y*(g.length-p.y)
+    let disc=b*b-4.0*a*c
+    if !(disc>0.0 && c<0.0 && p.x> -g.depth && p.z>0.0 && p.z<g.height &&
+         p.y> -g.bow*g.length*p.x && p.y<g.length+g.bow*g.length*p.x) {fail .Unsupported}
+    let t= -2.0*c/(b+std.f64.sqrt(disc))
+    let q=rx_add(p,rx_scale(k,t))
+    if !(q.y>0.0 && q.y<g.length && q.z>0.0 && q.z<g.height) {fail .Unsupported}
+    let end=g.tool.h
+    if g.stock is .Some(stock) {
+        let limit=stock.hi.x-pr_local(stock.f,g.f.origin).x
+        end=(limit-p.x)/k.x
+    }
+    let slope=g.bow*(g.length-2.0*q.y)
+    if !(end>t && k.x>k.y*slope) {fail .Unsupported}
+    .{x:end-t,y:std.f64.hypot(1.0,slope)/(k.x-k.y*slope),z:0.0}
+}
+
+priv fn xg_bow_body(g:XgWall) -> XgBody fails {RectError} {
+    let u=rb_local(g.f,g.tool.f.x)
+    let v=rb_local(g.f,g.tool.f.y)
+    let radius=g.tool.r
+    let h=std.f64.PI/16.0
+    let volume=0.0f64
+    let wall=0.0f64
+    let area=0.0f64
+    for i in 0..128 {
+        let phi=h*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+        let w=h*slab_weight(i%8)
+        let q=rx_add(rx_scale(u,std.f64.cos(phi)),rx_scale(v,std.f64.sin(phi)))
+        let rim=xg_bow_chord(g,rx_add(g.origin,rx_scale(q,radius)))?
+        wall+=w*rim.x*radius
+        for j in 0..8 {
+            let r=radius*0.5*(1.0+slab_nodes(j))
+            let chord=xg_bow_chord(g,rx_add(g.origin,rx_scale(q,r)))?
+            let weight=w*r*0.5*radius*slab_weight(j)
+            volume+=weight*chord.x
+            area+=weight*chord.y
+        }
+    }
+    let l=g.length
+    let s=g.bow*l
+    let d=g.depth
+    let plan=l*d-s*d*d+g.bow*l*l*l/6.0
+    let arc=0.5*l*(std.f64.hypot(1.0,s)+std.f64.ln(s+std.f64.hypot(1.0,s))/s)
+    let perimeter=arc+l-2.0*s*d+2.0*d*std.f64.hypot(1.0,s)
+    let disk=std.f64.PI*radius*radius
+    let faces=perimeter*g.height+wall-area
+    if g.stock is .Some(box) {
+        return .{volume:box.volume-plan*g.height-volume,area:box.area+faces-disk/g.axis.x,shape:.Wall(g)}
+    }
+    .{volume:plan*g.height+volume,area:2.0*plan+faces+disk,shape:.Wall(g)}
+}

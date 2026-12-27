@@ -1,0 +1,140 @@
+namespace garnet
+
+// A planar through opening in a rectangular extrusion. A circle uses
+// equal half widths. A rectangle can have independently sized sides.
+@derive(Copy)
+priv struct XgStock { f:Placement,size:XYZ,center:XYZ,half:XYZ,circle:bool }
+@derive(Copy)
+priv struct XgMouth {stock:XgStock,size:f64,round:bool}
+
+priv fn xg_stock(s:WireSolid) -> XgStock fails {RectError} {
+    if s is .Rect(a) {
+        if a.cells.len()<4 || a.cells.len()>8 {fail .Unsupported}
+        let none:Vec<Brick>=[]
+        let x=rx_levels(a.cells,none,0)
+        let y=rx_levels(a.cells,none,1)
+        let z=rx_levels(a.cells,none,2)
+        if x.len()!=4 || y.len()!=4 || z.len()!=2 {fail .Unsupported}
+        let marks=rx_marks(a.cells,x,y,z,9)?
+        for i in 0..9 {if marks[i]==(i==4) {fail .Unsupported}}
+        let f=Placement{origin:rx_world(a.frame,.{x:x[0],y:y[0],z:z[0]}),..a.frame}
+        let center=pr_xy(0.5*(x[1]+x[2])-x[0],0.5*(y[1]+y[2])-y[0])
+        let size=XYZ{x:x[3]-x[0],y:y[3]-y[0],z:z[1]-z[0]}
+        let half=pr_xy(0.5*(x[2]-x[1]),0.5*(y[2]-y[1]))
+        return .{f,center,size,half,circle:false}
+    }
+    let .Swept(a)=s else {fail .Unsupported}
+    if a.mode!="extrude" || a.profile.len()!=2 || a.profile[0].len()!=4 ||
+       a.profile[1].len()!=1 || a.height<=0.0 || !a.lips.is_empty() ||
+       a.clip is .Some(_) || a.column is .Some(_) {fail .Unsupported}
+    let .Some(h)=a.profile[1][0].arc else {fail .Unsupported}
+    if h.center.len()!=2 || std.f64.abs(h.sweep+2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+    for edge in a.profile[0] {
+        if edge.line.len()!=2 {fail .Unsupported}
+        let d=rx_sub(sw_xy(edge.line[0])?,sw_xy(edge.line[1])?)
+        if d.x!=0.0 && d.y!=0.0 {fail .Unsupported}
+    }
+    let lo=a.section.low
+    let hi=a.section.high
+    let size=XYZ{x:hi.x-lo.x,y:hi.y-lo.y,z:a.height}
+    let center=pr_xy(h.center[0]-lo.x,h.center[1]-lo.y)
+    let f=Placement{origin:rx_world(a.frame,pr_xy(lo.x,lo.y)),..a.frame}
+    .{f,size,center,half:pr_xy(h.radius,h.radius),circle:true}
+}
+
+priv fn xg_mount(s:XgStock,p:XYZ) -> XgStock fails {RectError} {
+    let loc=pr_local(s.f,p)
+    let upper=std.f64.abs(loc.z-s.size.z)<1e-7
+    if !upper && std.f64.abs(loc.z)>1e-7 {fail .Unsupported}
+    let z=if upper {rx_scale(s.f.z,-1.0)} else {s.f.z}
+    for j in 0..2 {
+        let v=rx_at(loc,j)
+        let w=rx_at(s.size,j)
+        let l=rx_at(s.size,1-j)
+        let end=std.f64.abs(v-w)<1e-7
+        if !end && std.f64.abs(v)>1e-7 {continue}
+        if !(rx_at(loc,1-j)>1e-7 && rx_at(loc,1-j)<l-1e-7) {continue}
+        let y=rx_scale(bx_axis(s.f,j),if end {-1.0} else {1.0})
+        let x=rx_cross(y,z)
+        let half=pr_xy(rx_at(s.half,1-j),rx_at(s.half,j))
+        let size=XYZ{x:l,y:w,z:s.size.z}
+        let mid=rx_world(s.f,rx_scale(s.size,0.5))
+        let corner=rx_add(rx_scale(x,l),rx_add(rx_scale(y,w),rx_scale(z,size.z)))
+        let f=Placement{origin:rx_sub(mid,rx_scale(corner,0.5)),x,y,z}
+        let c=pr_local(f,rx_world(s.f,s.center))
+        return .{f,size,center:pr_xy(c.x,c.y),half,circle:s.circle}
+    }
+    fail .Unsupported
+}
+
+// A section normal to the edge removes the spandrel between the
+// old corner and the new profile. Inside the opening that material
+// was already missing. Integrate its depth over the mouth to correct
+// the volume, the surface stretch over the same domain, and the lost
+// height along the opening wall. Circle strips use angle to regularize
+// the square root in the chord at both ends.
+priv fn xg_depth(r:f64,y:f64,round:bool) -> f64 {
+    if y>=r {return 0.0}
+    if round {r-pm_width(r,r-y)} else {r-y}
+}
+
+priv fn xg_mouth(raw:XgStock,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    let s=xg_mount(raw,p)?
+    let l=s.size.x
+    let w=s.size.y
+    let h=s.size.z
+    let a=s.half.x
+    let b=s.half.y
+    let near=s.center.y-b
+    let far=s.center.y+b
+    if !(near>0.0 && near<r && r<w && r<h && s.center.x>a &&
+         s.center.x+a<l && far<w && a>0.0 && b>0.0) {fail .Unsupported}
+    let pi=std.f64.PI
+    let mouth=if s.circle {pi*a*b} else {4.0*a*b}
+    let perimeter=if s.circle {2.0*pi*a} else {4.0*(a+b)}
+    let section=r*r*(if round {1.0-pi/4.0} else {0.5})
+    let ribbon=r*(if round {pi*0.5} else {1.4142135623730951})
+    let volume=(l*w-mouth)*h-l*section
+    let area=2.0*(l*w-mouth+(l+w)*h-section)+perimeter*h+l*(ribbon-2.0*r)
+    let limit=std.num.min(r,far)
+    let span=if s.circle {std.f64.acos(std.num.clamp((s.center.y-limit)/b,-1.0,1.0))} else {limit-near}
+    if !s.circle {area-=2.0*a*(xg_depth(r,near,round)+xg_depth(r,far,round))}
+    let step=span/32.0
+    for i in 0..128 {
+        let t=step*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+        let y=if s.circle {s.center.y-b*std.f64.cos(t)} else {near+t}
+        let span_area=if s.circle {2.0*a*b*std.f64.sin(t)*std.f64.sin(t)} else {2.0*a}
+        let wall=if s.circle {2.0*b} else {2.0}
+        let weight=step*slab_weight(i%8)
+        let depth=xg_depth(r,y,round)
+        let slope=if round {r/pm_width(r,r-y)} else {1.4142135623730951}
+        volume+=weight*depth*span_area
+        area-=weight*(depth*wall+(slope-1.0)*span_area)
+    }
+    .{shape:.Mouth(.{stock:s,size:r,round}),volume,area}
+}
+priv fn xg_mouth_distance(m:XgMouth,p:XYZ) -> f64 {
+    let s=m.stock
+    let q=pr_local(s.f,p)
+    let d=rx_max(rx_sub(rx_zero(),q),rx_sub(q,s.size))
+    let x=std.f64.abs(q.x-s.center.x)
+    let y=std.f64.abs(q.y-s.center.y)
+    let hole=if s.half.x==0.0 {-s.size.z} else if s.circle {s.half.x-std.f64.hypot(x,y)} else {std.num.min(s.half.x-x,s.half.y-y)}
+    let gap=std.num.max(hole,std.num.max(d.x,std.num.max(d.y,d.z)))
+    if q.z>=m.size || q.y>=m.size {return gap}
+    let cut=if m.round {std.f64.hypot(m.size-q.z,m.size-q.y)-m.size}
+        else {(m.size-q.z-q.y)/1.4142135623730951}
+    std.num.max(gap,cut)
+}
+
+test "chamfer across an open slot trims both the lid and the tunnel" {
+    let f=rb_origin_frame()
+    let plate=XgStock{f,size:.{x:12.0,y:8.0,z:6.0},center:pr_xy(6.0,3.0),half:pr_xy(1.0,1.0),circle:false}
+    let part=xg_mouth(plate,pr_xy(3.0,0.0),3.0,false)?
+    // Removing the entire wedge double-counts a triangular section
+    // of height and width one over the two-unit-wide opening.
+    assert std.f64.abs(part.volume-((96.0-4.0)*6.0-12.0*4.5+1.0))<1e-11
+    let .Mouth(m)=part.shape else {assert false;return}
+    assert xg_mouth_distance(m,.{x:6.0,y:3.0,z:1.0})>0.0
+    assert xg_mouth_distance(m,.{x:4.0,y:1.0,z:2.0})==0.0
+}

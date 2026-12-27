@@ -1,0 +1,142 @@
+namespace garnet
+
+priv fn fb_permute(i:u64,a:f64,b:f64,c:f64) -> XYZ {
+    if i==0 {.{x:a,y:b,z:c}} else if i==1 {.{x:c,y:a,z:b}} else {.{x:b,y:c,z:a}}
+}
+priv fn fb_side(k:u64) -> f64 {if k==0 {-1.0} else {1.0}}
+priv fn fb_vertex(mut face:RbFace,s:FullBlend,base:XYZ,w:XYZ,n:XYZ) {
+    face.positions.push(rx_array(rx_world(s.f,rx_add(base,rx_scale(w,s.r)))))
+    face.normals.push(rx_array(rx_vector(s.f,n)))
+}
+priv fn fb_xyz(v:[f64]) -> XYZ {.{x:v[0],y:v[1],z:v[2]}}
+priv fn fb_triangle(mut face:RbFace,i:u64,j:u64,k:u64) {
+    let a=fb_xyz(face.positions[i])
+    let b=fb_xyz(face.positions[j])
+    let c=fb_xyz(face.positions[k])
+    let normal=fb_xyz(face.normals[i])
+    if rx_dot(normal,rx_cross(rx_sub(b,a),rx_sub(c,a)))>0.0 {face.triangles.push([i,j,k])}
+    else {face.triangles.push([i,k,j])}
+}
+
+priv fn fb_plane(s:FullBlend,i:u64,side:u64) -> RbFace {
+    let sign=fb_side(side)
+    let f=RbFace {positions:[],normals:[],triangles:[]}
+    let n=fb_permute(i,sign,0.0,0.0)
+    for j in 0..4 {
+        let dir=fb_permute(i,sign,fb_side(j%2),fb_side(j/2))
+        fb_vertex(mut f,s,fb_signed(s.core,dir),n,n)
+    }
+    fb_triangle(mut f,0,1,2)
+    fb_triangle(mut f,1,2,3)
+    f
+}
+
+// Project a regular triangular lattice on an octant. Before projection,
+// the unit-simplex lattice has norm >= 1/sqrt(3), hence neighboring
+// projected vectors differ by at most sqrt(6)/n. Barycentric variance
+// bounds the radial chord error of a triangle by 2*r/n^2.
+priv fn fb_corner(s:FullBlend,mask:u64,n:u64) -> RbFace fails {RectError} {
+    let f=RbFace {positions:[],normals:[],triangles:[]}
+    let signs=XYZ{x:fb_side(mask%2),y:fb_side((mask/2)%2),z:fb_side(mask/4)}
+    let base=fb_signed(s.core,signs)
+    let flat=rb_unit(signs)?
+    let prev=0u64
+    for i in 0..n+1 {
+        let row=f.positions.len()
+        for j in 0..n+1-i {
+            let v=fb_signed(.{x:i.to_f64(),y:j.to_f64(),z:(n-i-j).to_f64()},signs)
+            let w=rb_unit(v)?
+            fb_vertex(mut f,s,base,w,if s.round {w} else {flat})
+            if i>0 {
+                fb_triangle(mut f,prev+j,prev+j+1,row+j)
+                if j>0 {fb_triangle(mut f,row+j-1,prev+j,row+j)}
+            }
+        }
+        prev=row
+    }
+    f
+}
+
+priv fn fb_edge(mut out:RbDisplay,a:u64,b:u64,move p:Vec<Vec<f64>>,turn:f64) {
+    out.edges.push(move p)
+    out.edge_faces.push([a,b])
+    out.edge_turns.push([turn,turn])
+    out.edge_split.push(false)
+}
+
+priv fn fb_strip(mut out:RbDisplay,s:FullBlend,axis:u64,a:u64,b:u64,n:u64) fails {RectError} {
+    let f=RbFace {positions:[],normals:[],triangles:[]}
+    let id=out.faces.len()
+    let x=fb_side(a)
+    let y=fb_side(b)
+    let flat=rb_unit(fb_permute(axis,0.0,x,y))?
+    for side in 0..2 {
+        let dir=fb_permute(axis,fb_side(side),x,y)
+        let base=fb_signed(s.core,dir)
+        let line:Vec<Vec<f64>>=[]
+        for j in 0..n+1 {
+            let v=fb_permute(axis,0.0,x*(n-j).to_f64(),y*j.to_f64())
+            let w=rb_unit(v)?
+            fb_vertex(mut f,s,base,w,if s.round {w} else {flat})
+            let last=f.positions.len()-1
+            line.push(f.positions[last].clone())
+            if side==1 && j>0 {
+                fb_triangle(mut f,j-1,j,last-1)
+                fb_triangle(mut f,j,last,last-1)
+            }
+        }
+        let mask=if axis==0 {side+2*a+4*b} else if axis==1 {b+2*side+4*a} else {a+2*b+4*side}
+        let turn=if s.round {0.0} else {std.f64.acos(std.f64.sqrt(2.0/3.0))}
+        fb_edge(mut out,id,6+mask,move line,turn)
+    }
+    for k in 0..2 {
+        let j=if k==0 {0u64} else {n}
+        let plane=2*((axis+1+k)%3)+(if k==0 {a} else {b})
+        let line:Vec<Vec<f64>>=[f.positions[j].clone(),f.positions[j+n+1].clone()]
+        fb_edge(mut out,id,plane,move line,if s.round {0.0} else {std.f64.PI/4.0})
+    }
+    out.faces.push(move f)
+}
+
+priv fn fb_display(s:FullBlend,tol:f64) -> RbDisplay fails {RectError} {
+    if !(tol>0.0 && std.f64.is_finite(tol)) {fail .Invalid}
+    if s.core.x==0.0 || s.core.y==0.0 || s.core.z==0.0 {fail .Unsupported}
+    let steps=if s.round {std.f64.ceil(std.f64.sqrt(2.0*s.r/tol))} else {1.0}
+    if steps>256.0 {fail .Unsupported}
+    let n=std.num.max(1u64,steps.to_u64())
+    let out=RbDisplay {}
+    for i in 0..6 {out.faces.push(fb_plane(s,i/2,i%2))}
+    for i in 0..8 {out.faces.push(fb_corner(s,i,n)?)}
+    for i in 0..12 {fb_strip(mut out,s,i/4,(i/2)%2,i%2,n)?}
+    out
+}
+
+priv fn fb_render(s:FullBlend,cmd:str,tol:f64) -> str fails {RectError} {
+    let display=fb_display(s,tol)?
+    if cmd=="display" {return std.json.encode(display)}
+    let mesh=RbMesh {positions:[],triangles:[]}
+    for f in display.faces {
+        let base=mesh.positions.len()
+        for p in f.positions {mesh.positions.push(p.clone())}
+        for t in f.triangles {mesh.triangles.push([base+t[0],base+t[1],base+t[2]])}
+    }
+    std.json.encode(mesh)
+}
+
+test "blended box tangent edges and planar bevel turns share the same incidence" {
+    for flag in [true,false] {
+        let s=FullBlend {f:rb_origin_frame(),core:fb_ones(2.0),r:1.0,round:flag}
+        let d=fb_display(s,0.15)?
+        assert d.faces.len()==26 && d.edges.len()==48
+        for e in d.edge_turns {assert (e[0]==0.0)==flag && e[0]==e[1]}
+        for f in d.faces {
+            for t in f.triangles {
+                let a=fb_xyz(f.positions[t[0]])
+                let b=fb_xyz(f.positions[t[1]])
+                let c=fb_xyz(f.positions[t[2]])
+                assert rx_dot(rx_cross(rx_sub(b,a),rx_sub(c,a)),a)>0.0
+            }
+        }
+    }
+}
+

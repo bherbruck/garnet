@@ -1,0 +1,85 @@
+namespace garnet
+
+// Split the chord tolerance between azimuth and meridian. Their
+// second derivatives have norms at most the stock radius, including
+// the mixed derivative; halving each angle bounds the combined error.
+priv fn rim_sampling(s:RimBlend,p:[garnet.revolution.Node],tol:f64) -> u64 fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let radius=std.num.max(s.stock.r,s.stock.top)
+    if s.rounded {radius=std.num.max(radius,std.num.max(s.low,s.high))}
+    let n=rb_chords(radius,tol*(if s.stock.kind==4 {0.0625} else {0.25}))?
+    let rows=0u64
+    for a in p {rows+=if a.arc==0 {1u64} else {n/4}}
+    if 2*rows*n>800000 {fail .Unsupported}
+    n
+}
+
+priv fn rim_mesh(s:RimBlend,p:[garnet.revolution.Node],tol:f64) -> str fails {RectError} {
+    let n=rim_sampling(s,p,tol)?
+    let f=s.stock.frame
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let rings:Vec<RbRing>=[]
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        rings.push(rb_ring(mut mesh,f,n,a.r,a.z))
+        if a.arc!=0 {
+            for j in 1..(n/4) {
+                let m=rim_eval(a,b,4.0*j.to_f64()/n.to_f64())
+                rings.push(rb_ring(mut mesh,f,n,m.r,m.z))
+            }
+        }
+    }
+    for k in 0..rings.len() {
+        let a=rings[k]
+        let b=rings[(k+1)%rings.len()]
+        if !a.pole || !b.pole {rb_strip(mut mesh,n,a,b)}
+    }
+    std.json.encode(mesh)
+}
+
+priv fn rim_round_face(f:Placement,n:u64,a:garnet.revolution.Node,b:garnet.revolution.Node) -> RbFace {
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let normals:Vec<Vec<f64>>=[]
+    let prev=RbRing {base:0,pole:false}
+    for j in 0..(n/4+1) {
+        let m=rim_eval(a,b,4.0*j.to_f64()/n.to_f64())
+        if j==0 {m.r=a.r;m.z=a.z}
+        if j==n/4 {m.r=b.r;m.z=b.z}
+        let ring=rb_ring(mut mesh,f,n,m.r,m.z)
+        if j>0 {rb_strip(mut mesh,n,prev,ring)}
+        prev=ring
+        let count=if ring.pole {1u64} else {n}
+        for i in 0..count {
+            let radial=rb_radial(f,2.0*std.f64.PI*i.to_f64()/n.to_f64())
+            normals.push(rx_array(rx_add(rx_scale(radial,m.nr),rx_scale(f.z,m.nz))))
+        }
+    }
+    RbFace {positions:move mesh.positions,triangles:move mesh.triangles,normals:move normals}
+}
+
+priv fn rim_display(s:RimBlend,p:[garnet.revolution.Node],tol:f64) -> str fails {RectError} {
+    let n=rim_sampling(s,p,tol)?
+    let f=s.stock.frame
+    let out=RbDisplay {}
+    let faces:Vec<u64>=[]
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        faces.push(out.faces.len())
+        if a.r==0.0 && b.r==0.0 {continue}
+        if a.arc==0 {out.faces.push(rb_face_strip(f,n,a.r,a.z,b.r,b.z))}
+        else {out.faces.push(rim_round_face(f,n,a,b))}
+    }
+    for k in 0..p.len() {
+        let a=p[k]
+        if a.r==0.0 {continue}
+        let j=(k+p.len()-1)%p.len()
+        let before=rim_eval(p[j],a,1.0)
+        let after=rim_eval(a,p[(k+1)%p.len()],0.0)
+        let angle=std.f64.atan2(before.nr*after.nz-before.nz*after.nr,before.nr*after.nr+before.nz*after.nz)
+        let center=rx_add(f.origin,rx_scale(f.z,a.z))
+        rb_rim(mut out,faces[j],faces[k],center,f,a.r,angle,tol)?
+    }
+    std.json.encode(out)
+}

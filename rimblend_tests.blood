@@ -1,0 +1,71 @@
+namespace garnet
+
+test "double limiting rolling blend is a sphere under mass, normal and STEP" {
+    let f=rb_origin_frame()
+    let base=round_make("cylinder",f,3.0,6.0)?
+    let low=rx_scale(f.x,3.0)
+    let high=rx_add(low,rx_scale(f.z,6.0))
+    let s=rim_blend(base,"fillet",[low,high],3.0)?
+    let m=rim_mass(rim_profile(s))
+    assert std.f64.abs(m.vol-36.0*std.f64.PI)<1e-10
+    assert std.f64.abs(m.area-36.0*std.f64.PI)<1e-10
+    assert std.f64.abs(m.z-3.0)<1e-10 && std.f64.abs(m.axial-3.6)<1e-10
+    assert std.f64.abs(m.transverse-3.6)<1e-10
+    assert rim_query(s,"write_step",[],0.0)?.contains("SPHERICAL_SURFACE")
+    let center=rx_scale(f.z,3.0)
+    assert rim_query(s,"classify",[f.origin,low,center],0.0)?==r#"["on","out","in"]"#
+    let norm=std.json.decode<Vec<Vec<f64>>>(rim_query(s,"normal",[f.origin],0.0)?)?
+    assert norm[0][2]== -1.0
+    let rays=std.json.decode<Vec<f64>>(rim_query(s,"raycast",[center,f.z],0.0)?)?
+    assert rays.len()==1 && std.f64.abs(rays[0]-3.0)<1e-10
+    assert (try rim_blend(base,"fillet",[low,high],3.01)) is .Err
+}
+
+test "rim chamfer and round produce distinct closest points and normals" {
+    let f=rb_origin_frame()
+    let base=round_make("cylinder",f,5.0,8.0)?
+    let edge=XYZ {x:5.0,y:0.0,z:8.0}
+    let c=rim_blend(base,"chamfer",[edge],2.0)?
+    let b=rim_blend(base,"fillet",[edge],2.0)?
+    let mid=XYZ {x:4.0,y:0.0,z:7.0}
+    let wall=XYZ {x:5.0,y:0.0,z:6.0}
+    assert rim_query(c,"normal",[wall],0.0)?=="[null]"
+    assert rim_query(c,"classify",[mid],0.0)?==r#"["on"]"#
+    assert rim_query(b,"classify",[mid],0.0)?==r#"["in"]"#
+    let q=std.json.decode<Vec<Vec<f64>>>(rim_query(b,"closest",[edge],0.0)?)?
+    assert std.f64.abs(q[0][0]-3.0-std.f64.sqrt(2.0))<1e-10
+    let m=rim_mass(rim_profile(c))
+    assert std.f64.abs(m.vol-std.f64.PI*(150.0+98.0/3.0))<1e-10
+    assert rim_query(c,"write_step",[],0.0)?.contains("CONICAL_SURFACE")
+    let r=std.json.decode<Vec<f64>>(rim_query(b,"raycast",[.{x:0.0,y:0.0,z:7.0},f.x],0.0)?)?
+    assert r.len()==1 && std.f64.abs(r[0]-3.0-std.f64.sqrt(3.0))<1e-10
+    assert rim_query(b,"mesh",[],0.2)?.contains("triangles")
+    assert rim_query(b,"display",[],0.2)?.contains("edge_faces")
+}
+
+test "outer and bore rounds keep a through hole and the tube's four ray crossings" {
+    let f=rb_origin_frame()
+    let stock=round_make("cylinder",f,8.0,9.0)?
+    stock.inner=3.0
+    let a=XYZ {x:8.0,y:0.0,z:0.0}
+    let b=XYZ {x:3.0,y:0.0,z:0.0}
+    let s=rim_blends(stock,"fillet_radii",[a,b],[2.0,1.0])?
+    assert rim_query(s,"betti",[],0.0)?=="[1,1,0]"
+    let hits=std.json.decode<Vec<f64>>(rim_query(s,"raycast",[.{x:-10.0,y:0.0,z:0.5},f.x],0.0)?)?
+    assert hits.len()==4
+    let area=std.json.decode<f64>(rim_query(s,"section_area",[f.origin,f.z],0.0)?)?
+    assert std.f64.abs(area-20.0*std.f64.PI)<1e-10
+}
+
+test "oblique cuts of a limiting sphere agree with the analytic disk" {
+    let f=rb_origin_frame()
+    let stock=round_make("cylinder",f,4.0,8.0)?
+    let edge=rx_scale(f.x,4.0)
+    let s=rim_blend(stock,"fillet",[edge,rx_add(edge,rx_scale(f.z,8.0))],4.0)?
+    let center=rx_scale(f.z,4.0)
+    for n in [f.x,XYZ {x:0.6,y:0.0,z:0.8},XYZ {x:1.0,y:3.0,z:1.5}] {
+        let p=rx_add(center,rx_scale(rb_unit(n)?,2.0))
+        let area=std.json.decode<f64>(rim_query(s,"section_area",[p,n],0.0)?)?
+        assert std.f64.abs(area-12.0*std.f64.PI)<1e-8
+    }
+}

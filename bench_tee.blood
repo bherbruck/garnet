@@ -1,0 +1,94 @@
+namespace garnet.revolution
+
+/// Intersect tangent orthogonal cylinders with a stable half-angle formula.
+/// The square root never sees a double zero at the common tangent point.
+/// Split each half into two trims, each represented by eight degree-8 spans.
+priv fn tee_arc(mut s:PatchShell,mut w:Writer,r:f64,b:f64,sx:f64,sy:f64,t0:f64,p:V,q:V) {
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for j in 0..8 {
+        let samples:Vec<V>=[]
+        for i in 0..=8 {
+            let t=t0+1.5707963267948966*(8*j+i).to_f64()/64.0
+            let k=std.f64.sin(0.5*t)
+            let z=r-2.0*b*k*k
+            let y=2.0*k*std.f64.sqrt(b*(r-b*k*k))
+            samples.push(V{x:sx*b*std.f64.sin(t),y:sy*y,z})
+        }
+        let c=interpolating_control(samples,basis)
+        for i in 0..8 {cp.push(c[i])}
+    }
+    cp[0]=p
+    cp.push(q)
+    let curve=polynomial_curve(mut w,cp,equal_spans(8,8))
+    add_curve(mut s,mut w,p,q,curve)
+}
+
+pub fn tangent_tee(r:f64,b:f64,h:f64,united:bool) -> str fails {Error} {
+    if !(r>b && b>0.0 && h>r) {fail Error{reason:"invalid tangent tee"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let a=V{x:1.0}
+    let u=V{y:1.0}
+    let v=V{z:1.0}
+    let o=V{}
+    let c=V{z:r-b}
+    let g=V{z:r}
+    let d=V{z:-r}
+    let f=V{z:r-2.0*b}
+    let main=round_tube_face(mut w,o,a,v,r)
+    let branch=round_tube_face(mut w,c,u,v,b)
+    for sy in [-1.0f64,1.0] {
+        let q=V{y:sy*2.0*std.f64.sqrt(b*(r-b)),z:f.z}
+        let k=V{y:sy*r}
+        let side=V{y:sy*h}
+        let ca=addv(c,side)
+        let ga=addv(g,side)
+        let fa=addv(f,side)
+        let end:Vec<V>=[]
+        if united {register_minor(mut s,mut w,o,q,d)?}
+        else {
+            // Half the main-cylinder arc from its top to Q.
+            k=mul(unit(addv(g,q))?,r)
+            register_minor(mut s,mut w,o,g,k)?
+            register_minor(mut s,mut w,o,k,q)?
+        }
+        for sx in [-1.0f64,1.0] {
+            let m=V{x:sx*b,y:sy*std.f64.sqrt(b*(2.0*r-b)),z:c.z}
+            let n=V{x:m.x,z:c.z}
+            tee_arc(mut s,mut w,r,b,sx,sy,0.0,g,m)
+            tee_arc(mut s,mut w,r,b,sx,sy,1.5707963267948966,m,q)
+            if united {
+                let na=addv(n,side)
+                register_minor(mut s,mut w,ca,ga,na)?
+                register_minor(mut s,mut w,ca,na,fa)?
+                patch_face(mut s,mut w,[g,m,q,fa,na,ga],V{x:sx},branch,true)?
+                end.push(if sx<0.0 {ga} else {fa})
+                end.push(na)
+                let ca2=V{x:sx*h}
+                let ga2=addv(ca2,g)
+                let ka2=addv(ca2,k)
+                let da2=addv(ca2,d)
+                register_minor(mut s,mut w,ca2,ga2,ka2)?
+                register_minor(mut s,mut w,ca2,ka2,da2)?
+                patch_face(mut s,mut w,[g,m,q,d,da2,ka2,ga2],V{y:sy},main,true)?
+            } else {
+                if sy<0.0 {
+                    register_minor(mut s,mut w,c,g,n)?
+                    register_minor(mut s,mut w,c,n,f)?
+                }
+                patch_face(mut s,mut w,[g,m,q,f,n],V{x:sx},branch,true)?
+                patch_face(mut s,mut w,[g,m,q,k],V{y:sy},main,true)?
+            }
+        }
+        if united {flat_face(mut s,mut w,end,side)?}
+    }
+    if united {
+        for sx in [-1.0f64,1.0] {
+            let e=V{x:sx*h}
+            flat_face(mut s,mut w,[addv(e,g),V{x:e.x,y:r},addv(e,d),V{x:e.x,y:-r}],e)?
+        }
+    }
+    seal_shell(move w,s)?
+}
+

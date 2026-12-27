@@ -1,0 +1,112 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct RbFace {
+    positions:Vec<Vec<f64>>, normals:Vec<Vec<f64>>, triangles:Vec<Vec<u64>>
+}
+
+@derive(std.Json)
+priv struct RbDisplay {
+    faces:Vec<RbFace> = [],
+    edges:Vec<Vec<Vec<f64>>> = [],
+    edge_faces:Vec<Vec<u64>> = [],
+    edge_turns:Vec<Vec<f64>> = [],
+    edge_split:Vec<bool> = [],
+    seams:Vec<Vec<Vec<f64>>> = []
+}
+
+priv fn rb_radial(f:Placement,angle:f64) -> XYZ {
+    rx_add(rx_scale(f.x,std.f64.cos(angle)),rx_scale(f.y,std.f64.sin(angle)))
+}
+
+priv fn rb_smooth(s:RoundBody,tolerance:f64) -> RbFace fails { RectError } {
+    let m=rb_tessellate(s,tolerance)?
+    let normals:Vec<Vec<f64>>=[]
+    for p in m.positions {
+        let v=rx_sub(XYZ {x:p[0],y:p[1],z:p[2]},s.frame.origin)
+        if s.kind==3 {
+            let radial=rb_unit(rx_sub(v,rx_scale(s.frame.z,rx_dot(v,s.frame.z))))?
+            v=rx_sub(v,rx_scale(radial,s.r))
+        }
+        normals.push(rx_array(rb_unit(v)?))
+    }
+    RbFace { positions:move m.positions, normals:move normals, triangles:move m.triangles }
+}
+
+priv fn rb_face_strip(f:Placement,n:u64,r0:f64,z0:f64,r1:f64,z1:f64) -> RbFace {
+    let d=r1-r0
+    let h=z1-z0
+    let len=std.f64.hypot(d,h)
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let a=rb_ring(mut mesh,f,n,r0,z0)
+    let b=rb_ring(mut mesh,f,n,r1,z1)
+    rb_strip(mut mesh,n,a,b)
+    let normals:Vec<Vec<f64>>=[]
+    for i in 0..mesh.positions.len() {
+        let j=if i>=b.base {i-b.base} else {i}
+        let angle=2.0*std.f64.PI*j.to_f64()/n.to_f64()
+        let v=rx_add(rx_scale(rb_radial(f,angle),h/len),rx_scale(f.z,-d/len))
+        normals.push(rx_array(v))
+    }
+    // All side triangles meeting the apex have distinct limiting normals.
+    // Duplicate their apex positions, each with a mid-generator normal.
+    if (a.pole || b.pole) && h!=0.0 {
+        let apex=if a.pole {a.base} else {b.base}
+        for i in 0..n {
+            let angle=2.0*std.f64.PI*(i.to_f64()+0.5)/n.to_f64()
+            let v=rx_add(rx_scale(rb_radial(f,angle),h/len),rx_scale(f.z,-d/len))
+            if i==0 {normals[apex]=rx_array(v)}
+            else {
+                let p=mesh.positions[apex].clone()
+                let index=mesh.positions.len()
+                let which=if a.pole {0u64} else {2u64}
+                mesh.triangles[i][which]=index
+                mesh.positions.push(move p)
+                normals.push(rx_array(v))
+            }
+        }
+    }
+    RbFace {positions:move mesh.positions,normals:move normals,triangles:move mesh.triangles}
+}
+
+priv fn rb_rim(mut display:RbDisplay,face:u64,cap:u64,center:XYZ,f:Placement,
+               radius:f64,turn:f64,tol:f64) fails {RectError} {
+    display.edges.push(rb_ellipse(center,rx_scale(f.x,radius),rx_scale(f.y,radius),tol)?)
+    display.edge_faces.push([face,cap])
+    display.edge_turns.push([turn,turn])
+    display.edge_split.push(false)
+}
+
+pub fn round_display(s:RoundBody,tolerance:f64) -> str fails { RectError } {
+    if s.kind==5 {fail .Unsupported}
+    if !(tolerance>0.0) {fail .Invalid}
+    let out=RbDisplay {}
+    if s.kind==1 || s.kind==3 {
+        if s.kind==3 && s.r==s.h {fail .Unsupported}
+        out.faces.push(rb_smooth(s,tolerance)?)
+        return std.json.encode(out)
+    }
+    let f=s.frame
+    let n=rb_chords(std.num.max(s.r,s.top),tolerance)?
+    let z=rx_add(f.origin,rx_scale(f.z,s.h))
+    out.faces.push(rb_face_strip(f,n,s.r,0.0,s.top,s.h))
+    out.seams.push([rx_array(rx_add(f.origin,rx_scale(f.x,s.r))),rx_array(rx_add(z,rx_scale(f.x,s.top)))])
+    if s.inner>0.0 {
+        out.faces.push(rb_face_strip(f,n,s.inner,s.h,s.inner,0.0))
+        let v=rx_scale(f.x,s.inner)
+        out.seams.push([rx_array(rx_add(f.origin,v)),rx_array(rx_add(z,v))])
+    }
+    let turn=std.f64.atan2(s.h,s.top-s.r)
+    for i in 0..2 {
+        let r=if i==0 {s.r} else {s.top}
+        if r==0.0 {continue}
+        let cap=out.faces.len()
+        let c=if i==0 {f.origin} else {z}
+        let angle=if i==0 {turn} else {std.f64.PI-turn}
+        if i==0 {out.faces.push(rb_face_strip(f,n,s.inner,0.0,r,0.0))}
+        else {out.faces.push(rb_face_strip(f,n,r,s.h,s.inner,s.h))}
+        rb_rim(mut out,0,cap,c,f,r,angle,tolerance)?
+        if s.inner>0.0 {rb_rim(mut out,1,cap,c,f,s.inner,std.f64.HALF_PI,tolerance)?}
+    }
+    std.json.encode(out)
+}

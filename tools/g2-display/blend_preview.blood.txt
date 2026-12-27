@@ -1,0 +1,253 @@
+namespace garnet
+
+// Preview-only tessellation of the actual blend geometry. Vertices on
+// the longitudinal walls are paired between caps, including each G2
+// contact and the midpoint of every curvature-controlled section.
+priv fn gpv_add(mut m:RbMesh,f:Placement,p:XYZ) -> u64 {
+    let i=m.positions.len()
+    m.positions.push(rx_array(rx_world(f,p)))
+    i
+}
+priv fn gpv_tri(mut m:RbMesh,a:u64,b:u64,c:u64,n:XYZ) {
+    let x=fb_xyz(m.positions[a])
+    let y=fb_xyz(m.positions[b])
+    let z=fb_xyz(m.positions[c])
+    let v=rx_cross(rx_sub(y,x),rx_sub(z,x))
+    if rx_square(v)<1e-28 {return}
+    if rx_dot(n,v)>0.0 {m.triangles.push([a,b,c])} else {m.triangles.push([a,c,b])}
+}
+priv fn gpv_fan(mut m:RbMesh,p:[u64],n:XYZ) {
+    for i in 2..p.len() {gpv_tri(mut m,p[0],p[i-1],p[i],n)}
+}
+priv fn gpv_prism(f:Placement,h:f64,p:[XYZ]) -> str fails {RectError} {
+    let m=RbMesh{positions:[],triangles:[]}
+    let n=p.len()
+    if n<3 {fail .Unsupported}
+    let center=rx_zero()
+    for v in p {center=rx_add(center,v)}
+    center=rx_scale(center,1.0/n.to_f64())
+    for side in 0..2 {
+        let z=h*side.to_f64()
+        let _=gpv_add(mut m,f,.{z,..center})
+        for v in p {let _=gpv_add(mut m,f,.{z,..v})}
+    }
+    let k=n+1
+    for i in 0..n {
+        let j=(i+1)%n
+        let a=i+1
+        let b=j+1
+        let u=rx_sub(p[j],p[i])
+        let normal=rx_vector(f,pr_xy(u.y,-u.x))
+        gpv_tri(mut m,0,a,b,rx_scale(f.z,-1.0))
+        gpv_tri(mut m,k,k+a,k+b,f.z)
+        gpv_tri(mut m,a,b,a+k,normal)
+        gpv_tri(mut m,a+k,b+k,b,normal)
+    }
+    std.json.encode(m)
+}
+
+// The three barycentric weights are coordinates of the implicit
+// corner field. Fourth powers compensate for the inverse's fourth
+// root at zero, so sampling remains regular right up to each seam.
+priv fn gpv_octet(x:f64,y:f64,z:f64,w:f64) -> XYZ {
+    let v=XYZ{x,y,z}
+    if w==0.0 {return rx_sub(fb_ones(1.0),rx_scale(v,1.0/rx_len(v)))}
+    let a=x*x*x*x
+    let b=y*y*y*y
+    let c=z*z*z*z
+    let d=a+b+c
+    .{x:vc_inverse(a/d,w),y:vc_inverse(b/d,w),z:vc_inverse(c/d,w)}
+}
+priv fn gpv_corner(s:CornerBlend) -> str fails {RectError} {
+    let f=s.f
+    // Include the exact diagonal extremum. The fourth-power warp spreads
+    // cells out at the centre and needs finer sampling there.
+    let n=if s.w>0.0 {72u64} else {36u64}
+    let m=RbMesh{positions:[],triangles:[]}
+    let prev=0u64
+    let normal=rx_vector(f,fb_ones(-1.0))
+    for i in 0..=n {
+        let row=m.positions.len()
+        for j in 0..=(n-i) {
+            let v=gpv_octet(i.to_f64(),j.to_f64(),(n-i-j).to_f64(),s.w)
+            let id=gpv_add(mut m,f,rx_scale(v,s.core))
+            if i>0 {
+                gpv_tri(mut m,prev+j,prev+j+1,id,normal)
+                if j>0 {gpv_tri(mut m,id-1,id,prev+j,normal)}
+            }
+        }
+        prev=row
+    }
+    let joins:Vec<Vec<u64>>=[]
+    for i in 0..3 {
+        let h=rx_at(s.width,i)
+        let size=rx_at(s.rad,i)
+        let axis=rx_vector(f,vc_axis(i))
+        let wall=rx_sub(normal,rx_scale(axis,-1.0))
+        let slices=if s.core==size {1u64} else {36u64}
+        let levels:Vec<f64>=[]
+        for k in 0..=slices {levels.push(s.core+(s.extent-s.core)*k.to_f64()/slices.to_f64())}
+        if h>s.extent+1e-12 {levels.push(h)}
+        let a:Vec<u64>=[]
+        let b:Vec<u64>=[]
+        for k in 0..levels.len() {
+            let row=m.positions.len()
+            let r=vc_size(s,i,levels[k]).radius
+            for j in 0..=n {
+                let p=gpv_octet(0.0,(n-j).to_f64(),j.to_f64(),s.w)
+                let v=fb_permute(i,levels[k],p.y*r,p.z*r)
+                let id=gpv_add(mut m,f,v)
+                if j==0 {a.push(id)}
+                if j==n {b.push(id)}
+                if k>0 && j>0 {
+                    gpv_tri(mut m,id-n-2,id-n-1,id,wall)
+                    gpv_tri(mut m,id-n-2,id-1,id,wall)
+                }
+            }
+            if k==levels.len()-1 {
+                let y=rx_at(s.width,(i+1)%3)
+                let z=rx_at(s.width,(i+2)%3)
+                let cap:Vec<u64>=[gpv_add(mut m,f,s.width),gpv_add(mut m,f,fb_permute(i,h,0.0,z))]
+                for j in 0..=n {cap.push(row+j)}
+                cap.push(gpv_add(mut m,f,fb_permute(i,h,y,0.0)))
+                gpv_fan(mut m,cap,axis)
+            }
+        }
+        joins.push(move a)
+        joins.push(move b)
+    }
+    for i in 0..3 {
+        let y=rx_at(s.width,(i+1)%3)
+        let z=rx_at(s.width,(i+2)%3)
+        let path:Vec<u64>=[gpv_add(mut m,f,fb_permute(i,0.0,y,z))]
+        let left=joins[2*((i+1)%3)+1].view_of()
+        let right=joins[2*((i+2)%3)].view_of()
+        for j in 0..left.len() {path.push(left[left.len()-1-j])}
+        for j in 1..right.len() {path.push(right[j])}
+        gpv_fan(mut m,path,rx_scale(rx_vector(f,vc_axis(i)),-1.0))
+    }
+    std.json.encode(m)
+}
+priv fn gpv_mesh(s:BlendBody) -> str fails {RectError} {
+    if s is .Extended(.Post(b)) {return gpv_post(b)?}
+    if s is .Extended(.Corner(c)) {
+        if c.w>0.0 {return std.json.encode(fv_mesh(c,0.14)?)}
+        return gpv_corner(c)?
+    }
+    let path:Vec<XYZ>=[]
+    if s is .Extended(.Smooth(c)) {
+        for g in c.path {
+            let n=if g.w==0.0 {1u64} else {56u64}
+            for i in 0..n {
+                let t=i.to_f64()/n.to_f64()
+                path.push(sm_jet(g,t).p)
+            }
+        }
+        return gpv_prism(c.f,c.h,path)?
+    }
+    if s is .Prism(a) {
+        for i in 0..a.path.len() {
+            let p=a.path[i]
+            let q=a.path[(i+1)%a.path.len()]
+            let n=if p.arc==0 {1u64} else {40u64}
+            for j in 0..n {
+                let v=rim_eval(p,q,j.to_f64()/n.to_f64())
+                path.push(pr_xy(v.r,v.z))
+            }
+        }
+        return gpv_prism(a.f,a.h,path)?
+    }
+    fail .Unsupported
+}
+// Circular sections normal to the treated post wall. The two wall
+// ends follow the true spherical support and the curvature-controlled
+// fillet meridian, so no large stock triangles hide the transition.
+priv fn gpv_quad(mut m:RbMesh,a:u64,b:u64,c:u64,d:u64,n:XYZ) {
+    gpv_tri(mut m,a,b,c,n)
+    gpv_tri(mut m,a,c,d,n)
+}
+priv fn gpv_post(s:PostBlend) -> str fails {RectError} {
+    if s.bands.len()!=1 {fail .Unsupported}
+    let band=s.bands[0]
+    let f=band.f
+    let c=band.curve
+    let r=s.post.r
+    let top=s.post.hi.z
+    let back=if band.index<2 {rx_at(s.post.hi,band.index)} else {-rx_at(s.post.lo,band.index-2)}
+    let m=RbMesh{positions:[],triangles:[]}
+    let n=18u64
+    let around=96u64
+    let a0=std.f64.asin(c.a.x/r)
+    let a1=std.f64.asin(back/r)
+    let lower=std.f64.asin(band.lo/pm_width(r,c.a.x))
+    let upper=std.f64.asin(band.hi/pm_width(r,c.a.x))
+    let lower2=std.f64.asin(band.lo/pm_width(r,back))
+    let upper2=std.f64.asin(band.hi/pm_width(r,back))
+    let prior:Vec<u64>=[]
+    let old:Vec<u64>=[]
+    let seam:Vec<u64>=[]
+    for k in 0..4 {
+        let count=if k==1 {24u64} else if k==2 {14u64} else {26u64}
+        for i in 0..=count {
+            let v=i.to_f64()/count.to_f64()
+            let x=r*std.f64.sin((1.0-v)*(-std.f64.HALF_PI)+v*a0)
+            let meridian=0.0
+            if k==1 {
+                let p=pf_jet(c,v).p
+                x=p.x
+                meridian=p.y
+            } else if k==2 {x=c.b.x+v*(back-c.b.x)}
+            else if k==3 {x=r*std.f64.sin((1.0-v)*a1+v*std.f64.HALF_PI)}
+            if k==0 && i==count {x=c.a.x}
+            if k==3 && i==0 {x=back}
+            let h=pm_width(r,x)
+            let low=if k==0 {lower} else if k==3 {lower2} else {std.f64.asin(band.lo/h)}
+            let high=if k==0 {upper} else if k==3 {upper2} else {std.f64.asin(band.hi/h)}
+            let ring:Vec<u64>=[]
+            let roof:Vec<u64>=[]
+            for j in 0..n+around {
+                let a=if j<n {low+(high-low)*j.to_f64()/n.to_f64()}
+                      else {high+(2.0*std.f64.PI+low-high)*(j-n).to_f64()/around.to_f64()}
+                let y=if j<=n {(band.lo+(band.hi-band.lo)*j.to_f64()/n.to_f64()) * (if k==0 {h/pm_width(r,c.a.x)} else if k==3 {h/pm_width(r,back)} else {1.0})}
+                      else {h*std.f64.sin(a)}
+                let point=XYZ{x,y,z:if j<=n {pm_width(h,y)} else {h*std.f64.cos(a)}}
+                let id=gpv_add(mut m,f,point)
+                ring.push(id)
+                if j<=n {
+                    let height=if k==1 {pm_width(meridian,y)} else if k==2 {top} else {point.z}
+                    roof.push(gpv_add(mut m,f,.{z:height,..point}))
+                }
+            }
+            if !prior.is_empty() {
+                if i>0 {
+                    for j in n..n+around {
+                        let l=(j+1)%(n+around)
+                        let normal=rx_sub(fb_xyz(m.positions[ring[j]]),f.origin)
+                        gpv_quad(mut m,prior[j],prior[l],ring[l],ring[j],normal)
+                    }
+                    if k==1 || k==2 {
+                        for j in [0u64,n] {
+                            let side=if j==0 {-1.0} else {1.0}
+                            let normal=rx_scale(f.y,side)
+                            if k==2 && i==1 {
+                                gpv_tri(mut m,prior[j],ring[j],seam[j],normal)
+                                gpv_tri(mut m,seam[j],ring[j],roof[j],normal)
+                                gpv_tri(mut m,seam[j],roof[j],old[j],normal)
+                            } else {gpv_quad(mut m,prior[j],ring[j],roof[j],old[j],normal)}
+                        }
+                    }
+                }
+                if i>0 || k>=2 {
+                    let normal=if i==0 {rx_scale(f.x,if k==2 {-1.0} else {1.0})}
+                        else if k==0 || k==3 {rx_sub(fb_xyz(m.positions[roof[n/2]]),f.origin)}
+                        else {f.z}
+                    for j in 0..n {gpv_quad(mut m,old[j],roof[j],roof[j+1],old[j+1],normal)}
+                }
+            }
+            if k==1 && i==count {for id in roof {seam.push(id)}}
+            prior=move ring
+            old=move roof
+        }
+    }
+    std.json.encode(m)
+}

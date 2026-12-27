@@ -1,0 +1,94 @@
+namespace garnet.revolution
+
+/// Rerunning the bore removes the part of the arm in the hub. Split
+/// the hub at the two arm levels and omit the two buried sectors.
+priv fn lever(outer:f64,hole:f64,half:f64,length:f64,height:f64,lo:f64,hi:f64) -> str fails {Error} {
+    if !(outer>hole && hole>half && half>0.0 && length>outer && height>hi && hi>lo && lo>0.0) {
+        fail Error{reason:"invalid lever"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let x=std.f64.sqrt(outer*outer-half*half)
+    let pts:[V;6]=[V{x,y:-half},V{x:outer},V{x,y:half},V{y:outer},V{x:-outer},V{y:-outer}]
+    let z:[f64;4]=[0.0,lo,hi,height]
+    for i in 0..6 {
+        let a=pts[i]
+        let b=pts[(i+1)%6]
+        let p=mul(a,hole/outer)
+        let q=mul(b,hole/outer)
+        z_strip(mut s,mut w,V{},p,q,0.0,height,false)?
+        for j in 0..3 {
+            if j==1 && i<2 {
+                ensure_minor(mut s,mut w,V{z:lo},z_at(a,lo),z_at(b,lo))?
+                continue
+            }
+            z_strip(mut s,mut w,V{},a,b,z[j],z[j+1],true)?
+        }
+        flat_face(mut s,mut w,[p,q,b,a],V{z:-1.0})?
+        flat_face(mut s,mut w,[z_at(p,height),z_at(q,height),z_at(b,height),z_at(a,height)],V{z:1.0})?
+    }
+    let u=V{x:length,y:-half}
+    let v=V{x:length,y:half}
+    z_flat(mut s,mut w,pts[0],u,lo,hi,V{y:-1.0})?
+    z_flat(mut s,mut w,pts[2],v,lo,hi,V{y:1.0})?
+    z_flat(mut s,mut w,u,v,lo,hi,V{x:1.0})?
+    for t in [lo,hi] {
+        let cap:Vec<V>=[]
+        for p in [pts[0],pts[1],pts[2],v,u] {cap.push(z_at(p,t))}
+        flat_face(mut s,mut w,cap,V{z:if t==lo {-1.0} else {1.0}})?
+    }
+    seal_shell(move w,s)?
+}
+
+/// Two tangent lobes joined by straight flanks and four concave rounds.
+/// The right lobe continues into the boss along its full exposed arc.
+priv fn lobe_plate(span:f64,r:f64,half:f64,blend:f64,height:f64,boss:f64) -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let y=half+blend
+    let distance=r+blend
+    let x=span-std.f64.sqrt(distance*distance-y*y)
+    if !(x>0.0 && r>half && boss>height && height>0.0) {fail Error{reason:"invalid lobe plate"}}
+    let z=V{z:1.0}
+    let top:Vec<V>=[]
+    let base:Vec<V>=[]
+    let crown:Vec<V>=[]
+    for sx in [-1.0f64,1.0] {
+        let center=V{x:sx*span}
+        let tangent_x=sx*(span+(x-span)*r/distance)
+        let tangent_y= -sx*y*r/distance
+        let p=V{x:tangent_x,y:tangent_y}
+        let q=V{x:tangent_x,y:-tangent_y}
+        let a=V{x:sx*x,y:-sx*half}
+        let b=V{x:sx*x,y:sx*half}
+        let lobe:[V;5]=[p,V{x:center.x,y:-sx*r},V{x:sx*(span+r)},V{x:center.x,y:sx*r},q]
+        z_flat(mut s,mut w,V{x:-a.x,y:a.y},a,0.0,height,V{y:a.y})?
+        z_strip(mut s,mut w,V{x:a.x,y:-sx*y},a,p,0.0,height,false)?
+        z_strip(mut s,mut w,V{x:b.x,y:sx*y},q,b,0.0,height,false)?
+        base.push(a)
+        top.push(z_at(a,height))
+        for i in 0..5 {
+            let t=lobe[i]
+            base.push(t)
+            if sx<0.0 || i==0 || i==4 {top.push(z_at(t,height))}
+            if i==2 && sx>0.0 {top.push(V{x:span-r,z:height})}
+            if sx>0.0 {crown.push(z_at(t,boss))}
+            if i==4 {continue}
+            z_strip(mut s,mut w,center,t,lobe[i+1],0.0,height,true)?
+            if sx>0.0 {z_strip(mut s,mut w,center,t,lobe[i+1],height,boss,true)?}
+        }
+        if sx>0.0 {
+            let back=V{x:span-r}
+            z_strip(mut s,mut w,center,p,back,height,boss,true)?
+            z_strip(mut s,mut w,center,q,back,height,boss,true)?
+            crown.push(z_at(back,boss))
+        }
+        base.push(b)
+        top.push(z_at(b,height))
+    }
+    flat_face(mut s,mut w,base,V{z:-1.0})?
+    flat_face(mut s,mut w,top,z)?
+    flat_face(mut s,mut w,crown,z)?
+    seal_shell(move w,s)?
+}
+

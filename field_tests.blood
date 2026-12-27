@@ -1,0 +1,51 @@
+namespace garnet.field
+
+test "reference integrity at rollback and after replacing an early bevel" {
+    let h = History { features:[
+        .{id:"base", op:"base", length:50.0, width:35.0, height:20.0},
+        .{id:"bevel", op:"finish", anchor:"base", kind:"chamfer", chamfer:8.0},
+        .{id:"lug", op:"join", anchor:"base", face:"chamfer", kind:"circle", length:6.0, height:12.0},
+        .{id:"edit", op:"finish", anchor:"base", kind:"chamfer", chamfer:10.0}
+    ] }
+    let all = resolve(h)?
+    let lug = all.features[1]
+    assert std.f64.abs(lug.center.x+lug.center.z-25.0) < 1e-12
+    assert std.f64.abs(lug.z.x-lug.z.z) < 1e-12
+    assert std.f64.abs(dot(lug.z,lug.z)-1.0) < 1e-12
+    assert std.f64.abs(dot(cross(lug.x,lug.y),lug.z)-1.0) < 1e-12
+    h.stop = 3
+    let before = resolve(h)?
+    assert before.features[1].center.x == lug.center.x+1.0
+    h.stop = 1
+    assert resolve(h)?.features[0].chamfer == 0.0
+    h.stop = 3
+    h.features[2].id = "base"
+    assert (try resolve(h)) is .Err
+}
+
+test "paired sphere cut and free union retain closed winding" {
+    let h = History { pitch:1.0,features:[
+        .{id:"sphere",op:"base",kind:"sphere",length:12.0},
+        .{id:"bore",op:"cut",kind:"circle",length:5.0,height:18.0,blend:0.8}
+    ]}
+    let cut = audit_iso(mesh_plan(resolve(h)?)?)?
+    assert cut.shells == 1 && cut.euler == 0
+    h.features[1].op = "join"
+    let joined = audit_iso(mesh_plan(resolve(h)?)?)?
+    assert joined.shells == 1 && joined.euler == 2 && joined.volume > cut.volume
+    h.features[1].axis = .{x:1.0,y:0.0,z:0.0}
+    assert (try resolve(h)) is .Err
+}
+
+test "rounded product is symmetric and recovers the unmodified field outside its blend" {
+    for i in 0..21 {
+        for j in 0..21 {
+            let a = (i.to_f64()-10.0)*0.25
+            let b = (j.to_f64()-10.0)*0.25
+            assert rounded(a,b,1.0) == rounded(b,a,1.0)
+            if a <= -1.0 || b <= -1.0 {
+                assert rounded(a,b,1.0) == std.num.max(a,b)
+            }
+        }
+    }
+}

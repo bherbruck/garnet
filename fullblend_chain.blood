@@ -1,0 +1,179 @@
+namespace garnet
+
+// A run along a prismatic rim. At every axial station, intersect the
+// translated line and circle supports *before* trimming them. The same
+// construction handles both senses of bend and a chain that ends at
+// a wall whose own rim is not rounded.
+pub struct ChainBlend {
+    f:Placement,h:f64,path:Vec<SkEdge>,chosen:Vec<bool>,high:bool,
+    round:bool,r:f64,volume:f64,area:f64,clipped:bool=false
+}
+
+priv fn gd_meet(a:SkEdge,b:SkEdge,da:f64,db:f64) -> XYZ fails {RectError} {
+    if da==0.0 && db==0.0 {return b.a}
+    let u=sk_tangent(a,a.b)?
+    let v=sk_tangent(b,b.a)?
+    let want=rx_add(b.a,rx_scale(sk_turn(v),db))
+    if da==db && rx_len(rx_sub(u,v))<1e-11 {return want}
+    let x=sk_support(a,da)?
+    let y=sk_support(b,db)?
+    let candidates=sk_cross(x,y)
+    if x.r>0.0 && y.r>0.0 && da==db && a.sense==b.sense {
+        // At a slight kink, D²−(R1−R2)² subtracts nearly equal
+        // numbers. It is invariant under equal radial offsets and at
+        // zero offset equals R1 R2 |u−v|² (law of cosines).
+        let delta=rx_sub(y.p,x.p)
+        let l=rx_len(delta)
+        if l<1e-13 {fail .Unsupported}
+        let f=sk_radius(a)*sk_radius(b)*rx_square(rx_sub(u,v))
+        let g=rb_sqdiff(x.r+y.r,l)
+        if g<0.0 {fail .Unsupported}
+        let axis=rx_scale(delta,1.0/l)
+        let foot=rx_add(x.p,rx_scale(axis,0.5*(l+rb_sqdiff(x.r,y.r)/l)))
+        let w=rx_scale(sk_turn(axis),0.5*std.f64.sqrt(f*g)/l)
+        candidates=[rx_add(foot,w),rx_sub(foot,w)]
+    }
+    let best=1e300
+    let out=b.a
+    let turn=rx_cross(u,v).z
+    for p in candidates {
+        let det=rx_cross(sk_tangent(a,p)?,sk_tangent(b,p)?).z
+        if turn*det<0.0 {continue}
+        let gap=rx_square(rx_sub(p,want))
+        if gap<best {best=gap;out=p}
+    }
+    if best==1e300 {fail .Unsupported}
+    out
+}
+
+priv fn gd_slice(path:[SkEdge],chosen:[bool],d:f64) -> Vec<SkEdge> fails {RectError} {
+    let points:Vec<XYZ>=[]
+    let n=path.len()
+    for j in 0..n {
+        let i=(j+n-1)%n
+        points.push(gd_meet(path[i],path[j],if chosen[i] {d} else {0.0},if chosen[j] {d} else {0.0})?)
+    }
+    let result:Vec<SkEdge>=[]
+    for i in 0..n {
+        let a=points[i]
+        let b=points[(i+1)%n]
+        let x=path[i]
+        if x.sense==0.0 && rx_dot(rx_sub(b,a),rx_sub(x.b,x.a))<=0.0 {fail .Unsupported}
+        let edge=SkEdge {a,b,c:x.c,sense:x.sense}
+        if x.sense!=0.0 && sk_sweep(edge)>sk_sweep(x)+std.f64.PI {fail .Unsupported}
+        result.push(edge)
+    }
+    result
+}
+
+@derive(Copy)
+priv struct GdSection {area:f64,run:f64,rest:f64}
+priv fn gd_section(path:[SkEdge],chosen:[bool]) -> GdSection {
+    let area=0.0
+    let run=0.0
+    let rest=0.0
+    for i in 0..path.len() {
+        let e=path[i]
+        let length=rx_len(rx_sub(e.b,e.a))
+        area+=0.5*rx_cross(e.a,e.b).z
+        if e.sense!=0.0 {
+            let r=sk_radius(e)
+            let angle=sk_sweep(e)
+            area+=0.5*e.sense*r*r*(angle-std.f64.sin(angle))
+            length=r*angle
+        }
+        if chosen[i] {run+=length} else {rest+=length}
+    }
+    .{area,run,rest}
+}
+
+// Use the section area for volume, integrating along the roll angle
+// to remove the square-root endpoint. The selected and stationary
+// walls have different area elements: r d(theta) and dz respectively.
+priv fn gd_make(f:Placement,h:f64,path:[SkEdge],move chosen:Vec<bool>,high:bool,r:f64,round:bool)
+    -> ChainBlend fails {RectError} {
+    if !(r>0.0 && r<h) {fail .Unsupported}
+    let first=gd_section(path,chosen)
+    let final_path=gd_slice(path,chosen,r)?
+    if !sk_simple(final_path)? {fail .Unsupported}
+    let last=gd_section(final_path,chosen)
+    if !(first.area>last.area && last.area>0.0) {fail .Unsupported}
+    let volume=first.area*(h-r)
+    let area=(first.run+first.rest)*(h-r)+first.area+last.area
+    for k in 0..2 {
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let t=0.5*(k.to_f64()+g[0])
+            let w=0.5*r*g[1]
+            let theta=std.f64.HALF_PI*t
+            let d=if round {r*(1.0-std.f64.cos(theta))} else {r*t}
+            let axial=if round {w*std.f64.HALF_PI*std.f64.cos(theta)} else {w}
+            let wall=if round {w*std.f64.HALF_PI} else {w*std.f64.sqrt(2.0)}
+            let piece=gd_section(gd_slice(path,chosen,d)?,chosen)
+            volume+=piece.area*axial
+            area+=piece.run*wall+piece.rest*axial
+        }
+    }
+    let copy:Vec<SkEdge>=[]
+    for p in path {copy.push(p)}
+    .{f,h,path:move copy,chosen:move chosen,high,round,r,area,volume}
+}
+
+priv fn gd_select(f:Placement,h:f64,path:[SkEdge],marks:[XYZ],r:f64,round:bool) -> BlendBody fails {RectError} {
+    let n=path.len()
+    let chosen=Vec.filled(n,false)
+    let high=pr_local(f,marks[0]).z>h/2.0
+    for p in marks {
+        let q=pr_local(f,p)
+        if std.f64.abs(if high {q.z-h} else {q.z})>1.01e-7 {fail .Unsupported}
+        let u=pr_xy(q.x,q.y)
+        let found=false
+        for i in 0..n {
+            if rx_len(rx_sub(sk_nearest(path[i],u),u))>1.01e-7 {continue}
+            chosen[i]=true
+            found=true
+        }
+        if !found {fail .Unsupported}
+    }
+    // The slight-kink continuation cone is 2°. Continue over the entire
+    // connected component and stop at a real break in tangency.
+    for _ in 0..n {
+        let changed=false
+        for i in 0..n {
+            let j=(i+1)%n
+            if chosen[i]==chosen[j] {continue}
+            let a=path[i]
+            let b=path[j]
+            if rx_dot(sk_tangent(a,a.b)?,sk_tangent(b,b.a)?)<0.9993908270190958 {continue}
+            chosen[i]=true
+            chosen[j]=true
+            changed=true
+        }
+        if !changed {break}
+    }
+    .Extended(.Chain(gd_make(f,h,path,move chosen,high,r,round)?))
+}
+
+priv fn gd_chain(f:Placement,h:f64,path:[SkEdge],marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let upright:Vec<XYZ>=[]
+    let radii:Vec<f64>=[]
+    let picks:Vec<XYZ>=[]
+    let r:f64=0.0
+    for i in 0..marks.len() {
+        let p=pr_local(f,marks[i])
+        if std.f64.abs(p.z)<1.01e-7 || std.f64.abs(h-p.z)<1.01e-7 {
+            if r!=0.0 && values[i]!=r {fail .Unsupported}
+            r=values[i]
+            picks.push(marks[i])
+        } else {
+            upright.push(marks[i])
+            radii.push(values[i])
+        }
+    }
+    if picks.is_empty() {fail .Unsupported}
+    if upright.is_empty() {return gd_select(f,h,path,picks,r,round)?}
+    if !round {fail .Unsupported}
+    let .Extended(.Sketch(sh))=sk_cut(f,h,path,upright,radii,true)? else {fail .Unsupported}
+    gd_select(f,h,sh.path,picks,r,round)?
+}
+

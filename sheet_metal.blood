@@ -1,0 +1,153 @@
+namespace garnet.revolution
+
+// Folded sheet B-rep. Flat patterns and bend sectors are independent
+// extrusions. A fold mark consumes the end wall of both adjoining
+// extrusions. The edge registry checks the resulting sheet is closed.
+@derive(Copy)
+pub struct SheetVertex {
+    pub p:V,pub center:V=V{},pub arc:i64=0,pub join:bool=false,
+}
+
+priv fn sh_point(x:f64,y:f64) -> SheetVertex {SheetVertex{p:V{x,y}}}
+priv fn sh_fold(x:f64,y:f64) -> SheetVertex {SheetVertex{p:V{x,y},join:true}}
+priv fn sh_arc(x:f64,y:f64,h:f64,k:f64,sign:i64) -> SheetVertex {
+    SheetVertex{p:V{x,y},center:V{x:h,y:k},arc:sign}
+}
+
+priv fn sh_circle(h:f64,k:f64,r:f64) -> Vec<SheetVertex> {
+    [sh_arc(h+r,k,h,k,-1),sh_arc(h,k-r,h,k,-1),sh_arc(h-r,k,h,k,-1),sh_arc(h,k+r,h,k,-1)]
+}
+
+priv fn sh_slot(x:f64,lo:f64,hi:f64,r:f64) -> Vec<SheetVertex> {
+    [sh_arc(x+r,lo,x,lo,-1),sh_arc(x,lo-r,x,lo,-1),sh_point(x-r,lo),
+        sh_arc(x-r,hi,x,hi,-1),sh_arc(x,hi+r,x,hi,-1),sh_point(x+r,hi)]
+}
+
+priv fn sh_xy(z:f64) -> AxisMap {AxisMap{o:V{z},x:V{x:1.0},y:V{y:1.0},z:V{z:1.0}}}
+priv fn sh_yz(x:f64) -> AxisMap {AxisMap{o:V{x},x:V{y:1.0},y:V{z:1.0},z:V{x:1.0}}}
+priv fn sh_xz(y:f64) -> AxisMap {AxisMap{o:V{y},x:V{x:1.0},y:V{z:1.0},z:V{y:-1.0}}}
+
+priv fn sh_world(f:AxisMap,p:V) -> V {addv(f.o,addv(mul(f.x,p.x),mul(f.y,p.y)))}
+
+priv fn sh_curve(mut s:PatchShell,mut w:Writer,mut ring:Vec<u64>,a:V,b:V,o:V,n:V) fails {Error} {
+    let u=sp_vertex(mut s,mut w,a)
+    let v=sp_vertex(mut s,mut w,b)
+    let r=norm(vminus(a,o))
+    if std.f64.abs(norm(vminus(b,o))-r)>1.0e-7 {fail Error{reason:"inconsistent fillet radius"}}
+    let c=w.circle(o,n,unit(vminus(a,o))?,r)
+    let id=w.edge(u,v,c)
+    s.edges.push(id)
+    s.starts.push(u)
+    s.ends.push(v)
+    s.senses.push(1)
+    w.use_edge(mut ring,id,true)
+}
+
+priv fn sh_side(mut s:PatchShell,mut w:Writer,f:AxisMap,d:V,node:SheetVertex,q:V) fails {Error} {
+    let a=sh_world(f,node.p)
+    let b=sh_world(f,q)
+    let c=addv(b,d)
+    let e=addv(a,d)
+    if node.arc==0 {
+        tb_plane(mut s,mut w,[a,b,c,e])?
+        return
+    }
+    let o=sh_world(f,node.center)
+    let r=norm(vminus(a,o))
+    let n=if node.arc>0 {f.z} else {mul(f.z,-1.0)}
+    let ring:Vec<u64>=[]
+    sh_curve(mut s,mut w,mut ring,a,b,o,n)?
+    sp_link(mut s,mut w,mut ring,b,c,[],bezier_basis(2),true)?
+    sh_curve(mut s,mut w,mut ring,c,e,addv(o,d),mul(n,-1.0))?
+    sp_link(mut s,mut w,mut ring,e,a,[],bezier_basis(2),true)?
+    let axis=w.frame(o,f.z,unit(vminus(a,o))?)
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")
+    s.faces.push(w.face(ring,surface,node.arc>0))
+}
+
+priv fn sh_loop(mut s:PatchShell,mut w:Writer,f:AxisMap,d:V,edges:[SheetVertex],outer:bool) -> [u64;2] fails {Error} {
+    let path:Vec<SheetVertex>=[]
+    for i in 0..edges.len() {
+        let a=edges[i]
+        let b=edges[(i+1)%edges.len()]
+        if norm(vminus(a.p,b.p))>1.0e-10 {path.push(a)}
+    }
+    if path.len()<3 {fail Error{reason:"empty sheet boundary"}}
+    let top:Vec<V>=[]
+    let bottom:Vec<V>=[]
+    for i in 0..path.len() {
+        let p=path[i]
+        let q=path[(i+1)%path.len()]
+        let a=sh_world(f,p.p)
+        bottom.push(a)
+        top.push(addv(a,d))
+        if !p.join {sh_side(mut s,mut w,f,d,p,q.p)?}
+    }
+    [sp_bound(mut s,mut w,bottom,outer,!outer)?,sp_bound(mut s,mut w,top,outer,outer)?]
+}
+
+/// Straight pierced panel with optional fillets. The exterior goes
+/// counterclockwise about local z, hole profiles clockwise.
+priv fn sheet_panel(mut s:PatchShell,mut w:Writer,f:AxisMap,t:f64,path:[SheetVertex],holes:[Vec<SheetVertex>])
+    fails {Error} {
+    if !(t>0.0) {fail Error{reason:"sheet thickness must be positive"}}
+    let d=mul(f.z,t)
+    let bounds=sh_loop(mut s,mut w,f,d,path,true)?
+    let low:Vec<u64>=[bounds[0]]
+    let high:Vec<u64>=[bounds[1]]
+    for hole in holes {
+        let trim=sh_loop(mut s,mut w,f,d,hole,false)?
+        low.push(trim[0])
+        high.push(trim[1])
+    }
+    let lower=plane_at(mut w,f.o,f.x,mul(f.z,-1.0))?
+    let upper=plane_at(mut w,addv(f.o,d),f.x,f.z)?
+    s.faces.push(face_loops(mut w,low,lower))
+    s.faces.push(face_loops(mut w,high,upper))
+}
+
+/// Constant-radius bend between two planes normal to u and v about the
+/// axis from a to b. Radius r is the inside dimension.
+priv fn sheet_bend(mut s:PatchShell,mut w:Writer,a:V,b:V,u:V,v:V,r:f64,t:f64) fails {Error} {
+    let x=unit(u)?
+    let z=unit(cross(u,v))?
+    let y=cross(z,x)
+    let d=vminus(b,a)
+    let length=norm(d)
+    if std.f64.abs(std.f64.abs(inner3(z,d))-length)>1.0e-9 {fail Error{reason:"skew bend axis"}}
+    let o=if inner3(z,d)>0.0 {a} else {b}
+    let f=AxisMap{o,x,y,z}
+    let h=r+t
+    let c=inner3(x,v)
+    let k=inner3(y,v)
+    let path:[SheetVertex;4]=[sh_fold(r,0.0),sh_arc(h,0.0,0.0,0.0,1),sh_fold(c*h,k*h),sh_arc(c*r,k*r,0.0,0.0,-1)]
+    sheet_panel(mut s,mut w,f,length,path,[])?
+}
+
+/// Incremental, formed-state sheet construction. Add tangent panels and
+/// bends in the same world frame, then seal their paired trim edges.
+pub struct FoldedSheet { s:PatchShell,w:Writer }
+
+pub fn FoldedSheet.new() -> FoldedSheet {
+    FoldedSheet{s:PatchShell{},w:raised(false)}
+}
+
+pub fn FoldedSheet.panel(mut model:FoldedSheet,f:AxisMap,t:f64,outline:[SheetVertex],holes:[Vec<SheetVertex>])
+    fails {Error} {
+    if std.f64.abs(norm(f.x)-1.0)>1.0e-10 || std.f64.abs(norm(f.y)-1.0)>1.0e-10 ||
+       std.f64.abs(inner3(f.x,f.y))>1.0e-10 || norm(vminus(cross(f.x,f.y),f.z))>1.0e-10 {
+        fail Error{reason:"panel frame must be right-handed and orthonormal"}
+    }
+    sheet_panel(mut model.s,mut model.w,f,t,outline,holes)?
+}
+
+pub fn FoldedSheet.bend(mut model:FoldedSheet,a:V,b:V,u:V,v:V,r:f64,t:f64) fails {Error} {
+    if !(r>0.0 && t>0.0) {fail Error{reason:"bend requires positive thickness and inside radius"}}
+    sheet_bend(mut model.s,mut model.w,a,b,unit(u)?,unit(v)?,r,t)?
+}
+
+pub fn FoldedSheet.step(move model:FoldedSheet) -> str fails {Error} {
+    if model.s.faces.is_empty() {fail Error{reason:"empty sheet"}}
+    seal_shell(move model.w,model.s)?
+}
+

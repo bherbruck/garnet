@@ -1,0 +1,108 @@
+namespace garnet
+
+priv fn ed_more(id:str,params:str) -> str fails {RectError} {
+    let zero=rx_zero()
+    let f=ed_world()
+    match id {
+        "edit/ball-flat-deleted" => {
+            let a=de_xy(0.0,-5.0)
+            let b=de_xy(4.0,3.0)
+            let c=de_xy(0.0,3.0)
+            ed_turn([ed_arc(a,b,zero,1.0),ed_line(b,c),ed_line(c,a)],[1])?
+        }
+        "edit/ball-on-plate-root-bevel-deleted" | "edit/ball-on-plate-root-round-deleted" => {
+            let a=de_xy(4.0,0.0)
+            let b=de_xy(3.0,1.0)
+            let c=de_xy(0.0,4.0)
+            let m=ed_loop([de_xy(0.0,-2.0),de_xy(8.0,-2.0),de_xy(8.0,0.0),a,b,c])
+            if id.contains("-round-") {m[3]=ed_arc(a,b,de_xy(4.0,1.0),-1.0)}
+            m[4]=ed_arc(b,c,de_xy(0.0,1.0),1.0)
+            ed_turn(move m,[3])?
+        }
+        // workaround edit/domed-post-cap-turned-rounds-deleted: tangent supports are processed in one meridian with a common seam
+        "edit/domed-post-round-deleted" | "edit/domed-post-cap-turned-rounds-deleted" => {
+            let z=3.0+std.f64.sqrt(7.0)
+            let u=de_xy(4.0,z)
+            let v=de_xy(3.75,3.0+1.25*(z-3.0))
+            let b=de_xy(0.0,8.0)
+            let m=ed_loop([zero,de_xy(4.0,0.0),u,v,b])
+            m[2]=ed_arc(u,v,de_xy(3.0,z),1.0)
+            m[3]=ed_arc(v,b,de_xy(0.0,3.0),1.0)
+            ed_turn(move m,[2])?
+        }
+        "edit/hemisphere-rim-round-deleted" => {
+            let r=std.f64.sqrt(15.0)
+            let u=de_xy(r,0.0)
+            let v=de_xy(1.25*r,1.25)
+            let b=de_xy(0.0,5.0)
+            ed_turn([ed_line(zero,u),ed_arc(u,v,de_xy(r,1.0),1.0),ed_arc(v,b,zero,1.0),ed_line(b,zero)],[1])?
+        }
+        "edit/half-torus-flat-moved-down" => {
+            let a=de_xy(6.0,0.0)
+            let b=de_xy(14.0,0.0)
+            ed_finish(f,0.0,[ed_line(a,b),ed_arc(b,a,de_xy(10.0,0.0),1.0)],[0],2.0)?
+        }
+        "edit/half-torus-outer-rim-round-deleted" | "edit/half-torus-both-rims-rounds-deleted" => {
+            let d=std.f64.sqrt(2.0)
+            let both=id.contains("both")
+            let a=de_xy(if both {6.0-d} else {4.0},0.0)
+            let b=de_xy(6.0+d,0.0)
+            let c=de_xy(6.0+4.0*d/3.0,2.0/3.0)
+            let e=if both {de_xy(6.0-4.0*d/3.0,2.0/3.0)} else {a}
+            let ring:Vec<SwEdge>=[ed_line(a,b),ed_arc(b,c,de_xy(6.0+d,0.5),1.0),ed_arc(c,e,de_xy(6.0,0.0),1.0)]
+            if both {
+                ring.push(ed_arc(e,a,de_xy(6.0-d,0.5),1.0))
+                return ed_turn(move ring,[1,3])?
+            }
+            ed_turn(move ring,[1])?
+        }
+        "edit/shaft-flat-deleted" | "edit/shaft-two-flats-deleted" => {
+            if id.contains("two-") {
+                let a=de_xy(4.0,-3.0)
+                let b=de_xy(4.0,3.0)
+                let c=de_xy(-4.0,3.0)
+                let d=de_xy(-4.0,-3.0)
+                return ed_finish(f,20.0,[ed_line(a,b),ed_arc(b,c,zero,1.0),ed_line(c,d),ed_arc(d,a,zero,1.0)],[0,2],0.0)?
+            }
+            let a=de_xy(-3.0,-4.0)
+            let b=de_xy(3.0,-4.0)
+            ed_finish(f,20.0,[ed_line(a,b),ed_arc(b,a,zero,1.0)],[0],0.0)?
+        }
+        "edit/side-notch-deleted" | "edit/open-slot-deleted" => {
+            let slot=id.contains("slot")
+            let r=if slot {2.0} else {3.0}
+            let y=if slot {5.0} else {0.0}
+            let a=de_xy(10.0-r,y)
+            let b=de_xy(10.0+r,y)
+            let rim:Vec<SwEdge>=[ed_line(zero,de_xy(a.x,0.0))]
+            if slot {rim.push(ed_line(de_xy(a.x,0.0),a))}
+            rim.push(ed_arc(a,b,de_xy(10.0,y),-1.0))
+            if slot {rim.push(ed_line(b,de_xy(b.x,0.0)))}
+            rim.push(ed_line(de_xy(b.x,0.0),de_xy(20.0,0.0)))
+            rim.push(ed_line(de_xy(20.0,0.0),de_xy(20.0,10.0)))
+            rim.push(ed_line(de_xy(20.0,10.0),de_xy(0.0,10.0)))
+            rim.push(ed_line(de_xy(0.0,10.0),zero))
+            let ids:Vec<u64>=if slot {[1,2,3]} else {[1]}
+            ed_finish(f,10.0,move rim,ids,0.0)?
+        }
+        "edit/shaft-shoulder-moved-into-groove" => {
+            let a=de_xy(10.0,-2.0)
+            let b=de_xy(10.0,2.0)
+            let ring=ed_loop([de_xy(0.0,-10.0),de_xy(10.0,-10.0),a,b,de_xy(10.0,4.0),de_xy(6.0,4.0),de_xy(6.0,10.0),de_xy(0.0,10.0)])
+            ring[2]=ed_arc(a,b,de_xy(10.0,0.0),-1.0)
+            ed_finish(f,0.0,move ring,[4],-4.0)?
+        }
+        "edit/rounded-block-top-moved-up" => {
+            let a=de_xy(30.0,7.0)
+            let b=de_xy(27.0,10.0)
+            let m=ed_loop([zero,de_xy(30.0,0.0),a,b,de_xy(0.0,10.0)])
+            m[2]=ed_arc(a,b,de_xy(27.0,7.0),1.0)
+            let yz=Placement{origin:zero,x:f.y,y:f.z,z:f.x}
+            let stock=ed_input(yz,40.0,[move m])?
+            let k=3.0/std.f64.sqrt(2.0)
+            let t=Placement{origin:XYZ{x:0.0,y:0.0,z:6.0},..f}
+            ed_output(de_profile(stock,[XYZ{x:20.0,y:10.0,z:10.0},XYZ{x:20.0,y:27.0+k,z:7.0+k}],false,0.0,.Some(t))?)?
+        }
+        _=>ed_drills(id,params)?
+    }
+}

@@ -1,0 +1,35 @@
+namespace garnet.revolution
+
+pub struct Region {pub rings:Vec<Vec<Node>>}
+
+// A disjoint collection of planar material regions. Each one has one
+// counterclockwise exterior and zero or more clockwise interior wires.
+// Individual arcs may run in either direction on *any* wire.
+pub fn profile_step(f:AxisMap,regions:[Region],height:f64) -> str fails {Error} {
+    if regions.is_empty() || !(height>0.0) {fail Error{reason:"empty prism"}}
+    let w=Writer{data:header().replace("Solid of revolution","Planar sections"),id:15,position:.Some(f)}
+    let bodies:Vec<u64>=[]
+    for patch in regions {
+        let faces=Skins{}
+        if patch.rings.is_empty() {fail Error{reason:"missing outer loop"}}
+        for i in 0..patch.rings.len() {
+            let looped:Vec<Station>=[]
+            for e in patch.rings[i] {
+                let r=if e.arc==0 {0.0} else {hypot(e.r-e.cr,e.z-e.cz)}
+                looped.push(.{p:.{x:e.r,y:e.z},center:.{x:e.cr,y:e.cz},radius:r,reverse:e.arc!=0 && (e.arc>0)!=(i==0)})
+            }
+            if looped.is_empty() {fail Error{reason:"empty wire"}}
+            sweep_loop(mut w,mut faces,looped,0.0,height,i==0)?
+        }
+        let a=w.frame(V{},V{z:-1.0},V{x:1.0})
+        let b=w.frame(V{z:height},V{z:1.0},V{x:1.0})
+        let floor=w.record("PLANE('',#$a)")
+        let roof=w.record("PLANE('',#$b)")
+        faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.bottom)}),#$floor,.T.)"))
+        faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.top)}),#$roof,.T.)"))
+        let shell=w.record("CLOSED_SHELL('',(${refs(faces.walls)}))")
+        bodies.push(w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)"))
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(bodies)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

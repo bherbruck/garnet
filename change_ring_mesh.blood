@@ -1,0 +1,65 @@
+namespace garnet
+
+// The solid torus is a disk bundle over the centre circle. Use identical
+// vertex IDs on both sides of its azimuth seam. Sampling halfway around
+// the minor-angle seam keeps the horn pinch inside one angular interval.
+priv fn ch_ring_cells(t:PrimitivePatch,c:PrimitivePatch,tol:f64,emit:bool) -> PtSkin fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let out=PtSkin {m:moments(t.f.origin),emit,mesh:.{positions:[],triangles:[]}}
+    let pi=std.f64.PI
+    let steps=std.f64.ceil(pi*std.f64.sqrt((t.r+t.h)/tol))
+    let slices=std.f64.ceil(pi*std.f64.sqrt(t.h/tol))
+    if !(steps<=1200.0 && slices<=800.0) {fail .Unsupported}
+    let n=std.num.max(96u64,steps.to_u64())
+    let m=std.num.max(56u64,slices.to_u64())
+    let nr=if c.kind==0 {2u64} else {std.num.max(5u64,std.f64.ceil(0.45*t.h/std.f64.sqrt(tol*c.r)).to_u64())}
+    if nr*m*n>8000000 {fail .Unsupported}
+    let uv:Vec<XYZ>=[rx_zero()]
+    let faces:Vec<PtTri>=[]
+    for r in 0..nr {
+        let radius=t.h*(r+1).to_f64()/nr.to_f64()
+        for i in 0..m {
+            let theta=(i.to_f64()+0.375)*2.0*pi/m.to_f64()
+            uv.push(pr_xy(radius*std.f64.cos(theta),radius*std.f64.sin(theta)))
+            let a=r*m+i+1
+            let b=r*m+(i+1)%m+1
+            if r==0 {faces.push(.{a:0,b:a,c:b})}
+            else {
+                faces.push(.{a:a-m,b:a,c:b})
+                faces.push(.{a:a-m,b,c:b-m})
+            }
+        }
+    }
+    let rim=1+(nr-1)*m
+    let low:Vec<PtNode>=[]
+    for k in 0..=n {
+        let phi=(k%n).to_f64()*2.0*pi/n.to_f64()
+        let radial=rx_add(rx_scale(t.f.x,std.f64.cos(phi)),rx_scale(t.f.y,std.f64.sin(phi)))
+        let high:Vec<PtNode>=[]
+        let index=(k%n)*uv.len()
+        for q in uv {
+            let p=rx_add(t.f.origin,rx_sub(rx_scale(radial,t.r+q.x),rx_scale(t.f.z,q.y)))
+            let d=patch_distance(c,p)
+            if std.f64.abs(d)<1e-11 {d=1e-11}
+            high.push(.{p,d,i:index,j:index})
+            index+=1
+        }
+        if k>0 {
+            for i in 0..m {
+                let a=rim+i
+                let b=rim+(i+1)%m
+                if a<b {
+                    pt_skin(mut out,low[a],low[b],high[b])
+                    pt_skin(mut out,low[a],high[b],high[a])
+                } else {
+                    pt_skin(mut out,low[a],low[b],high[a])
+                    pt_skin(mut out,low[b],high[b],high[a])
+                }
+            }
+            for q in faces {pt_prism(mut out,low,high,q)}
+        }
+        low=move high
+    }
+    move out
+}
+

@@ -1,0 +1,44 @@
+namespace garnet
+
+// Incident normals must agree at a support join. Tangent arc/line joins
+// are pickable, a sharp crease has no unique supporting workplane.
+priv fn de_pick_prism(a:Prism,p:XYZ) -> Option<XYZ> fails {RectError} {
+    let q=pr_local(a.f,p)
+    let xy=pr_xy(q.x,q.y)
+    let tol=1.01e-7
+    if q.z< -tol || q.z>a.h+tol || pr_gap(a,xy)?>tol {return .None}
+    let ns:Vec<XYZ>=[]
+    if std.f64.abs(q.z)<=tol {ns.push(rx_scale(a.f.z,-1.0))}
+    if std.f64.abs(q.z-a.h)<=tol {ns.push(a.f.z)}
+    for i in 0..a.path.len() {
+        let t=a.path[i]
+        let b=a.path[(i+1)%a.path.len()]
+        let x=pr_xy(t.r,t.z)
+        let y=pr_xy(b.r,b.z)
+        if t.arc==0 {
+            if rx_len(rx_sub(rx_clamp_segment(x,y,xy),xy))>tol {continue}
+            let d=rb_unit(rx_sub(y,x))?
+            ns.push(rx_vector(a.f,pr_xy(d.y,-d.x)))
+        } else {
+            let c=pr_xy(t.cr,t.cz)
+            let d=rx_sub(xy,c)
+            let u=rx_sub(x,c)
+            let v=rx_sub(y,c)
+            if std.f64.abs(rx_len(d)-rx_len(u))>tol {continue}
+            if rx_cross(u,d).z< -tol*rx_len(u) || rx_cross(d,v).z< -tol*rx_len(v) {continue}
+            ns.push(rx_vector(a.f,rb_unit(d)?))
+        }
+    }
+    if ns.is_empty() {return .None}
+    for v in ns {if rx_dot(v,ns[0])<1.0-1e-10 {return .None}}
+    .Some(ns[0])
+}
+
+pub fn de_prism_normal(a:Prism,points:[XYZ]) -> str fails {RectError} {
+    let results:Vec<Option<Vec<f64>>>=[]
+    for p in points {
+        if de_pick_prism(a,p)? is .Some(n) {results.push(.Some(rx_array(n)))}
+        else {results.push(.None)}
+    }
+    std.json.encode(results)
+}

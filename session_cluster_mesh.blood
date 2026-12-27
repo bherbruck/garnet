@@ -1,0 +1,150 @@
+namespace garnet
+
+// Partition a union by the power cells of the original spheres. Restriction
+// of each cell to the query plane is a convex polygon, hence each remaining
+// contribution is a single disk clipped by linear inequalities.
+priv fn sc_disk_area(g:BallRegion,o:XYZ,n:XYZ,lo:u64,hi:u64,stock:bool) -> f64 fails {RectError} {
+    let area=0.0
+    let f=pm_frame(o,n)?
+    for i in lo..hi {
+        let a=g.pieces[i]
+        let r=px_radius(a,o,n)
+        if r==0.0 {continue}
+        let center=rx_add(a.f.origin,rx_scale(n,rx_dot(n,rx_sub(o,a.f.origin))))
+        let ring:Vec<XYZ>=[]
+        if stock {
+            for p in px_box(g.pieces[hi],o,n) {ring.push(rx_sub(p,center))}
+        } else {
+            let x=rx_scale(f.x,2.0*r)
+            let y=rx_scale(f.y,2.0*r)
+            ring=[rx_add(x,y),rx_sub(y,x),rx_scale(rx_add(x,y),-1.0),rx_sub(x,y)]
+        }
+        for j in lo..hi {
+            if i==j || ring.is_empty() {continue}
+            let b=g.pieces[j]
+            let v=rx_sub(b.f.origin,a.f.origin)
+            let h=0.5*((a.r-b.r)*(a.r+b.r)+rx_dot(v,v))-rx_dot(v,rx_sub(center,a.f.origin))
+            if rx_len(rx_cross(v,n))<1e-14 && std.f64.abs(h)<1e-14 {
+                if i>j {ring=[]}
+                continue
+            }
+            ring=px_clip(ring,v,h)
+        }
+        area+=px_disk(ring,n,r)
+    }
+    area
+}
+
+priv fn sc_section(g:BallRegion,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let n=rb_unit(normal)?
+    let hi=sc_count(g)
+    let a=sc_disk_area(g,o,n,0,g.split,false)?
+    let b=if g.stock {px_area(px_box(g.pieces[hi],o,n))} else {sc_disk_area(g,o,n,g.split,hi,false)?}
+    let common=if g.stock {sc_disk_area(g,o,n,0,hi,true)?} else {a+b-sc_disk_area(g,o,n,0,hi,false)?}
+    let c=std.num.max(0.0,std.num.min(common,std.num.min(a,b)))
+    if g.op==.Union {a+b-c} else if g.op==.Common {c} else if g.reverse {b-c} else {a-c}
+}
+
+// Midpoint refinement in central projection. A minor great circle projects
+// to a line. In each octant the radial lift is therefore single-valued.
+@derive(Copy)
+priv struct ScTri {a:u64,b:u64,c:u64}
+
+priv fn sc_refine(mut out:PolySolid,mut cache:Map<HalfEdge,u64>,s:PrimitivePatch,
+                  tri:ScTri,tol:f64,depth:u64) fails {RectError} {
+    if depth>50 || out.vertices.len()>500000 {fail .Unsupported}
+    let e=[tri.a,tri.b,tri.c]
+    let longest=4.5*s.r*tol
+    let k:u64=3
+    for i in 0..3 {
+        let l=rx_square(rx_sub(out.vertices[e[i]],out.vertices[e[(i+1)%3]]))
+        if l>longest {k=i;longest=l}
+    }
+    if k==3 {out.facets.push([tri.a,tri.b,tri.c]);return}
+    let a=e[k]
+    let b=e[(k+1)%3]
+    let c=e[(k+2)%3]
+    let key=HalfEdge {source:std.num.min(a,b),target:std.num.max(a,b)}
+    let mid=if cache.lookup(key) is .Some(m) {m} else {
+        let v=rx_sub(rx_scale(rx_add(out.vertices[a],out.vertices[b]),0.5),s.f.origin)
+        let q=rx_add(s.f.origin,rx_scale(rb_unit(v)?,s.r))
+        let id=out.vertices.len()
+        out.vertices.push(q)
+        cache.insert(key,id)
+        id
+    }
+    sc_refine(mut out,mut cache,s,.{a,b:mid,c},tol,depth+1)?
+    sc_refine(mut out,mut cache,s,.{a:mid,b,c},tol,depth+1)?
+}
+
+priv fn sc_ear(mut out:PolySolid,ids:[u64],k:XYZ,s:PrimitivePatch,tol:f64) fails {RectError} {
+    let local=PolySolid {vertices:[],facets:[]}
+    let order:Vec<u64>=[]
+    let c=s.f.origin
+    for j in ids {
+        let d=rx_sub(out.vertices[j],c)
+        order.push(local.vertices.len())
+        local.vertices.push(if s.kind==0 {d} else {rx_scale(d,1.0/std.f64.abs(rx_dot(k,d)))})
+    }
+    ly_ears(mut local,mut order,k)?
+    let cache:Map<HalfEdge,u64>=Map.new()
+    for t in local.facets {
+        let a=ids[t[0]]
+        let b=ids[t[1]]
+        let c0=ids[t[2]]
+        if s.kind==0 {out.facets.push([a,b,c0])}
+        else {sc_refine(mut out,mut cache,s,.{a,b,c:c0},tol,0)?}
+    }
+}
+
+priv fn sc_mesh(g:BallRegion,tol:f64) -> str fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    if g.stock && (g.op==.Union || (g.op==.Cut && g.reverse)) {fail .Unsupported}
+    let out=PolySolid {vertices:g.vertices.clone(),facets:[]}
+    let samples:Vec<Vec<u64>>=[]
+    for arc in g.arcs {
+        let c=arc.c
+        let r=c.r
+        let count=std.f64.ceil((arc.b-arc.a)*std.f64.sqrt(r/(3.5*tol)))
+        if count>4096.0 {fail .Unsupported}
+        let n=std.num.max(2u64,count.to_u64())
+        let ids:Vec<u64>=[arc.start]
+        for j in 1..n {
+            ids.push(out.vertices.len())
+            out.vertices.push(sc_location(c,arc.a+(arc.b-arc.a)*j.to_f64()/n.to_f64()))
+        }
+        ids.push(arc.end)
+        samples.push(move ids)
+    }
+    for id in 0..(g.pieces.len()*8) {
+        let plane=id/8==sc_count(g)
+        if plane && id%8!=0 {continue}
+        let same=sc_is_outer(g,id/8)
+        let k=if plane {g.plane.z} else {sc_pole(g,id)}
+        if !same {k=rx_scale(k,-1.0)}
+        let used=Vec.filled<bool>(g.arcs.len(),false)
+        for first in 0..g.arcs.len() {
+            let a=g.arcs[first]
+            if used[first] || (a.positive!=id && a.negative!=id) {continue}
+            let start=if a.positive==id {a.start} else {a.end}
+            let node=start
+            let ring:Vec<u64>=[]
+            loop {
+                let pick=for j in 0..g.arcs.len() {
+                    if used[j] {continue}
+                    let b=g.arcs[j]
+                    if (b.positive==id && b.start==node) || (b.negative==id && b.end==node) {break j}
+                } else {fail .Failed}
+                used[pick]=true
+                let b=g.arcs[pick]
+                let forward=b.positive==id
+                let n=samples[pick].len()-1
+                for j in 0..n {ring.push(samples[pick][if forward {j} else {n-j}])}
+                node=if forward {b.end} else {b.start}
+                if node==start {break}
+            }
+            sc_ear(mut out,ring,k,g.pieces[id/8],tol)?
+        }
+    }
+    pp_mesh(out)
+}

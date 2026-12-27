@@ -1,0 +1,48 @@
+namespace garnet
+
+priv fn cq_step(s:ChainBody) -> str fails {RectError} {
+    let w=SwcFile{data:step_preamble()}
+    let cur=pt_brep_primitive(mut w,s.nodes[0].p)?
+    for i in 1..s.nodes.len() {
+        let t=s.nodes[i]
+        let next=pt_brep_primitive(mut w,t.p)?
+        let op=if t.op==.Union {"UNION"} else if t.op==.Common {"INTERSECTION"} else {"DIFFERENCE"}
+        let a=if t.reverse {next} else {cur}
+        let b=if t.reverse {cur} else {next}
+        cur=w.put("BOOLEAN_RESULT('',.$op.,#$a,#$b)")
+    }
+    let root=w.put("CSG_SOLID('',#$cur)")
+    w.data.push("#24=CSG_SHAPE_REPRESENTATION('Garnet Boolean history',(#$root),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn cq_parse(file:Map<u64,StepEntity>,id:u64,mut nodes:Vec<ChainTerm>,depth:u64) fails {RectError} {
+    if depth>63 {fail .Unsupported}
+    let .Some(t)=file.get_view(id) else {fail .Invalid}
+    if t.kind=="MANIFOLD_SOLID_BREP" {
+        nodes.push(.{p:pt_read_primitive(file,id)?,op:.Union})
+        return
+    }
+    if t.kind!="BOOLEAN_RESULT" || t.refs.len()!=2 {fail .Unsupported}
+    let fields=im_list(t.args)?
+    if fields.len()!=4 {fail .Invalid}
+    let op:Op=match fields[1] {
+        ".DIFFERENCE."=>.Cut
+        ".UNION."=>.Union
+        ".INTERSECTION."=>.Common
+        _=>fail .Invalid
+    }
+    let .Some(r)=file.get_view(t.refs[1]) else {fail .Invalid}
+    let i=if r.kind=="BOOLEAN_RESULT" {1u64} else {0u64}
+    cq_parse(file,t.refs[i],mut nodes,depth+1)?
+    nodes.push(.{p:pt_read_primitive(file,t.refs[1-i])?,op,reverse:i==1})
+}
+
+priv fn cq_read(source:str) -> WireSolid fails {RectError} {
+    let file=parse_step(source) ?? fail .Invalid
+    let rep=require_entity(file,pt_rep(file),"CSG_SHAPE_REPRESENTATION",2) ?? fail .Unsupported
+    let root=require_entity(file,rep.refs[0],"CSG_SOLID",1) ?? fail .Unsupported
+    let nodes:Vec<ChainTerm>=[]
+    cq_parse(file,root.refs[0],mut nodes,0)?
+    .Chained(cq_make(move nodes)?)
+}

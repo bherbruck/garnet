@@ -1,0 +1,338 @@
+namespace garnet
+
+// All loops below are convex. Clip to the half space dot(p,n) <= limit.
+priv fn px_clip(loop_in:[XYZ],n:XYZ,limit:f64) -> Vec<XYZ> {
+    let out:Vec<XYZ> = []
+    for i in 0..loop_in.len() {
+        let a=loop_in[i]
+        let b=loop_in[(i+1)%loop_in.len()]
+        let u=rx_dot(a,n)-limit
+        let v=rx_dot(b,n)-limit
+        if u<=0.0 { out.push(a) }
+        if u*v<0.0 { out.push(rx_add(a,rx_scale(rx_sub(b,a),u/(u-v)))) }
+    }
+    out
+}
+
+priv fn px_area(points:[XYZ]) -> f64 {
+    let sum=0.0
+    if points.len()<3 { return 0.0 }
+    for i in 2..points.len() {
+        sum+=rx_len(rx_cross(rx_sub(points[i],points[0]),rx_sub(points[i-1],points[0])))*0.5
+    }
+    sum
+}
+
+// The intersection of a disk and a polygon has straight pieces and circle
+// arcs. Split each edge at its circle roots. Integrate signed area by the
+// triangle formula on interior pieces, the sector formula on exterior ones.
+priv fn px_disk(points:[XYZ],unit:XYZ,r:f64) -> f64 {
+    if points.len()<3 || r<=0.0 { return 0.0 }
+    let sum=0.0
+    for i in 0..points.len() {
+        let p=points[i]
+        let q=points[(i+1)%points.len()]
+        let v=rx_sub(q,p)
+        let l=rx_len(v)
+        if l==0.0 {continue}
+        let e=rx_scale(v,1.0/l)
+        let h= -rx_dot(p,e)
+        let d=rx_len(rx_cross(p,e))
+        let splits:Vec<f64>=[0.0]
+        if d<r {
+            let u=std.f64.sqrt((r-d)*(r+d))
+            if h-u>0.0 && h-u<l {splits.push(h-u)}
+            if h+u>0.0 && h+u<l {splits.push(h+u)}
+        }
+        splits.push(l)
+        for j in 1..splits.len() {
+            let a=rx_add(p,rx_scale(e,splits[j-1]))
+            let b=rx_add(p,rx_scale(e,splits[j]))
+            let cross=rx_dot(unit,rx_cross(a,b))
+            if rx_len(rx_add(a,b))<2.0*r {
+                sum+=cross
+            } else {
+                sum+=r*r*std.f64.atan2(cross,rx_dot(a,b))
+            }
+        }
+    }
+    std.f64.abs(sum)*0.5
+}
+
+priv fn px_radius(a:PrimitivePatch,o:XYZ,n:XYZ) -> f64 {
+    let d=std.f64.abs(rx_dot(n,rx_sub(o,a.f.origin)))
+    if d>=a.r {0.0} else {std.f64.sqrt((a.r-d)*(a.r+d))}
+}
+
+priv fn px_box(a:PrimitivePatch,o:XYZ,n:XYZ) -> Vec<XYZ> {
+    rx_cut_points(a.f,Brick {lo:a.lo,hi:a.hi},o,n)
+}
+
+priv fn px_single(a:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails { RectError } {
+    if a.kind==0 { return px_area(px_box(a,o,n)) }
+    rb_section(xr_round(a),o,n)?
+}
+
+priv fn px_round_box(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails { RectError } {
+    let loop_world=px_box(b,o,n)
+    let local:Vec<XYZ>=[]
+    if a.kind==1 {
+        let center=rx_add(a.f.origin,rx_scale(n,rx_dot(n,rx_sub(o,a.f.origin))))
+        for v in loop_world {local.push(rx_sub(v,center))}
+        return px_disk(local,n,px_radius(a,o,n))
+    }
+    let axis=a.f.z
+    for v in loop_world {local.push(rx_sub(v,a.f.origin))}
+    let bottom=px_clip(local,rx_scale(axis,-1.0),0.0)
+    let ring=px_clip(bottom,axis,a.h)
+    let z=std.f64.abs(rx_dot(n,axis))
+    if z<1e-12 {
+        let d=std.f64.abs(rx_dot(n,rx_sub(o,a.f.origin)))
+        if d>=a.r { return 0.0 }
+        let half=std.f64.sqrt((a.r-d)*(a.r+d))
+        let x=rx_cross(n,axis)
+        let left=px_clip(ring,x,half)
+        return px_area(px_clip(left,rx_scale(x,-1.0),half))
+    }
+    if z<1e-7 {fail .Unsupported}
+    // Orthogonal projection along the cylinder axis scales area by z.
+    let projected:Vec<XYZ>=[]
+    for v in ring {projected.push(rx_sub(v,rx_scale(axis,rx_dot(axis,v))))}
+    px_disk(projected,axis,a.r)/z
+}
+
+@derive(Copy)
+priv struct PxPlane { n:XYZ, limit:f64 }
+
+// Start with a planar section of the cylinder's bounding prism. All further
+// cuts except the curved wall are linear inequalities. Project the surviving
+// polygon onto the base and integrate against the circular wall analytically.
+priv fn px_slice(a:PrimitivePatch,o:XYZ,n:XYZ,clip:[PxPlane]) -> f64 fails { RectError } {
+    let axis=a.f.z
+    let z=std.f64.abs(rx_dot(n,axis))
+    if z>1e-12 && z<1e-7 {fail .Unsupported}
+    let f=Placement {origin:rx_zero(),x:a.f.x,y:a.f.y,z:axis}
+    let local=rx_sub(o,a.f.origin)
+    let shape=Brick {lo:XYZ {x: -a.r,y: -a.r,z:0.0},hi:XYZ {x:a.r,y:a.r,z:a.h}}
+    let ring=rx_cut_points(f,shape,local,n)
+    for p in clip {
+        if ring.len()<3 {return 0.0}
+        let next=px_clip(ring,p.n,p.limit)
+        ring=move next
+    }
+    if z<=1e-12 {
+        let d=std.f64.abs(rx_dot(n,local))
+        if d>=a.r {return 0.0}
+        let half=std.f64.sqrt((a.r-d)*(a.r+d))
+        let x=rx_cross(n,axis)
+        let left=px_clip(ring,x,half)
+        return px_area(px_clip(left,rx_scale(x,-1.0),half))
+    }
+    let projected:Vec<XYZ>=[]
+    for p in ring {projected.push(rx_sub(p,rx_scale(axis,rx_dot(axis,p))))}
+    px_disk(projected,axis,a.r)/z
+}
+
+// The signed disk equations differ by a linear form. Keep the half where
+// this cylinder is the more restrictive, and apply both axial end stops.
+priv fn px_radical(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails {RectError} {
+    let u=a.f.z
+    let v=rx_sub(b.f.origin,a.f.origin)
+    let start=rx_dot(u,v)
+    let end=start+rx_dot(u,b.f.z)*b.h
+    let w=rx_sub(v,rx_scale(u,start))
+    let planes:Vec<PxPlane>=[
+        PxPlane {n:u,limit:std.num.max(start,end)},
+        PxPlane {n:rx_scale(u,-1.0),limit: -std.num.min(start,end)},
+        PxPlane {n:rx_scale(w,-2.0),limit:(b.r-a.r)*(b.r+a.r)-rx_dot(w,w)},
+    ]
+    px_slice(a,o,n,planes)?
+}
+
+// At the shared axis intersection C, put U=(P-C).u and V=(P-C).v.
+// Equal radii imply rho_a^2-rho_b^2=(V-U)(V+U). Two opposite wedges
+// therefore use cylinder a's boundary and the other two use b's. The
+// constructor has already checked that the end stops miss the entire lens.
+priv fn px_wedges(a:PrimitivePatch,b:PrimitivePatch,t:f64,o:XYZ,n:XYZ) -> f64 fails { RectError } {
+    let u=a.f.z
+    let v=b.f.z
+    let sum=0.0
+    for sign in [-1.0f64,1.0] {
+        let x=rx_scale(rx_sub(u,v),sign)
+        let y=rx_scale(rx_add(u,v),-sign)
+        let clips:Vec<PxPlane>=[
+            PxPlane {n:x,limit:t*rx_dot(x,u)},
+            PxPlane {n:y,limit:t*rx_dot(y,u)},
+        ]
+        sum+=px_slice(a,o,n,clips)?
+    }
+    sum
+}
+
+priv fn px_steinmetz(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails {RectError} {
+    let u=a.f.z
+    let v=b.f.z
+    let delta=rx_sub(b.f.origin,a.f.origin)
+    let cross=rx_cross(u,v)
+    let t=(rx_dot(delta,u)-rx_dot(u,v)*rx_dot(delta,v))/rx_dot(cross,cross)
+    let s=t*rx_dot(u,v)-rx_dot(delta,v)
+    let center=rx_add(a.f.origin,rx_scale(u,t))
+    if std.f64.abs(rx_dot(n,rx_sub(o,center)))<1e-11 {
+        for d in [rx_add(u,v),rx_sub(u,v)] {
+            if rx_len(rx_cross(n,d))<1e-12*rx_len(d) {
+                return std.num.min(px_single(a,o,n)?,px_single(b,o,n)?)
+            }
+        }
+    }
+    px_wedges(a,b,t,o,n)?+px_wedges(b,a,s,o,n)?
+}
+
+priv fn px_cylinders(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails { RectError } {
+    let u=a.f.z
+    if rx_len(rx_cross(u,b.f.z))>1e-12 {
+        let setup=x_setup(a,b)
+        if a.r!=b.r || setup.bounded || std.f64.abs(setup.gap)>1e-12*a.r {return x_section(a,b,o,n)}
+        return px_steinmetz(a,b,o,n)?
+    }
+    let delta=rx_sub(b.f.origin,a.f.origin)
+    let start=rx_dot(delta,u)
+    let end=start+b.h*rx_dot(b.f.z,u)
+    let lo=std.num.max(0.0,std.num.min(start,end))
+    let hi=std.num.min(a.h,std.num.max(start,end))
+    let z=rx_dot(n,u)
+    let d=rx_dot(n,rx_sub(o,a.f.origin))
+    if std.f64.abs(z)<1e-12 {
+        let e=d-rx_dot(n,delta)
+        if std.f64.abs(d)>=a.r || std.f64.abs(e)>=b.r {return 0.0}
+        let x=std.f64.sqrt((a.r-d)*(a.r+d))
+        let y=std.f64.sqrt((b.r-e)*(b.r+e))
+        let w=rx_dot(rx_cross(n,u),delta)
+        return std.num.max(0.0,hi-lo)*std.num.max(0.0,std.num.min(x,w+y)-std.num.max(-x,w-y))
+    }
+    if rx_len(rx_cross(n,u))>1e-12 {
+        if hi<=lo {return 0.0}
+        return px_radical(a,b,o,n)?+px_radical(b,a,o,n)?
+    }
+    if d/z<lo-1e-10 || d/z>hi+1e-10 {return 0.0}
+    rb_disk_overlap(a.r,b.r,rx_len(rx_cross(delta,u)))
+}
+
+priv fn px_common(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails { RectError } {
+    if xd_valid(a,b) {return xd_section(xd_setup(a,b)?,o,n)}
+    if xc_valid(a,b) {return xc_section(a,b,o,n)?}
+    if xtb_valid(a,b) {return xtb_section(xtb_half(a,b)?,o,n)}
+    if xtc_valid(a,b) {
+        let f=xtc_setup(a,b)?
+        return xt_section(f.t,o,n,-f.w,f.w,f.c.r,rx_zero())
+    }
+    if xb_valid(a,b) {return xb_section(xb_setup(a,b)?,o,n)}
+    if xs_valid(a,b) {return xs_section(a,b,o,n)?}
+    if a.kind==0 {return px_round_box(b,a,o,n)?}
+    if b.kind==0 {return px_round_box(a,b,o,n)?}
+    if a.kind==1 && b.kind==1 {
+        let dist=rx_len(rx_cross(n,rx_sub(b.f.origin,a.f.origin)))
+        return rb_disk_overlap(px_radius(a,o,n),px_radius(b,o,n),dist)
+    }
+    if a.kind==2 && b.kind==2 {return px_cylinders(a,b,o,n)?}
+    fail .Unsupported
+}
+
+// Sign of the material side when the section coincides with a flat face.
+priv fn px_side(a:PrimitivePatch,o:XYZ,n:XYZ) -> i64 {
+    if a.kind==1 || a.kind==3 {return 0}
+    let local=rb_local(a.f,rx_sub(o,a.f.origin))
+    let normal=rb_local(a.f,n)
+    for i in 0..3 {
+        if a.kind>0 && i!=2 {continue}
+        if std.f64.hypot(rx_at(normal,(i+1)%3),rx_at(normal,(i+2)%3))>1e-12 {continue}
+        let sign:i64=if rx_at(normal,i)>0.0 {1} else {-1}
+        let t=rx_at(local,i)
+        if std.f64.abs(t-rx_at(a.lo,i))<=1e-10 {return sign}
+        let top=if a.kind>0 {a.h} else {rx_at(a.hi,i)}
+        if std.f64.abs(t-top)<=1e-10 {return -sign}
+    }
+    0
+}
+
+pub fn pair_section_area(body:PairBody,origin:XYZ,normal:XYZ) -> f64 fails { RectError } {
+    let n=rb_unit(normal)?
+    if body.relation==1 && body.op==.Common {return 0.0}
+    if body.relation>=2 && body.op!=.Cut {
+        return px_single(if (body.relation==2)==(body.op==.Common) {body.a} else {body.b},origin,n)?
+    }
+    let a=px_single(body.a,origin,n)?
+    let b=px_single(body.b,origin,n)?
+    let overlap=if body.relation==1 {0.0} else if body.relation==2 {a} else if body.relation==3 {b} else if a>0.0 && b>0.0 {px_common(body.a,body.b,origin,n)?} else {0.0}
+    let common=std.num.clamp(overlap,0.0,std.num.min(a,b))
+    let x=px_side(body.a,origin,n)
+    let y=px_side(body.b,origin,n)
+    if body.op==.Union {return a+b-common}
+    if body.op==.Cut {return if y!=0 && x!=y {a} else {a-common}}
+    if x*y<0 {0.0} else {common}
+}
+
+// Slice the clipped parallelogram with the requested plane. With
+// P=C+u*x+v*y+n*z, the planar area element after eliminating a*x+b*y
+// is sin(angle)*dt*dz along the station direction (-b,a).
+priv fn x_chord(f:XStation,n:XYZ,d:f64,t:f64) -> f64 {
+    let z=f.lo+(f.hi-f.lo)*std.f64.sin(t)*std.f64.sin(t)
+    let x=pm_width(f.br,z-f.gap)/f.sine
+    let y=pm_width(f.ar,z)/f.sine
+    let a=n.x
+    let b=n.y
+    let h=(d-n.z*z)/(a*a+b*b)
+    let u=a*h
+    let v=b*h
+    let c=f.cosine
+    let s=PairSpan{lo:-std.f64.INFINITY,hi:std.f64.INFINITY}
+    s=pair_slab(s,u,-b,-x,x)
+    s=pair_slab(s,v,a,-y,y)
+    s=pair_slab(s,u+c*v,c*a-b,f.alo,f.ahi)
+    s=pair_slab(s,v+c*u,a-c*b,f.blo,f.bhi)
+    std.num.max(s.hi-s.lo,0.0)*f.sine*(f.hi-f.lo)*std.f64.sin(2.0*t)
+}
+
+priv fn x_section_panel(f:XStation,n:XYZ,d:f64,lo:f64,hi:f64) -> f64 {
+    let h=(hi-lo)*0.5
+    let q=0.0
+    for sign in [-1.0f64,1.0] {
+        q+=0.6521451548625461*x_chord(f,n,d,lo+h*(1.0+sign*0.3399810435848563))
+        q+=0.3478548451374538*x_chord(f,n,d,lo+h*(1.0+sign*0.8611363115940526))
+    }
+    h*q
+}
+
+priv fn x_section_adapt(f:XStation,n:XYZ,d:f64,lo:f64,hi:f64,whole:f64,depth:u64) -> f64 {
+    let mid=(lo+hi)*0.5
+    let a=x_section_panel(f,n,d,lo,mid)
+    let b=x_section_panel(f,n,d,mid,hi)
+    if depth>=17 || std.f64.abs(a+b-whole)<=1e-12*(f.ar*f.br+whole) {return a+b}
+    x_section_adapt(f,n,d,lo,mid,a,depth+1)+x_section_adapt(f,n,d,mid,hi,b,depth+1)
+}
+
+priv fn x_section(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,normal:XYZ) -> f64 {
+    let f=x_setup(a,b)
+    let u=a.f.z
+    let v=b.f.z
+    let axis=rx_scale(rx_cross(u,v),1.0/f.sine)
+    let n=XYZ{x:rx_dot(normal,u),y:rx_dot(normal,v),z:rx_dot(normal,axis)}
+    let d=rx_dot(normal,rx_add(rx_sub(o,a.f.origin),rx_scale(u,f.alo)))
+    if n.x*n.x+n.y*n.y<1e-24 {
+        let z=d/n.z
+        if z<=f.lo || z>=f.hi {return 0.0}
+        return x_trim(f,pm_width(f.ar,z),pm_width(f.br,z-f.gap)).v
+    }
+    if n.z!=0.0 {
+        let w=(std.f64.abs(n.x)*b.r+std.f64.abs(n.y)*a.r)/(f.sine*std.f64.abs(n.z))
+        f.lo=std.num.max(f.lo,d/n.z-w)
+        f.hi=std.num.min(f.hi,d/n.z+w)
+    }
+    if f.lo>=f.hi {return 0.0}
+    let area=0.0
+    for i in 0..16 {
+        let lo=i.to_f64()*std.f64.PI/32.0
+        let hi=(i+1).to_f64()*std.f64.PI/32.0
+        area+=x_section_adapt(f,n,d,lo,hi,x_section_panel(f,n,d,lo,hi),0)
+    }
+    area
+}

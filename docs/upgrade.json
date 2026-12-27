@@ -1,0 +1,392 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "checks": {
+    "v29": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 3827,
+      "after_pass": 5217,
+      "gained": 1390,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v46": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 4606,
+      "after_pass": 5217,
+      "gained": 611,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v49": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 4700,
+      "after_pass": 5217,
+      "gained": 517,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v57": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 4849,
+      "after_pass": 5217,
+      "gained": 368,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v61": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 4996,
+      "after_pass": 5217,
+      "gained": 221,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v65": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 5074,
+      "after_pass": 5217,
+      "gained": 143,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v70": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 5140,
+      "after_pass": 5217,
+      "gained": 77,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v72": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 5141,
+      "after_pass": 5217,
+      "gained": 76,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "v92": {
+      "before": 5217,
+      "after": 5217,
+      "missing": [],
+      "before_pass": 5217,
+      "after_pass": 5217,
+      "gained": 0,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5217
+      }
+    },
+    "dev29": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 3865,
+      "after_pass": 5281,
+      "gained": 1416,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev46": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 4648,
+      "after_pass": 5281,
+      "gained": 633,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev49": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 4742,
+      "after_pass": 5281,
+      "gained": 539,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev57": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 4891,
+      "after_pass": 5281,
+      "gained": 390,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev61": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 5046,
+      "after_pass": 5281,
+      "gained": 235,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev65": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 5124,
+      "after_pass": 5281,
+      "gained": 157,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev70": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 5190,
+      "after_pass": 5281,
+      "gained": 91,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev72": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 5191,
+      "after_pass": 5281,
+      "gained": 90,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "dev92": {
+      "before": 5281,
+      "after": 5281,
+      "missing": [],
+      "before_pass": 5281,
+      "after_pass": 5281,
+      "gained": 0,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 5281
+      }
+    },
+    "v29-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1037,
+      "after_pass": 1275,
+      "gained": 238,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v46-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1253,
+      "after_pass": 1275,
+      "gained": 22,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v49-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1259,
+      "after_pass": 1275,
+      "gained": 16,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v57-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1264,
+      "after_pass": 1275,
+      "gained": 11,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v61-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1266,
+      "after_pass": 1275,
+      "gained": 9,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v65-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1269,
+      "after_pass": 1275,
+      "gained": 6,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v70-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1271,
+      "after_pass": 1275,
+      "gained": 4,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v72-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1271,
+      "after_pass": 1275,
+      "gained": 4,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    },
+    "v92-cases": {
+      "before": 1292,
+      "after": 1292,
+      "missing": [],
+      "before_pass": 1275,
+      "after_pass": 1275,
+      "gained": 0,
+      "lost": [],
+      "tier_loss": [],
+      "wrong": [],
+      "outcomes": {
+        "pass": 1275,
+        "built": 17
+      }
+    }
+  }
+}

@@ -1,0 +1,200 @@
+namespace garnet
+
+// Aligned circular and rectangular prisms. A section is a Boolean
+// combination of disks and boxes. A boss may partially fill the bore
+// before a second cut, and a shaft need not share its centre.
+@derive(Copy)
+priv struct AzLeaf { lo:XYZ, hi:XYZ, r:f64=0.0, corner:f64=0.0 }
+
+@derive(Copy)
+priv struct AzStock {
+    f:Placement, outer:AzLeaf, hole:AzLeaf,
+    boss:Option<AzLeaf> = .None, tool:Option<AzLeaf> = .None,
+    op:Op=.Union, flip:bool=false
+}
+
+pub struct AzColumn {src:AzStock,mass:Moments,area:f64}
+
+priv fn az_disk(x:f64,y:f64,lo:f64,hi:f64,r:f64) -> AzLeaf {
+    .{lo:XYZ{x,y,z:lo},hi:XYZ{x,y,z:hi},r}
+}
+priv fn az_center(a:AzLeaf) -> XYZ {ly_xy(a.lo.x,a.lo.y)}
+
+priv fn az_swept(s:SweptBody) -> AzStock fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=2 || s.profile[1].len()!=1 || s.height<=0.0 {fail .Unsupported}
+    let h=de_span(s.profile[1][0])?
+    if std.f64.abs(h.sweep+2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+    let outer=if s.profile[0].len()==1 {
+        let e=de_span(s.profile[0][0])?
+        if std.f64.abs(e.sweep-2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+        az_disk(e.center.x,e.center.y,0.0,s.height,e.radius)
+    } else {
+        let b=de_blank(s,s.profile[0])?
+        AzLeaf{lo:b.cells[0].lo,hi:b.cells[0].hi}
+    }
+    .{f:s.frame,outer,hole:az_disk(h.center.x,h.center.y,0.0,s.height,h.radius)}
+}
+
+priv fn az_seed(a:WireSolid) -> AzStock fails {RectError} {
+    if a is .Swept(s) {return az_swept(s)?}
+    if a is .Round(r) && r.kind==2 && r.inner>0.0 {
+        return .{f:r.frame,outer:az_disk(0.0,0.0,0.0,r.h,r.r),hole:az_disk(0.0,0.0,0.0,r.h,r.inner)}
+    }
+    if a is .Column(body) && body.src.tool is .None {return body.src}
+    fail .Unsupported
+}
+
+priv fn az_xy(a:AzLeaf,p:XYZ) -> f64 {
+    if a.r>0.0 {return std.f64.hypot(p.x-a.lo.x,p.y-a.lo.y)-a.r}
+    if a.corner>0.0 {
+        let r=a.corner
+        let x=std.num.clamp(p.x,a.lo.x+r,a.hi.x-r)
+        let y=std.num.clamp(p.y,a.lo.y+r,a.hi.y-r)
+        return std.f64.hypot(p.x-x,p.y-y)-r
+    }
+    std.num.max(std.num.max(a.lo.x-p.x,p.x-a.hi.x),std.num.max(a.lo.y-p.y,p.y-a.hi.y))
+}
+
+priv fn az_gap(a:AzLeaf,p:XYZ) -> f64 {
+    std.num.max(az_xy(a,p),std.num.max(a.lo.z-p.z,p.z-a.hi.z))
+}
+
+priv fn az_level(s:AzStock,p:XYZ) -> f64 {
+    let h=if s.hole.corner>0.0 {az_gap(s.hole,p)} else {az_xy(s.hole,p)}
+    let d=std.num.max(az_gap(s.outer,p),-h)
+    if s.boss is .Some(b) {d=std.num.min(d,az_gap(b,p))}
+    if s.tool is .Some(t) {
+        let h=az_gap(t,p)
+        if s.op==.Union {return std.num.min(d,h)}
+        if s.op==.Common {return std.num.max(d,h)}
+        if s.flip {return std.num.max(h,-d)}
+        return std.num.max(d,-h)
+    }
+    d
+}
+
+priv fn az_join(a:WireSolid,b:WireSolid,cmd:str,flip:bool) -> AzStock fails {RectError} {
+    let s=az_seed(a)?
+    if b is .Rect(t) && t.cells.len()==1 && s.boss is .None && s.outer.r>0.0 && cmd=="union" {
+        let f=Placement{origin:pr_local(s.f,t.frame.origin),x:rb_local(s.f,t.frame.x),y:rb_local(s.f,t.frame.y),z:rb_local(s.f,t.frame.z)}
+        if rx_len(rx_sub(f.x,ly_xy(1.0,0.0)))+rx_len(rx_sub(f.y,ly_xy(0.0,1.0)))>1e-11 || f.z.z<=0.0 {fail .Unsupported}
+        let lo=rx_add(f.origin,t.cells[0].lo)
+        let hi=rx_add(f.origin,t.cells[0].hi)
+        if lo.z<=0.0 || hi.z>=s.outer.hi.z {fail .Unsupported}
+        s.boss=.Some(AzLeaf{lo,hi})
+        return s
+    }
+    let .Round(t)=b else {fail .Unsupported}
+    if t.kind!=2 || t.inner!=0.0 || rx_len(rx_cross(s.f.z,t.frame.z))>1e-12 {fail .Unsupported}
+    let c=pr_local(s.f,t.frame.origin)
+    let lo=if rx_dot(s.f.z,t.frame.z)>0.0 {c.z} else {c.z-t.h}
+    if lo>=s.outer.hi.z || lo+t.h<=0.0 || az_xy(s.outer,c)+t.r>= -1e-10 {fail .Unsupported}
+    let tool=az_disk(c.x,c.y,lo,lo+t.h,t.r)
+    s.tool=.Some(if s.hole.corner>0.0 {az_pocket_tool(s.hole,ly_xy(c.x,c.y),tool)?} else {tool})
+    s.op=if cmd=="union" {.Union} else if cmd=="difference" {.Cut} else {.Common}
+    s.flip=flip
+    s
+}
+
+priv fn az_operand(a:WireSolid,b:WireSolid,cmd:str) -> AzStock fails {RectError} {
+    if cmd=="difference" && a is .Blend(_) && b is .Blend(_) {return az_pocket(a,b)?}
+    if (try az_join(a,b,cmd,false)) is .Ok(s) {return s}
+    az_join(b,a,cmd,true)?
+}
+
+priv fn az_leaves(s:AzStock) -> Vec<AzLeaf> {
+    let out=[s.outer,s.hole]
+    if s.boss is .Some(b) {out.push(b)}
+    if s.tool is .Some(t) {out.push(t)}
+    out
+}
+
+priv fn az_levels(leaves:[AzLeaf]) -> Vec<f64> {
+    let z:Vec<f64>=[]
+    for a in leaves {z.push(a.lo.z);z.push(a.hi.z)}
+    ly_levels(mut z,1e-11)
+}
+
+priv fn az_primitive(f:Placement,a:AzLeaf) -> PrimitivePatch {
+    if a.r==0.0 {return dp_as_box(f,Brick{lo:a.lo,hi:a.hi})}
+    let g=f
+    g.origin=rx_world(f,a.lo)
+    PrimitivePatch {f:g,lo:rx_zero(),hi:rx_zero(),r:a.r,h:a.hi.z-a.lo.z,top:a.r,kind:2,area:0.0,volume:0.0}
+}
+
+priv fn az_ray(s:AzStock,o:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_unit(direction)?
+    let events:Vec<f64>=[]
+    for a in az_leaves(s) {
+        pair_emit(mut events,pair_line(az_primitive(s.f,a),o,d))
+        if a.corner>0.0 {
+            for i in 0..4 {
+                let c=az_corner(a,i)
+                let corner=az_disk(c.x,c.y,a.lo.z,a.hi.z,a.corner)
+                pair_emit(mut events,pair_line(az_primitive(s.f,corner),o,d))
+            }
+        }
+    }
+    let out:Vec<f64>=[]
+    let times=ly_levels(mut events,1e-10)
+    let active=az_level(s,pr_local(s.f,o))<0.0
+    for i in 0..times.len() {
+        let next=az_between(times,i+1)
+        let after=az_level(s,pr_local(s.f,rx_add(o,rx_scale(d,next))))<0.0
+        if after!=active {out.push(times[i])}
+        active=after
+    }
+    out
+}
+
+priv fn az_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let s=az_operand(a,b,"intersection")?
+    let .Some(t)=s.tool else {fail .Unsupported}
+    let c=az_center(t)
+    let d= -az_xy(s.hole,c)-t.r
+    if s.boss is .Some(h) {
+        let x=std.num.clamp(c.x,h.lo.x,h.hi.x)-c.x
+        let y=std.num.clamp(c.y,h.lo.y,h.hi.y)-c.y
+        d=std.num.min(d,std.f64.hypot(x,y)-t.r)
+    }
+    d=std.num.max(d,0.0)
+    if cmd=="distance" {return std.json.encode(d)}
+    let common=az_build(s)?
+    std.json.encode(RbContact{gap:d,volume:common.mass.v})
+}
+
+priv fn az_transform(q:AzColumn,map:Placement) -> AzColumn fails {RectError} {
+    if std.f64.abs(ss_scale(map)?-1.0)>1e-11 {fail .Unsupported}
+    let s=q.src
+    s.f=ss_compose(map,s.f)
+    az_build(s)?
+}
+
+priv fn az_query(q:AzColumn,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let s=q.src
+    if cmd=="check" {
+        if !(q.area>=0.0 && q.mass.v>=0.0 && std.f64.is_finite(q.area+q.mass.v)) {return r#"["invalid column measure"]"#}
+        return "[]"
+    }
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {
+            let h=az_level(s,pr_local(s.f,p))
+            labels.push(if h>1e-7 || q.mass.v==0.0 {"out"} else if h< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(labels)
+    }
+    if cmd=="raycast" {return std.json.encode(az_ray(s,points[0],points[1])?)}
+    if cmd=="area" {return std.json.encode(q.area)}
+    if cmd=="mesh" || cmd=="section_area" {
+        if q.mass.v==0.0 {
+            if cmd=="mesh" {return pp_mesh(PolySolid{vertices:[],facets:[]})}
+            return "0.0"
+        }
+        return az_common_query(s,cmd,points,tol)?
+    }
+    if cmd=="write_step" {return std.json.encode(az_step(s)?)}
+    if cmd=="inertia" && q.mass.v==0.0 {return ss_inertia(q.mass.second)}
+    ss_moment_result(q.mass,cmd)?
+}
+

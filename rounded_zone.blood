@@ -1,0 +1,98 @@
+namespace garnet.revolution
+
+/// A rounded zonotope is the sum of the generator segments and a ball.
+/// If every triple is independent, pairs of generators define the
+/// support planes. Their normal cones give the cylindrical edge sectors
+/// and spherical vertex polygons of the parallel body.
+priv struct ZoneFace {vertices:[u64;4],normal:V}
+
+priv fn has_id(f:ZoneFace,id:u64) -> bool {
+    for v in f.vertices {if v==id {return true}}
+    false
+}
+
+priv fn zone_join(mut s:PatchShell,mut w:Writer,p:V,q:V,u:V,v:V,r:f64) fails {Error} {
+    let a=addv(p,u)
+    let b=addv(p,v)
+    let c=addv(q,v)
+    let d=addv(q,u)
+    register_minor(mut s,mut w,p,a,b)?
+    register_minor(mut s,mut w,q,c,d)?
+    let cyl=round_tube_face(mut w,p,unit(vminus(q,p))?,unit(u)?,r)
+    patch_face(mut s,mut w,[a,b,c,d],addv(u,v),cyl,true)?
+}
+
+priv fn zone_tip(mut s:PatchShell,mut w:Writer,p:V,r:f64,ns:[V]) fails {Error} {
+    if ns.is_empty() {return}
+    if ns.len()<3 {fail Error{reason:"unbounded normal cone"}}
+    let first=addv(p,ns[0])
+    let ring:Vec<V>=[first]
+    let out=V{}
+    for n in ns {out=addv(out,n)}
+    for i in 1..ns.len() {
+        let next=false
+        for n in ns {
+            let q=addv(p,n)
+            if norm(vminus(first,q))==0.0 {continue}
+            if i>1 && norm(vminus(q,ring[i-2]))==0.0 {continue}
+            if has_shared_curve(mut s,mut w,ring[i-1],q) {
+                ring.push(q)
+                next=true
+                break
+            }
+        }
+        if !next {fail Error{reason:"open normal cone"}}
+    }
+    let surface=sphere_surface(mut w,BallSite{p,r})
+    patch_face(mut s,mut w,ring,out,surface,true)?
+}
+
+pub fn rounded_zonotope(origin:V,generators:[V],r:f64) -> str fails {Error} {
+    let n=generators.len()
+    if n<3 || n>8 || !(r>0.0) {fail Error{reason:"invalid rounded zonotope"}}
+    let points:Vec<V>=[origin]
+    let delta:Vec<u64>=[]
+    for g in generators {
+        let k=points.len()
+        delta.push(k)
+        for i in 0..k {let p=addv(points[i],g);points.push(p)}
+    }
+    let faces:Vec<ZoneFace>=[]
+    for i in 0..n {for j in (i+1)..n {
+        let base=unit(cross(generators[i],generators[j]))?
+        for sign in [-1.0f64,1.0] {
+            let normal=mul(base,sign*r)
+            let index:u64=0
+            for k in 0..n {
+                if k==i || k==j {continue}
+                let d=inner3(normal,generators[k])
+                if std.f64.abs(d)<1e-11*r*norm(generators[k]) {fail Error{reason:"coplanar generators"}}
+                if d>0.0 {index+=delta[k]}
+            }
+            faces.push(ZoneFace{vertices:[index,index+delta[i],index+delta[i]+delta[j],index+delta[j]],normal})
+        }
+    }}
+    let s=PatchShell{}
+    let w=raised(false)
+    for i in 0..faces.len() {
+        let f=faces[i]
+        let corners:Vec<V>=[]
+        for k in f.vertices {corners.push(addv(points[k],f.normal))}
+        flat_face(mut s,mut w,corners,f.normal)?
+        for j in 0..i {
+            let g=faces[j]
+            for k in 0..4 {
+                let a=f.vertices[k]
+                let b=f.vertices[(k+1)%4]
+                if has_id(g,a) && has_id(g,b) {zone_join(mut s,mut w,points[a],points[b],f.normal,g.normal,r)?}
+            }
+        }
+    }
+    for i in 0..points.len() {
+        let ns:Vec<V>=[]
+        for f in faces {if has_id(f,i) {ns.push(f.normal)}}
+        zone_tip(mut s,mut w,points[i],r,ns)?
+    }
+    seal_shell(move w,s)?
+}
+

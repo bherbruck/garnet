@@ -1,0 +1,319 @@
+namespace garnet
+
+@derive(Copy)
+priv struct ChRailSpan {index:u64,knot:u64,lo:f64,hi:f64}
+@derive(Copy)
+priv struct ChRailNode {span:u64,u:f64,base:XYZ,center:XYZ}
+priv struct ChRamp {
+    f:Placement,lo:XYZ,hi:XYZ,slope:f64,intercept:f64,q:f64,sign:f64,d:f64=0.0,
+    top:f64,path:Vec<SwEdge>,spans:Vec<ChRailSpan>,samples:Vec<ChRailNode>=[],volume:f64,area:f64
+}
+
+priv fn ch_ramp_spans(path:[SwEdge]) -> Vec<ChRailSpan> fails {RectError} {
+    let spans:Vec<ChRailSpan>=[]
+    for i in 0..path.len() {
+        if path[i].spline is .Some(s) {
+            if s.degree>3 {fail .Unsupported}
+            for j in s.degree..s.ctrl.len() {
+                let a=s.knots[j]
+                let b=s.knots[j+1]
+                if b>a {spans.push(.{index:i,knot:j,lo:a,hi:b})}
+            }
+        } else {spans.push(.{index:i,knot:0,lo:0.0,hi:1.0})}
+    }
+    if spans.is_empty() || spans.len()>128 {fail .Unsupported}
+    move spans
+}
+
+priv fn ch_ramp_node(s:ChRamp,i:u64,u:f64) -> ChRailNode fails {RectError} {
+    let b=s.spans[i]
+    let p=sw_jet(s.path[b.index],b.knot,u)?
+    let n=rb_unit(pr_xy(p.t.y,-p.t.x))?
+    let center=rx_add(p.p,rx_scale(n,s.d))
+    center.z=s.intercept+s.slope*center.x+s.sign*s.d*s.q
+    .{span:i,u,base:p.p,center}
+}
+
+priv fn ch_ramp_sample(mut s:ChRamp) fails {RectError} {
+    let points:Vec<ChRailNode>=[]
+    for i in 0..s.spans.len() {
+        let b=s.spans[i]
+        let width=(b.hi-b.lo)/32.0
+        for k in 0..=32 {
+            points.push(ch_ramp_node(s,i,b.lo+width*k.to_f64())?)
+        }
+        if i>0 && rx_len(rx_sub(points[i*33-1].center,points[i*33].center))>1e-7 {fail .Unsupported}
+    }
+    if rx_len(rx_sub(points[0].center,points[points.len()-1].center))>1e-7 {fail .Unsupported}
+    s.samples=move points
+}
+
+priv fn ch_ramp_sharp(b:Prism,t:SweptBody,boss:bool) -> ChRamp fails {RectError} {
+    if t.mode!="extrude" || t.profile.len()!=1 || t.clip is .Some(_) || b.polygon.len()!=4 ||
+       b.path.len()!=4 || rx_dot(b.f.x,t.frame.x)<1.0-1e-12 || rx_dot(b.f.y,t.frame.z)<1.0-1e-12 {fail .Unsupported}
+    for p in b.path {if p.arc!=0 {fail .Unsupported}}
+    let a=b.polygon[0]
+    let c=b.polygon[1]
+    let d=b.polygon[2]
+    let e=b.polygon[3]
+    if a.y!=c.y || a.x!=e.x || c.x!=d.x || a.x>=c.x || d.y==e.y {fail .Unsupported}
+    let f=t.frame
+    let loc=pr_local(t.frame,b.f.origin)
+    let floor=loc.z+a.y
+    f.origin=rx_add(f.origin,rx_scale(f.z,floor))
+    let lo=pr_xy(a.x+loc.x,loc.y-b.h)
+    let hi=pr_xy(c.x+loc.x,loc.y)
+    let slope=(d.y-e.y)/(d.x-e.x)
+    let intercept=d.y-a.y-slope*hi.x
+    let q=std.f64.hypot(1.0,slope)
+    let sign=if boss {1.0f64} else {-1.0}
+    let top=t.height-floor
+    let p=t.section
+    if !(p.low.x>lo.x && p.low.y>lo.y && p.high.x<hi.x && p.high.y<hi.y) {fail .Unsupported}
+    if floor< -1e-8 || top<=std.num.max(d.y,e.y)-a.y {fail .Unsupported}
+    if boss && std.f64.abs(floor)>1e-8 {fail .Unsupported}
+    let path=t.profile[0].clone()
+    let spans=ch_ramp_spans(path)?
+    let strip=0.0
+    for span in spans {
+        let h=(span.hi-span.lo)*0.5
+        for j in 0..2 {for k in 0..16 {
+            let g=ch_gauss(k)
+            let jet=sw_jet(path[span.index],span.knot,span.lo+h*(j.to_f64()+g.x))?
+            strip+=rx_len(jet.t)*(intercept+slope*jet.p.x)*h*g.y
+        }}
+    }
+    let volume=b.area*b.h-(intercept*p.area+slope*p.mx)+(if boss {top*p.area} else {0.0})
+    let area=2.0*b.area+b.perimeter*b.h-q*p.area+sign*p.area+(if boss {top*p.perimeter-strip} else {strip})
+    let s=ChRamp {f,lo,hi,slope,intercept,q,sign,top,path:move path,spans:move spans,volume,area}
+    ch_ramp_sample(mut s)?
+    move s
+}
+
+pub fn ch_ramp_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if (try ch_gear_join(a,b,cmd)) is .Ok(w) {return move w}
+    if (try ch_mill_join(a,b,cmd)) is .Ok(result) {return move result}
+    if (try ch_cross_join(a,b,cmd)) is .Ok(x) {return move x}
+    if cmd!="union" && cmd!="difference" {fail .Unsupported}
+    if cmd=="union" {
+        if a is .Swept(t) && b is .Round(h) && (try ch_crown_join(t,h)) is .Ok(x) {return move x}
+        if b is .Swept(t) && a is .Round(h) && (try ch_crown_join(t,h)) is .Ok(x) {return move x}
+        if a is .Blend(.Prism(t)) && b is .Blend(.Prism(p)) {
+            if (try ch_valley_path(t.path.clone(),t.f,t.h,p)) is .Ok(x) {return move x}
+            if (try ch_valley_path(p.path.clone(),p.f,p.h,t)) is .Ok(x) {return move x}
+        }
+        if a is .Swept(t) && b is .Blend(.Prism(p)) && (try ch_valley_join(t,p)) is .Ok(x) {return move x}
+        if b is .Swept(t) && a is .Blend(.Prism(p)) && (try ch_valley_join(t,p)) is .Ok(x) {return move x}
+        if a is .Change(.Valley(v)) && b is .Poly(p) {return ch_valley_walls(v,p)?}
+        if b is .Change(.Valley(v)) && a is .Poly(p) {return ch_valley_walls(v,p)?}
+        if (try ch_eave_join(a,b)) is .Ok(x) {return move x}
+        if (try ch_eave_join(b,a)) is .Ok(x) {return move x}
+    }
+    if a is .Blend(.Prism(stock)) && b is .Swept(tool) {
+        return .Change(.Ramp(ch_ramp_sharp(stock,tool,cmd=="union")?))
+    }
+    if cmd=="union" && b is .Blend(.Prism(stock)) && a is .Swept(tool) {
+        return .Change(.Ramp(ch_ramp_sharp(stock,tool,true)?))
+    }
+    fail .Unsupported
+}
+
+// Differential turning rate d(angle)/du. For a cubic spline span
+// the tangent is quadratic so its central difference is exact.
+priv fn ch_ramp_turn(e:SwEdge,span:ChRailSpan,u:f64,j:SwJet) -> f64 fails {RectError} {
+    if e.arc is .Some(a) {return a.sweep}
+    if e.conic is .Some(q) {
+        let c=BlendArc {a:sw_xy(q.a)?,b:sw_xy(q.b)?,c:sw_xy(q.apex)?,w:q.w}
+        let v=sm_jet(c,u)
+        return rx_cross(v.v,v.a).z/rx_dot(v.v,v.v)
+    }
+    if e.spline is .Some(s) {
+        let h=0.01*(span.hi-span.lo)
+        let d=rx_sub(sw_curve(s,span.knot,u+h).t,sw_curve(s,span.knot,u-h).t)
+        return rx_cross(j.t,d).z/(2.0*h*rx_dot(j.t,j.t))
+    }
+    0.0
+}
+
+// For an upright shaft on a sloping face, the rolling centre C is
+// on the parallel of the profile, lifted onto the parallel of the
+// plane. The envelope cross-section lies normal to C'. Its signed
+// area density is r (|C'| - r dN/du . unit(C')), for N the section
+// direction. Integrate z*nz over this strip and subtract the projected
+// roof strip to obtain the volume change without end corrections.
+priv fn ch_ramp_delta(s:ChRamp) -> ChArea fails {RectError} {
+    let delta=ChArea {vol:0.0,area:0.0}
+    let d=s.d
+    let slope=s.slope
+    let q=s.q
+    let sign=s.sign
+    for span in s.spans {
+        let width=(span.hi-span.lo)*0.25
+        for j in 0..4 {for i in 0..16 {
+            let g=ch_gauss(i)
+            let u=span.lo+width*(j.to_f64()+g.x)
+            let jet=sw_jet(s.path[span.index],span.knot,u)?
+            let turn=ch_ramp_turn(s.path[span.index],span,u,jet)?
+            let speed=rx_len(jet.t)
+            let t=rx_scale(jet.t,1.0/speed)
+            let n=pr_xy(t.y,-t.x)
+            let parallel=speed+turn*d
+            if parallel<=0.0 {fail .Invalid}
+            let pitch=std.f64.hypot(1.0,slope*t.x)
+            let center=rx_add(jet.p,rx_scale(n,d))
+            let z=s.intercept+slope*center.x+sign*d*q
+            let roof=rx_add(center,pr_xy(sign*d*slope/q,0.0))
+            let c= -sign*slope*n.x/q
+            let sine=pitch/q
+            let alpha=std.f64.atan2(sine,c)
+            let before=rx_cross(jet.p,jet.t).z
+            let after=rx_cross(roof,t).z*parallel
+            let da=(after-before)*0.5
+            let weight=width*g.y
+            let vol= -s.intercept*da-slope*(roof.x*after-jet.p.x*before)/3.0
+            let area= -q*da-speed*d*(q+sign*slope*n.x)
+            for k in 0..16 {
+                let h=ch_gauss(k)
+                let theta=h.x*alpha
+                let ratio=std.f64.sin(theta)/sine
+                let rate=turn*(std.f64.cos(theta)-ratio*c)/pitch
+                let ds=d*alpha*h.y*(parallel*pitch-d*rate)
+                if ds<=0.0 {fail .Invalid}
+                area+=ds
+                let nz=ratio/q
+                vol+=ds*nz*(z-sign*d*nz)
+            }
+            delta.vol+=weight*vol
+            delta.area+=weight*area
+        }}
+    }
+    delta
+}
+
+
+priv fn ch_rail_near(s:ChRamp,p:XYZ,spine:bool) -> f64 fails {RectError} {
+    let best:f64=1e300
+    let start=0u64
+    let sign:f64=1.0
+    for i in 0..s.samples.len()-1 {
+        let a=s.samples[i]
+        let b=s.samples[i+1]
+        if a.span!=b.span {continue}
+        let x=if spine {a.center} else {a.base}
+        let y=if spine {b.center} else {b.base}
+        let v=rx_sub(y,x)
+        let w=rx_sub(p,x)
+        let u=std.num.clamp(rx_dot(w,v)/rx_dot(v,v),0.0,1.0)
+        let r=rx_sub(w,rx_scale(v,u))
+        let dist=rx_dot(r,r)
+        if dist<best {
+            start=i
+            best=dist
+            sign=if rx_cross(v,w).z>0.0 {-1.0} else {1.0}
+        }
+    }
+    let dist=std.f64.sqrt(best)
+    if !spine && dist>0.04 && std.f64.abs(dist-s.d)>0.04 {return dist*sign}
+
+    let i=s.samples[start].span
+    let span=s.spans[i]
+    let width=s.samples[start+1].u-s.samples[start].u
+    let lo=std.num.max(span.lo,s.samples[start].u-width)
+    let hi=std.num.min(span.hi,s.samples[start+1].u+width)
+    for _ in 0..52 {
+        let h=(hi-lo)/3.0
+        let a=ch_ramp_node(s,i,lo+h)?
+        let b=ch_ramp_node(s,i,hi-h)?
+        let u=rx_sub(p,if spine {a.center} else {a.base})
+        let v=rx_sub(p,if spine {b.center} else {b.base})
+        if rx_dot(u,u)<rx_dot(v,v) {hi-=h} else {lo+=h}
+    }
+    let t=0.5*(lo+hi)
+    let jet=sw_jet(s.path[span.index],span.knot,t)?
+    if spine {
+        // Trim by the actual rolling sector. The tangency point on one
+        // face need not be within r of the other for oblique supports.
+        let n=rb_unit(pr_xy(jet.t.y,-jet.t.x))?
+        let v=rx_sub(ch_ramp_node(s,i,t)?.center,p)
+        let b=v.z*s.sign*s.q
+        let a=rx_dot(v,n)+b*s.sign*s.slope*n.x/s.q
+        if a< -1e-10 || b< -1e-10 {return -1.0}
+        return rx_len(v)
+    }
+    let residual=rx_sub(p,jet.p)
+    if rx_cross(jet.t,residual).z>0.0 {-rx_len(residual)} else {rx_len(residual)}
+}
+
+priv fn ch_ramp_gap(s:ChRamp,p:XYZ) -> f64 fails {RectError} {
+    let q=pr_local(s.f,p)
+    let plane=(q.z-s.intercept-s.slope*q.x)/s.q
+    let box=rx_max(rx_sub(s.lo,q),rx_sub(q,s.hi))
+    let limit=std.num.max(-q.z,std.num.max(box.x,box.y))
+    if limit>1e-7 {return limit}
+    let wall=ch_rail_near(s,pr_xy(q.x,q.y),false)?
+    let gap=if s.sign>0.0 {std.num.min(plane,std.num.max(q.z-s.top,wall))}
+            else {std.num.max(plane,-wall)}
+    if s.d>0.0 && wall>=0.0 && wall<=2.0*s.d && s.sign*plane>=0.0 && s.sign*plane<=2.0*s.d {
+        let distance=ch_rail_near(s,q,true)?
+        if distance>=0.0 {gap=s.sign*(s.d-distance)}
+    }
+    std.num.max(limit,gap)
+}
+
+pub fn ch_ramp_blend(s:WireSolid,cmd:str,edges:[XYZ],values:[f64]) -> WireSolid fails {RectError} {
+    if cmd!="fillet" || edges.is_empty() || edges.len()!=values.len() || values[0]<=0.0 {fail .Unsupported}
+    for v in values {if v!=values[0] {fail .Unsupported}}
+    if s is .Change(.Crown(v)) {return ch_crown_roll(v,edges,values[0])?}
+    if edges.len()==4 && s is .Poly(p) {
+        if (try ch_swell_base(p,edges,values[0])) is .Ok(x) {return move x}
+        return ch_incline_base(p,edges,values[0])?
+    }
+    if edges.len()==2 && s is .Poly(p) {return ch_oblique_base(p,edges,values[0])?}
+    if edges.len()==2 && s is .Rect(box) {
+        if (try ch_ridge_base(box,edges,values[0])) is .Ok(out) {return move out}
+    }
+    if edges.len()==1 {
+        if s is .Change(.Mill(t)) {return ch_mill_round(t,edges[0],values[0])?}
+        if s is .Change(.Swell(t)) {return ch_swell_rim(t,edges[0],values[0])?}
+        if s is .Change(.Oblique(t)) {return ch_oblique_round(t,edges[0],values[0])?}
+        if s is .Change(.Ridge(t)) {return ch_ridge_roll(t,edges[0],values[0])?}
+        if s is .Change(.Cross(t)) {return ch_cross_round(t,edges[0],values[0],values[0])?}
+        if s is .Change(.Lone(v)) {return ch_lone_round(v,edges[0],values[0])?}
+        if s is .Rect(t) {return ch_lone_round(ch_lone_make(t,edges[0])?,edges[0],values[0])?}
+    }
+    if s is .Change(.Valley(v)) {return ch_valley_round(v,edges,values[0])?}
+    if s is .Change(.Eave(e)) {return ch_eave_round(e,edges,values[0])?}
+    let .Change(.Ramp(b))=s else {fail .Unsupported}
+    if cmd!="fillet" || b.d!=0.0 || edges.is_empty() || edges.len()!=values.len() {fail .Unsupported}
+    for i in 0..edges.len() {
+        let p=pr_local(b.f,edges[i])
+        if values[i]!=values[0] || values[i]<=0.0 || std.f64.abs(p.z-b.intercept-b.slope*p.x)>1e-7 ||
+           std.f64.abs(ch_rail_near(b,pr_xy(p.x,p.y),false)?)>1e-7 {fail .Unsupported}
+    }
+    let ramp=b.clone()
+    ramp.d=values[0]
+    ch_ramp_sample(mut ramp)?
+    let change=ch_ramp_delta(ramp)?
+    ramp.volume+=change.vol
+    ramp.area+=change.area
+    .Change(.Ramp(move ramp))
+}
+
+priv fn ch_ramp_query(s:ChRamp,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if s.volume>0.0 && s.area>0.0 && !s.samples.is_empty() {"[]"} else {fail .Failed}
+        "classify"=>{
+            let answers:Vec<str>=[]
+            for p in points {
+                let gap=ch_ramp_gap(s,p)?
+                answers.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(answers)
+        }
+        _=>fail .Unsupported
+    }
+}
+
+

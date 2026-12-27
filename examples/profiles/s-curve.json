@@ -1,0 +1,7 @@
+{
+  "pitch": 0.55,
+  "features": [
+    {"id":"sweep","op":"base","kind":"spline","length":80,"width":20,"height":14,"amplitude":50},
+    {"id":"soften","op":"finish","kind":"rim","anchor":"sweep","edge":"both","rim":3}
+  ]
+}

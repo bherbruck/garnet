@@ -1,0 +1,88 @@
+namespace garnet
+
+priv fn ch_polygon_extrusion(f:Placement,p:[XYZ],lo:f64,hi:f64) -> PolySolid fails {RectError} {
+    let n=p.len()
+    if n<3 || n>128 || !(lo<hi) {fail .Invalid}
+    let shape=PolySolid {vertices:[],facets:[]}
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    for q in p {shape.vertices.push(.{x:q.x,y:q.y,z:lo})}
+    for k in 0..n {
+        let j=(k+1)%n
+        shape.vertices.push(.{x:p[k].x,y:p[k].y,z:hi})
+        shape.facets.push([k,j,j+n,k+n])
+        bottom.push(n-1-k)
+        top.push(k+n)
+    }
+    ly_ears(mut shape,mut bottom,.{x:0.0,y:0.0,z:-1.0})?
+    ly_ears(mut shape,mut top,.{x:0.0,y:0.0,z:1.0})?
+    for k in 0..shape.vertices.len() {shape.vertices[k]=rx_world(f,shape.vertices[k])}
+    shape
+}
+
+// Shift every side except the opening. At an inside corner the shifted
+// wall continues to the supporting plane of the ledge. Cutting the
+// unmodified extrusion by that cavity retains the strip beneath the wall.
+priv fn ch_ledge(f:Placement,h:f64,p:[XYZ],points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    let n=p.len()
+    if n<3 || points.is_empty() {fail .Unsupported}
+    let mask=Vec.filled(n,false)
+    let lo=d
+    let hi=h-d
+    for point in points {
+        let q=rb_local(f,rx_sub(point,f.origin))
+        if std.f64.abs(q.z)<=1e-7 {lo=0.0;continue}
+        if std.f64.abs(h-q.z)<=1e-7 {hi=h;continue}
+        let u=pr_xy(q.x,q.y)
+        let id=for i in 0..n {
+            if rx_len(rx_sub(u,rx_clamp_segment(p[i],p[(i+1)%n],u)))<=1e-7 {break i}
+        } else {fail .Invalid}
+        mask[id]=true
+    }
+    let sides:Vec<DirectSpan>=[]
+    for i in 0..n {
+        let e=DirectSpan {a:p[i],b:p[(i+1)%n],center:rx_zero(),radius:0.0,sweep:0.0}
+        sides.push(if mask[i] {e} else {de_moved(e,-d,rx_zero())?})
+    }
+    let inner:Vec<XYZ>=[]
+    for i in 0..n {inner.push(de_cross(sides[(i+n-1)%n],sides[i])?)}
+    for i in 0..n {
+        let j=(i+1)%n
+        if rx_dot(rx_sub(inner[j],inner[i]),rx_sub(p[j],p[i]))<=0.0 {fail .Unsupported}
+    }
+    let stock=ch_polygon_extrusion(f,p,0.0,h)?
+    let cavity=ch_polygon_extrusion(f,inner,lo,hi)?
+    .Poly(pp_boolean(stock,cavity,"difference")?)
+}
+
+priv fn ch_swept_tray(s:SweptBody,points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    if s.profile.len()!=1 || s.mode!="extrude" {fail .Unsupported}
+    let spans:Vec<DirectSpan>=[]
+    let p:Vec<XYZ>=[]
+    let straight=true
+    for edge in s.profile[0] {
+        let e=de_span(edge)?
+        if e.radius!=0.0 {straight=false}
+        spans.push(e)
+        p.push(e.a)
+    }
+    let low=false
+    let high=false
+    let side=false
+    for point in points {
+        let q=rb_local(s.frame,rx_sub(point,s.frame.origin))
+        if std.f64.abs(q.z)<=1e-7 {low=true}
+        else if std.f64.abs(q.z-s.height)<=1e-7 {high=true}
+        else {side=true}
+    }
+    if side && straight {return ch_ledge(s.frame,s.height,p,points,d)?}
+    if side || (!low && !high) {fail .Unsupported}
+    let outer=ch_parallel_path(s.frame,spans,0.0,false)?
+    let inner=ch_parallel_path(s.frame,spans,-d,false)?
+    let lo=if low {0.0} else {d}
+    let hi=if high {s.height} else {s.height-d}
+    if lo>=hi {fail .Invalid}
+    let tray=ChTray {f:s.frame,h:s.height,outer:outer.p.clone(),inner:inner.p.clone(),lo,hi}
+    .Change(.Tray(move tray))
+}
+

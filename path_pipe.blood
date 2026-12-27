@@ -1,0 +1,124 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct PipeRequest {pub path:SwSpline,pub frame:WireFrame,pub profile:Vec<Vec<SwEdge>>,pub twist:f64=0.0}
+
+pub struct PathPipe {
+    tracks:Vec<PathTrack>,edges:Vec<PathSegment>,
+    mass:Moments,clip:Option<PrimitivePatch> = .None,
+    op:str="",reverse:bool=false,caps:Vec<PtCap>=[]
+}
+
+pub fn path_solid(line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<PipeRequest>(line) ?? fail .Invalid
+    if r.profile.len()!=1 || std.f64.abs(r.twist)>1000.0 {fail .Unsupported}
+    let frame=sw_axis(r.frame)?
+    let section=sw_profile(r.profile,0.0,0.0)?
+    let center=de_xy(section.mx/section.area,section.my/section.area)
+    let edges=pt_segments(r.profile[0],center)?
+    let tracks=pt_tracks(r.path,frame,center,r.twist)?
+    let mass=moments(frame.origin)
+    let area=pt_measure(tracks,edges,mut mass)?
+    let volume=mass.v
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:move mass}
+    .Swept(.{frame,mode:"sweep_path",height:0.0,rise:0.0,angle:r.twist,scale:1.0,section:move section,
+             profile:move r.profile,area,volume,pipe:.Some(move pipe)})
+}
+
+// Positive rational coefficients keep the entire swept patch in the
+// convex hull of its controls. A strictly enclosing convex primitive
+// contributes no new intersection wall. Preserve the original integrals.
+priv fn pt_enclosed(pipe:PathPipe,b:PrimitivePatch) -> bool {
+    if b.kind>2 {return false}
+    for row in pipe.tracks {
+        for i in 0..9 {
+            for e in pipe.edges {
+                for p in [e.a,e.b,e.third ?? e.b] {
+                    let q=rx_add(row.o[i],rx_add(rx_scale(row.x[i],p.x),rx_scale(row.y[i],p.y)))
+                    if !(patch_distance(b,q)< -1e-8) {return false}
+                }
+            }
+        }
+    }
+    true
+}
+
+priv fn pt_combine(mut pipe:PathPipe,base_area:f64,b:PrimitivePatch,cmd:str,reverse:bool) -> f64 fails {RectError} {
+    if pipe.clip is .Some(_) || b.kind>2 {fail .Unsupported}
+    let shared=if pt_enclosed(pipe,b) {
+        PtSkin{m:pipe.mass.clone(),a:base_area,emit:false,mesh:.{positions:[],triangles:[]}}
+    } else if swrad_half(pipe,b) is .Some(hit) {move hit} else {pt_cells(pipe,.Some(b),0.005,false)?}
+    if !(shared.m.v>=0.0 && shared.m.v<=std.num.min(pipe.mass.v,b.volume)*1.001) {fail .Unsupported}
+    let m=moments(pipe.mass.refpoint)
+    let a_all=cmd=="union" || (cmd=="difference" && !reverse)
+    let b_all=cmd=="union" || (cmd=="difference" && reverse)
+    sw_accumulate(mut m,shared.m,if cmd=="intersection" {1.0} else {-1.0})
+    if a_all {sw_accumulate(mut m,pipe.mass,1.0)}
+    if b_all {full_moments(mut m,b,1.0)}
+    let area=if a_all {base_area-shared.a} else {shared.a}
+    area+=if b_all {b.area-shared.b} else {shared.b}
+    if !(m.v>=0.0 && area>=0.0) {fail .Unsupported}
+    pipe.mass=move m
+    pipe.op=cmd.clone()
+    pipe.clip=.Some(b)
+    pipe.reverse=reverse
+    area
+}
+
+priv fn pt_result(s:SweptBody,b:PrimitivePatch,cmd:str,reverse:bool) -> WireSolid fails {RectError} {
+    let .Some(source)=s.pipe else {fail .Unsupported}
+    if !source.caps.is_empty() {fail .Unsupported}
+    if source.clip is .None && pt_enclosed(source,b) {
+        if cmd=="intersection" {return .Swept(s.clone())}
+        if cmd=="union" {
+            if b.kind==0 {return .Rect(from_bricks(b.f,[.{lo:b.lo,hi:b.hi}])?)}
+            return .Round(xr_round(b))
+        }
+        if cmd=="difference" && !reverse {return .Rect(from_bricks(s.frame,[])?)}
+    }
+    let pipe=source.clone()
+    let area=pt_combine(mut pipe,s.area,b,cmd,reverse)?
+    let result=s.clone()
+    result.area=area
+    result.volume=pipe.mass.v
+    result.pipe=.Some(move pipe)
+    .Swept(move result)
+}
+
+pub fn path_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if a is .Swept(s) {return pt_result(s,patch(b)?,cmd,false)?}
+    if b is .Swept(s) {return pt_result(s,patch(a)?,cmd,true)?}
+    fail .Unsupported
+}
+pub fn path_query(s:SweptBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let .Some(pipe)=s.pipe else {fail .Unsupported}
+    if !pipe.caps.is_empty() && cmd!="area" && cmd!="volume" && cmd!="check" && cmd!="classify" {fail .Unsupported}
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "centroid" | "inertia"=>sw_mass_query(pipe.mass,cmd)
+        "check"=>if !(s.volume>=0.0 && s.area>=0.0 && !pipe.edges.is_empty() && !pipe.tracks.is_empty()) {r#"["invalid path sweep"]"#} else {"[]"}
+        "write_step"=>std.json.encode(pt_step(pipe)?)
+        "mesh"=>{
+            if pipe.op!="" && pipe.op!="intersection" {fail .Unsupported}
+            std.json.encode(pt_cells(pipe,pipe.clip,if pipe.clip is .None {tol} else {std.num.min(tol,0.005)},true)?.mesh)
+        }
+        "section_area"=>{
+            if pipe.op!="" && pipe.op!="intersection" {fail .Unsupported}
+            let mesh=pt_cells(pipe,pipe.clip,if pipe.clip is .None {0.01} else {0.005},true)?
+            std.json.encode(pt_section(mesh.mesh,points[0],points[1])?)
+        }
+        "classify"=>{
+            let results:Vec<str>=[]
+            for p in points {
+                let gap=pt_gap(pipe,p)
+                for c in pipe.caps {gap=pc_gap(c,p,gap)?}
+                results.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(results)
+        }
+        "raycast"=>std.json.encode(pt_ray(pipe,points[0],rb_unit(points[1])?))
+        _=>fail .Unsupported
+    }
+}
+

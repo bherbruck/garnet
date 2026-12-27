@@ -1,0 +1,250 @@
+namespace garnet
+
+// Section quadrature for two transverse circular cylinders. In the oblique
+// basis (u,v,n) along their axes and common normal, every station is a
+// rectangle clipped by four cap planes. No tessellation enters the integral.
+@derive(Copy)
+priv struct XStation {
+    sine:f64, cosine:f64, gap:f64, ar:f64, br:f64,
+    alo:f64, ahi:f64, blo:f64, bhi:f64, lo:f64, hi:f64, bounded:bool
+}
+
+priv struct XIntegral {
+    v:f64=0.0, a:f64=0.0, b:f64=0.0,
+    x:f64=0.0,y:f64=0.0,z:f64=0.0,xx:f64=0.0,yy:f64=0.0,zz:f64=0.0,
+    xy:f64=0.0,xz:f64=0.0,yz:f64=0.0
+}
+priv fn x_add(mut q:XIntegral,r:XIntegral,h:f64) {
+    q.v+=h*r.v
+    q.a+=h*r.a
+    q.b+=h*r.b
+    q.x+=h*r.x
+    q.y+=h*r.y
+    q.z+=h*r.z
+    q.xx+=h*r.xx
+    q.yy+=h*r.yy
+    q.zz+=h*r.zz
+    q.xy+=h*r.xy
+    q.xz+=h*r.xz
+    q.yz+=h*r.yz
+}
+
+// A support function of the two chord widths is concave. Once its
+// derivative changes sign, bisection brackets its maximum. Use the sum
+// of the individual maxima over that bracket as an *upper* bound.
+priv fn x_reach(ar:f64,br:f64,c:f64,g:f64) -> f64 {
+    let lo=std.num.max(-ar,g-br)
+    let hi=std.num.min(ar,g+br)
+    if lo>=hi {return 0.0}
+    for _ in 0..48 {
+        let t=0.5*(lo+hi)
+        let a=pm_width(ar,t)
+        let b=pm_width(br,t-g)
+        if c*t*b+(t-g)*a<0.0 {lo=t} else {hi=t}
+    }
+    c*pm_width(ar,std.num.clamp(0.0,lo,hi))+pm_width(br,std.num.clamp(g,lo,hi)-g)
+}
+
+priv fn x_centered(a:PrimitivePatch,b:PrimitivePatch,gap:f64) -> bool {
+    let scale=rx_len(a.f.origin)+rx_len(b.f.origin)+a.h+b.h
+    a.r==b.r && std.f64.abs(gap)<=std.num.min(1e-9,1e-12*a.r+8e-16*scale)
+}
+
+priv fn x_setup(a:PrimitivePatch,b:PrimitivePatch) -> XStation {
+    let u=a.f.z
+    let v=b.f.z
+    let d=rx_sub(b.f.origin,a.f.origin)
+    let w=rx_cross(u,v)
+    let s=rx_len(w)
+    let n=rx_scale(w,1.0/s)
+    let c=rx_dot(u,v)
+    let gap=rx_dot(n,d)
+    let t=rx_dot(rx_cross(d,v),n)/s
+    let r=rx_dot(rx_cross(d,u),n)/s
+    let ea=(b.r+a.r*std.f64.abs(c))/s
+    let eb=(a.r+b.r*std.f64.abs(c))/s
+    let bounded=t<ea || a.h-t<ea || r<eb || b.h-r<eb
+    if bounded {
+        let ca=x_reach(a.r,b.r,std.f64.abs(c),gap)/s
+        let cb=x_reach(b.r,a.r,std.f64.abs(c),-gap)/s
+        bounded=t<=ca+1e-10 || a.h-t<=ca+1e-10 || r<=cb+1e-10 || b.h-r<=cb+1e-10
+    }
+    .{sine:s,cosine:c,gap,ar:a.r,br:b.r,alo:-t,ahi:a.h-t,blo:-r,bhi:b.h-r,
+      lo:std.num.max(-a.r,gap-b.r),hi:std.num.min(a.r,gap+b.r),bounded}
+}
+
+// Each constraint gives an oriented line. Clip that line by all the other
+// half-planes, then sum signed triangle moments via Green's theorem. The
+// surviving length also measures a strip of wall or cap in its own metric.
+priv fn x_trim(f:XStation,ax:f64,by:f64) -> XIntegral {
+    let q=XIntegral{}
+    let c=f.cosine
+    let s=f.sine
+    let x=by/s
+    let y=ax/s
+    let lines=[XYZ{x:0.0,y:1.0,z:y},XYZ{x:0.0,y:-1.0,z:y},
+               XYZ{x:1.0,y:0.0,z:x},XYZ{x:-1.0,y:0.0,z:x},
+               XYZ{x:1.0,y:c,z:f.ahi},XYZ{x:-1.0,y:-c,z:-f.alo},
+               XYZ{x:c,y:1.0,z:f.bhi},XYZ{x:-c,y:-1.0,z:-f.blo}]
+    for i in 0..8 {
+        let p=lines[i]
+        let h=p.z/(p.x*p.x+p.y*p.y)
+        let u=h*p.x
+        let v=h*p.y
+        let lo= -std.f64.INFINITY
+        let hi=std.f64.INFINITY
+        for j in 0..8 {
+            if i==j {continue}
+            let b=lines[j]
+            let k=b.y*p.x-b.x*p.y
+            let t=b.z-b.x*u-b.y*v
+            if k==0.0 {
+                if t<0.0 || (t==0.0 && j<i) {hi=lo;break}
+            } else if k>0.0 {hi=std.num.min(hi,t/k)}
+            else {lo=std.num.max(lo,t/k)}
+            if lo>=hi {break}
+        }
+        if lo>=hi {continue}
+        let base=hi-lo
+        if i<2 {q.a+=base*f.ar/ax}
+        else if i<4 {q.b+=base*f.br/by}
+        else if i<6 {q.a+=base*s}
+        else {q.b+=base*s}
+        let mx=u-p.y*(lo+hi)*0.5
+        let my=v+p.x*(lo+hi)*0.5
+        let dx= -p.y*base*0.5
+        let dy=p.x*base*0.5
+        let area=p.z*base*s*0.5
+        q.v+=area
+        q.x+=area*mx*(2.0/3.0)
+        q.y+=area*my*(2.0/3.0)
+        q.xx+=area*(3.0*mx*mx+dx*dx)/6.0
+        q.yy+=area*(3.0*my*my+dy*dy)/6.0
+        q.xy+=area*(3.0*mx*my+dx*dy)/6.0
+    }
+    q
+}
+
+priv fn x_at(f:XStation,t:f64) -> XIntegral {
+    // Use barycentric weights separately on both ends. At a root, computing
+    // radius - z from a rounded z would lose precision near tangency.
+    let a=std.f64.cos(t)
+    let b=std.f64.sin(t)
+    let l=a*a
+    let h=b*b
+    let z=f.lo*l+f.hi*h
+    let ax=std.f64.sqrt(((f.ar-f.lo)*l+(f.ar-f.hi)*h)*((f.ar+f.lo)*l+(f.ar+f.hi)*h))
+    let by=std.f64.sqrt((((f.gap+f.br)-f.lo)*l+((f.gap+f.br)-f.hi)*h)*
+                        ((f.lo-(f.gap-f.br))*l+(f.hi-(f.gap-f.br))*h))
+    let s=f.sine
+    let q=if f.bounded {x_trim(f,ax,by)} else {
+        let v=4.0*ax*by/s
+        XIntegral{v,a:4.0*by*f.ar/(s*ax),b:4.0*ax*f.br/(s*by),
+                  xx:v*by*by/(3.0*s*s),yy:v*ax*ax/(3.0*s*s)}
+    }
+    q.z=z*q.v
+    q.zz=z*q.z
+    q.xz=z*q.x
+    q.yz=z*q.y
+    q
+}
+
+priv fn x_panel(f:XStation,lo:f64,hi:f64) -> XIntegral {
+    let x:Vec<f64>=[0.1834346424956498,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let w:Vec<f64>=[0.362683783378362,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    let q=XIntegral{}
+    let h=(hi-lo)*0.5
+    for i in 0..4 {
+        for sign in [-1.0f64,1.0] {
+            let t=lo+h*(1.0+sign*x[i])
+            let jac=(f.hi-f.lo)*std.f64.sin(2.0*t)
+            x_add(mut q,x_at(f,t),w[i]*h*jac)
+        }
+    }
+    q
+}
+
+// Refine only panels whose volume or skin integrals change appreciably.
+// A short initial partition also resolves small end-cap transitions.
+priv fn x_adapt(f:XStation,lo:f64,hi:f64,whole:XIntegral,depth:u64,mut q:XIntegral) {
+    let mid=0.5*(lo+hi)
+    let a=x_panel(f,lo,mid)
+    let b=x_panel(f,mid,hi)
+    let r=std.num.max(f.ar,f.br)
+    let skin=std.f64.abs(a.a+b.a-whole.a)+std.f64.abs(a.b+b.b-whole.b)
+    let dv=std.f64.abs(a.v+b.v-whole.v)
+    if depth<16 && (skin>1e-11*(r*r+whole.a+whole.b) || dv>1e-12*(r*r*r+whole.v)) {
+        x_adapt(f,lo,mid,a,depth+1,mut q)
+        x_adapt(f,mid,hi,b,depth+1,mut q)
+    } else {
+        x_add(mut q,a,1.0)
+        x_add(mut q,b,1.0)
+    }
+}
+priv fn x_integral(f:XStation) -> XIntegral {
+    let q=XIntegral{}
+    if f.lo>=f.hi {return q}
+    let parts:u64=if f.bounded {12} else {2}
+    let h=0.5*std.f64.PI/parts.to_f64()
+    for i in 0..parts {
+        let lo=h*i.to_f64()
+        let hi=lo+h
+        x_adapt(f,lo,hi,x_panel(f,lo,hi),0,mut q)
+    }
+    q
+}
+
+priv fn x_mixed(mut m:Moments,u:XYZ,v:XYZ,value:f64) {
+    for i in 0..3 {
+        for j in 0..3 {
+            m.second[3*i+j]+=value*(rx_at(u,i)*rx_at(v,j)+rx_at(u,j)*rx_at(v,i))
+        }
+    }
+}
+priv fn x_store(mut m:Moments,o:XYZ,u:XYZ,v:XYZ,n:XYZ,q:XIntegral,k:f64) {
+    lump(mut m,o,k*q.v)
+    let first=rx_add(rx_add(rx_scale(u,q.x),rx_scale(v,q.y)),rx_scale(n,q.z))
+    m.first=rx_add(m.first,rx_scale(first,k))
+    x_mixed(mut m,rx_sub(o,m.refpoint),first,k)
+    dyad(mut m,u,k*q.xx)
+    dyad(mut m,v,k*q.yy)
+    dyad(mut m,n,k*q.zz)
+    x_mixed(mut m,u,v,k*q.xy)
+    x_mixed(mut m,u,n,k*q.xz)
+    x_mixed(mut m,v,n,k*q.yz)
+}
+priv fn x_bar_mass(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
+    let f=x_setup(a,b)
+    let u=a.f.z
+    let v=b.f.z
+    let n=rx_scale(rx_cross(u,v),1.0/f.sine)
+    let p=rx_sub(a.f.origin,rx_scale(u,f.alo))
+    x_store(mut m,p,u,v,n,x_integral(f),k)
+}
+
+// Perpendicular cylinders with offset axes: at each common-normal station
+// the common section is rectangular. Its volume derivative with respect to
+// either radius equals the exposed area of that operand inside the other.
+test "offset transverse cylinder moments, sections and shared spline trims" {
+    let f=Placement{origin:.{x:0.0,y:0.0,z:-8.0},x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=Placement{origin:.{x:-8.0,y:1.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",f,2.0,16.0)?)
+    let b=WireSolid.Round(round_make("cylinder",g,4.0,16.0)?)
+    let common=crossed(a,b,"intersection")?
+    let swap=crossed(b,a,"intersection")?
+    assert std.f64.abs(common.volume-swap.volume)<1e-10
+    assert std.f64.abs(common.area-swap.area)<1e-10
+    let section=pair_section_area(common,rx_zero(),f.y)?
+    assert std.f64.abs(section-8.0*std.f64.sqrt(15.0))<1e-10
+    let p=patch(a)?
+    let q=patch(b)?
+    let dv=(x_integral(x_setup(PrimitivePatch{r:p.r+1e-5,..p},q)).v-
+            x_integral(x_setup(PrimitivePatch{r:p.r-1e-5,..p},q)).v)/2e-5
+    assert std.f64.abs(dv-overlap_bars(p,q)?.a)<1e-7
+    let union=crossed(a,b,"union")?
+    let info=inspect_advanced(pair_step(union)?)?
+    assert info.shells==1 && info.euler==2
+    let mesh=std.json.decode<RbMesh>(pair_mesh(common,0.01)?)?
+    assert mesh.triangles.len()==2*mesh.positions.len()-4
+}

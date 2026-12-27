@@ -1,0 +1,122 @@
+namespace garnet
+
+// The axial sections are the prescribed equal-area G2 profiles.
+// A convex cap term retreats the tip without changing their radii.
+// In units of the radius, the minimum sum across a retained profile
+// is twice its middle ordinate (convexity and exchange symmetry).
+// Hence beyond the setback the cap term and its first three
+// derivatives vanish everywhere on or inside the retained section.
+priv fn fv_limit(s:CornerBlend) -> f64 {
+    s.extent/s.rad.x+2.0*sm_alpha(0.5,-s.w).p
+}
+priv fn fv_cap(total:f64,limit:f64) -> VcField {
+    let q=std.num.max(0.0,1.0-total/limit)
+    let c=2.0*q*q*q
+    .{f:c*q,df: -4.0*c/limit}
+}
+priv fn fv_pick(s:CornerBlend,p:XYZ) -> SmoothPick {
+    let r=s.rad.x
+    let q=rx_scale(p,1.0/r)
+    let a=vc_field(q.x,s.w)
+    let b=vc_field(q.y,s.w)
+    let c=vc_field(q.z,s.w)
+    let v=fv_cap(fb_sum(q),fv_limit(s))
+    let g=XYZ{x:a.df+v.df,y:b.df+v.df,z:c.df+v.df}
+    let len=rx_len(g)
+    if len<=1e-15 {return .{gap: -r,n:rx_zero(),k:0.0}}
+    .{gap:std.num.max(-r,r*(a.f+b.f+c.f+v.f-1.0)/len),n:rx_scale(g,1.0/len),k:0.0}
+}
+
+// Solve the symmetric implicit equation with one, two or three
+// equal free coordinates. Its active sublevel set is convex. Newton
+// from below moves toward the unique first boundary without crossing.
+priv fn fv_root(w:f64,limit:f64,base:f64,sum:f64,count:f64,hi:f64) -> f64 {
+    let x=0.0f64
+    let lo=0.0f64
+    let top=hi
+    if base+count+fv_cap(sum,limit).f<=1.0 {return 0.0}
+    for j in 0..40 {
+        let a=vc_field(x,w)
+        let c=fv_cap(sum+count*x,limit)
+        let v=base+count*a.f+c.f-1.0
+        if std.f64.abs(v)<2.0e-14 {return x}
+        if v>0.0 {lo=x} else {top=x}
+        if top-lo<2e-14 {return x}
+        let slope=count*(a.df+c.df)
+        let next=if slope< -1e-15 {x-v/slope} else {top}
+        x=if next>lo && next<top {next} else {0.5*(lo+top)}
+    }
+    x
+}
+priv fn fv_diag(s:CornerBlend) -> f64 {
+    s.rad.x*fv_root(s.w,fv_limit(s),0.0,0.0,3.0,s.extent/s.rad.x)
+}
+priv fn fv_low(s:CornerBlend,x:f64) -> f64 {
+    let u=x/s.rad.x
+    s.rad.x*fv_root(s.w,fv_limit(s),vc_field(u,s.w).f,u,2.0,u)
+}
+priv fn fv_height(s:CornerBlend,x:f64,y:f64) -> f64 {
+    let a=x/s.rad.x
+    let b=y/s.rad.x
+    s.rad.x*fv_root(s.w,fv_limit(s),vc_field(a,s.w).f+vc_field(b,s.w).f,a+b,1.0,b)
+}
+
+// One sixth of the cap is a regular graph over x >= y >= z.
+// The z derivative is the largest component of the gradient there.
+// Integrate the retained vertical strip and its exposed graph,
+// splitting at the plane contacts and the three support cutoffs.
+priv fn fv_measure(s:CornerBlend) -> Vec<f64> {
+    let r=s.rad.x
+    let w=s.width
+    let d=s.extent/r
+    let l=fv_limit(s)
+    let root=fv_diag(s)/r
+    let vol=0.0f64
+    let area=0.0f64
+    let breaks:Vec<f64>=[root]
+    if root<1.0 {breaks.push(1.0)}
+    if l*0.5>breaks[breaks.len()-1] && l*0.5<d {breaks.push(l*0.5)}
+    if l-1.0>breaks[breaks.len()-1] && l-1.0<d {breaks.push(l-1.0)}
+    breaks.push(d)
+    for k in 1..breaks.len() {
+        let h=breaks[k]-breaks[k-1]
+        for i in 0..16 {
+            let u=pr_gauss(i)
+            let x=breaks[k-1]+h*u[0]
+            let a=vc_field(x,s.w)
+            let lo=fv_root(s.w,l,a.f,x,2.0,x)
+            let cuts:Vec<f64>=[lo]
+            if lo<1.0 && x>1.0 {cuts.push(1.0)}
+            if l-x>cuts[cuts.len()-1] && l-x<x {cuts.push(l-x)}
+            cuts.push(x)
+            for j in 1..cuts.len() {
+                let width=cuts[j]-cuts[j-1]
+                for m in 0..16 {
+                    let v=pr_gauss(m)
+                    let y=cuts[j-1]+width*v[0]
+                    let b=vc_field(y,s.w)
+                    let z=fv_root(s.w,l,a.f+b.f,x+y,1.0,y)
+                    let c=vc_field(z,s.w)
+                    let t=fv_cap(x+y+z,l)
+                    let g=XYZ{x:a.df+t.df,y:b.df+t.df,z:c.df+t.df}
+                    let weight=6.0*h*width*u[1]*v[1]
+                    vol+=weight*(y-z)
+                    area+=weight*rx_len(g)/(-g.z)
+                }
+            }
+        }
+    }
+    let length=0.0f64
+    for i in 0..4 {
+        for k in 0..16 {
+            let q=pr_gauss(k)
+            length+=q[1]*0.25*vc_arc_factor(s.w,(i.to_f64()+q[0])*0.25,0.0)
+        }
+    }
+    let loss=(1.0-std.f64.PI/4.0)*r*r
+    let runs=fb_sum(w)-3.0*s.extent
+    let stock=2.0*(w.x*w.y+w.y*w.z+w.z*w.x)
+    [w.x*w.y*w.z+(vol-d*d*d)*r*r*r-loss*runs,
+     stock+(area-3.0*d*d)*r*r+(length-2.0)*runs*r-3.0*loss]
+}
+

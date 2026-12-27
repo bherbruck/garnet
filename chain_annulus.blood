@@ -1,0 +1,86 @@
+namespace garnet
+
+// Clip a spherical band and both sheets of a ring torus at their common
+// height. Each exposed interval is symmetric about a meridional plane.
+// A self-crossing intersection curve needs no global loop tracing.
+priv fn cq_angle(d:f64,r:f64,a:f64) -> f64 {
+    if d<=1e-13 {return if r<a {std.f64.PI} else {0.0}}
+    let x=(r*r+(d-a)*(d+a))/(2.0*d*r)
+    std.f64.acos(std.num.clamp(x,-1.0,1.0))
+}
+
+priv fn cq_strip(mut s:CqSum,f:Placement,z:f64,r:f64,nr:f64,nz:f64,lo:f64,hi:f64,w:f64,sign:f64,face:f64) {
+    if hi<=lo || r<=0.0 {return}
+    let c=rx_add(f.origin,rx_scale(f.z,z))
+    s.area+=2.0*w*(hi-lo)*face
+    for i in 0..16 {
+        let q=ch_gauss(i)
+        let angle=lo+(hi-lo)*q.x
+        let u=rx_scale(f.x,std.f64.cos(angle))
+        let v=rx_scale(f.y,std.f64.sin(angle))
+        for ray in [rx_add(u,v),rx_sub(u,v)] {
+            let n=rx_add(rx_scale(ray,nr),rx_scale(f.z,nz))
+            let x=rx_add(rx_sub(c,s.mass.refpoint),rx_scale(ray,r))
+            let flux=sign*(hi-lo)*w*q.y*rx_dot(x,n)
+            s.mass.v+=flux/3.0
+            s.mass.first=rx_add(s.mass.first,rx_scale(x,flux*0.25))
+            dyad(mut s.mass,x,flux/5.0)
+        }
+    }
+}
+priv fn cq_annulus(mut s:CqSum,a:PrimitivePatch,b:PrimitivePatch,op:Op) {
+    let ball=if a.kind==1 {a} else {b}
+    let ring=if a.kind==3 {a} else {b}
+    let delta=rx_sub(ball.f.origin,ring.f.origin)
+    let z0=rx_dot(delta,ring.f.z)
+    let across=rx_sub(delta,rx_scale(ring.f.z,z0))
+    let d=rx_len(across)
+    let axis=if d<1e-13 {ring.f.x} else {rx_scale(across,1.0/d)}
+    let torus=Placement{origin:ring.f.origin,x:axis,y:rx_cross(ring.f.z,axis),z:ring.f.z}
+    let sphere=Placement{origin:ball.f.origin,x:rx_scale(axis,-1.0),y:rx_scale(torus.y,-1.0),z:ring.f.z}
+    let sign:f64=if op==.Common {1.0} else {-1.0}
+    if op!=.Common {full_moments(mut s.mass,a,1.0);s.area+=a.area}
+    if op==.Union {full_moments(mut s.mass,b,1.0);s.area+=b.area}
+    let sg=if op==.Cut && a.kind==3 {1.0} else {sign}
+    let tg=if op==.Cut && a.kind==1 {1.0} else {sign}
+    let lo=std.num.max(-ring.h,z0-ball.r)
+    let hi=std.num.min(ring.h,z0+ball.r)
+    if hi<=lo {return}
+    let cuts:Vec<f64>=[lo,hi]
+    // Meridional tangencies delimit changes of angular support.
+    for x in [-ring.r,ring.r] {
+        let gap=std.f64.hypot(d-x,z0)
+        if gap<=1e-13 {continue}
+        let a0=(gap*gap+(ring.h-ball.r)*(ring.h+ball.r))/(2.0*gap)
+        let h2=(ring.h-a0)*(ring.h+a0)
+        if h2< -1e-12*ring.h*ring.h {continue}
+        let h=std.f64.sqrt(std.num.max(h2,0.0))
+        for v in [-h,h] {
+            let z=(a0*z0+v*(d-x))/gap
+            if z>lo && z<hi {cuts.push(z)}
+        }
+    }
+    cuts.sort_by{(x:f64,y:f64)->Ordering => if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    let pi=std.f64.PI
+    for i in 1..cuts.len() {
+        let width=cuts[i]-cuts[i-1]
+        if width<1e-13 {continue}
+        for k in 0..64 {
+            let q=ch_gauss(k%16)
+            let angle=pi*0.25*((k/16).to_f64()+q.x)
+            let z=cuts[i-1]+0.5*width*(1.0-std.f64.cos(angle))
+            let w=pi*0.125*width*std.f64.sin(angle)*q.y
+            let p=z-z0
+            let r=std.f64.sqrt(std.num.max(0.0,(ball.r-p)*(ball.r+p)))
+            let h=std.f64.sqrt(std.num.max(0.0,(ring.h-z)*(ring.h+z)))
+            if h==0.0 || r==0.0 {continue}
+            let left=ring.r-h
+            let right=ring.r+h
+            cq_strip(mut s,sphere,p,r,r/ball.r,p/ball.r,cq_angle(d,r,left),cq_angle(d,r,right),w*ball.r,sign,sg)
+            for u in [-h,h] {
+                let t=ring.r+u
+                cq_strip(mut s,torus,z,t,u/ring.h,z/ring.h,0.0,cq_angle(d,t,r),w*ring.h*t/h,sign,tg)
+            }
+        }
+    }
+}

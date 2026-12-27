@@ -1,0 +1,80 @@
+namespace garnet
+
+// A prismatic post or pocket can end anywhere on a bicubic deck.
+// Integrate the actual deck height and metric over curved triangle
+// fans, and integrate the vertical distances along their outer edges.
+pub struct DeckBlend {
+    deck:HeightBlock,post:CurvePrism,boss:bool,area:f64,m:Moments
+}
+
+priv fn fh_blend(q:HeightJoin,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    if q.orbit is .Some(_) || q.op==.Common || (q.op==.Cut && q.flip) {fail .Unsupported}
+    let l=q.left
+    let b=q.right
+    if l.lo.x>b.lo.x+1e-10 || l.lo.y>b.lo.y+1e-10 || l.hi.x<b.hi.x-1e-10 || l.hi.y<b.hi.y-1e-10 {fail .Unsupported}
+    let boss=q.op==.Union
+    for row in q.b.net {for z in row {if std.f64.abs(z+b.lo.z-b.hi.z)>1e-9 {fail .Unsupported}}}
+    if b.lo.z<l.lo.z || b.hi.z<l.hi.z {fail .Unsupported}
+    let f=Placement{origin:rx_add(q.frame.origin,rx_scale(q.frame.z,b.lo.z)),..q.frame}
+    for edge in edges {
+        let v=pr_local(q.frame,edge)
+        let z=sj_top(q.a,q.frame,v.x,v.y)
+        if (boss && v.z<z) || (!boss && v.z>z) {fail .Unsupported}
+    }
+    let .Extended(.Sketch(p))=sk_cut(f,b.hi.z-b.lo.z,rc_lines(b),edges,values,round)? else {fail .Unsupported}
+    let m=moments(f.origin)
+    let area=q.a.area
+    sj_extend(mut m,q.a.moments,1.0)
+    let origin=pr_xy(0.5*(b.lo.x+b.hi.x),0.5*(b.lo.y+b.hi.y))
+    let jac=rx_len(rx_cross(q.a.f.x,q.a.f.y))
+    let sign=if boss {1.0} else {-1.0}
+    for e in p.path {
+        let ds=if e.sense==0.0 {rx_len(rx_sub(e.b,e.a))} else {sk_sweep(e)*sk_radius(e)}
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            let a=sk_point(e,g[0])
+            let u=rx_sub(a,origin)
+            let width=g[1]*ds*rx_cross(u,sk_tangent(e,a)?).z
+            let z=sj_top(q.a,q.frame,a.x,a.y)
+            if z<=b.lo.z || z>=b.hi.z {fail .Unsupported}
+            area+=g[1]*ds*(if boss {b.hi.z-z} else {z-b.lo.z})
+            for j in 0..16 {
+                let r=pr_gauss(j)
+                let xy=rx_add(origin,rx_scale(u,r[0]))
+                let field=sj_view(q.a,q.frame,xy.x,xy.y)
+                if field.z<=b.lo.z || field.z>=b.hi.z {fail .Unsupported}
+                let da=width*r[0]*r[1]
+                area+=da*(1.0-slab_metric(q.a.f,field)/jac)
+                let h=if boss {b.hi.z-field.z} else {field.z-b.lo.z}
+                let center=rx_world(q.frame,.{z:field.z+0.5*sign*h,..xy})
+                lump(mut m,center,sign*da*h)
+                dyad(mut m,f.z,sign*da*h*h*h/12.0)
+            }
+        }
+    }
+    .Extended(.Deck(.{deck:q.a.clone(),post:move p,boss,area,m:move m}))
+}
+
+priv fn fh_query(s:DeckBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume" => std.json.encode(s.m.v)
+        "area" => std.json.encode(s.area)
+        "check" => {
+            if !(s.area>0.0 && s.m.v>0.0 && std.f64.is_finite(s.area+s.m.v)) {fail .Failed}
+            "[]"
+        }
+        "centroid" | "inertia" => sw_mass_query(s.m,cmd)
+        "classify" => {
+            let out:Vec<str>=[]
+            for p in points {
+                let d=slab_gap(s.deck,p)
+                let t=sk_pick(s.post,p)?.gap
+                let g=if s.boss {std.num.min(d,t)} else {std.num.max(d,-t)}
+                out.push(if g>1.01e-7 {"out"} else if g< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+

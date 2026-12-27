@@ -1,0 +1,140 @@
+namespace garnet.machining
+
+// Conforming tetrahedral clipping against the implicit union of
+// rings. Use one canonical intersection on both sides of an edge.
+@derive(Copy)
+priv struct WNode {p:P,d:f64}
+priv fn wi(a:WNode,b:WNode) -> P {
+    let x=if a.d>0.0 {a} else {b}
+    let y=if a.d>0.0 {b} else {a}
+    mix(x.p,y.p,x.d/(x.d-y.d))
+}
+priv fn wt(mut body:ChartBody,a:P,b:P,c:P,dir:P) fails {Error} {
+    if dot(cross(minus(b,a),minus(c,a)),dir)>0.0 {triangle(mut body,a,b,c)?}
+    else {triangle(mut body,a,c,b)?}
+}
+priv fn tetra(mut body:ChartBody,a:WNode,b:WNode,c:WNode,d:WNode) fails {Error} {
+    let yes=[a;4]
+    let no=[a;4]
+    let n=0u64
+    let m=0u64
+    for q in [a,b,c,d] {
+        if q.d>0.0 {yes[n]=q;n+=1} else {no[m]=q;m+=1}
+    }
+    if n==0 || m==0 {return}
+    let dir=minus(no[0].p,yes[0].p)
+    let p=wi(yes[0],no[0])
+    if m==1 {wt(mut body,p,wi(yes[1],no[0]),wi(yes[2],no[0]),dir)?}
+    else if n==1 {wt(mut body,p,wi(yes[0],no[1]),wi(yes[0],no[2]),dir)?}
+    else {
+        let q=wi(yes[1],no[0])
+        let r=wi(yes[1],no[1])
+        let s=wi(yes[0],no[1])
+        wt(mut body,p,q,r,dir)?
+        wt(mut body,p,r,s,dir)?
+    }
+}
+priv fn prism(mut body:ChartBody,a:WNode,b:WNode,c:WNode,d:WNode,e:WNode,f:WNode) fails {Error} {
+    let v=a.d>0.0
+    if (b.d>0.0)==v && (c.d>0.0)==v && (d.d>0.0)==v && (e.d>0.0)==v && (f.d>0.0)==v {return}
+    tetra(mut body,a,b,c,f)?
+    tetra(mut body,a,b,e,f)?
+    tetra(mut body,a,d,e,f)?
+}
+priv fn plane_cut(mut body:ChartBody,a:WNode,b:WNode,c:WNode) fails {Error} {
+    let ring:Vec<P>=[]
+    let prev=c
+    for q in [a,b,c] {
+        if (q.d>0.0)!=(prev.d>0.0) {ring.push(wi(prev,q))}
+        if q.d>0.0 {ring.push(q.p)}
+        prev=q
+    }
+    for j in 2..ring.len() {triangle(mut body,ring[0],ring[j-1],ring[j])?}
+}
+
+priv fn wheel_column(s:Cycle,centers:[Axes],x:f64,m:u64,k:u64) -> Vec<WNode> {
+    let low=s.path.low
+    let high=s.path.high
+    let span=s.major+s.tube
+    let limit=s.hub-span-0.13*s.tube
+    let a=centers.len()
+    let b=0u64
+    let y0=high.y
+    let y1=low.y
+    for i in 0..centers.len() {
+        let v=centers[i].o
+        if std.f64.abs(v.x-x)>span+s.tube {continue}
+        a=std.num.min(a,i)
+        b=i+1
+        y0=std.num.min(y0,v.y-span-s.tube)
+        y1=std.num.max(y1,v.y+span+s.tube)
+    }
+    let out:Vec<WNode>=[]
+    for j in 0..m+1 {
+        let y=along(low.y,high.y,j.to_f64()/m.to_f64())
+        for l in 0..k+1 {
+            let z=along(limit,0.0,l.to_f64()/k.to_f64())
+            let p=P{x,y,z}
+            let d=1.0f64
+            if y>=y0 && y<=y1 {
+                for i in a..b {
+                    let f=centers[i]
+                    let v=minus(p,f.o)
+                    let h=dot(v,f.y)
+                    let t=dot(v,f.t)
+                    let q=std.f64.sqrt(t*t+(z-s.hub)*(z-s.hub))-s.major
+                    let e=q*q+h*h-s.tube*s.tube
+                    d=std.num.min(d,e)
+                }
+            }
+            if std.f64.abs(d)<1e-6 {d=1e-6}
+            out.push(.{p,d})
+        }
+    }
+    out
+}
+
+priv fn wheel_mesh(s:Cycle,mut body:ChartBody) fails {Error} {
+    let low=s.path.low
+    let high=s.path.high
+    let base=P{z:low.z,..mix(low,high,0.5)}
+    let h=s.tube*0.36
+    let n=std.f64.ceil((high.x-low.x)/h).to_u64()
+    let m=std.f64.ceil((high.y-low.y)/h).to_u64()
+    let k=std.f64.ceil((s.major+s.tube-s.hub)/h*2.0).to_u64()+1
+    if n*m*k>2500000 {fail Error{reason:"Wheel meshing budget exceeded"}}
+    let pts:Vec<Axes>=[]
+    let count=2*n
+    for i in 0..count+1 {pts.push(frame(s.path,i.to_f64()/count.to_f64()))}
+    let pitch=k+1
+    let prev:Vec<WNode>=[]
+    for i in 0..n+1 {
+        let x=along(low.x,high.x,i.to_f64()/n.to_f64())
+        let row=wheel_column(s,pts,x,m,k)
+        for j in 0..m {
+            let t=j*pitch+k
+            if i==0 {skirt(mut body,row[t+pitch].p,row[t].p,base)?;continue}
+            if i==n {skirt(mut body,row[t].p,row[t+pitch].p,base)?}
+            plane_cut(mut body,prev[t],row[t],row[t+pitch])?
+            plane_cut(mut body,prev[t],row[t+pitch],prev[t+pitch])?
+            for l in j*pitch..t {
+                let a=prev[l]
+                let b=row[l]
+                let c=prev[l+pitch]
+                let d=row[l+pitch]
+                let e=prev[l+1]
+                let f=row[l+1]
+                let g=prev[l+pitch+1]
+                let h=row[l+pitch+1]
+                prism(mut body,a,b,d,e,f,h)?
+                prism(mut body,a,c,d,e,g,h)?
+            }
+        }
+        if i>0 {
+            let t=m*pitch+k
+            skirt(mut body,prev[k].p,row[k].p,base)?
+            skirt(mut body,row[t].p,prev[t].p,base)?
+        }
+        prev=move row
+    }
+}

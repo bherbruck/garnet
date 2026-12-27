@@ -1,0 +1,170 @@
+namespace garnet
+
+// A horizontal ring turns about a vertical shaft, then about an
+// arbitrary fixed, oriented axis. The two rates share one clock.
+@derive(Copy)
+pub struct RingMotion {
+    pub axis:XYZ,pub origin:XYZ,pub center:XYZ,pub shaft:XYZ,
+    pub major:f64,pub tube:f64,pub speed:f64,pub roll:f64,pub limit:f64
+}
+@derive(Copy)
+priv struct RmPose {center:XYZ,n:XYZ}
+priv struct RmTrack {motion:RingMotion,knots:Vec<RmPose>,dt:f64,bound:f64,lo:XYZ,hi:XYZ}
+
+priv fn rm_rotate(p:XYZ,u:XYZ,c:f64,s:f64) -> XYZ {
+    rx_add(rx_add(rx_scale(p,c),rx_scale(rx_cross(u,p),s)),rx_scale(u,(1.0-c)*rx_dot(u,p)))
+}
+priv fn rm_pose(m:RingMotion,t:f64) -> RmPose {
+    let z=XYZ{x:0.0,y:0.0,z:1.0}
+    let o=rx_sub(m.shaft,m.origin)
+    let v=rx_sub(m.center,m.shaft)
+    let a=rx_add(o,rm_rotate(v,z,std.f64.cos(m.speed*t),std.f64.sin(m.speed*t)))
+    let c=std.f64.cos(m.roll*t)
+    let s=std.f64.sin(m.roll*t)
+    .{center:rx_add(m.origin,rm_rotate(a,m.axis,c,s)),n:rm_rotate(z,m.axis,c,s)}
+}
+priv fn rm_track(m:RingMotion,h:f64) -> RmTrack fails {RectError} {
+    if !(m.tube>0.0 && m.major>m.tube && m.limit>0.0 && h>0.0 && std.f64.abs(rx_len(m.axis)-1.0)<1e-10) {fail .Invalid}
+    let v=rx_sub(m.center,m.shaft)
+    let r=std.f64.hypot(v.x,v.y)
+    let o=rx_sub(m.shaft,m.origin)
+    // Hausdorff speed of the centreline. Its rotation about the
+    // vertical shaft is immaterial, since every azimuth is present.
+    let speed=r*std.f64.abs(m.speed)+(rx_len(.{z:o.z+v.z,..o})+r+m.major)*std.f64.abs(m.roll)
+    let count=8+(2.0*m.limit*speed/std.num.min(0.55*m.tube,3.0*h)).to_u64()
+    if count>65536 {fail .Unsupported}
+    let dt=2.0*m.limit/count.to_f64()
+    let bound=0.5*dt*speed
+    let lo=m.center
+    let hi=m.center
+    let knots:Vec<RmPose>=[]
+    for i in 0..=count {
+        let p=rm_pose(m,i.to_f64()*dt-m.limit)
+        knots.push(p)
+        let n=p.n
+        let e=m.tube+bound+2.0*h
+        let b=XYZ{x:e+m.major*std.f64.hypot(n.y,n.z),y:e+m.major*std.f64.hypot(n.x,n.z),z:e+m.major*std.f64.hypot(n.x,n.y)}
+        lo=rx_min(lo,rx_sub(p.center,b))
+        hi=rx_max(hi,rx_add(p.center,b))
+    }
+    .{motion:m,knots:move knots,dt,bound,lo,hi}
+}
+
+priv fn rm_square(p:XYZ,k:RmPose,r:f64) -> f64 {
+    let v=rx_sub(p,k.center)
+    let z=rx_dot(v,k.n)
+    let d=std.f64.sqrt(std.num.max(0.0,rx_dot(v,v)-z*z))-r
+    d*d+z*z
+}
+
+// Refine a time bracket on the actual analytic motion. Compare both
+// end poses and all local troughs in the active band. Adjacent knot
+// distances define the parabola for each safeguarded update.
+priv fn rm_refine(t:RmTrack,p:XYZ,i:u64,mid:f64) -> f64 {
+    let m=t.motion
+    let x=t.dt*i.to_f64()-m.limit
+    let dt=t.dt
+    let a=rm_square(p,t.knots[i-1],m.major)
+    let b=rm_square(p,t.knots[i+1],m.major)
+    let d=mid
+    for j in 0..2 {
+        let slope=a+b-2.0*d
+        if slope<=1e-18 {break}
+        let y=std.num.clamp(x+dt*0.5*(a-b)/slope,-m.limit,m.limit)
+        let value=rm_square(p,rm_pose(m,y),m.major)
+        if value>d {break}
+        x=y
+        d=value
+        if j==0 {
+            dt*=0.1
+            a=rm_square(p,rm_pose(m,x-dt),m.major)
+            b=rm_square(p,rm_pose(m,x+dt),m.major)
+        }
+    }
+    d
+}
+priv fn rm_distance(t:RmTrack,p:XYZ,candidates:[u64],band:f64) -> f64 {
+    let r=t.motion.major
+    let a=t.motion.tube
+    let best=(a+band+t.bound)*(a+band+t.bound)
+    let cutoff=std.num.max(0.0,a-band)
+    let index=0u64
+    for i in candidates {
+        let d=rm_square(p,t.knots[i],r)
+        if d<best {
+            best=d
+            index=i
+            if best<cutoff*cutoff {return -band}
+        }
+    }
+    if index==0 && best==0.0 {return -std.num.min(a,band)}
+    let maxd=std.f64.sqrt(best)+t.bound
+    for i in candidates {
+        if i==0 || i+1==t.knots.len() {continue}
+        let d=rm_square(p,t.knots[i],r)
+        if d>maxd*maxd || d>rm_square(p,t.knots[i-1],r) || d>rm_square(p,t.knots[i+1],r) {continue}
+        best=std.num.min(best,rm_refine(t,p,i,d))
+    }
+    // An endpoint may win at the knots while an interior extremum
+    // lies in its adjacent interval. Minimize that bracket as well.
+    if index==0 {best=std.num.min(best,rm_refine(t,p,1,rm_square(p,t.knots[1],r)))}
+    if index+1==t.knots.len() {best=std.num.min(best,rm_refine(t,p,index-1,rm_square(p,t.knots[index-1],r)))}
+    std.num.min(band,std.f64.sqrt(best)-a)
+}
+
+priv fn rm_size(x:f64,h:f64) -> u64 {8*(1+(x/(8.0*h)).to_u64())}
+
+// Coarse blocks use the distance to a ring and the motion bound to
+// cull whole intervals. Near the boundary each operand independently
+// minimizes over roll BEFORE the sign operations of regularized CSG.
+priv fn rm_sample(mut data:Vec<f64>,track:RmTrack,op:Op,o:XYZ,h:f64,nx:u64,ny:u64,nz:u64) {
+    let band=1.75*h
+    let maxd=track.motion.tube+track.bound+band+6.1*h
+    for k in 0..(nz/8) {
+        for j in 0..(ny/8) {
+            for i in 0..(nx/8) {
+                let origin=rx_add(o,XYZ{x:h*(i*8).to_f64(),y:h*(j*8).to_f64(),z:h*(k*8).to_f64()})
+                let p=rx_add(origin,XYZ{x:h*3.5,y:h*3.5,z:h*3.5})
+                let candidates:Vec<u64>=[]
+                for l in 0..track.knots.len() {
+                    if rm_square(p,track.knots[l],track.motion.major)<=maxd*maxd {candidates.push(l)}
+                }
+                if candidates.is_empty() && op!=.Common {continue}
+                for z in 0..8 {
+                    for y in 0..8 {
+                        let start=((k*8+z)*ny+j*8+y)*nx+8*i
+                        for x in 0..8 {
+                            let old=data[start+x]
+                            if op!=.Union && old>=band {continue}
+                            let q=rx_add(origin,XYZ{x:h*x.to_f64(),y:h*y.to_f64(),z:h*z.to_f64()})
+                            let d=if candidates.is_empty() {band} else {rm_distance(track,q,candidates,band)}
+                            data[start+x]=if op==.Union {std.num.min(old,d)} else {std.num.max(old,if op==.Cut {-d} else {d})}
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn ring_envelope(m:RingMotion,other:Option<RingMotion>,op:Op,pitch:f64) -> garnet.field.Mesh fails {RectError} {
+    if op==.Xor {fail .Unsupported}
+    let a=rm_track(m,pitch)?
+    let lo=a.lo
+    let hi=a.hi
+    if other is .Some(b) && op==.Union {
+        let track=rm_track(b,pitch)?
+        lo=rx_min(lo,track.lo)
+        hi=rx_max(hi,track.hi)
+    }
+    let d=rx_sub(hi,lo)
+    let nx=rm_size(d.x,pitch)
+    let ny=rm_size(d.y,pitch)
+    let nz=rm_size(d.z,pitch)
+    if nx>4096 || ny>4096 || nz>4096 || nx*ny*nz>64000000 {fail .Unsupported}
+    let data=Vec.filled(nx*ny*nz,1.75*pitch)
+    rm_sample(mut data,a,.Union,lo,pitch,nx,ny,nz)
+    if other is .Some(b) {rm_sample(mut data,rm_track(b,pitch)?,op,lo,pitch,nx,ny,nz)}
+    garnet.field.extract_iso(data,nx,ny,nz,.{x:lo.x,y:lo.y,z:lo.z},pitch) catch {_=>fail .Failed}
+}
+

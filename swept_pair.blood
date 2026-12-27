@@ -1,0 +1,163 @@
+namespace garnet
+
+priv struct SwClip {
+    shape:Brick, op:str, reverse:bool,
+    mass:Moments, area:f64
+}
+priv fn sw_clip_query(body:SweptBody,c:SwClip,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(c.mass.v)
+        "area"=>std.json.encode(c.area)
+        "centroid" | "inertia"=>sw_mass_query(c.mass,cmd)
+        "check"=>if c.mass.v<0.0 || c.area<0.0 {r#"["negative measure"]"#} else {"[]"}
+        _=>fail .Unsupported
+    }
+}
+priv fn sw_accumulate(mut m:Moments,v:Moments,k:f64) {
+    let d=rx_sub(v.refpoint,m.refpoint)
+    lump(mut m,v.refpoint,k*v.v)
+    m.first=rx_add(m.first,rx_scale(v.first,k))
+    for i in 0..3 {
+        for j in 0..3 {
+            m.second[3*i+j]+=k*(v.second[3*i+j]+rx_at(d,i)*rx_at(v.first,j)+rx_at(d,j)*rx_at(v.first,i))
+        }
+    }
+}
+// Parallel box cutting a prism or a loft. Before integration, intersect
+// the elevation domains and clip each moving section between the two
+// side planes. Holes retain their original orientation.
+priv fn sw_clip_box(body:SweptBody,stock:RectBody,op:str,reverse:bool) -> WireSolid fails {RectError} {
+    if body.clip is .Some(_) || stock.cells.len()!=1 ||
+       !(body.mode=="extrude" || body.mode=="loft" || body.mode=="loft_through") {fail .Unsupported}
+    let mapped=rx_map(body.frame,stock)?
+    if mapped.len()!=1 {fail .Unsupported}
+    let b=mapped[0]
+    if op!="difference" && b.lo.z<body.height && b.hi.z>0.0 && swc_within(b,body)? {
+        if op=="intersection" {return swc_extrusion(body,std.num.max(b.lo.z,0.0),std.num.min(b.hi.z,body.height))?}
+        if b.lo.z<=0.0 && b.hi.z>=body.height {return .Rect(stock.clone())}
+        return swc_layers(body,b)?
+    }
+    let y0=body.section.low.y*std.num.max(1.0,body.scale)
+    let y1=body.section.high.y*std.num.max(1.0,body.scale)
+    for k in body.stations {
+        y0=std.num.min(y0,k.disk.y-k.disk.z)
+        y1=std.num.max(y1,k.disk.y+k.disk.z)
+    }
+    if b.lo.y>y0 || b.hi.y<y1 {fail .Unsupported}
+    let a=sw_measure(body,.Some(b))
+    let m=moments(body.frame.origin)
+    let union=op=="union"
+    let diff=op=="difference"
+    let include_a=union || (diff && !reverse)
+    let include_b=union || (diff && reverse)
+    let sign=if op=="intersection" {1.0} else {-1.0}
+    sw_accumulate(mut m,a.mass,sign)
+    let side=a.side+a.ends
+    let area=if include_a {-side} else {side}
+    area+=if include_b {-a.trim} else {a.trim}
+    if include_a {
+        sw_accumulate(mut m,sw_measure(body,.None).mass,1.0)
+        area+=body.area
+    }
+    if include_b {
+        let size=rx_sub(b.hi,b.lo)
+        let vol=size.x*size.y*size.z
+        lump(mut m,rx_world(body.frame,sw_mix(b.lo,b.hi,0.5)),vol)
+        dyad(mut m,body.frame.x,size.x*size.x*vol/12.0)
+        dyad(mut m,body.frame.y,size.y*size.y*vol/12.0)
+        dyad(mut m,body.frame.z,size.z*size.z*vol/12.0)
+        area+=2.0*(size.x*size.y+size.x*size.z+size.y*size.z)
+    }
+    let result=body.clone()
+    result.clip=.Some(SwClip {shape:b,op:op.clone(),reverse,mass:move m,area})
+    .Swept(move result)
+}
+
+// Convert each treated edge without tessellating corner arcs.
+priv fn swx_prism(p:Prism) -> WireSolid fails {RectError} {
+    let ring:Vec<SwEdge>=[]
+    for i in 0..p.path.len() {
+        let a=p.path[i]
+        let b=p.path[(i+1)%p.path.len()]
+        if a.arc==0 {
+            ring.push(.{line:[[a.r,a.z],[b.r,b.z]]})
+        } else {
+            let u=pr_xy(a.r-a.cr,a.z-a.cz)
+            let v=pr_xy(b.r-a.cr,b.z-a.cz)
+            let theta=std.f64.atan2(rx_cross(u,v).z,rx_dot(u,v))
+            if theta<=0.0 && a.arc>0 {theta+=2.0*std.f64.PI}
+            if theta>=0.0 && a.arc<0 {theta-=2.0*std.f64.PI}
+            ring.push(.{arc:.Some(.{center:[a.cr,a.cz],radius:rx_len(u),start:std.f64.atan2(u.y,u.x),sweep:theta})})
+        }
+    }
+    let profile:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(profile,0.0,0.0)?
+    .Swept(SweptBody {frame:p.f,mode:"extrude",height:p.h,angle:0.0,rise:0.0,scale:1.0,
+        section:move section,profile:move profile,volume:p.area*p.h,area:p.area*2.0+p.h*p.perimeter})
+}
+pub fn swept_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if a is .Swept(s) && b is .Round(_) && (s.mode=="revolve" || s.mode=="extrude") {
+        if (try aj_free_base(s,b,cmd)) is .Ok(part) {return move part}
+    }
+    if a is .Swept(s) && b is .Rect(_) && (s.mode=="revolve" || s.turned is .Some(_)) {
+        if (try aj_turn_boolean(s,b,cmd)) is .Ok(part) {return move part}
+    }
+    if a is .Swept(x) && (x.mode=="column" || x.mode=="axial_twist") {return swd_boolean(x,b,cmd)?}
+    if a is .Swept(x) && x.mode=="extrude" && (b is .Round(_) || b is .Bores(_) || b is .Pair(_)) {
+        if (try swd_boolean(x,b,cmd)) is .Ok(s) {return move s}
+    }
+    if a is .Rect(_) && b is .Swept(_) {
+        if (try fc_stock(a,b,cmd)) is .Ok(x) {return move x}
+    }
+    if swsc_pair(a,b) && a is .Swept(u) && b is .Swept(v) {return swsc_combine(u,v,cmd)?}
+    if spin_candidate(a,b) {
+        if (try spin_boolean(a,b,cmd)) is .Ok(x) {return move x}
+    }
+    if a is .Swept(x) && swlt_active(x,b) {return path_boolean(swlt_pipe(x)?,b,cmd)?}
+    if b is .Swept(y) && swlt_active(y,a) {return path_boolean(a,swlt_pipe(y)?,cmd)?}
+    if a is .Swept(x) && x.mode=="revolve" && x.zone is .None {return swrad_pair(x,b,cmd,false)?}
+    if b is .Swept(y) && y.mode=="revolve" && y.zone is .None {return swrad_pair(y,a,cmd,true)?}
+    if a is .Swept(x) && x.pipe is .Some(_) {return path_boolean(a,b,cmd)?}
+    if b is .Swept(x) && x.pipe is .Some(_) {return path_boolean(a,b,cmd)?}
+    if a is .Blend(v) && v is .Prism(p) {return swx_boolean(swx_prism(p)?,b,cmd)?}
+    if b is .Blend(v) && v is .Prism(p) {return swx_boolean(a,swx_prism(p)?,cmd)?}
+    if a is .Swept(x) && b is .Swept(y) {
+        if rx_len(rx_cross(x.frame.z,y.frame.z))<1e-10 {return swc_solid(x.frame,swc_pair(x,y,cmd)?)}
+        return swx_boolean(a,b,cmd)?
+    }
+    if a is .Swept(x) {
+        if rx_len(rx_cross(x.frame.z,patch(b)?.f.z))>1e-10 {return swx_boolean(a,b,cmd)?}
+    }
+    if b is .Swept(y) {
+        if rx_len(rx_cross(y.frame.z,patch(a)?.f.z))>1e-10 {return swx_boolean(a,b,cmd)?}
+    }
+    if a is .Swept(x) && b is .Rect(y) {return sw_clip_box(x,y,cmd,false)?}
+    if b is .Swept(x) && a is .Rect(y) {return sw_clip_box(x,y,cmd,true)?}
+    fail .Unsupported
+}
+pub fn swept_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    if hx_active(a) || hx_active(b) {if (try hx_gap(a,b,cmd)) is .Ok(d) {return move d}}
+    if a is .Swept(x) && (try cq_sleeve(x)) is .Ok(nodes) {return cq_distance(cq_make(nodes)?,b,cmd)?}
+    if b is .Swept(y) && (try cq_sleeve(y)) is .Ok(nodes) {return cq_distance(cq_make(nodes)?,a,cmd)?}
+    if !swsc_pair(a,b) {
+        if spin_candidate(a,b) {
+            if (try spin_separation(a,b,cmd)) is .Ok(d) {return move d}
+        }
+        if a is .Swept(x) {
+            if swlt_active(x,b) && swlt_pipe(x)? is .Swept(q) {return pt_separation(q,patch(b)?,cmd)?}
+            if x.pipe is .Some(_) {return pt_separation(x,patch(b)?,cmd)?}
+            if x.mode=="revolve" && x.zone is .None && swrad_turn(x)? is .Swept(q) {return swrad_distance(q,patch(b)?,cmd)?}
+        }
+        if b is .Swept(y) {
+            if swlt_active(y,a) && swlt_pipe(y)? is .Swept(q) {return pt_separation(q,patch(a)?,cmd)?}
+            if y.pipe is .Some(_) {return pt_separation(y,patch(a)?,cmd)?}
+            if y.mode=="revolve" && y.zone is .None && swrad_turn(y)? is .Swept(q) {return swrad_distance(q,patch(a)?,cmd)?}
+        }
+    }
+    let .Swept(m)=swept_boolean(a,b,"intersection")? else {fail .Unsupported}
+    let volume=if m.clip is .Some(c) {c.mass.v} else {m.volume}
+    if !(volume>0.0) {fail .Unsupported}
+    if cmd=="distance" {return "0.0"}
+    if cmd=="interference" {return "{\"gap\":0.0,\"volume\":$volume}"}
+    fail .Unsupported
+}

@@ -1,0 +1,165 @@
+namespace garnet.revolution
+
+// A sharp reflex corner of the planar footprint is the intersection
+// of the two outward-offset support lines. On the quarter cylinders
+// over those lines it sweeps an ellipse, not a circular arc.
+priv fn grow_end(mut w:Writer,p:[Node],row:RollRow,d:f64,top:bool) -> RollRow fails {Error} {
+    let n=p.len()
+    let cap=RollRow {z:row.z+(if top {d} else {-d}),d}
+    for k in 0..n {
+        let a=p[k]
+        let b=p[(k+1)%n]
+        let prev=p[(k+n-1)%n]
+        let m=if prev.arc==0 {roll_normal(prev,a)?} else {unit(.{x:a.r-prev.cr,y:a.z-prev.cz})?}
+        let v=roll_normal(a,b)?
+        let denom=1.0+m.x*v.x+m.y*v.y
+        if !(denom>1e-10) {fail Error {reason:"parallel walls collapse at a cusp"}}
+        let q=addv(V{x:a.r,y:a.z,z:cap.z},mul(addv(m,v),-d/denom))
+        let id=0u64
+        for j in 0..k {
+            if norm(addv(q,mul(cap.pts[j],-1.0)))<1e-10 {id=cap.ids[j];break}
+        }
+        if id==0 {id=w.vertex(q)}
+        cap.ids.push(id)
+        cap.pts.push(q)
+    }
+    for k in 0..n {
+        let j=(k+1)%n
+        if cap.ids[k]==cap.ids[j] {cap.rims.push(0);continue}
+        let q=cap.pts[k]
+        let a=p[k]
+        let curve=if a.arc==0 {w.line(q,addv(cap.pts[j],mul(q,-1.0)))?}
+            else {
+                let center=V{x:a.cr,y:a.cz,z:cap.z}
+                let ray=addv(q,mul(center,-1.0))
+                w.circle(center,V{z:1.0},unit(ray)?,norm(ray))
+            }
+        cap.rims.push(w.edge(cap.ids[k],cap.ids[j],curve))
+    }
+    cap
+}
+
+priv fn grow_band(mut w:Writer,mut faces:Vec<u64>,p:[Node],row:RollRow,cap:RollRow,up:bool)
+    fails {Error} {
+    let cuts:Vec<u64>=[]
+    let d=cap.d
+    for i in 0..p.len() {
+        let center=V{x:cap.pts[i].x,y:cap.pts[i].y,z:row.z}
+        let v=addv(row.pts[i],mul(center,-1.0))
+        let axis=unit(cross(v,V{z:1.0}))?
+        let major=norm(v)
+        let curve=if std.f64.abs(major-d)<1e-10 {w.circle(center,axis,unit(v)?,d)}
+            else {
+                let ax=w.frame(center,axis,unit(v)?)
+                w.record("ELLIPSE('',#$ax,${number(major)},${number(d)})")
+            }
+        let a=if up {row.ids[i]} else {cap.ids[i]}
+        let b=if up {cap.ids[i]} else {row.ids[i]}
+        cuts.push(w.edge(a,b,curve))
+    }
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,if up {row.rims[i]} else {cap.rims[i]},true)
+        w.use_edge(mut ids,cuts[j],true)
+        w.use_edge(mut ids,if up {cap.rims[i]} else {row.rims[i]},false)
+        w.use_edge(mut ids,cuts[i],false)
+        let a=p[i]
+        let normal=roll_normal(a,p[j])?
+        let surface=if a.arc==0 {
+            let origin=addv(row.pts[i],mul(normal,-d))
+            let ax=w.frame(origin,V{x:normal.y,y:-normal.x},normal)
+            w.record("CYLINDRICAL_SURFACE('',#$ax,${number(d)})")
+        } else {
+            let center=V{x:a.cr,y:a.cz,z:row.z}
+            let ax=w.frame(center,V{z:1.0},normal)
+            let r=hypot(a.r-a.cr,a.z-a.cz)-d
+            if std.f64.abs(r)<1e-10 {w.record("SPHERICAL_SURFACE('',#$ax,${number(d)})")}
+            else {w.record("TOROIDAL_SURFACE('',#$ax,${number(r)},${number(d)})")}
+        }
+        faces.push(w.face(ids,surface,true))
+    }
+}
+
+/// Offset an upright prism from its already-expanded outer contour.
+/// Reflex edges must retain positive length up to the requested radius.
+pub fn grow_prism(frame:AxisMap,p:[Node],height:f64,d:f64,bore:Option<V>) -> str fails {Error} {
+    let w=Writer {data:header(),id:15,position:.Some(frame)}
+    let faces:Vec<u64>=[]
+    let low=roll_row(mut w,p,0.0,0.0)?
+    let high=roll_row(mut w,p,height,0.0)?
+    let base=grow_end(mut w,p,low,d,false)?
+    let top=grow_end(mut w,p,high,d,true)?
+    grow_band(mut w,mut faces,p,low,base,false)?
+    roll_faces(mut w,mut faces,p,low,high,false)?
+    grow_band(mut w,mut faces,p,high,top,true)?
+    let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+    if bore is .Some(tool) {
+        let wall=grow_bore(mut w,mut faces,tool.x,tool.y,tool.z,height,d)?
+        faces.push(wall_cap(mut w,f,base.z,false,base.rims,wall.low.edges))
+        faces.push(wall_cap(mut w,f,top.z,true,top.rims,wall.high.edges))
+    } else {
+        faces.push(wall_cap(mut w,f,base.z,false,base.rims,[]))
+        faces.push(wall_cap(mut w,f,top.z,true,top.rims,[]))
+    }
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn grow_ring(mut w:Writer,c:V,r:f64) -> RollRow fails {Error} {
+    let row=RollRow {z:c.z,d:0.0}
+    if r==0.0 {
+        let pole=w.vertex(c)
+        for _ in 0..4 {row.ids.push(pole);row.rims.push(0);row.pts.push(c)}
+        return row
+    }
+    let circle=w.circle(c,V{z:1.0},V{x:1.0},r)
+    for u in [V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}] {
+        let p=addv(c,mul(u,r))
+        row.pts.push(p)
+        row.ids.push(w.vertex(p))
+    }
+    for i in 0..4 {row.rims.push(w.edge(row.ids[i],row.ids[(i+1)%4],circle))}
+    row
+}
+
+priv fn grow_groove(mut w:Writer,mut faces:Vec<u64>,a:RollRow,b:RollRow,c:V,r:f64,d:f64)
+    fails {Error} {
+    let axis=w.frame(c,V{z:1.0},V{x:1.0})
+    let surface=if d==0.0 {w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")}
+        else {w.record("TOROIDAL_SURFACE('',#$axis,${number(r)},${number(d)})")}
+    let sides:Vec<u64>=[]
+    let rays=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+    for k in 0..4 {
+        let u=rays[k]
+        let curve=if d==0.0 {w.line(a.pts[k],V{z:1.0})?}
+            else {w.circle(addv(c,mul(u,r)),cross(V{z:1.0},u),u,d)}
+        sides.push(w.edge(a.ids[k],b.ids[k],curve))
+    }
+    for k in 0..4 {
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,sides[k],true)
+        w.use_edge(mut ids,b.rims[k],true)
+        w.use_edge(mut ids,sides[(k+1)%4],false)
+        w.use_edge(mut ids,a.rims[k],false)
+        faces.push(w.face(ids,surface,d>0.0))
+    }
+}
+
+priv fn grow_bore(mut w:Writer,mut faces:Vec<u64>,x:f64,y:f64,r:f64,h:f64,d:f64)
+    -> WallFaces fails {Error} {
+    let z=std.f64.sqrt(std.num.max(0.0,(d-r)*(d+r)))
+    let hole=std.num.max(r-d,0.0)
+    let base=grow_ring(mut w,V{x,y,z:-d},r)?
+    let low=grow_ring(mut w,V{x,y,z:-z},hole)?
+    let high=grow_ring(mut w,V{x,y,z:h+z},hole)?
+    let top=grow_ring(mut w,V{x,y,z:h+d},r)?
+    grow_groove(mut w,mut faces,base,low,V{x,y},r,d)?
+    if hole>0.0 {grow_groove(mut w,mut faces,low,high,V{x,y},hole,0.0)?}
+    grow_groove(mut w,mut faces,high,top,V{x,y,z:h},r,d)?
+    let a=WallRings {edges:base.rims.clone()}
+    let b=WallRings {edges:top.rims.clone()}
+    WallFaces {low:move a,high:move b}
+}

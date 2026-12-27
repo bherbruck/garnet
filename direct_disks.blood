@@ -1,0 +1,167 @@
+namespace garnet
+
+// Exposed intervals of circle arrangements. Circular stock, where present,
+// is disk zero. Through cuts have clockwise wall loops, material islands
+// have counterclockwise loops even though their individual arcs turn CW.
+@derive(Copy)
+priv struct DeFragment {a:XYZ,b:XYZ,c:XYZ,sweep:f64}
+priv struct DeLoop {wire:Vec<garnet.revolution.Node>,parts:Vec<DeFragment>,area:f64}
+
+priv fn de_polar(c:BoreDisk,t:f64) -> XYZ {
+    de_xy(c.x+c.r*std.f64.cos(t),c.y+c.r*std.f64.sin(t))
+}
+
+priv fn de_segments(mut out:Vec<DeFragment>,disks:[BoreDisk],i:u64,stock:bool,cut:bool) fails {RectError} {
+    let c=disks[i]
+    let full=2.0*std.f64.PI
+    let events:Vec<f64>=[]
+    let nearby:Vec<u64>=[]
+    for j in 0..disks.len() {
+        if j==i {continue}
+        let b=disks[j]
+        let x=b.x-c.x
+        let y=b.y-c.y
+        let d=std.f64.hypot(x,y)
+        let inside=stock && j==0
+        if d==0.0 && b.r==c.r {
+            if stock && (i==0 || j==0) {fail .Invalid}
+            if j<i {return}
+            continue
+        }
+        if d>=c.r+b.r {
+            if inside {return}
+            if d==c.r+b.r {fail .Unsupported}
+            continue
+        }
+        if d+c.r<=b.r {
+            if !inside {return}
+            if d+c.r==b.r {fail .Unsupported}
+            continue
+        }
+        if d+b.r<=c.r {
+            if inside {return}
+            if d+b.r==c.r {fail .Unsupported}
+            continue
+        }
+        let mid=std.f64.atan2(y,x)
+        let u=0.5*(d+(c.r-b.r)*(c.r+b.r)/d)
+        let h=std.f64.sqrt(std.num.max(0.0,(c.r-u)*(c.r+u)))
+        let dt=std.f64.atan2(h,u)
+        for a in [mid-dt,mid+dt] {events.push(if a<0.0 {a+full} else {a})}
+        nearby.push(j)
+    }
+    if events.is_empty() {events.push(0.0)}
+    events.sort_by { (a:f64,b:f64) -> Ordering => if a<b {.Less} else if a>b {.Greater} else {.Equal} }
+    for k in 0..events.len() {
+        let lo=events[k]
+        let hi=if k+1==events.len() {events[0]+full} else {events[k+1]}
+        if hi-lo<=1e-12 {continue}
+        let p=de_polar(c,(lo+hi)*0.5)
+        let keep=true
+        for j in nearby {
+            let q=disks[j]
+            let in_disk=std.f64.hypot(q.x-p.x,q.y-p.y)<q.r
+            if in_disk!=(stock && j==0) {keep=false;break}
+        }
+        if keep {
+            let positive= !cut || (stock && i==0)
+            let a=de_polar(c,if positive {lo} else {hi})
+            let b=de_polar(c,if positive {hi} else {lo})
+            out.push(.{a,b,c:de_xy(c.x,c.y),sweep:if positive {hi-lo} else {lo-hi}})
+        }
+    }
+}
+
+priv fn de_chain(parts:[DeFragment]) -> Vec<DeLoop> fails {RectError} {
+    let done=Vec.filled(parts.len(),false)
+    let wires:Vec<DeLoop>=[]
+    for first in 0..parts.len() {
+        if done[first] {continue}
+        let nodes:Vec<garnet.revolution.Node>=[]
+        let arcs:Vec<DeFragment>=[]
+        let k=first
+        let area=0.0
+        loop {
+            if done[k] {fail .Invalid}
+            done[k]=true
+            let e=parts[k]
+            nodes.push(.{r:e.a.x,z:e.a.y,cr:e.c.x,cz:e.c.y,arc:if e.sweep>0.0 {1} else {-1}})
+            arcs.push(e)
+            let r2=rx_square(rx_sub(e.a,e.c))
+            area+=0.5*(rx_cross(rx_sub(e.c,parts[first].a),rx_sub(e.b,e.a)).z+r2*e.sweep)
+            let tol=1e-9*std.num.max(1.0,std.f64.sqrt(r2))
+            if rx_len(rx_sub(e.b,parts[first].a))<tol {break}
+            let next=parts.len()
+            for j in 0..parts.len() {
+                if done[j] || rx_len(rx_sub(e.b,parts[j].a))>tol {continue}
+                if next!=parts.len() {fail .Unsupported}
+                next=j
+            }
+            if next==parts.len() {fail .Failed}
+            k=next
+        }
+        wires.push(.{wire:move nodes,parts:move arcs,area})
+    }
+    wires
+}
+
+// Ray winding from an interior loop to find its nearest enclosing loop.
+// Only crossings on the trimmed circular intervals contribute.
+priv fn de_contains(w:DeLoop,p:XYZ) -> bool {
+    let inside=false
+    for e in w.parts {
+        let u=rx_sub(e.a,e.c)
+        let y=p.y-e.c.y
+        let d=rx_square(u)-y*y
+        if d<=0.0 {continue}
+        let x=std.f64.sqrt(d)
+        for t in [x,-x] {
+            if t+e.c.x<=p.x {continue}
+            let angle=de_angle(u,de_xy(t,y),e.sweep)
+            if std.f64.abs(angle)<std.f64.abs(e.sweep)-1e-12 {inside= !inside}
+        }
+    }
+    inside
+}
+
+priv fn de_disk_regions(disks:[BoreDisk],stock:bool,cut:bool,w:f64,h:f64) -> Vec<garnet.revolution.Region> fails {RectError} {
+    let parts:Vec<DeFragment>=[]
+    for i in 0..disks.len() {de_segments(mut parts,disks,i,stock,cut)?}
+    let wires=de_chain(parts)?
+    let result:Vec<garnet.revolution.Region>=[]
+    let outer:Vec<u64>=[]
+    if cut && !stock {
+        let rect:Vec<garnet.revolution.Node>=[.{r:0.0,z:0.0},.{r:w,z:0.0},.{r:w,z:h},.{r:0.0,z:h}]
+        result.push(.{rings:[move rect]})
+        outer.push(wires.len())
+    }
+    for i in 0..wires.len() {
+        if wires[i].area>0.0 {
+            outer.push(i)
+            result.push(.{rings:[wires[i].wire.clone()]})
+        }
+    }
+    for looped in wires {
+        if looped.area>=0.0 {continue}
+        let size=1e300
+        let index=outer.len()
+        for j in 0..outer.len() {
+            let i=outer[j]
+            if i==wires.len() {size=w*h;index=j;continue}
+            if wires[i].area>=size || wires[i].area<= -looped.area {continue}
+            if de_contains(wires[i],looped.parts[0].a) {index=j;size=wires[i].area}
+        }
+        if index==outer.len() {fail .Unsupported}
+        result[index].rings.push(looped.wire.clone())
+    }
+    result
+}
+
+pub fn de_bore_step(s:BoredPlate) -> str fails {RectError} {
+    let b=bore_basis(s.stock,s.tools[0],s.cut)?
+    let disks:Vec<BoreDisk>=[]
+    if !s.cut {disks.push(bore_disk(b,s.stock,false)?)}
+    for tool in s.tools {disks.push(bore_disk(b,tool,s.cut)?)}
+    let rs=de_disk_regions(disks,false,s.cut,b.w,b.d)?
+    de_transfer_regions(b.f,rs,b.h)?
+}

@@ -1,0 +1,67 @@
+namespace garnet
+
+// A continuous image of the connected thread times [0,travel] is
+// connected. At acute crests, finite lattice spacing can isolate a
+// few samples from that image. Retain the resolved outer component
+// only when all other positive components together are smaller than
+// one lattice cell. Reject ambiguous gaps and do not erase cavities.
+priv fn xq_root(parents:[u64],i:u64) -> u64 {
+    let k=i
+    while parents[k]!=k {k=parents[k]}
+    k
+}
+priv fn xq_point(p:garnet.field.V) -> XYZ {.{x:p.x,y:p.y,z:p.z}}
+priv fn xq_connected(move mesh:garnet.field.Mesh,h:f64) -> garnet.field.Mesh fails {RectError} {
+    let report=garnet.field.audit_iso(mesh) ?? fail .Failed
+    if report.volume<=0.0 {fail .Unsupported}
+    if report.shells==1 {return move mesh}
+    let n=mesh.points.len()
+    let parent=Vec.with_capacity<u64>(n)
+    for i in 0..n {parent.push(i)}
+    let count=Vec.filled<u64>(n,1)
+    for f in mesh.triangles {
+        let k=xq_root(parent,f.a)
+        for v in [f.b,f.c] {
+            let j=xq_root(parent,v)
+            if j==k {continue}
+            if count[k]<count[j] {
+                parent[k]=j
+                let added=count[k]
+                count[j]+=added
+                k=j
+            } else {
+                parent[j]=k
+                let added=count[j]
+                count[k]+=added
+            }
+        }
+    }
+    for i in 0..n {parent[i]=xq_root(parent,i)}
+    let volume=Vec.filled<f64>(n,0.0)
+    for f in mesh.triangles {
+        let id=parent[f.a]
+        let o=xq_point(mesh.points[id])
+        let a=rx_sub(xq_point(mesh.points[f.a]),o)
+        let b=rx_sub(xq_point(mesh.points[f.b]),o)
+        let c=rx_sub(xq_point(mesh.points[f.c]),o)
+        volume[id]+=rx_dot(a,rx_cross(b,c))/6.0
+    }
+    let keep=0u64
+    for i in 0..n {
+        if parent[i]==i && volume[i]<=0.0 {fail .Unsupported}
+        if volume[i]>volume[keep] {keep=i}
+    }
+    if report.volume-volume[keep]>=h*h*h {fail .Unsupported}
+    let result=garnet.field.Mesh{points:[],triangles:[]}
+    for i in 0..n {
+        if parent[i]!=keep {continue}
+        count[i]=result.points.len()
+        result.points.push(mesh.points[i])
+    }
+    for f in mesh.triangles {
+        if parent[f.a]==keep {result.triangles.push(.{a:count[f.a],b:count[f.b],c:count[f.c]})}
+    }
+    let check=garnet.field.audit_iso(result) ?? fail .Failed
+    if check.shells!=1 {fail .Failed}
+    result
+}

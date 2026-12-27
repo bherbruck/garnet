@@ -1,0 +1,4487 @@
+{
+  "python": "3.14.2",
+  "os": "Windows",
+  "ocp": "8.0.1.1",
+  "sha256": {
+    "./bin/garnet-linux-x86_64": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+    "tools/matrix.py": "a5e83aa4c69c26d3b7f40bbfa6ccb7e9da6543fff540bd5fdf77542c39f55107",
+    "tools/loft_cad.py": "a73d6b2251c2aaa6d6134832941d99259ed4d4fd01205d1ec315e345c55c9a29",
+    "tools/brep.py": "f525c246d4185c6a906d9c549bae1490162934b9f8bec53019cf260ab4706aa5"
+  },
+  "pitch": 1.0,
+  "feature": {
+    "neck": 12,
+    "height": 54,
+    "collar": 12,
+    "id": "adapter",
+    "kind": "loft",
+    "op": "base"
+  },
+  "lower": {
+    "circle": {
+      "kind": "circle",
+      "radius": 18,
+      "seam": 0
+    },
+    "ellipse": {
+      "kind": "ellipse",
+      "length": 46,
+      "width": 30,
+      "seam": 0
+    },
+    "box": {
+      "kind": "box",
+      "length": 44,
+      "width": 30,
+      "seam": 0
+    },
+    "rounded": {
+      "kind": "rounded",
+      "length": 48,
+      "width": 32,
+      "radius": 6,
+      "seam": 0
+    },
+    "spline": {
+      "kind": "spline",
+      "length": 52,
+      "width": 25,
+      "amplitude": 16,
+      "seam": 0
+    },
+    "organic": {
+      "kind": "organic",
+      "length": 45,
+      "width": 37,
+      "lobes": 0.11,
+      "skew": 0.04,
+      "square": -0.03,
+      "seam": 0
+    },
+    "custom": {
+      "kind": "custom",
+      "spans": [
+        {
+          "points": [
+            {
+              "x": -14,
+              "y": -11,
+              "w": 1.0
+            },
+            {
+              "x": -10,
+              "y": -14,
+              "w": 0.95
+            },
+            {
+              "x": -5,
+              "y": -15,
+              "w": 1.1
+            },
+            {
+              "x": 1,
+              "y": -16,
+              "w": 1.05
+            },
+            {
+              "x": 5,
+              "y": -16,
+              "w": 0.9
+            },
+            {
+              "x": 9,
+              "y": -15,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 9,
+              "y": -15,
+              "w": 1.0
+            },
+            {
+              "x": 17,
+              "y": -14,
+              "w": 1.15
+            },
+            {
+              "x": 23,
+              "y": -6,
+              "w": 0.8
+            },
+            {
+              "x": 22,
+              "y": 3,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 22,
+              "y": 3,
+              "w": 1.0
+            },
+            {
+              "x": 20,
+              "y": 13,
+              "w": 0.85
+            },
+            {
+              "x": 4,
+              "y": 17,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 4,
+              "y": 17,
+              "w": 1.0
+            },
+            {
+              "x": -2,
+              "y": 18,
+              "w": 1.2
+            },
+            {
+              "x": -10,
+              "y": 17,
+              "w": 0.95
+            },
+            {
+              "x": -17,
+              "y": 12,
+              "w": 0.85
+            },
+            {
+              "x": -20,
+              "y": 6,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": -20,
+              "y": 6,
+              "w": 1.0
+            },
+            {
+              "x": -14,
+              "y": -11,
+              "w": 1.0
+            }
+          ]
+        }
+      ],
+      "seam": 0
+    },
+    "rounded-s": {
+      "kind": "spline",
+      "length": 52,
+      "width": 25,
+      "amplitude": 16,
+      "radius": 3,
+      "seam": 0
+    }
+  },
+  "upper": {
+    "circle": {
+      "kind": "circle",
+      "radius": 14.4,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "ellipse": {
+      "kind": "ellipse",
+      "length": 36.800000000000004,
+      "width": 24.0,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "box": {
+      "kind": "box",
+      "length": 35.2,
+      "width": 24.0,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "rounded": {
+      "kind": "rounded",
+      "length": 38.400000000000006,
+      "width": 25.6,
+      "radius": 4.800000000000001,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "spline": {
+      "kind": "spline",
+      "length": 41.6,
+      "width": 20.0,
+      "amplitude": 12.8,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "organic": {
+      "kind": "organic",
+      "length": 36.0,
+      "width": 29.6,
+      "lobes": 0.11,
+      "skew": 0.04,
+      "square": -0.03,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "custom": {
+      "kind": "custom",
+      "spans": [
+        {
+          "points": [
+            {
+              "x": -11.200000000000001,
+              "y": -8.8,
+              "w": 1.0
+            },
+            {
+              "x": -8.0,
+              "y": -11.200000000000001,
+              "w": 0.95
+            },
+            {
+              "x": -4.0,
+              "y": -12.0,
+              "w": 1.1
+            },
+            {
+              "x": 0.8,
+              "y": -12.8,
+              "w": 1.05
+            },
+            {
+              "x": 4.0,
+              "y": -12.8,
+              "w": 0.9
+            },
+            {
+              "x": 7.2,
+              "y": -12.0,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 7.2,
+              "y": -12.0,
+              "w": 1.0
+            },
+            {
+              "x": 13.600000000000001,
+              "y": -11.200000000000001,
+              "w": 1.15
+            },
+            {
+              "x": 18.400000000000002,
+              "y": -4.800000000000001,
+              "w": 0.8
+            },
+            {
+              "x": 17.6,
+              "y": 2.4000000000000004,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 17.6,
+              "y": 2.4000000000000004,
+              "w": 1.0
+            },
+            {
+              "x": 16.0,
+              "y": 10.4,
+              "w": 0.85
+            },
+            {
+              "x": 3.2,
+              "y": 13.600000000000001,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": 3.2,
+              "y": 13.600000000000001,
+              "w": 1.0
+            },
+            {
+              "x": -1.6,
+              "y": 14.4,
+              "w": 1.2
+            },
+            {
+              "x": -8.0,
+              "y": 13.600000000000001,
+              "w": 0.95
+            },
+            {
+              "x": -13.600000000000001,
+              "y": 9.600000000000001,
+              "w": 0.85
+            },
+            {
+              "x": -16.0,
+              "y": 4.800000000000001,
+              "w": 1.0
+            }
+          ]
+        },
+        {
+          "points": [
+            {
+              "x": -16.0,
+              "y": 4.800000000000001,
+              "w": 1.0
+            },
+            {
+              "x": -11.200000000000001,
+              "y": -8.8,
+              "w": 1.0
+            }
+          ]
+        }
+      ],
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    },
+    "rounded-s": {
+      "kind": "spline",
+      "length": 41.6,
+      "width": 20.0,
+      "amplitude": 12.8,
+      "radius": 2.4000000000000004,
+      "seam": 0,
+      "dx": 4,
+      "dy": -3
+    }
+  },
+  "results": [
+    {
+      "lower": "circle",
+      "upper": "circle",
+      "input_sha256": "ce2f1d984134484369275375faf55f76646eeceb3cfcee97d118b203ae7e6630",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 64848.44578531934, area: 9641.664266265128, shells: 1, euler: 2 }",
+          "seconds": 0.05356
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.064834
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "9a4b41ce8cc351c572a3a05c6d02b9c9855ac66733e5420a2c3a402571901caf",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 64848.445785319105,
+        "seconds": 0.108198
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "3114e4ec1e3b064bf5c440e329e55e4e0090316a9c54e171f8c619512f65afa3",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001516
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 9.769962616701378e-15,
+            "angle_rad": 7.1760339375029e-15,
+            "curvature_jump_per_mm": 4.454769886308441e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 8.93729534823251e-15,
+            "curvature_jump_per_mm": 4.246603069191224e-15
+          }
+        },
+        "seconds": 0.101974
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 9642.629824728658,
+          "volume_mm3": 64865.40518046646
+        },
+        "step": {
+          "area_mm2": 9642.629824726842,
+          "volume_mm3": 64865.405180445785
+        },
+        "seconds": 0.261772
+      },
+      "mesh_volume_relative_error": 0.0002614551636500595,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "ellipse",
+      "input_sha256": "88e64c0701c32e338065c39a46c08500776d3a8f811390e676d54f8648fb36f9",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 66776.61752184421, area: 9917.087281991948, shells: 1, euler: 2 }",
+          "seconds": 0.04172
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.01852
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "565a7b717236469a1635182136e06620dc2e309c00e6a94b54aa04a2a972938b",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 66776.61752184459,
+        "seconds": 0.108015
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "2cf66fccdd8cc2606fbddd35c8753aca18afa2e4f2538b60b522fea899f0f01e",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001516
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 7.105427357601002e-15,
+            "angle_rad": 4.560246144026369e-15,
+            "curvature_jump_per_mm": 3.4416913763379853e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 8.272176728256826e-15,
+            "curvature_jump_per_mm": 3.4139358007223564e-15
+          }
+        },
+        "seconds": 0.146553
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 9918.0805953543,
+          "volume_mm3": 66794.11132631252
+        },
+        "step": {
+          "area_mm2": 9918.080595352178,
+          "volume_mm3": 66794.11132628794
+        },
+        "seconds": 0.211412
+      },
+      "mesh_volume_relative_error": 0.0002619063880929806,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "box",
+      "input_sha256": "aeab6c5c25b7847ea5aa61ac38dd733777b7d8490d03fdb0022405f09851b5ad",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 72909.76183274487, area: 10855.771055841422, shells: 1, euler: 2 }",
+          "seconds": 0.032791
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.054133
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "84bfe138d98f025ddb26a1f6ed0cec115648421b7c6487a82be3e8e9319c38d9",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 72909.76183274515,
+        "seconds": 0.141768
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "46e41fca8e8880a37501627efa5d9851aebfa03db3445c8405a819a995923686",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001406
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.4210854715202004e-14,
+            "angle_rad": 5.684928187619968e-15,
+            "curvature_jump_per_mm": 1.9150127825492946e-15
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 1.5707963267948972,
+            "curvature_jump_per_mm": 0.05633772100634365
+          }
+        },
+        "seconds": 0.130765
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10856.281992209795,
+          "volume_mm3": 72919.81488743788
+        },
+        "step": {
+          "area_mm2": 10856.281992208573,
+          "volume_mm3": 72919.81488742399
+        },
+        "seconds": 0.190085
+      },
+      "mesh_volume_relative_error": 0.00013786451178399162,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "rounded",
+      "input_sha256": "0d32012961f551ba1698bc6518eaa04355ed1432182ee6ea741715635fb051d1",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 76996.24057287193, area: 11032.098227229977, shells: 1, euler: 2 }",
+          "seconds": 0.081981
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.026172
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "cd33d2e2fc98b4b6efffa173291bbe3e1698644513cc6690b80a82a0d749e471",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 76996.24057287209,
+        "seconds": 0.177449
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "9c7be5e4ebbded9baecc644e9a96fdeb738e3c233d20be601163cc58cde80e7e",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.003485
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.5888218580782548e-14,
+            "angle_rad": 1.9381928724829692e-14,
+            "curvature_jump_per_mm": 4.476974346800944e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.29102204539433013,
+            "curvature_jump_per_mm": 0.20833333333337997
+          }
+        },
+        "seconds": 0.183207
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11032.332358582773,
+          "volume_mm3": 76998.96830691777
+        },
+        "step": {
+          "area_mm2": 11032.332358581523,
+          "volume_mm3": 76998.96830690584
+        },
+        "seconds": 0.553252
+      },
+      "mesh_volume_relative_error": 3.542559197511341e-05,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "spline",
+      "input_sha256": "1c910dde87a4284ae8d93121b69c674fd3d407158d0ca4324346227dc4a05038",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 72937.62787708968, area: 11289.367410470835, shells: 1, euler: 2 }",
+          "seconds": 0.046027
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.056162
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "354c9d709d64366b3ca8e1726690f90c8d5b229065271f667bc1e8698b65fcd4",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 72937.62787708943,
+        "seconds": 0.131248
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "48cebff14d00f7555ba27916e9ea2af0a2b6a4bc40ed7bde80fbc004187c2e4f",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001532
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.778575899402738e-14,
+            "angle_rad": 5.0413290971325525e-15,
+            "curvature_jump_per_mm": 2.080077972025517e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 2.3162158030690594,
+            "curvature_jump_per_mm": 0.130734454891428
+          }
+        },
+        "seconds": 0.140217
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11290.517359623813,
+          "volume_mm3": 72947.90193616245
+        },
+        "step": {
+          "area_mm2": 11290.517359622418,
+          "volume_mm3": 72947.9019361458
+        },
+        "seconds": 0.353684
+      },
+      "mesh_volume_relative_error": 0.0001408410493474177,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "organic",
+      "input_sha256": "2b53ce4681f58c42747925cddd8ad4289e48df850ff7dc39f06a5ccbaa4e4d62",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 72519.7332148851, area: 10430.92609910606, shells: 1, euler: 2 }",
+          "seconds": 0.0395
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.015444
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "ba72f336ff9e4dff3605146763869f34f29258b67b25e3a0f5b346e75b09bd9e",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 72519.73321488519,
+        "seconds": 0.138929
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "05496dd19099a6fe21a0201f0487041d521096ef2d7b7c71cc74125e74c0512a",
+        "spans": 4,
+        "degree_u": 12,
+        "seconds": 0.001789
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.1316282072803006e-14,
+            "angle_rad": 1.9431858885132523e-15,
+            "curvature_jump_per_mm": 1.4224732503009818e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 2.98215868251502e-15,
+            "curvature_jump_per_mm": 1.6930901125533637e-15
+          }
+        },
+        "seconds": 0.118692
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10432.153319846237,
+          "volume_mm3": 72539.62203333704
+        },
+        "step": {
+          "area_mm2": 10432.153319844674,
+          "volume_mm3": 72539.62203331773
+        },
+        "seconds": 0.228426
+      },
+      "mesh_volume_relative_error": 0.00027417868848855775,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "custom",
+      "input_sha256": "e4b56848795210e57bb46058eebc369d8be36b85ffd3e112586c63b797e869fd",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 66249.48558520609, area: 9834.453945935158, shells: 1, euler: 2 }",
+          "seconds": 0.060285
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.039633
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "563ef79448763fd3bfba1935e247a832167391a315d1bec957a902497054592b",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 66249.485585206,
+        "seconds": 0.246729
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "3864579681575c7eebeae103b0a40ed29725c78fef946080b322df0fb65383c2",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002667
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 8.881784197001252e-15,
+            "angle_rad": 1.3379726137953434e-14,
+            "curvature_jump_per_mm": 4.701794509287538e-14
+          },
+          "angular": {
+            "gap_mm": 1.1102230246251565e-16,
+            "angle_rad": 0.8029402234548612,
+            "curvature_jump_per_mm": 0.11025594698746102
+          }
+        },
+        "seconds": 0.295796
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 9834.800863988487,
+          "volume_mm3": 66255.52869236856
+        },
+        "step": {
+          "area_mm2": 9834.800863987084,
+          "volume_mm3": 66255.528692352
+        },
+        "seconds": 0.665203
+      },
+      "mesh_volume_relative_error": 9.120910005966376e-05,
+      "passed": true
+    },
+    {
+      "lower": "circle",
+      "upper": "rounded-s",
+      "input_sha256": "8671acc7f6fc292fd4240770459c92a4d8b4ae409739e5fab34b0f0a2a33b101",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 72312.86748751506, area: 10972.825149783082, shells: 1, euler: 2 }",
+          "seconds": 0.069298
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.021358
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "aea60654fa23db1e2bd7fa722e71f9ff5448eb8d859210a6dea389d7797eb89c",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 72312.86748751428,
+        "seconds": 0.322917
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "109e4400b47a69455e0ca0451d08f6c622fc2395ae27e2b26c163c7a05bac7cc",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002693
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.7763568394002505e-14,
+            "angle_rad": 1.0038402031203606e-13,
+            "curvature_jump_per_mm": 1.0525469384958797e-12
+          },
+          "angular": {
+            "gap_mm": 2.7755575615628914e-16,
+            "angle_rad": 0.7376736916830808,
+            "curvature_jump_per_mm": 0.49608710000930983
+          }
+        },
+        "seconds": 0.196772
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 10973.493781131914,
+          "volume_mm3": 72316.38741866041
+        },
+        "step": {
+          "area_mm2": 10973.49378113033,
+          "volume_mm3": 72316.38741864411
+        },
+        "seconds": 0.40398
+      },
+      "mesh_volume_relative_error": 4.867404547548304e-05,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "circle",
+      "input_sha256": "92f1355a8234219e813ce269bed7cf5e98756a6cb653c12556b9254a59598db9",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 67563.72316722134, area: 10013.619845683008, shells: 1, euler: 2 }",
+          "seconds": 0.071879
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.031635
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "c26c3c4668946adf5d500aa8f0035b16ae44e65abbb1d98b657af0ebe6623c77",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 67563.72316722141,
+        "seconds": 0.138281
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "762e712cb51f1fe78aff1695c2f9c9cba0d0cad5b9c69143135f10045eee8ba7",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001752
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 8.188600426433445e-15,
+            "angle_rad": 5.162537064506978e-15,
+            "curvature_jump_per_mm": 3.9968028886505635e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 4.440892098500626e-15,
+            "curvature_jump_per_mm": 4.218847493575595e-15
+          }
+        },
+        "seconds": 0.230951
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10014.63412749665,
+          "volume_mm3": 67581.57722887467
+        },
+        "step": {
+          "area_mm2": 10014.63412749517,
+          "volume_mm3": 67581.57722885709
+        },
+        "seconds": 0.487636
+      },
+      "mesh_volume_relative_error": 0.00026418533523142607,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "ellipse",
+      "input_sha256": "ef30cf5710cc8b34ebb342f0a77861472b02dee130d30216a49d62b18c49dc81",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 69051.58578992337, area: 10285.048391680406, shells: 1, euler: 2 }",
+          "seconds": 0.0364
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.01857
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "158c72d1b0cd27d0b6646973ec0fd35319dc91ac0760bc478f6450528690cc35",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 69051.58578992354,
+        "seconds": 0.216602
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "665880e0c658177602189cfbc33918f2c532242ae17cf371487c800f713b8e24",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001635
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 5.617333549722722e-15,
+            "angle_rad": 3.7192471324942744e-15,
+            "curvature_jump_per_mm": 2.5743296383495817e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 5.8384184829632505e-15,
+            "curvature_jump_per_mm": 2.2412627309620348e-15
+          }
+        },
+        "seconds": 0.2906
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10286.082939030306,
+          "volume_mm3": 69069.64440512632
+        },
+        "step": {
+          "area_mm2": 10286.082939028525,
+          "volume_mm3": 69069.64440510489
+        },
+        "seconds": 0.550138
+      },
+      "mesh_volume_relative_error": 0.00026145516365239097,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "box",
+      "input_sha256": "09eb2635678080819e46a6ccacfa13050b77ce7201a21d771f3888369bba6827",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 75247.24856491086, area: 11205.975031481812, shells: 1, euler: 2 }",
+          "seconds": 0.061546
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.020749
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "f122bc34e5584f2f1afd7c549b58e7a5834b100b09e257e001d5b85ed4b7e0fc",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 75247.24856491112,
+        "seconds": 0.274036
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "cc8509c69d221808727671ed78cd0de74628559360b186a5ee30b992416e63f3",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.016346
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 6.4047456679787536e-15,
+            "angle_rad": 1.1633475027436197e-15,
+            "curvature_jump_per_mm": 8.326672684688666e-16
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 1.5707963267948972,
+            "curvature_jump_per_mm": 0.05738898405616792
+          }
+        },
+        "seconds": 0.881447
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11206.52994168708,
+          "volume_mm3": 75258.0474569726
+        },
+        "step": {
+          "area_mm2": 11206.529941686225,
+          "volume_mm3": 75258.04745696197
+        },
+        "seconds": 1.209841
+      },
+      "mesh_volume_relative_error": 0.00014349152570058976,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "rounded",
+      "input_sha256": "dbafa5b6586ee2e92c516f9479eb7c03efe13f5f3392eb5c1a341d394e3a617d",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 79275.7921495744, area: 11380.243339733875, shells: 1, euler: 2 }",
+          "seconds": 0.07552
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.023733
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "3d0cf5fb5bdb3f297ee7e4a288e412aac074f4d9129674d709e09dff0238f12a",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 79275.7921495744,
+        "seconds": 2.198608
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "41e6319e7b273a8fe193ef5bea0db4ed7f104015708ce3a59d839518bb878721",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002963
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.4210854715202004e-14,
+            "angle_rad": 1.0730286794701309e-14,
+            "curvature_jump_per_mm": 3.660960423701454e-14
+          },
+          "angular": {
+            "gap_mm": 2.220446049250313e-16,
+            "angle_rad": 0.22627512696407856,
+            "curvature_jump_per_mm": 0.20833333333337062
+          }
+        },
+        "seconds": 0.200191
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11380.484506424476,
+          "volume_mm3": 79278.5796408781
+        },
+        "step": {
+          "area_mm2": 11380.484506423432,
+          "volume_mm3": 79278.57964086795
+        },
+        "seconds": 0.499696
+      },
+      "mesh_volume_relative_error": 3.516071183640168e-05,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "spline",
+      "input_sha256": "a82ccb462cf1ba6d848101d1773768aa921f7bce405bbf3768b886a42f787180",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 74865.15552940381, area: 11618.533909285547, shells: 1, euler: 2 }",
+          "seconds": 0.06608
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.028134
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "5e40d6ed3aedcf013cc29f5999aae2dd9cf5e8494497b14d9e5ed6042e092268",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 74865.15552940338,
+        "seconds": 0.08284
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "0e3c34f638efa093a223921e71be33bd66119a28ababd79ad6a682e7dda7664d",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001462
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0658141036401503e-14,
+            "angle_rad": 9.616107057392549e-16,
+            "curvature_jump_per_mm": 2.706168622523819e-16
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.3162158030690554,
+            "curvature_jump_per_mm": 0.13250591331363717
+          }
+        },
+        "seconds": 0.13694
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11619.7043464341,
+          "volume_mm3": 74875.5491197333
+        },
+        "step": {
+          "area_mm2": 11619.704346433069,
+          "volume_mm3": 74875.54911971986
+        },
+        "seconds": 0.592772
+      },
+      "mesh_volume_relative_error": 0.00013881154046513355,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "organic",
+      "input_sha256": "479394ee06252bcf561f9e3f4597d99088f139da6dc04082bdd48022f6b4cdf6",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 75073.74768365391, area: 10799.22550775613, shells: 1, euler: 2 }",
+          "seconds": 0.062704
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.022657
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "dd37f04c09de30bb56fd61157114d777a22b2b91f3db4e20cb8a6d0ab5a4d922",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 75073.74768365399,
+        "seconds": 0.106635
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "a454538ce2b7bedce82d687ebf477f7a2faeb8b28f8d2ef70e9b65644d2ac5b1",
+        "spans": 4,
+        "degree_u": 12,
+        "seconds": 0.001621
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.3160859559832578e-14,
+            "angle_rad": 2.1649348980190553e-15,
+            "curvature_jump_per_mm": 9.159339953157541e-16
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 2.553754533738129e-15,
+            "curvature_jump_per_mm": 1.7069679003611782e-15
+          }
+        },
+        "seconds": 0.113214
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10800.496992460288,
+          "volume_mm3": 75094.2264595606
+        },
+        "step": {
+          "area_mm2": 10800.496992458695,
+          "volume_mm3": 75094.22645954057
+        },
+        "seconds": 0.326366
+      },
+      "mesh_volume_relative_error": 0.000272707728038446,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "custom",
+      "input_sha256": "26e1f77be8ce723ddb2a5917fddd53aec57867d5c0e7ba27139a2260c2856767",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 68749.36790949498, area: 10200.777507453025, shells: 1, euler: 2 }",
+          "seconds": 0.091504
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.046244
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "dcd40cd313b861f7849781672ed366a4e7dbc3b56c013ea70e04db6042d6e464",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 68749.36790949559,
+        "seconds": 0.244778
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "acc4a5dada719ecf94124b23f1e73caa848ffeee50f27f50d00a7b2ca6eded9d",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002879
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2434497875801753e-14,
+            "angle_rad": 1.1439904795879848e-14,
+            "curvature_jump_per_mm": 4.73232564246473e-14
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 0.8029402234548491,
+            "curvature_jump_per_mm": 0.11025594698751653
+          }
+        },
+        "seconds": 0.241002
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 10201.147199387731,
+          "volume_mm3": 68755.8669506548
+        },
+        "step": {
+          "area_mm2": 10201.147199386385,
+          "volume_mm3": 68755.86695063845
+        },
+        "seconds": 0.426397
+      },
+      "mesh_volume_relative_error": 9.452344114180278e-05,
+      "passed": true
+    },
+    {
+      "lower": "ellipse",
+      "upper": "rounded-s",
+      "input_sha256": "c61c0443c4bbf010b07288ff698f59b555442774fcae31bad8848ce65bc1f155",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 74282.83486159168, area: 11311.996712938788, shells: 1, euler: 2 }",
+          "seconds": 0.059038
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.019201
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "fa90effa5e0a45b18a202190ff0d6635a179d79ef8ce91cb6497055ed20f649f",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 74282.83486159072,
+        "seconds": 0.18866
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "6157261b12b28e2e31c9cc75c3f029efae85b2e589aa83f8c1d7fba448d022ec",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.006396
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.7763568394002505e-14,
+            "angle_rad": 5.147725722384385e-14,
+            "curvature_jump_per_mm": 4.2810199829546036e-13
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.5850575895254939,
+            "curvature_jump_per_mm": 0.4960871000093052
+          }
+        },
+        "seconds": 0.22439
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11312.671309644255,
+          "volume_mm3": 74286.88927720943
+        },
+        "step": {
+          "area_mm2": 11312.671309642954,
+          "volume_mm3": 74286.88927719498
+        },
+        "seconds": 0.336037
+      },
+      "mesh_volume_relative_error": 5.457780832807124e-05,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "circle",
+      "input_sha256": "7f6890fb1ccb49593af0fa007fcf684c60c5095968741bd265094a04a2b7825e",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 76517.62095219315, area: 11290.774185492806, shells: 1, euler: 2 }",
+          "seconds": 0.036744
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.012747
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "5976dbe3d49a647b2b91385a548c791da2ab384c4c406f397b1b00423d9045d9",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 76517.62095219326,
+        "seconds": 0.088235
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "20c19049731c59303ece054d286fefe0bc0a9ab1ea070ac1a404f47442118b16",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001381
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0658141036401503e-14,
+            "angle_rad": 5.162537064506978e-15,
+            "curvature_jump_per_mm": 5.662137425588298e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 1.5707963267948966,
+            "curvature_jump_per_mm": 0.05738756906947777
+          }
+        },
+        "seconds": 0.122582
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11291.122922593859,
+          "volume_mm3": 76525.99810505002
+        },
+        "step": {
+          "area_mm2": 11291.122922593313,
+          "volume_mm3": 76525.99810504405
+        },
+        "seconds": 0.224022
+      },
+      "mesh_volume_relative_error": 0.00010946806390288444,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "ellipse",
+      "input_sha256": "22fd931f53158f1e7ebc3f2da75f62d8432dca2246fcfe83126997094048318d",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 78068.15681944603, area: 11541.481175625053, shells: 1, euler: 2 }",
+          "seconds": 0.032527
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.027199
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "7e12a7a5d18dd12f9219699f3a3935c3ca0cf3995114bda44ec9b462731633b1",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 78068.1568194459,
+        "seconds": 0.129075
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "f48523e6ad7d3c3dc32fc7f5e58a56beb878b32f035b1c5a18910b12c6a3995f",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.00462
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 7.993605777301127e-15,
+            "angle_rad": 3.164135620181696e-15,
+            "curvature_jump_per_mm": 3.066991105526995e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 1.5707963267948966,
+            "curvature_jump_per_mm": 0.05660493295611656
+          }
+        },
+        "seconds": 0.152984
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11541.849513036217,
+          "volume_mm3": 78076.76477202258
+        },
+        "step": {
+          "area_mm2": 11541.849513035455,
+          "volume_mm3": 78076.76477201362
+        },
+        "seconds": 0.164818
+      },
+      "mesh_volume_relative_error": 0.00011024986233554301,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "box",
+      "input_sha256": "a77bac101c623c4ecb35261bcba7ba6bbb877450c409a67dbb4b80328ab3d725",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 452 triangles | MeshReport { volume: 84118.39579111397, area: 12597.969661625384, shells: 1, euler: 2 }",
+          "seconds": 0.018979
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.018628
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "946339820d49176cf297dc6f5dba93e0ec37f105a9300591c254f71cbe00e4c8",
+        "vertices": 228,
+        "triangles": 452,
+        "euler": 2,
+        "volume_mm3": 84118.39579111402,
+        "seconds": 0.001822
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "84654bac7230b208ad52df9da499a3439bee370794deb5fd0f0a60b051fdb623",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.000872
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 7.53644380168212e-15,
+            "angle_rad": 5.181040781584072e-15,
+            "curvature_jump_per_mm": 3.885780586188072e-15
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 1.5707963267948974,
+            "curvature_jump_per_mm": 0.01617150682582797
+          }
+        },
+        "seconds": 0.087806
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 12597.98434872062,
+          "volume_mm3": 84118.62857142858
+        },
+        "step": {
+          "area_mm2": 12597.98434872062,
+          "volume_mm3": 84118.62857142856
+        },
+        "seconds": 0.142629
+      },
+      "mesh_volume_relative_error": 2.767286135019198e-06,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "rounded",
+      "input_sha256": "38b7c38c233ab088a1a44c738663d0566539a0adbdf1b43ad802177a721da4ee",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18692 triangles | MeshReport { volume: 88257.46768968274, area: 12659.65871810434, shells: 1, euler: 2 }",
+          "seconds": 0.044918
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.017187
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "771d0c34d1f90ab6b2add01b1272197c93b3409488696b3e74a2da3b46935b0c",
+        "vertices": 9348,
+        "triangles": 18692,
+        "euler": 2,
+        "volume_mm3": 88257.46768968257,
+        "seconds": 0.102272
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d39001b79f984a043aff5bd199e119b257a250110a22492188f900c5acbc85f3",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002441
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 7.850462293418882e-15,
+            "curvature_jump_per_mm": 2.0122792321330962e-14
+          },
+          "angular": {
+            "gap_mm": 2.220446049250313e-16,
+            "angle_rad": 1.5707963267948968,
+            "curvature_jump_per_mm": 0.20833333333335072
+          }
+        },
+        "seconds": 0.194697
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12659.746608829415,
+          "volume_mm3": 88258.33161175225
+        },
+        "step": {
+          "area_mm2": 12659.74660882901,
+          "volume_mm3": 88258.33161174956
+        },
+        "seconds": 0.277849
+      },
+      "mesh_volume_relative_error": 9.788561048162947e-06,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "spline",
+      "input_sha256": "bbf90e373077b637e9a9775851ac428098265e2c88310ee5cd3d2b8b601402d9",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 9344 triangles | MeshReport { volume: 83787.9514792512, area: 13003.851170095077, shells: 1, euler: 2 }",
+          "seconds": 0.039293
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.015676
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "ac1ef973e548a7b3d26daf89d6e8289aa335d6ee1c6c3a78033cc68486cf67c5",
+        "vertices": 4674,
+        "triangles": 9344,
+        "euler": 2,
+        "volume_mm3": 83787.95147925128,
+        "seconds": 0.055508
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "29ab2b6ab80e4b25bb65ca95e02b257c9ac20a3baf779bd898ef1b32fae2876c",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001131
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.464821375527116e-14,
+            "angle_rad": 1.27675647831893e-15,
+            "curvature_jump_per_mm": 1.942890293094024e-16
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.3162158030690563,
+            "curvature_jump_per_mm": 0.06304250531551994
+          }
+        },
+        "seconds": 0.158024
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 13004.447777700769,
+          "volume_mm3": 83787.74025974025
+        },
+        "step": {
+          "area_mm2": 13004.447777700767,
+          "volume_mm3": 83787.74025974025
+        },
+        "seconds": 0.377889
+      },
+      "mesh_volume_relative_error": 2.52088802454864e-06,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "organic",
+      "input_sha256": "1aefff2d42a859fe1ec4a96e6da5978318949af129f8f094dc720ff335a7d802",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 84169.75633342496, area: 12074.467386276068, shells: 1, euler: 2 }",
+          "seconds": 0.043917
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.022872
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "e06bb690fc47f4b54c0ab0bc0f93ed1d88e223f0f384720a13c282ec2cc6702f",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 84169.75633342502,
+        "seconds": 0.181593
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "87f3c7337f4ad32e1e837db98ceb8191d4013b674f28f16b5eac3571b04f5003",
+        "spans": 4,
+        "degree_u": 11,
+        "seconds": 0.00209
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2560739669470201e-14,
+            "angle_rad": 5.423487836329063e-15,
+            "curvature_jump_per_mm": 3.4139358007223564e-15
+          },
+          "angular": {
+            "gap_mm": 2.1316282072803006e-14,
+            "angle_rad": 1.5707963267948966,
+            "curvature_jump_per_mm": 0.05756208492183812
+          }
+        },
+        "seconds": 0.231821
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 12075.071587761224,
+          "volume_mm3": 84180.4012373028
+        },
+        "step": {
+          "area_mm2": 12075.071587760569,
+          "volume_mm3": 84180.40123729323
+        },
+        "seconds": 0.440873
+      },
+      "mesh_volume_relative_error": 0.00012645347030615373,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "custom",
+      "input_sha256": "44d33a82cbb74ed8e4ae2a1ceafbc74c5e759d673311556da397a9ce4b4c64d6",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 32030 triangles | MeshReport { volume: 77800.12445237466, area: 11489.286961358765, shells: 1, euler: 2 }",
+          "seconds": 0.060024
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.019603
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "8c954bb637f0e88440ee5d615dd1b1f5e3a9cc16c8e9587a514af4af4ded39a2",
+        "vertices": 16017,
+        "triangles": 32030,
+        "euler": 2,
+        "volume_mm3": 77800.1244523741,
+        "seconds": 0.246706
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d5558ea0a1d7832ac9765e1375c2e548190baefc3793b3faffa7763aed2f4642",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002346
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.637720085286689e-14,
+            "angle_rad": 1.6227796854702414e-14,
+            "curvature_jump_per_mm": 5.853650897336138e-14
+          },
+          "angular": {
+            "gap_mm": 4.440892098500626e-16,
+            "angle_rad": 1.5707963267949019,
+            "curvature_jump_per_mm": 0.11025594698748732
+          }
+        },
+        "seconds": 0.178107
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11488.121757491532,
+          "volume_mm3": 77793.3674960326
+        },
+        "step": {
+          "area_mm2": 11488.121757491312,
+          "volume_mm3": 77793.36749602933
+        },
+        "seconds": 0.401394
+      },
+      "mesh_volume_relative_error": 8.68577433046358e-05,
+      "passed": true
+    },
+    {
+      "lower": "box",
+      "upper": "rounded-s",
+      "input_sha256": "ac49504704b3b4e992602625d9053c12fd738154fd36ed5142acf638ada9b3c5",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 83258.19384028083, area: 12606.712041215944, shells: 1, euler: 2 }",
+          "seconds": 0.068006
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.022188
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "99c240c38eb512c50c51950955cc83e4de6403bad09a82c5b3cd6a65d9e98d2c",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 83258.19384028122,
+        "seconds": 0.32059
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d11b9a6920acc6b5a6e4a13bd7c65d4af6e5c82fbab1a954a01eadd921b8a1fc",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.007398
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 1.4955060721882196e-13,
+            "curvature_jump_per_mm": 7.667200208061331e-13
+          },
+          "angular": {
+            "gap_mm": 2.220446049250313e-16,
+            "angle_rad": 1.6475395751977855,
+            "curvature_jump_per_mm": 0.521227806751934
+          }
+        },
+        "seconds": 0.284946
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12607.243078550007,
+          "volume_mm3": 83260.4609261411
+        },
+        "step": {
+          "area_mm2": 12607.243078549183,
+          "volume_mm3": 83260.4609261352
+        },
+        "seconds": 0.347719
+      },
+      "mesh_volume_relative_error": 2.7228841022020056e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "circle",
+      "input_sha256": "90284a92b2e3cf892673265b465584c08ad4e65bbf4df975e565f36ca9e61a07",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 82811.2675413344, area: 11581.970302106749, shells: 1, euler: 2 }",
+          "seconds": 0.056186
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.017419
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "2012664aaaa8573c0d80069e272414444b638e2a6c57479153d29a58e8f652ee",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 82811.26754133447,
+        "seconds": 0.399225
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "c87744b6eecbc3305adf8286619fecedd4e0891f4dc93a3f7b85a28e29951020",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.003727
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.509903313490213e-14,
+            "angle_rad": 1.2211830234207187e-14,
+            "curvature_jump_per_mm": 2.5743296383495817e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.2912738042643572,
+            "curvature_jump_per_mm": 0.18055524175921062
+          }
+        },
+        "seconds": 0.258935
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11582.223242999968,
+          "volume_mm3": 82814.49255229876
+        },
+        "step": {
+          "area_mm2": 11582.223242998954,
+          "volume_mm3": 82814.49255229092
+        },
+        "seconds": 0.394234
+      },
+      "mesh_volume_relative_error": 3.894259153269797e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "ellipse",
+      "input_sha256": "09d72c29c8169651cf23d93a996422f7632bb8022d1ffa0b08791603ed24bf70",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 84303.41252141005, area: 11830.225365784983, shells: 1, euler: 2 }",
+          "seconds": 0.064725
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.03137
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "b302ba349debfdbed66f78671afe752a89dcbb5143b170356e397b0cfaaab13a",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 84303.41252141117,
+        "seconds": 0.196529
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "ad38c04af5cfc9610f0278b05a5e472624657909d05050a54d10d6389b550414",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.00254
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.509903313490213e-14,
+            "angle_rad": 6.217248937900877e-15,
+            "curvature_jump_per_mm": 1.3038181645441682e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.2240385988099319,
+            "curvature_jump_per_mm": 0.16823779173593062
+          }
+        },
+        "seconds": 0.206949
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11830.476683070301,
+          "volume_mm3": 84306.63798369697
+        },
+        "step": {
+          "area_mm2": 11830.476683069128,
+          "volume_mm3": 84306.63798368619
+        },
+        "seconds": 0.367209
+      },
+      "mesh_volume_relative_error": 3.8258698865978324e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "box",
+      "input_sha256": "368cd620a9a4ee6a4081815b312b147c38e0b1a20de0067e328aa19825b4146a",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18692 triangles | MeshReport { volume: 90466.28129492234, area: 12768.025079704717, shells: 1, euler: 2 }",
+          "seconds": 0.11201
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.036461
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "3d67eb23056cac4e554d555f35b1ed24562566aae7dac86ae46e672903a08a99",
+        "vertices": 9348,
+        "triangles": 18692,
+        "euler": 2,
+        "volume_mm3": 90466.28129492326,
+        "seconds": 0.082306
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "a6eb2a8c036eab72e0f311e0bbf32607b3ecacc42fb460f1620cc54d886718bc",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002043
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2434497875801753e-14,
+            "angle_rad": 1.0362081563168133e-14,
+            "curvature_jump_per_mm": 1.554312234475219e-14
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 1.570796326794898,
+            "curvature_jump_per_mm": 0.17311157263545526
+          }
+        },
+        "seconds": 0.173732
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12768.160734132223,
+          "volume_mm3": 90467.6726395211
+        },
+        "step": {
+          "area_mm2": 12768.160734131741,
+          "volume_mm3": 90467.67263951804
+        },
+        "seconds": 0.341394
+      },
+      "mesh_volume_relative_error": 1.537946709795346e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "rounded",
+      "input_sha256": "4fe64f7db93ac55c47e1774a6e2867e68846439cd310aff7c0ec13c2bd83a8eb",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18692 triangles | MeshReport { volume: 95912.05479021023, area: 13027.349670407233, shells: 1, euler: 2 }",
+          "seconds": 0.060471
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.035577
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "f5f0fe256eb0d7ef0d43ae15fd6bf4f8b6900dfb961ec85274d6e4cec5c96b6c",
+        "vertices": 9348,
+        "triangles": 18692,
+        "euler": 2,
+        "volume_mm3": 95912.05479021017,
+        "seconds": 0.092384
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "deb53b947051b16835e1c78ab9a3fa55d690d788a5377653d721402b8ede3a1b",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002226
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 7.32410687763558e-15,
+            "angle_rad": 7.850462293418855e-15,
+            "curvature_jump_per_mm": 3.083644450896372e-14
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 8.827949084217778e-15,
+            "curvature_jump_per_mm": 0.20833333333333953
+          }
+        },
+        "seconds": 0.17874
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 13027.586957933949,
+          "volume_mm3": 95914.18464487151
+        },
+        "step": {
+          "area_mm2": 13027.586957932923,
+          "volume_mm3": 95914.18464486659
+        },
+        "seconds": 0.356422
+      },
+      "mesh_volume_relative_error": 2.220583602219328e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "spline",
+      "input_sha256": "96b034b7ada42bce056caf9e3fe0065f1cfd47ff81ea289085f1f6504894dd6a",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 89246.11840820963, area: 13196.805915055473, shells: 1, euler: 2 }",
+          "seconds": 0.053986
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.020875
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "aea417961f0e878df468526979ec1b2c109cab5f60320890ce59ccfe8e441d20",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 89246.11840821047,
+        "seconds": 0.195576
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "7caa1f5168fb66c438248a3f73bdd028600b7e64b6b113d5a8140abd6f94c546",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002206
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.9191899439142324e-14,
+            "angle_rad": 6.6058269965196814e-15,
+            "curvature_jump_per_mm": 4.79616346638064e-15
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 2.316215803069057,
+            "curvature_jump_per_mm": 0.17685110484311112
+          }
+        },
+        "seconds": 0.450023
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 13197.10240087596,
+          "volume_mm3": 89246.98017115275
+        },
+        "step": {
+          "area_mm2": 13197.102400875137,
+          "volume_mm3": 89246.98017114642
+        },
+        "seconds": 0.461294
+      },
+      "mesh_volume_relative_error": 9.655933839947117e-06,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "organic",
+      "input_sha256": "f82a384b749e65f6ae42208a86531042198ed12ede063babbb18c77e40dc1506",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 90498.45977656364, area: 12343.595444182023, shells: 1, euler: 2 }",
+          "seconds": 0.104931
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.037978
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "75b8f064a1479d5b887bc8f3330c03f7356d98d6035af1eefcbd7f05acb79bb8",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 90498.45977656225,
+        "seconds": 0.212246
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "a7d2641ed365e890d91ebc0cbc467ec2726c5816d531c921cd9b393a5b35d681",
+        "spans": 8,
+        "degree_u": 12,
+        "seconds": 0.004433
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.6645352591003757e-14,
+            "angle_rad": 2.702862478584924e-14,
+            "curvature_jump_per_mm": 2.4119595209981526e-14
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 0.3287760124725787,
+            "curvature_jump_per_mm": 0.16834304378988788
+          }
+        },
+        "seconds": 0.227629
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12343.903081041475,
+          "volume_mm3": 90502.20198679752
+        },
+        "step": {
+          "area_mm2": 12343.903081040202,
+          "volume_mm3": 90502.20198678467
+        },
+        "seconds": 0.447815
+      },
+      "mesh_volume_relative_error": 4.134938311195491e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "custom",
+      "input_sha256": "1172773961a88979707c580b910e0c0272302d4f3433a5d436ec30ee15b71cce",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 50270 triangles | MeshReport { volume: 83914.67212663645, area: 11753.672045989371, shells: 1, euler: 2 }",
+          "seconds": 0.062528
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.024631
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "4d631fc076246f654f54b0994a870600ff51c8303dd8cd09a0a13df37031781a",
+        "vertices": 25137,
+        "triangles": 50270,
+        "euler": 2,
+        "volume_mm3": 83914.67212663539,
+        "seconds": 0.269998
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "0e97cceec379e5c8d6c028dd1996770eff559b984bd1d2b96f9f8b6c4c45378c",
+        "spans": 12,
+        "degree_u": 10,
+        "seconds": 0.004925
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.454392162258955e-14,
+            "angle_rad": 4.1304956020337505e-14,
+            "curvature_jump_per_mm": 1.415865669560282e-13
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 0.8029402234548526,
+            "curvature_jump_per_mm": 0.17598172726072223
+          }
+        },
+        "seconds": 0.30921
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 38,
+        "built": {
+          "area_mm2": 11753.748598897719,
+          "volume_mm3": 83918.39196554259
+        },
+        "step": {
+          "area_mm2": 11753.748598896831,
+          "volume_mm3": 83918.39196553445
+        },
+        "seconds": 1.128031
+      },
+      "mesh_volume_relative_error": 4.4326861036503296e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded",
+      "upper": "rounded-s",
+      "input_sha256": "f53af0b9dcbbb6fa8f5b31b716edc498087f1d74c3f975edeac80e4eb5352029",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 90393.31663722784, area: 12950.053591761553, shells: 1, euler: 2 }",
+          "seconds": 0.054529
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.03817
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "40898515b8ae6847806f09bb0b12a9708ad071d267d12d5968a9808328a31441",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 90393.31663722843,
+        "seconds": 0.243397
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "5c70b3480b63cc6ce1e6fcb4b6231f275ff2caec5c8f63e01bbebf19082130d4",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.008466
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.432144669219779e-14,
+            "angle_rad": 6.306391609757924e-14,
+            "curvature_jump_per_mm": 3.74200670449909e-13
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 0.2862785437024905,
+            "curvature_jump_per_mm": 0.4960871000093443
+          }
+        },
+        "seconds": 0.297291
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12950.673954727525,
+          "volume_mm3": 90396.41722822053
+        },
+        "step": {
+          "area_mm2": 12950.673954726188,
+          "volume_mm3": 90396.41722821239
+        },
+        "seconds": 0.925816
+      },
+      "mesh_volume_relative_error": 3.429993222114902e-05,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "circle",
+      "input_sha256": "9f3e7e557a2abf0e26ccfce522a5296e32d5cf4c0412317342257cca41855ae3",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 76307.25696280123, area: 11854.18562906997, shells: 1, euler: 2 }",
+          "seconds": 0.060248
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.027171
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "a731ea438293b22b231779ee4f8a791e79316dc048f331c274b6ae2f8e632b38",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 76307.25696280185,
+        "seconds": 0.695874
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "2668706b69a0d2c5ab37445b2363b166917fe574bccd1c1e48695275b1155be3",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.031561
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.6085595323533783e-14,
+            "angle_rad": 8.326672684688674e-15,
+            "curvature_jump_per_mm": 5.578870698741412e-15
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 2.3162158030690545,
+            "curvature_jump_per_mm": 0.12004502786225875
+          }
+        },
+        "seconds": 0.633365
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11855.422111631857,
+          "volume_mm3": 76315.36307585251
+        },
+        "step": {
+          "area_mm2": 11855.422111631035,
+          "volume_mm3": 76315.36307584378
+        },
+        "seconds": 0.884013
+      },
+      "mesh_volume_relative_error": 0.00010621862643656055,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "ellipse",
+      "input_sha256": "19d10b02ef8c35ae931526e8c8c3656bfdf75ec1ffdf245bb582ca879fcdcb08",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 77447.02913666404, area: 12080.05071585874, shells: 1, euler: 2 }",
+          "seconds": 0.092638
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.020054
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "1cead912ed73a305cd69eb52eb93d5de08f31830cf39fbeb372933b935f56d7d",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 77447.02913666463,
+        "seconds": 0.122131
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d9299cc225746e9fed7a7ab770e692268f173846442859ea4a75eb6507f602ce",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001465
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.432144669219779e-14,
+            "angle_rad": 3.164135620181696e-15,
+            "curvature_jump_per_mm": 3.066991105526995e-15
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.3162158030690545,
+            "curvature_jump_per_mm": 0.11312221728837364
+          }
+        },
+        "seconds": 0.163135
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 12081.275047263303,
+          "volume_mm3": 77455.54435686122
+        },
+        "step": {
+          "area_mm2": 12081.27504726227,
+          "volume_mm3": 77455.54435684942
+        },
+        "seconds": 0.32921
+      },
+      "mesh_volume_relative_error": 0.00010993687095617322,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "box",
+      "input_sha256": "12fc5db897845d1b96860318b6f6de33a93ce3f418522ed7b477d93116a345b4",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 9344 triangles | MeshReport { volume: 83548.94350647104, area: 13133.965338963806, shells: 1, euler: 2 }",
+          "seconds": 0.040386
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.02132
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "d897cd9df19a6b90b57a99d263e882007fad32d2e4143bc3e21229688e93fd3c",
+        "vertices": 4674,
+        "triangles": 9344,
+        "euler": 2,
+        "volume_mm3": 83548.94350647111,
+        "seconds": 0.042864
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "f9a06e738ee79f415bd675ec28b8394bc924e1be26b956071f40327c78ef53d1",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001138
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2434497875801753e-14,
+            "angle_rad": 5.181040781584063e-15,
+            "curvature_jump_per_mm": 3.885780586188048e-15
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 2.3162158030690554,
+            "curvature_jump_per_mm": 0.04534967544685026
+          }
+        },
+        "seconds": 0.118321
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 13134.78744351148,
+          "volume_mm3": 83549.0181818182
+        },
+        "step": {
+          "area_mm2": 13134.78744351148,
+          "volume_mm3": 83549.01818181819
+        },
+        "seconds": 0.277849
+      },
+      "mesh_volume_relative_error": 8.937908392292471e-07,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "rounded",
+      "input_sha256": "f249a5477a5021ec5e1870c2ce3521408f8c63a474d5f9d9b89b520dff8e3234",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 86798.2488432681, area: 13221.39461661872, shells: 1, euler: 2 }",
+          "seconds": 0.062032
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.024916
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "20c2f4eeab01f7e4cf19ebb12b49cc7b33cc3236fad3d309a70970ea22682034",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 86798.2488432673,
+        "seconds": 0.208874
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "7b4a60220ee18c815078d17ad221f271ded915a4d12cccdded05ca9380b46fb3",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002953
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 1.8317745351310725e-14,
+            "curvature_jump_per_mm": 4.699018951725975e-14
+          },
+          "angular": {
+            "gap_mm": 4.440892098500626e-16,
+            "angle_rad": 2.3162158030690536,
+            "curvature_jump_per_mm": 0.20887119764509274
+          }
+        },
+        "seconds": 0.202943
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 13221.714228606701,
+          "volume_mm3": 86798.91706546179
+        },
+        "step": {
+          "area_mm2": 13221.714228606008,
+          "volume_mm3": 86798.91706545617
+        },
+        "seconds": 0.307295
+      },
+      "mesh_volume_relative_error": 7.698508362463663e-06,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "spline",
+      "input_sha256": "ad901d20003aa30b36c11545004940987dc722ed51ad52dbd60d386c540c6f69",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 9344 triangles | MeshReport { volume: 82843.87464276377, area: 13565.95531956879, shells: 1, euler: 2 }",
+          "seconds": 0.03996
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.015319
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "88e2b2f31ce0050e71e499c4ec2f96b7a41ab897ed763a5a7083722084157fb5",
+        "vertices": 4674,
+        "triangles": 9344,
+        "euler": 2,
+        "volume_mm3": 82843.87464276404,
+        "seconds": 0.052874
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "0a0a54e50a1625573f55524f5bdcc1a0682c6e175fd3fd114f3bd666b917056b",
+        "spans": 4,
+        "degree_u": 10,
+        "seconds": 0.001375
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.432144669219779e-14,
+            "angle_rad": 1.4432899320127035e-15,
+            "curvature_jump_per_mm": 5.759281940243e-16
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 2.3431165627836887,
+            "curvature_jump_per_mm": 0.05282133387897338
+          }
+        },
+        "seconds": 0.173094
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 13567.446480733199,
+          "volume_mm3": 82844.10389610389
+        },
+        "step": {
+          "area_mm2": 13567.446480733199,
+          "volume_mm3": 82844.10389610389
+        },
+        "seconds": 0.444912
+      },
+      "mesh_volume_relative_error": 2.767286132132618e-06,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "organic",
+      "input_sha256": "63529c21e3186aa7b895d0e180a093baa1cf440bab424594a3490101a000190d",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 83762.59995431981, area: 12626.354002245162, shells: 1, euler: 2 }",
+          "seconds": 0.082776
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.028569
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "0d39407756c6334ccbe8634beec39eb8834cd5f7ea13cdfb2a5750d0b8705618",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 83762.59995432002,
+        "seconds": 0.16572
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "ffd6aad73a787e3f30bec878b4ba86393e200b35d72e692fbe5a5870ac3378e4",
+        "spans": 4,
+        "degree_u": 13,
+        "seconds": 0.001878
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.5121479338940402e-14,
+            "angle_rad": 4.274358644806853e-15,
+            "curvature_jump_per_mm": 6.522560269672795e-15
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 2.316215803069056,
+            "curvature_jump_per_mm": 0.13928058854978695
+          }
+        },
+        "seconds": 0.22203
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 12627.812811170521,
+          "volume_mm3": 83772.93103055558
+        },
+        "step": {
+          "area_mm2": 12627.81281116958,
+          "volume_mm3": 83772.93103054081
+        },
+        "seconds": 0.488222
+      },
+      "mesh_volume_relative_error": 0.0001233223679022455,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "custom",
+      "input_sha256": "72a185d242f1e4a3a1bce5c307cbf9c31616b49bf1b48c8315fb514f7d7d73bf",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 32030 triangles | MeshReport { volume: 77387.17094765075, area: 12039.46870845239, shells: 1, euler: 2 }",
+          "seconds": 0.066152
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.028064
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "1c5fe2cc0ece1678c77e3018a24357ec3dba1735c17cdce16fff46ce8ea85fd3",
+        "vertices": 16017,
+        "triangles": 32030,
+        "euler": 2,
+        "volume_mm3": 77387.17094765042,
+        "seconds": 0.240581
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "9a37e8a220d177cba219e4ef1ed24a2ed761eb8206d9ed9e288f2b5839a7cba1",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.004097
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2817187035862264e-14,
+            "angle_rad": 2.5646151868841116e-14,
+            "curvature_jump_per_mm": 4.299338662860919e-14
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.3162158030690554,
+            "curvature_jump_per_mm": 0.11249913874493662
+          }
+        },
+        "seconds": 0.245825
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12038.98773566791,
+          "volume_mm3": 77380.65811312322
+        },
+        "step": {
+          "area_mm2": 12038.987735667431,
+          "volume_mm3": 77380.6581131163
+        },
+        "seconds": 0.283932
+      },
+      "mesh_volume_relative_error": 8.416618174278412e-05,
+      "passed": true
+    },
+    {
+      "lower": "spline",
+      "upper": "rounded-s",
+      "input_sha256": "7afaf0ccf444286cbcaef63754d0f9bc6763d1c9f782caeb382a104b7e8e5f6c",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 81079.37110316646, area: 13111.313760271594, shells: 1, euler: 2 }",
+          "seconds": 0.065128
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.01668
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "a7c30749cc16afe789c111cc17a60ec6c8e54ed2c0b480f0cc2359c564584928",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 81079.37110316668,
+        "seconds": 0.143426
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d7b33fee11fe919eeabc8211bee831025e32013918bb3e9326c54e455830832b",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002781
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 4.2585855942125e-14,
+            "curvature_jump_per_mm": 6.556977183436175e-13
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.3162158030690536,
+            "curvature_jump_per_mm": 0.5249425229668727
+          }
+        },
+        "seconds": 0.181601
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 13112.030319460311,
+          "volume_mm3": 81081.84182452685
+        },
+        "step": {
+          "area_mm2": 13112.030319459196,
+          "volume_mm3": 81081.84182451757
+        },
+        "seconds": 0.256262
+      },
+      "mesh_volume_relative_error": 3.0471944091337022e-05,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "circle",
+      "input_sha256": "d5201aad8f9f45561ae0816d00094f37d7476f7f92c89abc1286fe2ea5621477",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 76090.53171977359, area: 10748.173084360971, shells: 1, euler: 2 }",
+          "seconds": 0.039062
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.034326
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "656c5e8633b9249c4c17769197bdff763d68459b8813374acc8a16c0bcd282db",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 76090.53171977354,
+        "seconds": 0.107784
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "d9a654eaa8e9a1b41c5b4bb725175d0bdb2623872c1d2dffd3ba5128426c13cb",
+        "spans": 4,
+        "degree_u": 12,
+        "seconds": 0.001737
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.96205025865255e-14,
+            "angle_rad": 5.051514762044462e-15,
+            "curvature_jump_per_mm": 2.1094237467877974e-15
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 5.99696489910919e-15,
+            "curvature_jump_per_mm": 5.7592819402429996e-15
+          }
+        },
+        "seconds": 0.117385
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 10749.556822172388,
+          "volume_mm3": 76112.79075188642
+        },
+        "step": {
+          "area_mm2": 10749.556822170582,
+          "volume_mm3": 76112.79075186438
+        },
+        "seconds": 0.214423
+      },
+      "mesh_volume_relative_error": 0.0002924479824081283,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "ellipse",
+      "input_sha256": "ecaf7ee712685b7da8d4afb10c2c5ef97a315fe3ddf1336bf83097a7035507a3",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 77857.37308906497, area: 11013.551175427452, shells: 1, euler: 2 }",
+          "seconds": 0.084991
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.019496
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "9db872bf942d6dc6a55573c8684ee6d537f28147984e2afcd85228e19db057c2",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 77857.3730890655,
+        "seconds": 0.090455
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "60f9fd3ddaf2e41bd3db0903e06fcbd6de3e7dce44a59fd074ec926b23bc88b3",
+        "spans": 4,
+        "degree_u": 12,
+        "seconds": 0.00188
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 3.9968028886505635e-15,
+            "curvature_jump_per_mm": 1.5057399771478686e-15
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 5.2295603550199105e-15,
+            "curvature_jump_per_mm": 3.4763858458575214e-15
+          }
+        },
+        "seconds": 0.112275
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11014.94990953208,
+          "volume_mm3": 77879.92927554785
+        },
+        "step": {
+          "area_mm2": 11014.949909530207,
+          "volume_mm3": 77879.92927552472
+        },
+        "seconds": 0.193104
+      },
+      "mesh_volume_relative_error": 0.0002896277214045062,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "box",
+      "input_sha256": "f624e6516588e370d32638c41dcc5c9596e3e7800dd5fd21c12619d417808212",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 84132.59364067548, area: 11944.915393292686, shells: 1, euler: 2 }",
+          "seconds": 0.049257
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.021068
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "e3a268601bef651072fbcd3c79e4e119d59d7bdc5a795dabe442e6a1467769d2",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 84132.5936406761,
+        "seconds": 0.114321
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "f6c5d04d3026e5f7dda7af61b63216bf62586be1f828b34e7449bee47cbe38c5",
+        "spans": 4,
+        "degree_u": 11,
+        "seconds": 0.001654
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 5.002266277759561e-14,
+            "angle_rad": 1.9176579516252744e-15,
+            "curvature_jump_per_mm": 1.1842378929335008e-15
+          },
+          "angular": {
+            "gap_mm": 1.5280799322856756e-14,
+            "angle_rad": 1.5707963267948977,
+            "curvature_jump_per_mm": 0.057812515011762794
+          }
+        },
+        "seconds": 0.123471
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11945.822777614785,
+          "volume_mm3": 84147.38673823983
+        },
+        "step": {
+          "area_mm2": 11945.82277761381,
+          "volume_mm3": 84147.38673822713
+        },
+        "seconds": 0.164269
+      },
+      "mesh_volume_relative_error": 0.00017579984506288504,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "rounded",
+      "input_sha256": "ed849d341ab19d2becdb5f53e186c6490dc1e0decbd175831cba24b70153e676",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 88255.92152477532, area: 12101.55031366635, shells: 1, euler: 2 }",
+          "seconds": 0.075995
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.018357
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "8bb4d4280cd076152a6c2612331236ab21ffca53ece457db9482d31b3272a3fd",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 88255.92152477564,
+        "seconds": 0.244156
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "80ff87d49a82fd878042ccbf08cbcaa94e64cc99b6a898b2e39e53c33128649f",
+        "spans": 8,
+        "degree_u": 12,
+        "seconds": 0.003478
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 1.2018578162760935e-14,
+            "curvature_jump_per_mm": 5.2513549064769904e-14
+          },
+          "angular": {
+            "gap_mm": 2.842170943040401e-14,
+            "angle_rad": 0.3348756207473275,
+            "curvature_jump_per_mm": 0.20833333333339987
+          }
+        },
+        "seconds": 0.20807
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12101.884525333235,
+          "volume_mm3": 88259.84645996572
+        },
+        "step": {
+          "area_mm2": 12101.884525331967,
+          "volume_mm3": 88259.84645995262
+        },
+        "seconds": 0.34176
+      },
+      "mesh_volume_relative_error": 4.4470224393244884e-05,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "spline",
+      "input_sha256": "3746e7b5db1f65524eff78c0772322281c194c4b57eb00e5ee3723f0f6efbfc1",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 83964.37478533067, area: 12362.667119891916, shells: 1, euler: 2 }",
+          "seconds": 0.061756
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.03912
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "5d1e5d9e906dd5adb73c75b3373de637c5cf3a66d8fc6126b6d7619492de80f3",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 83964.37478533055,
+        "seconds": 0.084536
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "5dfa12e74116df885d3f3e3be60586b2a41e2ff8d53de37c374ea115f9805551",
+        "spans": 4,
+        "degree_u": 13,
+        "seconds": 0.001806
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.416106516409301e-13,
+            "angle_rad": 2.026157368828489e-14,
+            "curvature_jump_per_mm": 2.5882518792167852e-15
+          },
+          "angular": {
+            "gap_mm": 1.687538997430238e-14,
+            "angle_rad": 2.316215803069059,
+            "curvature_jump_per_mm": 0.19267105868779916
+          }
+        },
+        "seconds": 0.156769
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 12364.185277872526,
+          "volume_mm3": 83978.63860941438
+        },
+        "step": {
+          "area_mm2": 12364.185277871347,
+          "volume_mm3": 83978.63860939724
+        },
+        "seconds": 0.290153
+      },
+      "mesh_volume_relative_error": 0.00016985062276408947,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "organic",
+      "input_sha256": "652edb9c8091209e868913d8124b6fc06abe1f0039509d297ec886f9eb8fa0c0",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18236 triangles | MeshReport { volume: 83916.95178707152, area: 11554.762180088343, shells: 1, euler: 2 }",
+          "seconds": 0.041026
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.014265
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "27077562c46ccba3827eae1f9f397e3d0745dd404c0f6c1672dc75e23db78bcd",
+        "vertices": 9120,
+        "triangles": 18236,
+        "euler": 2,
+        "volume_mm3": 83916.95178707168,
+        "seconds": 0.074722
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "85387ee21278aa1f3d6d9dc33ea4b7c2a220a167a0fe9c40ef5defcd65e7fca3",
+        "spans": 4,
+        "degree_u": 20,
+        "seconds": 0.002596
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.2147544127203475e-13,
+            "angle_rad": 8.394889618420151e-15,
+            "curvature_jump_per_mm": 9.089951014118469e-15
+          },
+          "angular": {
+            "gap_mm": 1.5587468005037626e-14,
+            "angle_rad": 8.45031730424943e-15,
+            "curvature_jump_per_mm": 7.119305145408816e-15
+          }
+        },
+        "seconds": 0.162305
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 14,
+        "built": {
+          "area_mm2": 11556.436601673819,
+          "volume_mm3": 83942.36588946218
+        },
+        "step": {
+          "area_mm2": 11556.436601672109,
+          "volume_mm3": 83942.36588943964
+        },
+        "seconds": 0.300862
+      },
+      "mesh_volume_relative_error": 0.0003027565651584352,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "custom",
+      "input_sha256": "f11e83b0775167a00d090408706b4878dce34994c252580e18df41164209593b",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 77493.22950629573, area: 10948.873488322079, shells: 1, euler: 2 }",
+          "seconds": 0.064998
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.024866
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "c858dcf4ff4c3bcff66fafff378d43eb8e3240abd04e2d51a43b6bc119bdd6d1",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 77493.22950629574,
+        "seconds": 0.195195
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "de5d1276b6a8aba0522c32668ce303bfffdb4c7fd7f1b46cbd42ec650e2d995a",
+        "spans": 8,
+        "degree_u": 15,
+        "seconds": 0.00391
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.432144669219779e-14,
+            "angle_rad": 4.119321638835459e-14,
+            "curvature_jump_per_mm": 1.0330625244137082e-13
+          },
+          "angular": {
+            "gap_mm": 2.864375403532904e-14,
+            "angle_rad": 0.802940223454862,
+            "curvature_jump_per_mm": 0.1102559469874095
+          }
+        },
+        "seconds": 0.242836
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 10949.408537336947,
+          "volume_mm3": 77501.8286884716
+        },
+        "step": {
+          "area_mm2": 10949.408537335426,
+          "volume_mm3": 77501.8286884517
+        },
+        "seconds": 0.411557
+      },
+      "mesh_volume_relative_error": 0.00011095457102727746,
+      "passed": true
+    },
+    {
+      "lower": "organic",
+      "upper": "rounded-s",
+      "input_sha256": "0a66d21dc1b10e6e9dc5303ea096ba1769be7b1a25bc92b96e0108788044fb44",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 83487.69827943185, area: 12051.13612842717, shells: 1, euler: 2 }",
+          "seconds": 0.051007
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.026764
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "31cf71ed54551d20b1d67c425378bc6671590491816f890ce64216421089c27c",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 83487.69827943144,
+        "seconds": 0.138795
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "e9eb93e54a0df3b497e8ab328030814aa82c0a4933ef865ef1290b5dd454b900",
+        "spans": 8,
+        "degree_u": 13,
+        "seconds": 0.003363
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 7.893607850560842e-14,
+            "curvature_jump_per_mm": 7.048805983345119e-13
+          },
+          "angular": {
+            "gap_mm": 2.842170943040401e-14,
+            "angle_rad": 0.7829376723360233,
+            "curvature_jump_per_mm": 0.49608710000936873
+          }
+        },
+        "seconds": 0.189958
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12051.911778797314,
+          "volume_mm3": 83492.67916681632
+        },
+        "step": {
+          "area_mm2": 12051.911778795631,
+          "volume_mm3": 83492.67916679748
+        },
+        "seconds": 0.306421
+      },
+      "mesh_volume_relative_error": 5.965657607043262e-05,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "circle",
+      "input_sha256": "48eb7e4b1c0d4e9a28092f59b6d8c66aa30fb2aa813399ab2452da34ad81dda5",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 66890.41272278134, area: 9898.083285630759, shells: 1, euler: 2 }",
+          "seconds": 0.058481
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.01745
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "cecc376502859d4b0c661db685e1081e84de95aaf0a61a64b79e4f1684b07404",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 66890.41272278094,
+        "seconds": 0.165349
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "a1872d9f33c2317f5be8c99b718efe760727335cfa64e340512d2730d49de004",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002448
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0658141036401503e-14,
+            "angle_rad": 6.2727600891321345e-15,
+            "curvature_jump_per_mm": 2.631228568361621e-14
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 0.802940223454855,
+            "curvature_jump_per_mm": 0.08820475758996067
+          }
+        },
+        "seconds": 0.166748
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 9898.403945956334,
+          "volume_mm3": 66896.46478811832
+        },
+        "step": {
+          "area_mm2": 9898.403945955186,
+          "volume_mm3": 66896.46478810377
+        },
+        "seconds": 0.236248
+      },
+      "mesh_volume_relative_error": 9.046913528243383e-05,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "ellipse",
+      "input_sha256": "4de1fe28f144422862aa6d8d82c03618add52a32b1d8b8334c39968ccbc99d71",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 68603.26994393283, area: 10170.460916759792, shells: 1, euler: 2 }",
+          "seconds": 0.053636
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.02182
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "c5158461dc24644c8a9636d8113b4e592f1217c35baf520f33fe4ab11ab71bb9",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 68603.26994393278,
+        "seconds": 0.160418
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "e57913c17f2055ab4a5e5ea99cbdb8ceb96a81f1c5f8767e5229c9c2a35aaa65",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002726
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0048591735576161e-14,
+            "angle_rad": 1.938149019699085e-14,
+            "curvature_jump_per_mm": 3.4555691641458e-14
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 0.802940223454855,
+            "curvature_jump_per_mm": 0.08820475758996067
+          }
+        },
+        "seconds": 0.172242
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 10170.792324680386,
+          "volume_mm3": 68609.33714384241
+        },
+        "step": {
+          "area_mm2": 10170.792324679125,
+          "volume_mm3": 68609.33714382666
+        },
+        "seconds": 0.260568
+      },
+      "mesh_volume_relative_error": 8.84311107853808e-05,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "box",
+      "input_sha256": "1459a89558c0f8d0fbb3a127f1bcb1965167d483f15f8eb709cdafa82dff879b",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 32030 triangles | MeshReport { volume: 74815.95448991425, area: 11119.564107695553, shells: 1, euler: 2 }",
+          "seconds": 0.065685
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.015071
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "74d086fc69acb3dd24fa9de91f154eec143c9129979aae0cce5b09488ca66c27",
+        "vertices": 16017,
+        "triangles": 32030,
+        "euler": 2,
+        "volume_mm3": 74815.95448991319,
+        "seconds": 0.173879
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "8321337b8582265d4ff0320f6ac0fb82ce8852730ca3cc59a44ee37af0f8c3f6",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002535
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 7.160723346098895e-15,
+            "angle_rad": 1.0922147958152824e-14,
+            "curvature_jump_per_mm": 4.0912489445648363e-14
+          },
+          "angular": {
+            "gap_mm": 1.7763568394002505e-15,
+            "angle_rad": 1.5707963267948997,
+            "curvature_jump_per_mm": 0.08820475758995783
+          }
+        },
+        "seconds": 0.190439
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11118.168759748292,
+          "volume_mm3": 74828.12037417025
+        },
+        "step": {
+          "area_mm2": 11118.168759747765,
+          "volume_mm3": 74828.12037416281
+        },
+        "seconds": 0.259017
+      },
+      "mesh_volume_relative_error": 0.0001625843892482104,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "rounded",
+      "input_sha256": "4c19a1976177b37aeff615cc90188933b5c4a354bfa60f735e4a9725ed14c29c",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 50270 triangles | MeshReport { volume: 78740.332038681, area: 11269.14514645146, shells: 1, euler: 2 }",
+          "seconds": 0.079733
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.045025
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "a88b6079799c1853d7074915e36573f64654bf475004be4e7a5c212cff7cdc1f",
+        "vertices": 25137,
+        "triangles": 50270,
+        "euler": 2,
+        "volume_mm3": 78740.33203868096,
+        "seconds": 0.247823
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "a7ac793c30a7466fdfb40bdc65307580ed346f9c6a6a3bb877e21ecdb981ecd0",
+        "spans": 12,
+        "degree_u": 10,
+        "seconds": 0.004539
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 7.488713458898635e-14,
+            "curvature_jump_per_mm": 4.089506511206764e-13
+          },
+          "angular": {
+            "gap_mm": 4.440892098500626e-16,
+            "angle_rad": 0.8029402234548523,
+            "curvature_jump_per_mm": 0.20833333333334872
+          }
+        },
+        "seconds": 0.271784
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 38,
+        "built": {
+          "area_mm2": 11269.17793604486,
+          "volume_mm3": 78743.80381591133
+        },
+        "step": {
+          "area_mm2": 11269.177936043841,
+          "volume_mm3": 78743.80381590103
+        },
+        "seconds": 0.353501
+      },
+      "mesh_volume_relative_error": 4.408952897660967e-05,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "spline",
+      "input_sha256": "2ff6c7cd875fae2fe9d31128bc4aef4bd2519da00de1c861b71240176cef111c",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 32030 triangles | MeshReport { volume: 74643.8650278354, area: 11542.197032481025, shells: 1, euler: 2 }",
+          "seconds": 0.079198
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.019381
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "97499d73077896bb267ef615697f442472f619bec7d529c111bfaf5bf9d6c0c3",
+        "vertices": 16017,
+        "triangles": 32030,
+        "euler": 2,
+        "volume_mm3": 74643.86502783546,
+        "seconds": 0.151251
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "ecd994f726b4d96115ac38cde99723b4b86dc02e26ea5d92c92ecded2deff667",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002505
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.507288760336424e-14,
+            "angle_rad": 9.60851228979554e-15,
+            "curvature_jump_per_mm": 1.855460229904793e-14
+          },
+          "angular": {
+            "gap_mm": 0.0,
+            "angle_rad": 2.316215803069062,
+            "curvature_jump_per_mm": 0.10069177294755564
+          }
+        },
+        "seconds": 0.165531
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11541.339057050296,
+          "volume_mm3": 74654.1330691829
+        },
+        "step": {
+          "area_mm2": 11541.339057049612,
+          "volume_mm3": 74654.1330691725
+        },
+        "seconds": 0.242334
+      },
+      "mesh_volume_relative_error": 0.00013754149857347908,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "organic",
+      "input_sha256": "afc48cb2620c6b619514f7a8f345484ae884cf5dbca665273c39674956581003",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 74562.4822706966, area: 10697.939901491298, shells: 1, euler: 2 }",
+          "seconds": 0.140033
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.035757
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "3c8b305d4fcdab7f0f8ab13914fe961ed777a4aa2f9c36a1d0056355b082f9a4",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 74562.48227069661,
+        "seconds": 0.181633
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "733c5d997e800e41536a15f9b149d2aaf9bbd5d314476529b802561b2aac0cc1",
+        "spans": 8,
+        "degree_u": 15,
+        "seconds": 0.003879
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.7763568394002505e-14,
+            "angle_rad": 6.318909566007289e-14,
+            "curvature_jump_per_mm": 2.829125822501055e-13
+          },
+          "angular": {
+            "gap_mm": 2.869792300935272e-14,
+            "angle_rad": 0.8029402234548578,
+            "curvature_jump_per_mm": 0.08820475758995736
+          }
+        },
+        "seconds": 0.255051
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 10698.37502849563,
+          "volume_mm3": 74569.59606567211
+        },
+        "step": {
+          "area_mm2": 10698.375028494256,
+          "volume_mm3": 74569.5960656525
+        },
+        "seconds": 0.424669
+      },
+      "mesh_volume_relative_error": 9.539806209524215e-05,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "custom",
+      "input_sha256": "3e8e22fc3d3dcb1bbf024ee9ed179af9de8e6d528a73aa58132b750bff9e30d7",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 18350 triangles | MeshReport { volume: 68277.00866635067, area: 10108.581133010075, shells: 1, euler: 2 }",
+          "seconds": 0.05408
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.023568
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "4f96f990232c96b6e6b9179a4542e6152c80861f6a23780484f4822e4d13e2cb",
+        "vertices": 9177,
+        "triangles": 18350,
+        "euler": 2,
+        "volume_mm3": 68277.0086663507,
+        "seconds": 0.075531
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "26c905b17749d5154b167768e23ef0c1bc36e16f6164ab0f03ffaeecf20e0c8a",
+        "spans": 5,
+        "degree_u": 10,
+        "seconds": 0.001688
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0660453750117863e-14,
+            "angle_rad": 3.5109329815317347e-15,
+            "curvature_jump_per_mm": 3.229611952030015e-15
+          },
+          "angular": {
+            "gap_mm": 1.2434497875801753e-14,
+            "angle_rad": 0.8029402234548509,
+            "curvature_jump_per_mm": 0.11025594698744536
+          }
+        },
+        "seconds": 0.107356
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 17,
+        "built": {
+          "area_mm2": 10109.146283093476,
+          "volume_mm3": 68287.32943837282
+        },
+        "step": {
+          "area_mm2": 10109.146283092696,
+          "volume_mm3": 68287.32943836269
+        },
+        "seconds": 0.166331
+      },
+      "mesh_volume_relative_error": 0.0001511374378948549,
+      "passed": true
+    },
+    {
+      "lower": "custom",
+      "upper": "rounded-s",
+      "input_sha256": "5b2fce611bcf01a85757ba90e19a9c456fdd8e6259a4e471f7764e29185e2485",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 50270 triangles | MeshReport { volume: 73860.27466044384, area: 11206.315967269593, shells: 1, euler: 2 }",
+          "seconds": 0.143723
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.062221
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "3425704f95e9097d9d4301a7a689add2b6d45facaef1fbdf37acf75f76a1255b",
+        "vertices": 25137,
+        "triangles": 50270,
+        "euler": 2,
+        "volume_mm3": 73860.2746604437,
+        "seconds": 0.228825
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "9a78476598e240dd6c75f5e365f03efb5ac786f214ace11a36179dedeac15cfd",
+        "spans": 12,
+        "degree_u": 10,
+        "seconds": 0.003914
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 2.2987396917244416e-13,
+            "curvature_jump_per_mm": 1.351030398666353e-12
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 1.081110035342606,
+            "curvature_jump_per_mm": 0.49659663687387645
+          }
+        },
+        "seconds": 0.265554
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 38,
+        "built": {
+          "area_mm2": 11206.641377378486,
+          "volume_mm3": 73863.32673954865
+        },
+        "step": {
+          "area_mm2": 11206.641377376987,
+          "volume_mm3": 73863.32673953265
+        },
+        "seconds": 0.44877
+      },
+      "mesh_volume_relative_error": 4.132062856743168e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "circle",
+      "input_sha256": "6e767f51c247f7dbc5b8367b04f84bc3bbe5092a65cbec5315540f661cf5497d",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 75513.80808646607, area: 11439.504346120562, shells: 1, euler: 2 }",
+          "seconds": 0.057166
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.021789
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "6a63b7e1f60d381d913fd99b7c848f0ab91baeab85e44cfc11ea4ec8ea3d0920",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 75513.80808646652,
+        "seconds": 0.210329
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "21dffb357b491a545d7875b066ad31f29d728ef0494df318ae92e5454e223bf1",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002802
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.930988785010413e-14,
+            "angle_rad": 2.1820457699948584e-14,
+            "curvature_jump_per_mm": 4.8155923693116165e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.8067059165639019,
+            "curvature_jump_per_mm": 0.4043386948561317
+          }
+        },
+        "seconds": 0.191621
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11440.344733060072,
+          "volume_mm3": 75518.26064667317
+        },
+        "step": {
+          "area_mm2": 11440.344733058973,
+          "volume_mm3": 75518.26064666186
+        },
+        "seconds": 0.255401
+      },
+      "mesh_volume_relative_error": 5.896004697680812e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "ellipse",
+      "input_sha256": "62748771f4fb42cab89713d1d059cb6806f8a4252848bc3a1d096d942f9e7aa8",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 76696.48544771849, area: 11678.103315535505, shells: 1, euler: 2 }",
+          "seconds": 0.055134
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.022595
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "619259cc398d1c77a6bda656b35dda61629b66153bd6fa78e679ad1d184de0de",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 76696.48544771939,
+        "seconds": 0.20385
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "3f40171d4dbdee2c36830188fa6603ca1b1bdb032cb39e25861a0ef37d8c0d3a",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.005407
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.930988785010413e-14,
+            "angle_rad": 1.1052563844306559e-14,
+            "curvature_jump_per_mm": 1.5001888620247428e-14
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 0.6295324731780161,
+            "curvature_jump_per_mm": 0.3968696800074331
+          }
+        },
+        "seconds": 0.194275
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 11678.936638789608,
+          "volume_mm3": 76701.29660266003
+        },
+        "step": {
+          "area_mm2": 11678.936638788333,
+          "volume_mm3": 76701.29660264592
+        },
+        "seconds": 0.264239
+      },
+      "mesh_volume_relative_error": 6.272586174727035e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "box",
+      "input_sha256": "15180cf3c3da8bed68d9e1be49a33c002c81068de6c9251ab52f329c8d07afde",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 82853.07784351865, area: 12638.595751064966, shells: 1, euler: 2 }",
+          "seconds": 0.092978
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.01986
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "0eee49ff1f777235e02e52a74eda67f5c076dbe13f139bd6442ac3ce493ec60b",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 82853.07784352016,
+        "seconds": 0.151743
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "cf24910217b311303540c2b47f1a1b220f4edfeb5a8f601af69d478ae7333a0e",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002778
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 1.0362081563168154e-14,
+            "curvature_jump_per_mm": 1.5543122344752305e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 1.7039727648162173,
+            "curvature_jump_per_mm": 0.44937784852577267
+          }
+        },
+        "seconds": 0.176723
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12639.326534052976,
+          "volume_mm3": 82856.15093654169
+        },
+        "step": {
+          "area_mm2": 12639.326534052201,
+          "volume_mm3": 82856.15093653262
+        },
+        "seconds": 0.24932
+      },
+      "mesh_volume_relative_error": 3.708949761382918e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "rounded",
+      "input_sha256": "dc778adcbba41bd9c3931f6cb47e42db5f2d0c3e5485a2a1b93bb38dd7fb99a2",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 87779.30368580186, area: 12876.154390540696, shells: 1, euler: 2 }",
+          "seconds": 0.081348
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.040107
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "ecdc011dcc4b6dc0d792bae2bba16de6ff65be2a96b99bb44d1f679e7ed97ce4",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 87779.30368580174,
+        "seconds": 0.172025
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "5c6f49c05cd483cd22c8be6d302321683a8eceff94336ddfde4f2f7e82ea0e4e",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002379
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.0658141036401503e-14,
+            "angle_rad": 1.8317745351310716e-14,
+            "curvature_jump_per_mm": 4.188316360398403e-14
+          },
+          "angular": {
+            "gap_mm": 8.881784197001252e-16,
+            "angle_rad": 0.29216118354595255,
+            "curvature_jump_per_mm": 0.3968696800074406
+          }
+        },
+        "seconds": 0.197312
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12876.926709372294,
+          "volume_mm3": 87782.76621085225
+        },
+        "step": {
+          "area_mm2": 12876.92670937078,
+          "volume_mm3": 87782.76621084032
+        },
+        "seconds": 0.2844
+      },
+      "mesh_volume_relative_error": 3.944424615487385e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "spline",
+      "input_sha256": "4f2e44d94eee8d417674700b7f22585a756198340a107601ec783a81466d7c3b",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 80913.24339214567, area: 13021.343334083187, shells: 1, euler: 2 }",
+          "seconds": 0.054905
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.02557
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "b66c6ef90c83d673bdd3df9c4c54b6a144be416e1effc79fa10f52975899b043",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 80913.24339214659,
+        "seconds": 0.156934
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "fb219900f6cf5354fb4cfbced4ae5eb0fea859ad7a42cbbb70aad62cc1551170",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.002561
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 8.9638341383388e-15,
+            "curvature_jump_per_mm": 6.988649633098935e-15
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 2.316215803069059,
+            "curvature_jump_per_mm": 0.44648368557414375
+          }
+        },
+        "seconds": 0.233688
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 13022.200064576291,
+          "volume_mm3": 80916.25391284953
+        },
+        "step": {
+          "area_mm2": 13022.20006457528,
+          "volume_mm3": 80916.25391283784
+        },
+        "seconds": 0.253918
+      },
+      "mesh_volume_relative_error": 3.720538885176872e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "organic",
+      "input_sha256": "bcb7b883fc353dd107de01871e8a97e7094831d79c2d13d21e6fc541366a4972",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 36476 triangles | MeshReport { volume: 83116.08299168517, area: 12208.303181164632, shells: 1, euler: 2 }",
+          "seconds": 0.055894
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.017395
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "cb1c95aa323d11699b535e5161502f23b12f92c2e15e8ec78fc7b26c54202265",
+        "vertices": 18240,
+        "triangles": 36476,
+        "euler": 2,
+        "volume_mm3": 83116.08299168455,
+        "seconds": 0.19494
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "b12fdec2e020502ee02d91454bd139908f4829aabc7d568114f41b3ed1b4e9a1",
+        "spans": 8,
+        "degree_u": 13,
+        "seconds": 0.003661
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.4868995751603507e-14,
+            "angle_rad": 1.7499902323314115e-14,
+            "curvature_jump_per_mm": 3.574918139293004e-14
+          },
+          "angular": {
+            "gap_mm": 3.375077994860476e-14,
+            "angle_rad": 0.8391803438095217,
+            "curvature_jump_per_mm": 0.39686968000745987
+          }
+        },
+        "seconds": 0.246686
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12209.19551275921,
+          "volume_mm3": 83121.38367627986
+        },
+        "step": {
+          "area_mm2": 12209.195512757802,
+          "volume_mm3": 83121.38367626391
+        },
+        "seconds": 0.374989
+      },
+      "mesh_volume_relative_error": 6.377040834648628e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "custom",
+      "input_sha256": "ddabf6c7423c7e9e3288095c3ee5567f2871a4c10347b47009fcbf84db53c803",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 50270 triangles | MeshReport { volume: 76423.40873754023, area: 11604.73453113974, shells: 1, euler: 2 }",
+          "seconds": 0.092974
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.032985
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "31ef2db0fff909218ad6bfdeb811ae8133eeb90c25f15f4286cd22f801ed2032",
+        "vertices": 25137,
+        "triangles": 50270,
+        "euler": 2,
+        "volume_mm3": 76423.40873753998,
+        "seconds": 0.320816
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "b002a6b892d5421ae415480ea7487acc3167359e5ae2707a68bd297f27e01585",
+        "spans": 12,
+        "degree_u": 10,
+        "seconds": 0.005336
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 2.75764738977458e-14,
+            "angle_rad": 3.7476358087688366e-14,
+            "curvature_jump_per_mm": 1.2339557334283876e-13
+          },
+          "angular": {
+            "gap_mm": 4.440892098500626e-16,
+            "angle_rad": 1.1601351788803902,
+            "curvature_jump_per_mm": 0.43712662014418485
+          }
+        },
+        "seconds": 0.291339
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 38,
+        "built": {
+          "area_mm2": 11605.172423412667,
+          "volume_mm3": 76424.26387181159
+        },
+        "step": {
+          "area_mm2": 11605.17242341174,
+          "volume_mm3": 76424.26387180098
+        },
+        "seconds": 0.363038
+      },
+      "mesh_volume_relative_error": 1.1189303209202528e-05,
+      "passed": true
+    },
+    {
+      "lower": "rounded-s",
+      "upper": "rounded-s",
+      "input_sha256": "894fc2981cb278adae08c8e4f121440b542c5d6f218af5775c6e6d28596979da",
+      "cli": {
+        "mesh": {
+          "exit": 0,
+          "stdout": "pitch 1.0 mm | 27584 triangles | MeshReport { volume: 81954.83760658265, area: 12816.723286550427, shells: 1, euler: 2 }",
+          "seconds": 0.140902
+        },
+        "resolve": {
+          "exit": 0,
+          "seconds": 0.020351
+        }
+      },
+      "mesh": {
+        "passed": true,
+        "sha256": "9012fe239d0d0cdc2b0283b7ddb57b9be82d5bfae94bb81b3de358c579c7efce",
+        "vertices": 13794,
+        "triangles": 27584,
+        "euler": 2,
+        "volume_mm3": 81954.83760658267,
+        "seconds": 0.120385
+      },
+      "resolve": {
+        "passed": true,
+        "sha256": "baba459b03c762665722c6cf74a51defc841e0326f55f60c8b067a88d0b2d9f8",
+        "spans": 8,
+        "degree_u": 10,
+        "seconds": 0.001599
+      },
+      "build": {
+        "passed": true,
+        "seams": {
+          "axial": {
+            "gap_mm": 1.2434497875801753e-14,
+            "angle_rad": 1.9540494439758432e-14,
+            "curvature_jump_per_mm": 2.5213164889237305e-13
+          },
+          "angular": {
+            "gap_mm": 3.552713678800501e-15,
+            "angle_rad": 3.503471689801888e-14,
+            "curvature_jump_per_mm": 0.4960871000093334
+          }
+        },
+        "seconds": 0.167054
+      },
+      "step": {
+        "passed": true,
+        "ocp": "8.0.1.1",
+        "faces": 26,
+        "built": {
+          "area_mm2": 12817.927614667857,
+          "volume_mm3": 81960.0387052961
+        },
+        "step": {
+          "area_mm2": 12817.927614666221,
+          "volume_mm3": 81960.03870528136
+        },
+        "seconds": 0.22777
+      },
+      "mesh_volume_relative_error": 6.34589585467582e-05,
+      "passed": true
+    }
+  ],
+  "passes": 64
+}

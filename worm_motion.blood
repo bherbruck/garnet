@@ -1,0 +1,158 @@
+namespace garnet
+
+// Continuous sweep of one tapered thread about the worm axis as
+// seen from a rotating gear. lead is the axial advance per radian.
+// The generated output is a sampled field boundary, not a STEP trim.
+@derive(Copy)
+pub struct GearWorm {
+    pub x0:f64,pub x1:f64,pub pitch_radius:f64,pub taper:f64,pub flank:f64,
+    pub depth:f64,pub lead:f64,pub offset:f64,pub elevation:f64,pub ratio:f64,pub travel:f64
+}
+@derive(Copy)
+priv struct XqPoint {x:f64,y:f64,z:f64,t:f64,d:f64,phase:f64}
+@derive(Copy)
+priv struct XqBracket {low:f64=0.0,high:f64=1.0}
+priv fn xq_part() -> GearWorm {
+    .{x0:30.0,x1:40.0,pitch_radius:6.0,taper:std.f64.tan(std.f64.PI/36.0),
+      flank:std.f64.tan(std.f64.PI/9.0),depth:2.5,lead:1.0,offset:30.0,elevation:6.0,
+      ratio:30.0,travel:2.0*std.f64.PI}
+}
+
+// In the inverse gear pose x and y are coordinates along the worm
+// and transverse to it. Undo the second rotation directly in phase.
+priv fn xq_sample(g:GearWorm,x:f64,y:f64,z:f64,t:f64) -> XqPoint {
+    let d=std.f64.sqrt(y*y+z*z)-g.pitch_radius-x*g.taper
+    let a=x+g.lead*(t-std.f64.atan2(z,y))
+    let period=2.0*std.f64.PI*g.lead
+    let phase=a-period*std.f64.floor(a/period+0.5)
+    .{x,y,z,t,d,phase}
+}
+priv fn xq_value(g:GearWorm,p:XqPoint) -> f64 {
+    let axial=std.num.max(g.x0-p.x,p.x-g.x1)
+    let radial=std.f64.abs(p.d)-g.depth
+    let gap=std.f64.abs(p.phase)+g.flank*p.d-g.lead*(std.f64.PI*0.5)
+    std.num.max(axial,std.num.max(radial,gap))
+}
+priv fn xq_pose(g:GearWorm,p:XYZ,t:f64) -> XqPoint {
+    let c=std.f64.cos(t/g.ratio)
+    let s=std.f64.sin(t/g.ratio)
+    xq_sample(g,p.x*c-p.y*s,p.y*c+p.x*s-g.offset,p.z-g.elevation,t)
+}
+priv fn xq_clip(mut q:XqBracket,a:f64,b:f64,limit:f64) {
+    if a>limit {
+        if b>limit {q.low=2.0;return}
+        q.low=std.num.max(q.low,(a-limit)/(a-b))
+    } else if b>limit {
+        q.high=std.num.min(q.high,(limit-a)/(b-a))
+    }
+}
+
+// Prune a time slab only if there is no common time satisfying all
+// six interpolated inequalities with curvature allowances. This
+// retains switches of the active support, including cap/crest and
+// flank/crest contacts, and interior extrema of a single envelope.
+// On each slab X decreases, Y increases. The chord error of a scalar
+// constrained by |f''|<=M is bounded by M*dt²/8.
+priv fn xq_min(g:GearWorm,a:XqPoint,b:XqPoint,best:f64,limit:f64,depth:u64) -> f64 {
+    let value=best
+    if value<= -limit || g.x0-a.x>=value || b.x-g.x1>=value {return value}
+    let small=std.num.max(0.0,std.num.max(a.y,-b.y))
+    let large=std.num.max(-a.y,b.y)
+    let r2=small*small+a.z*a.z
+    let outer=g.pitch_radius+g.taper*a.x+g.depth+value
+    let inner=g.pitch_radius+g.taper*b.x-g.depth-value
+    if r2>=outer*outer || (inner>0.0 && large*large+a.z*a.z<=inner*inner) {return value}
+    let dt=b.t-a.t
+    let bound=XqBracket{}
+    let rho=std.f64.sqrt(r2)
+    if rho>1e-6 {
+        let h=dt*dt/(8.0*g.ratio*g.ratio)
+        let xerr=h*a.x
+        // |rho''| <= (X²/rho + Y+offset)/ratio².
+        let rerr=h*(a.x*a.x/rho+b.y+g.offset)+g.taper*xerr
+        xq_clip(mut bound,g.x0-a.x,g.x0-b.x,value+xerr)
+        xq_clip(mut bound,a.x-g.x1,b.x-g.x1,value+xerr)
+        xq_clip(mut bound,a.d-g.depth,b.d-g.depth,value+rerr)
+        xq_clip(mut bound,-a.d-g.depth,-b.d-g.depth,value+rerr)
+        if bound.low>=bound.high {return value}
+        // The angle acceleration contains 2*Y*Z/rho², bounded by 1.
+        // If the reduced phase crosses the branch cut, bisect before
+        // pruning by flank contacts. Guard also against a branch
+        // excursion with both endpoints on the same sheet.
+        let phase_bound=std.num.max(std.f64.abs(g.lead-(b.y+g.offset)/g.ratio),
+                      std.f64.abs(g.lead-(a.y+g.offset)/g.ratio))+g.lead*a.x/(rho*g.ratio)
+        if dt*phase_bound<g.lead*std.f64.PI && std.f64.abs(a.phase-b.phase)<g.lead*std.f64.PI {
+            let err=xerr+g.lead*h*((b.y+g.offset)/rho+a.x*a.x/r2)+g.flank*rerr
+            let cap=value+err+std.f64.PI*0.5*g.lead
+            if std.num.max(std.f64.abs(a.phase),std.f64.abs(b.phase))+err<g.lead*std.f64.PI {
+                xq_clip(mut bound,a.phase+g.flank*a.d,b.phase+g.flank*b.d,cap)
+                xq_clip(mut bound,-a.phase+g.flank*a.d,-b.phase+g.flank*b.d,cap)
+            }
+            if bound.low>=bound.high {return value}
+        }
+    }
+    // Normalize the midpoint of the chord in gear coordinates. This
+    // stays on the actual rotation circle at every subdivision.
+    let x=0.5*(a.x+b.x)
+    let y=0.5*(a.y+b.y)+g.offset
+    let r=a.y+g.offset
+    let factor=std.f64.sqrt((a.x*a.x+r*r)/(x*x+y*y))
+    let mid=xq_sample(g,x*factor,y*factor-g.offset,a.z,0.5*(a.t+b.t))
+    value=std.num.min(value,xq_value(g,mid))
+    if depth==0 || value<= -limit {return value}
+    if bound.low<0.5 {value=xq_min(g,a,mid,value,limit,depth-1)}
+    if bound.high>0.5 {value=xq_min(g,mid,b,value,limit,depth-1)}
+    value
+}
+
+priv fn xq_gap(g:GearWorm,p:XYZ,limit:f64) -> f64 {
+    let a=xq_pose(g,p,0.0)
+    let best=std.num.min(limit,xq_value(g,a))
+    for i in 1..=8 {
+        if best<= -limit {return -limit}
+        let b=xq_pose(g,p,g.travel*i.to_f64()*0.125)
+        best=std.num.min(best,xq_value(g,b))
+        best=xq_min(g,a,b,best,limit,10)
+        a=b
+    }
+    std.num.max(-limit,best)
+}
+
+pub fn worm_sweep(g:GearWorm,pitch:f64) -> garnet.field.Mesh fails {RectError} {
+    let rad=g.pitch_radius+g.taper*g.x1+g.depth
+    if !(pitch>0.0 && g.lead>0.0 && g.x0>0.0 && g.x1>g.x0 && g.depth>0.0 && g.taper>=0.0 &&
+          g.pitch_radius>g.depth && g.flank>=0.0 && g.flank*g.depth<0.5*g.lead*std.f64.PI &&
+          g.ratio>0.0 && g.travel>0.0 && g.travel/g.ratio<0.5 && g.offset>rad) {fail .Invalid}
+    let s=std.f64.sin(g.travel/g.ratio)
+    let c=std.f64.cos(g.travel/g.ratio)
+    let margin=2.41*pitch
+    let lo=garnet.field.V{x:g.x0*c-margin,y:(g.offset-rad)*c-g.x1*s-margin,z:g.elevation-rad-margin}
+    let hx=g.x1+(g.offset+rad)*s+margin
+    let hy=g.offset+rad+margin
+    if lo.x*c-hy*s<=0.0 || lo.y<=0.0 {fail .Unsupported}
+    let nx=std.f64.ceil((hx-lo.x)/pitch).to_u64()+1
+    let ny=std.f64.ceil((hy-lo.y)/pitch).to_u64()+1
+    let nz=std.f64.ceil(2.0*(rad+margin)/pitch).to_u64()+1
+    if nx>4096 || ny>4096 || nz>4096 || nx*ny*nz>30000000 {fail .Unsupported}
+    let samples=Vec.with_capacity<f64>(nx*ny*nz)
+    let limit=2.0*pitch
+    for k in 0..nz {
+        let z=lo.z+pitch*k.to_f64()
+        for j in 0..ny {
+            let y=lo.y+pitch*j.to_f64()
+            for i in 0..nx {
+                let x=lo.x+pitch*i.to_f64()
+                let d=xq_gap(g,.{x,y,z},limit)
+                // Interior crossings must remain distinct after an STL
+                // consumer casts the coordinates to single precision.
+                if std.f64.abs(d)<1e-4*pitch {d=if d<0.0 {-1e-4*pitch} else {1e-4*pitch}}
+                samples.push(d)
+            }
+        }
+    }
+    let mesh=xq_boundary(samples,nx,ny,nz,lo,pitch)?
+    xq_connected(move mesh,pitch)?
+}
+priv fn worm_motion() -> garnet.field.Mesh fails {RectError} {
+    worm_sweep(xq_part(),0.19)?
+}

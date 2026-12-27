@@ -1,0 +1,94 @@
+{
+  "ocp_version": "8.0.1.1",
+  "samples_seed": 9137,
+  "checks": [
+    {
+      "entities": 7494,
+      "operands": {
+        "#25": {
+          "volume": 769.2436056467875,
+          "area": 503.6359137883753
+        },
+        "#7301": {
+          "volume": 92.73709801172518,
+          "area": 575.417310623508
+        },
+        "#7302": {
+          "volume": 638.1360077604268,
+          "area": 412.3340357836604
+        }
+      },
+      "samples": 512,
+      "inside": 205,
+      "disagreements": 0,
+      "family": "thread-runout-m8",
+      "source": "booleans/coincident/thread-crest-on-a-shank-from-where-it-runs-out"
+    },
+    {
+      "entities": 7494,
+      "operands": {
+        "#25": {
+          "volume": 2450.491562421687,
+          "area": 1077.9288475744104
+        },
+        "#7301": {
+          "volume": 275.24767004237003,
+          "area": 1220.152126052969
+        },
+        "#7302": {
+          "volume": 1751.0452052946112,
+          "area": 808.1747101359742
+        }
+      },
+      "samples": 512,
+      "inside": 253,
+      "disagreements": 0,
+      "family": "thread-runout-m12",
+      "source": "booleans/coincident/thread-crest-on-a-shank-from-where-it-runs-out"
+    },
+    {
+      "entities": 8326,
+      "operands": {
+        "#25": {
+          "volume": 769.2436056467875,
+          "area": 503.6359137883753
+        },
+        "#8133": {
+          "volume": 103.6473448365353,
+          "area": 642.9967084447637
+        },
+        "#8134": {
+          "volume": 736.3107781851078,
+          "area": 451.60394395353285
+        }
+      },
+      "samples": 512,
+      "inside": 205,
+      "disagreements": 0,
+      "family": "thread-runout-m8-on-the-shank",
+      "source": "booleans/coincident/thread-crest-on-a-shank-across-where-it-runs-out"
+    },
+    {
+      "entities": 7174,
+      "operands": {
+        "#25": {
+          "volume": 2450.491562421687,
+          "area": 1077.9288475744104
+        },
+        "#6981": {
+          "volume": 262.2948385107766,
+          "area": 1162.824739466616
+        },
+        "#6982": {
+          "volume": 1643.2885772764812,
+          "area": 777.3871021307942
+        }
+      },
+      "samples": 512,
+      "inside": 256,
+      "disagreements": 0,
+      "family": "thread-runout-m12-on-the-cone",
+      "source": "booleans/coincident/thread-starting-on-a-runout-cone"
+    }
+  ]
+}

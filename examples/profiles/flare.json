@@ -1,0 +1,26 @@
+{
+  "pitch": 1,
+  "features": [
+    {
+      "id": "flare",
+      "kind": "loft",
+      "op": "base",
+      "lower": {
+        "kind": "rounded",
+        "length": 64,
+        "width": 38,
+        "radius": 7
+      },
+      "upper": {
+        "kind": "spline",
+        "length": 80,
+        "width": 20,
+        "radius": 3,
+        "amplitude": 50
+      },
+      "neck": 10,
+      "height": 54,
+      "collar": 9
+    }
+  ]
+}

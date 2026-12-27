@@ -1,0 +1,205 @@
+namespace garnet.revolution
+
+// Drafted cast housing, NIST Combined Test Case 02. Coordinates in mm.
+// Each tangent pair determines a single straight axis for the upright
+// fillet. The draft is measured in the normal plane, including the
+// diagonal transition between the wide and narrow portions of the box.
+
+priv struct DieCorner {
+    a:V,b:V,c:V,d:V,f:V,g:V
+}
+
+priv struct DieWall {
+    upper:Vec<V>=[],floor:Vec<V>=[]
+}
+
+priv fn die_xy(a:V,b:V,ka:f64,kb:f64,z:f64) -> V {
+    let da=ka-z*a.z
+    let db=kb-z*b.z
+    let det=a.x*b.y-a.y*b.x
+    V{x:(da*b.y-db*a.y)/det,y:(db*a.x-da*b.x)/det,z}
+}
+
+priv fn die_blend(a:V,b:V,u:f64) -> V {
+    // Equal angular steps avoid bunching samples at either end.
+    if u==0.0 {return a}
+    if u==1.0 {return b}
+    let theta=std.f64.acos(inner3(a,b))
+    let scale=1.0/std.f64.sin(theta)
+    addv(mul(a,scale*std.f64.sin((1.0-u)*theta)),mul(b,scale*std.f64.sin(u*theta)))
+}
+
+// A sampled tensor uses u-major storage. Interpolate each eight-interval
+// span separately and share its endpoint, both in the surface and its
+// bounding curves. The edge flags select the existing analytical trims.
+priv fn die_panel(mut s:PatchShell,mut w:Writer,grid:[V],nu:u64,nv:u64,
+                 outline:[V],out:V,flags:[bool]) fails {Error} {
+    let basis=cardinal(8)
+    let du=8*nu
+    let dv=8*nv
+    let stride=dv+1
+    let row:Vec<V>=[]
+    for i in 0..=du {
+        for j in 0..nv {
+            let vals:Vec<V>=[]
+            for k in 0..=8 {vals.push(grid[i*stride+8*j+k])}
+            let cp=interpolating_control(vals,basis)
+            for k in 0..8 {row.push(cp[k])}
+            if j+1==nv {row.push(cp[8])}
+        }
+    }
+    let net:Vec<V>=[]
+    for i in 0..nu {
+        let cols:Vec<Vec<V>>=[]
+        for j in 0..=dv {
+            let vals:Vec<V>=[]
+            for k in 0..=8 {vals.push(row[(8*i+k)*stride+j])}
+            cols.push(interpolating_control(vals,basis))
+        }
+        for k in 0..=8 {
+            if k==8 && i+1<nu {continue}
+            for j in 0..=dv {net.push(cols[j][k])}
+        }
+    }
+    net[0]=outline[0]
+    net[du*stride]=outline[1]
+    net[du*stride+dv]=outline[2]
+    net[dv]=outline[3]
+    let ku=equal_spans(8,nu)
+    let kv=equal_spans(8,nv)
+    let surf=polynomial_patch(mut w,net,stride,ku,kv)
+    let top:Vec<V>=[]
+    let bottom:Vec<V>=[]
+    let near:Vec<V>=[]
+    let far:Vec<V>=[]
+    for i in 0..=du {top.push(net[i*stride]);bottom.push(net[i*stride+dv])}
+    for i in 0..=dv {near.push(net[i]);far.push(net[du*stride+i])}
+    if flags[0] {quadrant_trim(mut s,mut w,top,ku)}
+    if flags[1] {quadrant_trim(mut s,mut w,far,kv)}
+    if flags[2] {quadrant_trim(mut s,mut w,bottom,ku)}
+    if flags[3] {quadrant_trim(mut s,mut w,near,kv)}
+    let mid=(du/2)*stride+dv/2
+    let a=vminus(grid[mid+stride],grid[mid-stride])
+    let b=vminus(grid[mid+1],grid[mid-1])
+    patch_face(mut s,mut w,outline,out,surf,inner3(cross(a,b),out)>0.0)?
+}
+
+priv fn die_quadratic(mut s:PatchShell,mut w:Writer,p:V,q:V,t:V,weight:f64) {
+    let ids:[u64;3]=[w.point(p),w.point(t),w.point(q)]
+    let conic=spline_edge(mut w,ids,"1.,${number(weight)},1.",bezier_basis(3))
+    add_curve(mut s,mut w,p,q,conic)
+}
+
+// A quarter round leaving a convex wall corner ends in a spherical
+// triangle. For an inward turn the rolling center follows a tilted
+// cylinder offset by a second radius, cut by the offset floor.
+priv fn die_corner(mut s:PatchShell,mut w:Writer,a:V,b:V,ka:f64,kb:f64,
+                   floor:f64,outer:bool) -> DieCorner fails {Error} {
+    let z=V{z:1.0}
+    let r=25.0
+    let convex=cross(a,b).z>0.0
+    let rad=if convex {r} else {-r}
+    let x=ka-rad
+    let y=kb-rad
+    let hi=die_xy(a,b,x,y,-rad*a.z)
+    let p=addv(hi,mul(a,rad))
+    let q=addv(hi,mul(b,rad))
+    let fillet=die_xy(a,b,x,y,floor+r+(r-rad)*a.z)
+    let u=addv(fillet,mul(a,rad))
+    let v=addv(fillet,mul(b,rad))
+    let start=vminus(u,mul(a,r))
+    let end=vminus(v,mul(b,r))
+    let f=z_at(start,floor)
+    let g=if convex {f} else {z_at(end,floor)}
+    let normal=mul(addv(a,b),if outer {1.0} else {-1.0})
+    let axis=unit(cross(a,b))?
+    let side=round_tube_face(mut w,hi,axis,a,r)
+    let corner=die_xy(a,b,ka,kb,0.0)
+    die_quadratic(mut s,mut w,p,q,corner,std.f64.sqrt(0.5+0.5*inner3(a,b)))
+    ensure_minor(mut s,mut w,start,u,f)?
+    ensure_minor(mut s,mut w,end,v,g)?
+    let down=V{z:if outer {-1.0} else {1.0}}
+    if convex {
+        ensure_minor(mut s,mut w,fillet,u,v)?
+        let frame=w.frame(fillet,z,V{x:1.0})
+        let ball=w.record("SPHERICAL_SURFACE('',#$frame,25.)")
+        patch_face(mut s,mut w,[u,v,f],down,ball,outer)?
+    } else {
+        let grid:Vec<V>=[]
+        for i in 0..=16 {
+            let n=die_blend(a,b,i.to_f64()/16.0)
+            let spine=die_xy(a,b,x,y,floor+r+2.0*r*n.z)
+            let ctr=vminus(spine,mul(n,2.0*r))
+            for j in 0..=24 {
+                let dir=die_blend(n,V{z:-1.0},j.to_f64()/24.0)
+                grid.push(addv(ctr,mul(dir,r)))
+            }
+        }
+        die_panel(mut s,mut w,grid,2,3,[u,v,g,f],down,[true,false,true,false])?
+    }
+    patch_face(mut s,mut w,[p,q,v,u],normal,side,convex==outer)?
+    DieCorner{a:p,b:q,c:u,d:v,f,g}
+}
+
+priv fn die_wall(mut s:PatchShell,mut w:Writer,outer:bool,ports:[u64]) -> DieWall fails {Error} {
+    let angle=0.03490658503988659
+    let cs=std.f64.cos(angle)
+    let d= -std.f64.sin(angle)
+    let x=cs*130.0/std.f64.sqrt(22525.0)
+    let y=cs*75.0/std.f64.sqrt(22525.0)
+    let normals:[V;8]=[V{y:-cs,z:d},V{x:cs,z:d},V{x,y,z:d},V{x:cs,z:d},V{y:cs,z:d},
+        V{x:-cs,z:d},V{x:-x,y,z:d},V{x:-cs,z:d}]
+    let diag=250.0*x+400.0*y
+    let levels:[f64;8]=[0.0,250.0*cs,diag,175.0*cs,780.0*cs,175.0*cs,diag,250.0*cs]
+    let inset=if outer {0.0} else {40.0}
+    let floor= -330.0+inset
+    let corners:Vec<DieCorner>=[]
+    for i in 0..8 {
+        let j=(i+7)%8
+        corners.push(die_corner(mut s,mut w,normals[j],normals[i],
+            levels[j]-inset,levels[i]-inset,floor,outer)?)
+    }
+    let path=DieWall{}
+    for i in 0..8 {
+        let left=corners[i]
+        let right=corners[(i+1)%8]
+        let n=normals[i]
+        let drop=V{z:if outer {-1.0} else {1.0}}
+        let start=z_at(left.g,floor+25.0)
+        let run=unit(vminus(right.f,left.g))?
+        let support=round_tube_face(mut w,start,run,n,25.0)
+        patch_face(mut s,mut w,[left.g,right.f,right.c,left.d],drop,support,outer)?
+        let facing=if outer {n} else {mul(n,-1.0)}
+        path.upper.push(left.a)
+        path.upper.push(left.b)
+        path.floor.push(left.f)
+        if i==3 || i==6 {path.floor.push(left.g)}
+        let holes:Vec<u64>=[]
+        if ports[i]!=0 {holes.push(ports[i])}
+        let wall:Vec<V>=[left.b]
+        if outer && (i==1 || i==3 || i==5 || i==7) {
+            die_shoe(mut s,mut w,i,n,mut path,mut wall)?
+        }
+        wall.push(right.a);wall.push(right.c);wall.push(left.d)
+        die_face(mut s,mut w,wall,facing,holes)?
+    }
+    path
+}
+
+priv fn nist_casting() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let ports=die_ports(mut s,mut w)?
+    let outer=die_wall(mut s,mut w,true,ports.outer)?
+    let inner=die_wall(mut s,mut w,false,ports.inner)?
+    let top=CtcCap{z:0.0,up:true}
+    die_top_drills(mut s,mut w,mut top)?
+    ctc_hole(mut s,mut w,mut top,inner.upper)?
+    ctc_close(mut s,mut w,top,outer.upper)?
+    let ceiling=CtcCap{z:-290.0,up:true}
+    let base=CtcCap{z:-330.0,up:false}
+    die_hatch(mut s,mut w,mut base,mut ceiling)?
+    ctc_close(mut s,mut w,ceiling,inner.floor)?
+    ctc_close(mut s,mut w,base,outer.floor)?
+    seal_shell(move w,s)?
+}

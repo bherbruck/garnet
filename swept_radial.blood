@@ -1,0 +1,136 @@
+namespace garnet
+
+// A central plane through a revolution axis bisects each circular orbit.
+// Recover that axis from the swept coefficient rows on both construction
+// and transfer. Check the full affine image and coverage by the other
+// five box faces before reducing to a half turn.
+priv fn swrad_bisect(pipe:PathPipe,b:PrimitivePatch) -> PtSkin fails {RectError} {
+    if b.kind!=0 || pipe.tracks.len()<4 || !pt_closed(pipe.tracks) {fail .Unsupported}
+    let first=pt_frame(pipe.tracks[0],0.0)
+    let middle=pt_frame(pipe.tracks[pipe.tracks.len()/2],0.0)
+    let axis=first.y
+    let dx=rx_sub(first.x,middle.x)
+    let norm2=rx_dot(dx,dx)
+    if norm2<1e-6 || std.f64.abs(rx_dot(b.f.z,axis))>1e-9 {fail .Unsupported}
+    let radius=rx_dot(dx,rx_sub(first.origin,middle.origin))/norm2
+    let o=rx_sub(first.origin,rx_scale(first.x,radius))
+    let depth=rx_dot(b.f.z,rx_sub(o,b.f.origin))
+    let positive=std.f64.abs(depth-b.lo.z)<1e-9
+    if !positive && std.f64.abs(depth-b.hi.z)>1e-9 {fail .Unsupported}
+    let y=if positive {b.f.z} else {rx_scale(b.f.z,-1.0)}
+    let phi=0.0
+    for track in pipe.tracks {
+        let a=track.x[0]
+        let c=track.x[8]
+        phi+=std.f64.atan2(rx_dot(rx_cross(c,a),axis),rx_dot(a,c))
+        for i in 0..9 {
+            let u=track.x[i]
+            let v=track.y[i]
+            if rx_len(rx_sub(axis,v))>1e-8 || std.f64.abs(rx_dot(u,v))>1e-8 ||
+               rx_len(rx_sub(rx_add(o,rx_scale(u,radius)),track.o[i]))>1e-8 {fail .Unsupported}
+            for edge in pipe.edges {
+                for p in [edge.a,edge.b] {
+                    let q=rx_add(track.o[i],rx_add(rx_scale(u,p.x),rx_scale(v,p.y)))
+                    let s=pr_local(b.f,q)
+                    if s.x<=b.lo.x || s.x>=b.hi.x || s.y<=b.lo.y || s.y>=b.hi.y ||
+                       (positive && s.z>=b.hi.z) || (!positive && s.z<=b.lo.z) {fail .Unsupported}
+                }
+            }
+        }
+    }
+    if std.f64.abs(phi-2.0*std.f64.PI)>1e-8 {fail .Unsupported}
+    let frame=Placement{origin:o,x:rx_cross(y,axis),y,z:axis}
+    let tracks=pt_helical(frame,pr_xy(radius,0.0),std.f64.PI,0.0)
+    let m=moments(o)
+    let area=pt_measure(tracks,pipe.edges,mut m)?
+    if std.f64.abs(2.0*m.v-pipe.mass.v)>1e-8*pipe.mass.v {fail .Unsupported}
+    let cut=0.0
+    for q in pt_quadrature(pipe.edges)? {cut+=q.w*rx_cross(q.p,q.t).z}
+    .{m:move m,a:area-cut,b:cut,emit:false,mesh:.{positions:[],triangles:[]}}
+}
+pub fn swrad_half(pipe:PathPipe,b:PrimitivePatch) -> Option<PtSkin> {
+    if (try swrad_bisect(pipe,b)) is .Ok(x) {return .Some(move x)}
+    .None
+}
+// Homogeneous de Casteljau halves. Renormalize by a geometric sequence
+// to return both endpoint weights to one, preserving the conic image.
+priv fn swrad_halves(v:PathSegment,mut row:Vec<PathSegment>) {
+    let w=std.f64.sqrt(0.5*(1.0+v.w))
+    let left=sw_mix(v.a,v.b,v.w/(1.0+v.w))
+    let right=sw_mix(v.c,v.b,v.w/(1.0+v.w))
+    let mid=sw_mix(left,right,0.5)
+    row.push(.{a:v.a,b:left,c:mid,w})
+    row.push(.{a:mid,b:right,c:v.c,w})
+}
+priv fn swrad_turn(s:SweptBody) -> WireSolid fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 || s.zone is .Some(_) {fail .Unsupported}
+    let spline=s.profile[0].len()==1 && s.profile[0][0].spline is .Some(_)
+    let wide=spline
+    for e in s.profile[0] {if e.conic is .Some(_) {wide=true}}
+    if !wide {return pt_revolve(s)?}
+    let center=pr_xy(s.section.mx/s.section.area,s.section.my/s.section.area)
+    let edges:Vec<PathSegment>=[]
+    if spline && s.profile[0][0].spline is .Some(c) {
+        swrad_spline(c,center,mut edges)?
+    } else {
+        for e in pt_segments(s.profile[0],center)? {
+            if rx_cross(e.a,e.c).z<=1e-9 {swrad_halves(e,mut edges)}
+            else {edges.push(e.clone())}
+        }
+    }
+    let tracks=pt_helical(s.frame,center,s.angle,0.0)
+    let mass=moments(s.frame.origin)
+    let area=pt_measure(tracks,edges,mut mass)?
+    let volume=mass.v
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:move mass}
+    .Swept(.{frame:s.frame,mode:"sweep_path",height:0.0,rise:0.0,angle:0.0,scale:1.0,section:s.section.clone(),
+             profile:s.profile.clone(),area,volume,pipe:.Some(move pipe)})
+}
+// Quadratic interpolation at t=0,1/2,1 differs from a cubic by only
+// the leading coefficient times t(t-1/2)(t-1). Its maximum on [0,1]
+// is sqrt(3)/36, so de Casteljau subdivision gives an explicit uniform
+// position-error bound. Use these segments for the swept cell model.
+priv fn swrad_reduce(mut out:Vec<PathSegment>,q:SwCubic,depth:u64) fails {RectError} {
+    let cubic=rx_add(rx_sub(q.d,q.a),rx_scale(rx_sub(q.b,q.c),3.0))
+    if out.len()>=2048 {fail .Unsupported}
+    if rx_len(cubic)*0.04811252243246882>5e-8 {
+        if depth==0 {fail .Unsupported}
+        swrad_reduce(mut out,swc_restrict(q,0.0,0.5),depth-1)?
+        swrad_reduce(mut out,swc_restrict(q,0.5,1.0),depth-1)?
+        return
+    }
+    let m=rx_sub(rx_scale(swc_at(q,0.5).p,2.0),sw_mix(q.a,q.d,0.5))
+    out.push(.{a:q.a,b:m,c:q.d,w:1.0})
+}
+priv fn swrad_spline(s:SwSpline,center:XYZ,mut out:Vec<PathSegment>) fails {RectError} {
+    if s.degree>3 {fail .Unsupported}
+    for k in s.degree..s.ctrl.len() {
+        let t=s.knots[k]
+        let u=s.knots[k+1]
+        if u<=t {continue}
+        let p=sw_curve(s,k,t)
+        let q=sw_curve(s,k,u)
+        let a=rx_sub(p.p,center)
+        let d=rx_sub(q.p,center)
+        let h=(u-t)/3.0
+        swrad_reduce(mut out,.{a,b:rx_add(a,rx_scale(p.t,h)),c:rx_sub(d,rx_scale(q.t,h)),d},10)?
+    }
+}
+priv fn swrad_pair(s:SweptBody,t:WireSolid,cmd:str,reverse:bool) -> WireSolid fails {RectError} {
+    let source=swrad_turn(s)?
+    // The hull test includes every positive-weight control. Containment
+    // needs neither clipping nor a composite STEP representation.
+    if source is .Swept(body) && body.pipe is .Some(pipe) && pt_enclosed(pipe,patch(t)?) {
+        if cmd=="union" {return t.clone()}
+        if cmd=="intersection" {return move source}
+    }
+    if reverse {path_boolean(t,source,cmd)?} else {path_boolean(source,t,cmd)?}
+}
+priv fn swrad_distance(q:SweptBody,b:PrimitivePatch,cmd:str) -> str fails {RectError} {
+    let .Some(pipe)=q.pipe else {fail .Unsupported}
+    let v=if pt_enclosed(pipe,b) {pipe.mass.v} else if swrad_half(pipe,b) is .Some(c) {c.m.v} else {return pt_separation(q,b,cmd)?}
+    if cmd=="distance" {return "0.0"}
+    if cmd=="interference" {return "{\"gap\":0.0,\"volume\":$v}"}
+    fail .Unsupported
+}
+

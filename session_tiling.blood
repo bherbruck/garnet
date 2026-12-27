@@ -1,0 +1,294 @@
+namespace garnet
+
+/// Tiled boundary of a drilled plate combined with an aligned block.
+/// Grid planes pass through every bore axis, every radial extremum and
+/// every stock or cutter boundary. On an admissible cell a single
+/// monotone circular arc divides two tiles. No curve is polygonized
+/// until a mesh is explicitly requested.
+pub struct TiledPlate {
+    priv base:BoreBasis, priv disks:Vec<BoreDisk>, priv block:Brick, priv op:Op, priv flip:bool,
+    priv boundary:PolySolid, priv mass:Moments, priv area:f64, priv beam:Option<TpAxis>=.None,
+}
+
+priv fn dp_stock(b:BoreBasis) -> Brick {Brick {lo:rx_zero(),hi:.{x:b.w,y:b.d,z:b.h}}}
+
+priv fn dp_box(b:BoreBasis,s:RectBody) -> Brick fails {RectError} {
+    let t=ss_whole_box(s)?
+    for axis in [s.frame.x,s.frame.y,s.frame.z] {
+        let v=rb_local(b.f,axis)
+        if std.f64.abs(rx_len(v)-1.0)>1e-12 {fail .Unsupported}
+        let _=rx_aligned(v)?
+    }
+    let a=rb_local(b.f,rx_sub(rx_world(s.frame,t.lo),b.f.origin))
+    let c=rb_local(b.f,rx_sub(rx_world(s.frame,t.hi),b.f.origin))
+    Brick {lo:rx_min(a,c),hi:rx_max(a,c)}
+}
+
+priv fn dp_c(d:BoreDisk) -> XYZ {ly_xy(d.x,d.y)}
+
+priv fn dp_arc(disks:[BoreDisk],a:XYZ,b:XYZ) -> Option<BoreDisk> {
+    if std.f64.abs(a.z-b.z)>1e-10 {return .None}
+    for d in disks {
+        let c=dp_c(d)
+        if ly_arc(rx_sub(a,c),rx_sub(b,c),d.r,1e-10) {return .Some(d)}
+    }
+    .None
+}
+
+priv fn dp_use(op:Op,flip:bool,a:bool,b:bool) -> bool {
+    if op==.Common {a && b} else if op==.Union {a || b} else if flip {b && !a} else {a && !b}
+}
+
+priv fn dp_strip(mut tiles:Vec<LayTile>,mut points:Vec<XYZ>,s:TiledPlate,z:[f64],
+                 corners:[XYZ],center:XYZ,d:BoreDisk,inside:bool) fails {RectError} {
+    let lo=s.block.lo
+    let hi=s.block.hi
+    let base=s.base
+    let plate=!inside && center.x>0.0 && center.x<base.w && center.y>0.0 && center.y<base.d
+    let block=center.x>lo.x && center.x<hi.x && center.y>lo.y && center.y<hi.y
+    let levels:Vec<bool>=[]
+    let active=false
+    for k in 1..z.len() {
+        let h=0.5*(z[k-1]+z[k])
+        let use=dp_use(s.op,s.flip,plate && h>0.0 && h<base.h,block && h>lo.z && h<hi.z)
+        if use {active=true}
+        levels.push(use)
+    }
+    if !active {return}
+    let ring:Vec<u64>=[]
+    let c=dp_c(d)
+    for i in 0..4 {
+        let a=corners[i]
+        let b=corners[(i+1)%4]
+        if d.r==0.0 {ring.push(pp_id(mut points,a,1e-10));continue}
+        let start=rx_len(rx_sub(a,c))-d.r
+        let end=rx_len(rx_sub(b,c))-d.r
+        if std.f64.abs(start)<=1e-11 {start=0.0}
+        if std.f64.abs(end)<=1e-11 {end=0.0}
+        if start==0.0 || (start<0.0)==inside {ring.push(pp_id(mut points,a,1e-10))}
+        if start*end<0.0 {
+            let p=a
+            if a.x==b.x {
+                let t=std.f64.abs(a.x-c.x)
+                let h=std.f64.sqrt((d.r-t)*(d.r+t))
+                p.y=c.y+(if center.y>c.y {h} else {-h})
+            } else {
+                let t=std.f64.abs(a.y-c.y)
+                let h=std.f64.sqrt((d.r-t)*(d.r+t))
+                p.x=c.x+(if center.x>c.x {h} else {-h})
+            }
+            ring.push(pp_id(mut points,p,1e-10))
+        }
+    }
+    if ring.len()<3 {return}
+    tiles.push(LayTile {ring:move ring,filled:move levels})
+}
+
+priv fn dp_shape(s:TiledPlate) -> PolySolid fails {RectError} {
+    let lo=s.block.lo
+    let hi=s.block.hi
+    let vx:Vec<f64>=[0.0,s.base.w,lo.x,hi.x]
+    let vy:Vec<f64>=[0.0,s.base.d,lo.y,hi.y]
+    let vz:Vec<f64>=[0.0,s.base.h,lo.z,hi.z]
+    for d in s.disks {
+        for sign in [-1.0f64,0.0,1.0] {vx.push(d.x+sign*d.r);vy.push(d.y+sign*d.r)}
+    }
+    let x=ly_levels(mut vx,1e-10)
+    let y=ly_levels(mut vy,1e-10)
+    let z=ly_levels(mut vz,1e-10)
+    if x.len()*y.len()>4000 {fail .Unsupported}
+    let tiles:Vec<LayTile>=[]
+    let points:Vec<XYZ>=[]
+    for i in 1..x.len() {
+        for j in 1..y.len() {
+            let center=ly_xy(0.5*(x[i-1]+x[i]),0.5*(y[j-1]+y[j]))
+            let corners=[ly_xy(x[i-1],y[j-1]),ly_xy(x[i],y[j-1]),ly_xy(x[i],y[j]),ly_xy(x[i-1],y[j])]
+            let disk=BoreDisk {x:0.0,y:0.0,r:0.0}
+            for d in s.disks {
+                if std.f64.abs(center.x-d.x)>=d.r || std.f64.abs(center.y-d.y)>=d.r {continue}
+                if disk.r!=0.0 {fail .Unsupported}
+                disk=d
+            }
+            dp_strip(mut tiles,mut points,s,z,corners,center,disk,false)?
+            if disk.r>0.0 {dp_strip(mut tiles,mut points,s,z,corners,center,disk,true)?}
+        }
+    }
+    ly_boundary(points,z,tiles)?
+}
+
+priv fn dp_measures(mut s:TiledPlate) {
+    let shape=s.boundary
+    let f=s.base.f
+    let mass=moments(f.origin)
+    let area=0.0
+    for face in shape.facets {
+        let a=shape.vertices[face[0]]
+        let b=shape.vertices[face[1]]
+        let last=shape.vertices[face[face.len()-1]]
+        if std.f64.abs(last.z-a.z)>1e-10 {
+            let length=if dp_arc(s.disks,a,b) is .Some(d) {
+                let c=dp_c(d)
+                d.r*std.f64.abs(ly_theta(rx_sub(a,c),rx_sub(b,c)))
+            } else {rx_len(rx_sub(a,b))}
+            area+=length*std.f64.abs(last.z-a.z)
+            continue
+        }
+        let center=rx_zero()
+        let r= -1.0
+        for j in 0..face.len() {
+            let u=shape.vertices[face[j]]
+            let v=shape.vertices[face[(j+1)%face.len()]]
+            if dp_arc(s.disks,u,v) is .Some(d) {center=dp_c(d);r=d.r;break}
+        }
+        let q=LyMom {}
+        for j in 0..face.len() {
+            let u=rx_sub(shape.vertices[face[j]],center)
+            let v=rx_sub(shape.vertices[face[(j+1)%face.len()]],center)
+            ly_add(mut q,u,v,r,1e-10)
+        }
+        area+=std.f64.abs(q.a)
+        if q.a==0.0 || a.z==0.0 {continue}
+        let x=q.x/q.a
+        let y=q.y/q.a
+        let h=a.z
+        let point=rx_world(f,XYZ{x:center.x+x,y:center.y+y,z:h*0.5})
+        lump(mut mass,point,h*q.a)
+        let xy=h*(q.xy-x*q.y)
+        dyad(mut mass,f.x,h*(q.xx-x*q.x)-xy)
+        dyad(mut mass,f.y,h*(q.yy-y*q.y)-xy)
+        dyad(mut mass,rx_add(f.x,f.y),xy)
+        dyad(mut mass,f.z,q.a*h*h*h/12.0)
+    }
+    s.mass=move mass
+    s.area=area
+}
+
+priv fn dp_build(base:BoreBasis,disks:[BoreDisk],block:Brick,op:Op,flip:bool) -> TiledPlate fails {RectError} {
+    let all:Vec<BoreDisk>=[]
+    for d in disks {all.push(d)}
+    let s=TiledPlate {base,disks:move all,block,op,flip,boundary:PolySolid {vertices:[],facets:[]},
+                      mass:moments(base.f.origin),area:0.0}
+    s.boundary=dp_shape(s)?
+    dp_measures(mut s)
+    if !(s.area>=0.0 && s.mass.v>=0.0 && std.f64.is_finite(s.area+s.mass.v)) {fail .Failed}
+    move s
+}
+
+priv fn dp_make(a:BoredPlate,b:RectBody,cmd:str,flip:bool) -> TiledPlate fails {RectError} {
+    if !a.cut {fail .Unsupported}
+    let base=bore_basis(a.stock,a.tools[0],true)?
+    if rx_det(base.f)<0.0 {fail .Unsupported}
+    let disks:Vec<BoreDisk>=[]
+    for t in a.tools {disks.push(bore_disk(base,t,true)?)}
+    let op:Op=if cmd=="union" {.Union} else if cmd=="difference" {.Cut} else {.Common}
+    dp_build(base,disks,dp_box(base,b)?,op,flip)?
+}
+
+priv fn dp_transform(s:TiledPlate,m:Placement) -> TiledPlate fails {RectError} {
+    let k=ss_scale(m)?
+    let f=ss_place(m,s.base.f,k)
+    if rx_det(f)<0.0 {fail .Unsupported}
+    let b=BoreBasis {f,w:k*s.base.w,d:k*s.base.d,h:k*s.base.h}
+    let disks:Vec<BoreDisk>=[]
+    for d in s.disks {disks.push(.{x:d.x*k,y:d.y*k,r:d.r*k})}
+    let t=Brick {lo:rx_scale(s.block.lo,k),hi:rx_scale(s.block.hi,k)}
+    if s.beam is .Some(tool) {
+        let axis=TpAxis{x0:tool.x0*k,x1:tool.x1*k,y:tool.y*k,z:tool.z*k,r:tool.r*k}
+        return tp_build(b,disks,axis,s.op,s.flip)?
+    }
+    dp_build(b,disks,t,s.op,s.flip)?
+}
+
+priv fn dp_as_box(f:Placement,b:Brick) -> PrimitivePatch {
+    PrimitivePatch {f,lo:b.lo,hi:b.hi,r:0.0,h:0.0,kind:0,area:0.0,volume:0.0}
+}
+
+priv fn dp_cylinder(s:TiledPlate,d:BoreDisk) -> PrimitivePatch {
+    let f=s.base.f
+    f.origin=rx_world(f,dp_c(d))
+    PrimitivePatch {f,lo:rx_zero(),hi:rx_zero(),r:d.r,h:s.base.h,top:d.r,kind:2,area:0.0,volume:0.0}
+}
+
+priv fn dp_section(s:TiledPlate,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    if s.beam is .Some(t) {return tp_area(s,t,o,normal)?}
+    let n=rb_unit(normal)?
+    let a=dp_as_box(s.base.f,dp_stock(s.base))
+    let b=dp_as_box(s.base.f,s.block)
+    let inner=Brick {lo:rx_max(a.lo,b.lo),hi:rx_min(a.hi,b.hi)}
+    let c=dp_as_box(s.base.f,inner)
+    let active=c.hi.x>c.lo.x && c.hi.y>c.lo.y && c.hi.z>c.lo.z
+    let av=px_area(px_box(a,o,n))
+    let bv=px_area(px_box(b,o,n))
+    let overlap=if active {px_area(px_box(c,o,n))} else {0.0}
+    for d in s.disks {
+        let cyl=dp_cylinder(s,d)
+        av-=px_round_box(cyl,a,o,n)?
+        if active {overlap-=px_round_box(cyl,c,o,n)?}
+    }
+    let net=if s.op==.Union {av+bv-overlap} else if s.op==.Common {overlap}
+            else if s.flip {bv-overlap} else {av-overlap}
+    std.num.max(0.0,net)
+}
+
+priv fn dp_gap(s:TiledPlate,p:XYZ) -> f64 {
+    let q=pr_local(s.base.f,p)
+    let a=std.num.max(std.num.max(-q.x,q.x-s.base.w),std.num.max(-q.y,q.y-s.base.d))
+    for d in s.disks {a=std.num.max(a,d.r-std.f64.hypot(q.x-d.x,q.y-d.y))}
+    a=std.num.max(a,std.num.max(-q.z,q.z-s.base.h))
+    let t=rx_max(rx_sub(s.block.lo,q),rx_sub(q,s.block.hi))
+    let b=if s.beam is .Some(k) {patch_distance(tp_rod(s,k),p)} else {std.num.max(t.x,std.num.max(t.y,t.z))}
+    if s.op==.Common {std.num.max(a,b)} else if s.op==.Union {std.num.min(a,b)}
+    else if s.flip {std.num.max(b,-a)} else {std.num.max(a,-b)}
+}
+
+priv fn dp_ray(s:TiledPlate,o:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_unit(direction)?
+    let events:Vec<f64>=[]
+    pair_emit(mut events,pair_line(dp_as_box(s.base.f,dp_stock(s.base)),o,d))
+    if s.beam is .Some(t) {pair_emit(mut events,pair_line(tp_rod(s,t),o,d))}
+    else {pair_emit(mut events,pair_line(dp_as_box(s.base.f,s.block),o,d))}
+    for c in s.disks {pair_emit(mut events,pair_line(dp_cylinder(s,c),o,d))}
+    let hits:Vec<f64>=[]
+    for t in ly_levels(mut events,1e-10) {
+        let p=rx_add(o,rx_scale(d,t))
+        if std.f64.abs(dp_gap(s,p))<=1e-8 {hits.push(t)}
+    }
+    move hits
+}
+
+priv fn dp_separation(a:BoredPlate,b:RectBody,cmd:str) -> str fails {RectError} {
+    let t=dp_make(a,b,"intersection",false)?
+    if t.mass.v<=0.0 {fail .Unsupported}
+    if cmd=="distance" {return "0.0"}
+    if cmd=="interference" {return std.json.encode(RbContact{gap:0.0,volume:t.mass.v})}
+    fail .Unsupported
+}
+
+priv fn dp_query(s:TiledPlate,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if cmd=="check" {
+        if !std.f64.is_finite(s.mass.v+s.area) || s.mass.v<0.0 || s.area<0.0 {
+            return r#"["inconsistent drilled plate"]"#
+        }
+        if !s.boundary.facets.is_empty() {let _=pp_shells(s.boundary)?}
+        return "[]"
+    }
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {
+            let h=dp_gap(s,p)
+            labels.push(if h>1e-7 {"out"} else if h< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(labels)
+    }
+    if cmd=="raycast" {return std.json.encode(dp_ray(s,points[0],points[1])?)}
+    if cmd=="section_area" {return std.json.encode(dp_section(s,points[0],points[1])?)}
+    if cmd=="area" {return std.json.encode(s.area)}
+    if s.beam is .Some(t) {
+        if cmd=="write_step" {return std.json.encode(tp_step(s,t)?)}
+        if cmd=="mesh" {return pp_mesh(tp_mesh(s,t,tol)?)}
+    }
+    if cmd=="write_step" {return std.json.encode(dp_step(s)?)}
+    if cmd=="mesh" {return dp_mesh(s,tol)?}
+    ss_moment_result(s.mass,cmd)?
+}
+

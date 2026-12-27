@@ -1,0 +1,61 @@
+{
+  "source": "chain.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 22,
+  "edges": 41,
+  "face_types": {
+    "Plane": 11,
+    "Torus": 7,
+    "Cylinder": 4
+  },
+  "edge_types": {
+    "Circle": 22,
+    "Line": 19
+  },
+  "bounds_mm": [
+    -47.0,
+    -30.0,
+    -13.0,
+    55.45426775808709,
+    30.0,
+    41.0
+  ],
+  "area_mm2": 21529.30328551328,
+  "volume_mm3": 156524.23228202658,
+  "mesh": {
+    "points": 22494,
+    "triangles": 41386,
+    "volume_mm3": 156514.34232126476,
+    "area_mm2": 21528.76086704617,
+    "chord_mm": 0.02,
+    "angle_rad": 0.12
+  },
+  "obj": {
+    "points": 136810,
+    "triangles": 273616,
+    "volume_mm3": 156435.4008218202,
+    "area_mm2": 21343.243795978604,
+    "source": "chain.obj"
+  },
+  "sampled_distance_mm": {
+    "method": "Seed 42 vertices and centroids to triangles, not a Hausdorff bound",
+    "obj_to_mesh": {
+      "samples": 20000,
+      "maximum": 0.34466991854609247,
+      "p95": 0.01792368042899056,
+      "rms": 0.016692305807745295
+    },
+    "mesh_to_obj": {
+      "samples": 20000,
+      "maximum": 0.59426275158461,
+      "p95": 0.10221535292440434,
+      "rms": 0.05402373981334924
+    }
+  }
+}

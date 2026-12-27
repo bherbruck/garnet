@@ -1,0 +1,191 @@
+namespace garnet
+
+// Cylindrical disc with a spherical crown carrying an upright capsule.
+// Local coordinates are in the disc's bottom plane along the capsule.
+// Station t is plan arc length on the outline of the rolling centres,
+// or on the sharp intersection when cutting equal-distance chords.
+@derive(Copy)
+priv struct XvBody {
+    f:Placement,disc:f64,big:f64,c:f64,start:f64,stop:f64,y:f64,
+    width:f64,top:f64,r:f64,round:bool
+}
+@derive(Copy)
+priv struct XvFrame {p:XYZ,t:XYZ,d:XYZ,n:XYZ}
+@derive(Copy)
+priv struct XvPair {a:XYZ,b:XYZ,da:XYZ,db:XYZ}
+
+priv fn xv_center(g:XvBody) -> XYZ { .{x:0.0,y:0.0,z:g.c} }
+priv fn xv_rad(g:XvBody) -> f64 {g.width+if g.round {g.r} else {0.0}}
+priv fn xv_length(g:XvBody,k:u64) -> f64 {
+    if k%2==1 {std.f64.PI*xv_rad(g)} else {g.stop-g.start}
+}
+priv fn xv_delta(g:XvBody,q:XYZ) -> XYZ {
+    pr_xy(q.x-std.num.max(g.start,std.num.min(g.stop,q.x)),q.y-g.y)
+}
+priv fn xv_frame(g:XvBody,k:u64,t:f64) -> XvFrame fails {RectError} {
+    let half=xv_rad(g)
+    let radius=g.big+if g.round {g.r} else {0.0}
+    let a=if k<2 {pr_xy(g.start,g.y-half)} else {pr_xy(g.stop,g.y+half)}
+    let n=if k==0 {pr_xy(0.0,-1.0)} else {pr_xy(0.0,1.0)}
+    let tangent=pr_xy(-n.y,n.x)
+    let p=rx_add(a,rx_scale(tangent,t))
+    let d=rx_zero()
+    if k%2==1 {
+        let phi=t/half
+        let sign=if k==1 {1.0} else {-1.0}
+        n=pr_xy(sign*std.f64.sin(phi),-sign*std.f64.cos(phi))
+        tangent=pr_xy(-n.y,n.x)
+        p=rx_add(pr_xy(if k==1 {g.stop} else {g.start},g.y),rx_scale(n,half))
+        d=rx_scale(n,-1.0/half)
+    }
+    let h=pm_width(radius,rx_len(p))
+    if h<=0.0 {fail .Unsupported}
+    tangent.z= -rx_dot(p,tangent)/h
+    d.z= -(rx_dot(tangent,tangent)+rx_dot(p,d))/h
+    p.z=g.c+h
+    .{p,t:tangent,d,n}
+}
+
+// A chamfer contact lies on three constraints: its support, a sphere
+// of setback radius, and the normal section of the sharp edge. Its
+// derivative is parallel to both the support and the setback sphere.
+// The derivative of the normal-section condition fixes its speed.
+priv fn xv_contact_rate(j:XvFrame,u:XYZ,n:XYZ) -> XYZ fails {RectError} {
+    let dir=rx_cross(n,u)
+    let det=rx_dot(dir,j.t)
+    if std.f64.abs(det)<1e-13 {fail .Unsupported}
+    rx_scale(dir,(rx_dot(j.t,j.t)-rx_dot(j.d,u))/det)
+}
+priv fn xv_chord(g:XvBody,j:XvFrame) -> XvPair fails {RectError} {
+    let normal=rx_scale(rx_sub(j.p,xv_center(g)),1.0/g.big)
+    let across=rb_unit(rx_sub(j.n,rx_scale(normal,rx_dot(normal,j.n))))?
+    let q=g.r/(2.0*g.big)
+    let a=rx_add(j.p,rx_scale(rx_sub(rx_scale(across,pm_width(1.0,q)),rx_scale(normal,q)),g.r))
+    let up=rb_unit(rx_cross(j.n,j.t))?
+    let angle=0.0
+    let b=j.p
+    let wall=j.n
+    for _ in 0..10 {
+        let c=std.f64.cos(angle)
+        let s=std.f64.sin(angle)
+        b=rx_add(j.p,rx_scale(rx_add(rx_scale(up,c),rx_scale(j.n,s)),g.r))
+        let d=xv_delta(g,b)
+        wall=rb_unit(d)?
+        let gap=rx_len(d)-g.width
+        if std.f64.abs(gap)<1e-12 {break}
+        let derivative=g.r*(c*rx_dot(j.n,wall)-s*rx_dot(up,wall))
+        if derivative<=0.0 {fail .Unsupported}
+        angle-=gap/derivative
+    }
+    if std.f64.abs(rx_len(xv_delta(g,b))-g.width)>1e-9 {fail .Unsupported}
+    .{a,b,da:xv_contact_rate(j,rx_sub(a,j.p),rx_sub(a,xv_center(g)))?,
+      db:xv_contact_rate(j,rx_sub(b,j.p),wall)?}
+}
+
+priv fn xv_roll(g:XvBody,j:XvFrame) -> XjRound fails {RectError} {
+    let normal=rx_scale(rx_sub(j.p,xv_center(g)),1.0/(g.big+g.r))
+    let a=rx_sub(j.p,rx_scale(normal,g.r))
+    let b=rx_sub(j.p,rx_scale(j.n,g.r))
+    let axis=rb_unit(rx_cross(normal,j.n))?
+    let w=std.f64.sqrt(0.5*(1.0+rx_dot(normal,j.n)))
+    let m=rx_sub(rx_scale(j.p,w),rx_scale(rx_add(normal,j.n),0.5*g.r/w))
+    .{center:j.p,a,b,axis,w,m}
+}
+
+// Green's theorem reduces integration of the spherical cap removed
+// by the foot to a line integral. The radial primitives of R/w and
+// c+w, w=sqrt(R²-rho²), are R/(R+w) and c/2+(R²+Rw+w²)/(3(R+w))
+// after division by rho². The rest is flux of F=z*Z on the replacement.
+priv fn xv_band(g:XvBody,k:u64,t:f64) -> XYZ fails {RectError} {
+    let j=xv_frame(g,k,t)?
+    let area=0.0
+    let volume=0.0
+    let a=j.p
+    let da=j.t
+    let b=j.p
+    let speed=1.0
+    if g.round && g.r>0.0 {
+        let cap=xv_roll(g,j)?
+        a=cap.a
+        b=cap.b
+        da=rx_scale(j.t,g.big/(g.big+g.r))
+        if k%2==1 {speed=g.width/xv_rad(g)}
+        let n=rx_scale(rx_sub(j.p,xv_center(g)),1.0/(g.big+g.r))
+        let normal=rx_cross(cap.axis,n)
+        let v=rx_len(j.t)
+        let h=std.f64.acos(cap.w)*0.5
+        for i in 0..16 {
+            let angle=h*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+            let u=rx_add(rx_scale(n,std.f64.cos(angle)),rx_scale(normal,std.f64.sin(angle)))
+            let advance=v+g.r*rx_dot(u,j.d)/v
+            if advance<=0.0 {fail .Unsupported}
+            let ds=g.r*h*slab_weight(i%8)*advance
+            area+=ds
+            volume+=ds*u.z*(j.p.z-g.r*u.z)
+        }
+    } else if g.r>0.0 {
+        let pair=xv_chord(g,j)?
+        a=pair.a
+        b=pair.b
+        da=pair.da
+        speed=std.f64.hypot(pair.db.x,pair.db.y)
+        let u=rx_sub(b,a)
+        for i in 0..8 {
+            let v=(1.0+slab_nodes(i))*0.5
+            let ds=rx_scale(rx_cross(sw_mix(da,pair.db,v),u),slab_weight(i)*0.5)
+            area+=rx_len(ds)
+            volume+=ds.z*(a.z+u.z*v)
+        }
+    }
+    let w=a.z-g.c
+    let det=rx_cross(a,da).z
+    volume-=det*(0.5*g.c+(g.big+w-g.big*w/(g.big+w))/3.0)
+    area+=speed*(g.top-b.z)-det*g.big/(g.big+w)
+    .{x:volume,y:area,z:0.0}
+}
+priv fn xv_piece(g:XvBody,k:u64,t:f64) -> u64 fails {RectError} {
+    let x=xv_chord(g,xv_frame(g,k,t)?)?.b.x
+    if x<g.start {0} else if x>g.stop {2} else {1}
+}
+priv fn xv_measures(g:XvBody) -> XgBody fails {RectError} {
+    let extent=std.f64.hypot(std.num.max(-g.start,g.stop),g.y)+g.width+2.0*g.r
+    let edge=g.c+pm_width(g.big,g.disc)
+    if !(edge>0.0 && extent<g.disc && g.disc<g.big && g.stop>g.start && g.width>0.0 &&
+         g.top>g.c+g.big+2.0*g.r && g.r>=0.0) {fail .Unsupported}
+    let depth=g.big+g.c-edge
+    let top=2.0*(g.stop-g.start)*g.width+std.f64.PI*g.width*g.width
+    let volume=top*g.top+std.f64.PI*(g.disc*g.disc*edge+depth*depth*(g.big-depth/3.0))
+    let area=top+std.f64.PI*(g.disc*(g.disc+2.0*edge)+2.0*g.big*depth)
+    for k in 0..4 {
+        let cuts:Vec<f64>=[0.0]
+        let chord= !g.round && g.r>0.0
+        let part=if chord {xv_piece(g,k,0.0)?} else {0}
+        for i in 1..=16 {
+            let t=i.to_f64()*xv_length(g,k)/16.0
+            if chord {
+                let next=xv_piece(g,k,t)?
+                if next!=part {
+                    let lo=cuts[cuts.len()-1]
+                    let hi=t
+                    for _ in 0..46 {
+                        let m=(lo+hi)*0.5
+                        if xv_piece(g,k,m)?==part {lo=m} else {hi=m}
+                    }
+                    cuts.push(0.5*(lo+hi))
+                    part=next
+                }
+            }
+            cuts.push(t)
+        }
+        for i in 1..cuts.len() {
+            let h=0.5*(cuts[i]-cuts[i-1])
+            for n in 0..8 {
+                let q=xv_band(g,k,cuts[i-1]+h*(1.0+slab_nodes(n)))?
+                let weight=h*slab_weight(n)
+                volume+=weight*q.x
+                area+=weight*q.y
+            }
+        }
+    }
+    .{shape:.Vane(g),volume,area}
+}

@@ -1,0 +1,485 @@
+namespace garnet
+
+/// Session-owned immutable handles. Duplicate operands borrow the same entry.
+pub enum WireSolid { Housing(HrTray), Feature(AdPart), Drilled(AdBeam), Contact(ContactPrisms), Column(AzColumn), EdgeRoll(XgBody), Chained(ChainBody), Rect(RectBody), Round(RoundBody), Pair(PairBody), Blend(BlendBody), Poly(PolySolid), Change(ChangeShape), Swept(SweptBody), Bores(BoredPlate), Cluster(BallRegion), Nested(NestedBall), Tiled(TiledPlate), Height(HeightJoin), Imported(ImportedBrep), AffineRound(AffineRound), Slab(HeightBlock), Slice(RoundSlice), Layer(LayerBody), RimPlate(RimPlate), Opening(OpenPrism) }
+
+@derive(std.Json)
+priv struct WireFrame {
+    pub origin:Vec<f64>, pub x:Vec<f64>, pub y:Vec<f64>, pub z:Vec<f64>,
+}
+
+@derive(std.Json)
+priv struct WireHeader { pub cmd:str }
+
+@derive(std.Json)
+priv struct WireRequest {
+    pub cmd:str,
+    pub frame:Option<WireFrame> = .None,
+    pub size:Vec<f64> = [],
+    pub faces:Vec<Vec<f64>> = [], pub open:Vec<Vec<f64>> = [],
+    pub distance:f64 = 0.0, pub angle:f64 = 0.0, pub thickness:f64 = 0.0,
+    pub pull:Vec<f64> = [],
+    pub radius:f64 = 0.0, pub height:f64 = 0.0,
+    pub bottom:f64 = 0.0, pub top:f64 = 0.0, pub major:f64 = 0.0, pub minor:f64 = 0.0,
+    pub target:u64 = 0, pub solids:Vec<u64> = [], pub tools:Vec<u64> = [],
+    pub s:u64 = 0, pub a:u64 = 0, pub b:u64 = 0,
+    pub points:Vec<Vec<f64>> = [], pub profile:Vec<Vec<SketchEdge>> = [],
+    pub matrix:Vec<Vec<f64>> = [], pub origin:Vec<f64> = [], pub normal:Vec<f64> = [],
+    pub direction:Vec<f64> = [], pub rays:Option<Vec<Vec<Vec<f64>>>> = .None,
+    pub tolerance:f64 = 0.0, pub text:str = "",
+}
+
+priv struct WireSession {
+    priv base:u64 = 1,
+    priv constructive:bool=false,
+    priv links:Vec<Option<CqLink>> = [],
+    priv bodies:Vec<WireSolid> = [],
+}
+
+priv fn wire_vector(v:[f64]) -> XYZ fails { RectError } {
+    if v.len() != 3 { fail .Invalid }
+    XYZ { x:v[0], y:v[1], z:v[2] }
+}
+
+priv fn wire_frame(r:WireRequest) -> Placement fails { RectError } {
+    let .Some(f) = r.frame else { fail .Invalid }
+    Placement { origin:wire_vector(f.origin)?, x:wire_vector(f.x)?, y:wire_vector(f.y)?, z:wire_vector(f.z)? }
+}
+
+priv fn wire_transform(m:[Vec<f64>]) -> Placement fails { RectError } {
+    if m.len()!=3 || m[0].len()!=4 || m[1].len()!=4 || m[2].len()!=4 { fail .Invalid }
+    Placement {
+        origin:XYZ {x:m[0][3],y:m[1][3],z:m[2][3]},
+        x:XYZ {x:m[0][0],y:m[1][0],z:m[2][0]},
+        y:XYZ {x:m[0][1],y:m[1][1],z:m[2][1]},
+        z:XYZ {x:m[0][2],y:m[1][2],z:m[2][2]},
+    }
+}
+
+@derive(std.Json)
+priv struct WireBlend {
+    pub edges:Vec<Vec<f64>>,
+    pub distance:f64 = 0.0,
+    pub radii:Vec<f64> = [],
+    pub distances:Vec<f64> = [],
+}
+
+// Protocol 1.1 sends just the edge points and size. Inspect the actual keys
+// as well as decoding their values so an extension cannot silently request
+// another chain rule, distance measure or corner treatment.
+priv fn wire_blend_options(line:str,cmd:str) fails { RectError } {
+    let fields=std.json.Cursor.new(line)
+    let seen:Set<str> = Set.new()
+    let round=cmd=="fillet" || cmd=="fillet_radii"
+    let sizes=match cmd {
+        "fillet" => "radius"
+        "chamfer" => "distance"
+        "fillet_radii" => "radii"
+        "chamfer_distances" => "distances"
+        _ => fail .Unsupported
+    }
+    loop {
+        let field=fields.next_field() ?? fail .Invalid
+        let .Some(item)=field else {break}
+        let key=item.key_str() ?? fail .Invalid
+        if !seen.insert(key.clone()) {fail .Invalid}
+        if key=="cmd" || key=="s" || key=="edges" || key==sizes {continue}
+        if key=="chain_angle" {
+            let angle=item.value.as_f64() ?? fail .Invalid
+            if angle!=std.f64.PI/36.0 {fail .Unsupported}
+            continue
+        }
+        let expected=match key {
+            "corner_other" | "corner_same" => "miter"
+            "measure" if !round => "straight"
+            "corner" if !round => "either"
+            "onto_other" if round => "roll"
+            "onto_same" if round => "trim"
+            "end" if round => "cap"
+            "order" if round => "odd_first"
+            "rim_other" if round => "ride"
+            "rim_same" | "fallback" if round => "cut"
+            _ => fail .Unsupported
+        }
+        let option=item.value.as_str() ?? fail .Invalid
+        if option!=expected {fail .Unsupported}
+    }
+    if !seen.contains("s") || !seen.contains("edges") || !seen.contains(sizes) {fail .Invalid}
+}
+
+priv fn wire_blend(session:WireSession,r:WireRequest,line:str) -> WireSolid fails { RectError } {
+    wire_blend_options(line,r.cmd)?
+    let request=std.json.decode<WireBlend>(line) ?? fail .Invalid
+    let s=wire_handle(session,r.s)?
+    if request.edges.is_empty() {fail .Invalid}
+    let edges:Vec<XYZ> = []
+    for point in request.edges {edges.push(wire_vector(point)?)}
+    if r.cmd=="fillet" || r.cmd=="chamfer" {
+        let value=if r.cmd=="fillet" {r.radius} else {request.distance}
+        if !(value>0.0) {fail .Invalid}
+        if s is .Poly(body) {
+            if edges.len()==1 && r.cmd=="fillet" && (try flr_from(body)) is .Ok(elbow) {
+                if (try flr_select(elbow,edges,[value])) is .Ok(x) {return .Blend(move x)}
+            }
+            if edges.len()==1 {return .Imported(imported_blend(body,edges,r.cmd,value)?)}
+        }
+        return ss_edge_blend(s,r.cmd,edges,Vec.filled(edges.len(),value))?
+    }
+    let values=if r.cmd=="fillet_radii" {request.radii.view_of()} else {request.distances.view_of()}
+    if values.len()!=edges.len() {fail .Invalid}
+    for value in values {
+        if !(value>0.0) {fail .Invalid}
+    }
+    ss_edge_blend(s,r.cmd,edges,values)?
+}
+
+priv fn wire_make(r:WireRequest) -> WireSolid fails { RectError } {
+    let f = wire_frame(r)?
+    match r.cmd {
+        "box" => .Rect(rect_box(f,wire_vector(r.size)?)?)
+        "torus" => .Round(round_make(r.cmd,f,r.major,r.minor)?)
+        "cone" => .Round(round_cone(f,r.bottom,r.top,r.height)?)
+        "sphere" | "cylinder" => .Round(round_make(r.cmd,f,r.radius,r.height)?)
+        _ => fail .Unsupported
+    }
+}
+
+@derive(std.Json)
+priv struct WireMesh {
+    pub positions:Vec<Vec<f64>>,
+    pub triangles:Vec<Vec<u64>>,
+}
+
+priv fn wire_mesh(s:RectBody) -> str {
+    let positions:Vec<Vec<f64>> = []
+    let triangles:Vec<Vec<u64>> = []
+    for p in s.points() { positions.push(rx_array(p)) }
+    for q in s.quads() {
+        triangles.push([q.a,q.b,q.c])
+        triangles.push([q.a,q.c,q.d])
+    }
+    std.json.encode(WireMesh { positions:move positions, triangles:move triangles })
+}
+
+priv fn wire_rect(s:RectBody,r:WireRequest,points:[XYZ]) -> str fails { RectError } {
+    match r.cmd {
+        "volume" => std.json.encode(s.volume())
+        "area" => std.json.encode(s.area())
+        "betti" => std.json.encode(s.betti()?)
+        "section_area" => std.json.encode(s.section_area(points[0],points[1])?)
+        "section" => std.json.encode(s.section(points[0],points[1])?)
+        "check" => std.json.encode(s.check())
+        "mesh" => wire_mesh(s)
+        "display" => std.json.encode(s.display()?)
+        "write_step" => std.json.encode(az_rect_step(s)?)
+        "centroid" => {
+            if s.centroid() is .Some(p) { std.json.encode(rx_array(p)) } else { "null" }
+        }
+        "inertia" => std.json.encode(s.inertia())
+        "bounding_box" => {
+            let bounds = s.bounds()?
+            let pair:Vec<Vec<f64>> = [rx_array(bounds.lo),rx_array(bounds.hi)]
+            std.json.encode(pair)
+        }
+        "classify" => {
+            let words:Vec<str> = []
+            for p in points {
+                words.push(match s.locate(p) {
+                    .Interior => "in"
+                    .Boundary => "on"
+                    .Exterior => "out"
+                })
+            }
+            std.json.encode(words)
+        }
+        "closest" => {
+            let out:Vec<Vec<f64>> = []
+            for p in points { out.push(rx_array(s.closest(p)?)) }
+            std.json.encode(out)
+        }
+        "curvature" | "normal" => {
+            let out:Vec<Option<Vec<f64>>> = []
+            for p in points {
+                if r.cmd == "curvature" {
+                    out.push(s.curvature(p)?)
+                } else if s.normal(p) is .Some(n) {
+                    out.push(.Some(rx_array(n)))
+                } else { out.push(.None) }
+            }
+            std.json.encode(out)
+        }
+        "raycast" => std.json.encode(s.raycast(points[0],points[1])?)
+        _ => fail .Unsupported
+    }
+}
+
+priv fn wire_query(s:WireSolid, r:WireRequest, points:[XYZ]) -> str fails { RectError } {
+    if r.cmd=="mesh" && (s is .Pair(_) || s is .Chained(_) || s is .Bores(_) || s is .Feature(_)) {
+        if (try ht_tools(s,r.tolerance)) is .Ok(mesh) {return std.json.encode(mesh)}
+    }
+    match s {
+        .Rect(body) => wire_rect(body,r,points)?
+        .Round(body) => {
+            if r.cmd=="write_step" { return std.json.encode(round_step(body)?) }
+            if r.cmd == "mesh" { return round_mesh(body,r.tolerance)? }
+            if r.cmd == "display" { return round_display(body,r.tolerance)? }
+            if r.cmd == "section" { return round_section(body,points[0],points[1],r.tolerance)? }
+            round_query(body,r.cmd,points)?
+        }
+        .Opening(body) => ss_open_query(body,r.cmd,points)?
+        .Contact(body) => pc_query(body,r.cmd,points)?
+        .EdgeRoll(body) => xg_query(body,r.cmd,points)?
+        .RimPlate(body) => ss_rim_query(body,r.cmd,points)?
+        .Layer(body) => {
+            if body.ball && r.cmd=="normal" {return ss_layer_normals(body,points)?}
+            layer_query(body,r.cmd,points,r.tolerance)?
+        }
+        .Slice(body) => slice_query(body,r.cmd,points)?
+        .Slab(body) => slab_query(body,r.cmd,points)?
+        .AffineRound(body) => affine_round_query(body,r.cmd,points)?
+        .Chained(body) => cq_query(body,r.cmd,points,r.tolerance)?
+        .Height(body) => sj_query(body,r.cmd,points,r.tolerance)?
+        .Feature(body) => ap_query(body,r.cmd,points)?
+        .Housing(body) => if r.cmd=="mesh" {std.json.encode(ht_mesh(body,r.tolerance)?)} else {hr_query(body,r.cmd,points)?}
+        .Drilled(body) => if r.cmd=="mesh" {ad_preview(body,r.tolerance)?} else {ad_query(body,r.cmd,points)?}
+        .Column(body) => az_query(body,r.cmd,points,r.tolerance)?
+        .Tiled(body) => dp_query(body,r.cmd,points,r.tolerance)?
+        .Nested(body) => ss_nested_query(body,r.cmd,points)?
+        .Cluster(body) => sc_query(body,r.cmd,points,r.tolerance)?
+        .Bores(body) => bore_query(body,r.cmd,points)?
+        .Imported(body) => imported_query(body,r.cmd,points,r.tolerance)?
+        .Poly(body) => poly_query(body,r.cmd,points,r.tolerance)?
+        .Change(body) => change_query(body,r.cmd,points,r.tolerance)?
+        .Swept(body) => swept_query(body,r.cmd,points,r.tolerance)?
+        .Blend(body) => {
+            if r.cmd=="mesh" && body is .Extended(.Sketch(c)) && (try fdr_beam(c)) is .Ok(.Swept(sw)) {
+                return std.json.encode(am_mesh(sw,[],r.tolerance)?)
+            }
+            if r.cmd=="display" {
+                if body is .Prism(prism) {return sd_prism(prism,r.tolerance)?}
+            }
+            blend_query(body,r.cmd,points,r.tolerance)?
+        }
+        .Pair(body) => {
+            if r.cmd=="display" {return sd_drilled(body,r.tolerance)?}
+            if r.cmd=="bounding_box" && body.op==.Union {return ss_bounds(body.a,body.b)}
+            if r.cmd=="normal" {return ss_pair_normals(body,points)}
+            if r.cmd=="curvature" {return ss_pair_curvatures(body,points)?}
+            if r.cmd=="closest" {return ss_bore_nearest(body,points)?}
+            if r.cmd=="write_step" { return std.json.encode(ss_export_pair(body)?) }
+            if r.cmd=="mesh" { return pair_mesh(body,r.tolerance)? }
+            pair_query(body,r.cmd,points)?
+        }
+    }
+}
+
+priv fn wire_handle(session:WireSession,id:u64) -> view WireSolid fails { RectError } {
+    if id < session.base || id-session.base >= session.bodies.len() { fail .Failed }
+    session.bodies[id-session.base]
+}
+
+priv fn wire_store(mut session:WireSession, move solid:WireSolid) -> str {
+    let handle = session.base + session.bodies.len()
+    session.links.push(.None)
+    session.bodies.push(move solid)
+    std.json.encode(handle)
+}
+
+priv fn wire_answer(mut session:WireSession,r:WireRequest,line:str) -> str fails { RectError } {
+    match r.cmd {
+        "hello" => r#"{"name":"Garnet","version":"0.2.0","tolerance":1e-7,"configuration":"Native placed cells and analytic solids","protocol":"1.1.0","supports":["box","sphere","cylinder","cone","torus","extrude","slab","sweep","sweep_path","loft","loft_through","revolve","screw","move_faces","offset","offset_faces","draft","shell","delete_faces","thicken","fillet","chamfer","fillet_radii","chamfer_distances","chamfer_two","fillet_faces","full_round","fillet_variable","fillet_conic","fillet_g2","fillet_setback","fillet_setback_g2","union","difference","intersection","classify","normal","curvature","volume","area","inertia","check","centroid","bounding_box","mesh","closest","transform","affine","distance","interference","raycast","write_step","betti","section","section_area","display","union_all","difference_all","split","project","read_step","sew"]}"#
+        "enable_constructive" => {session.constructive=true;"null"}
+        "reset" => {
+            session.constructive=false
+            session.base += session.bodies.len()
+            session.links.clear()
+            session.bodies.clear()
+            "null"
+        }
+        "box" | "sphere" | "cylinder" | "cone" | "torus" | "extrude" => {
+            let made = if r.cmd=="extrude" {
+                session_extrude(wire_frame(r)?,r.profile,r.height,line)?
+            } else {wire_make(r)?}
+            wire_store(mut session,move made)
+        }
+        "chamfer_two" | "fillet_faces" | "full_round" | "fillet_variable" | "fillet_conic" | "fillet_g2" | "fillet_setback" | "fillet_setback_g2" => {
+            let made=ss_extra(wire_handle(session,r.s)?,r.cmd,line)?
+            wire_store(mut session,move made)
+        }
+        "fillet" | "chamfer" | "fillet_radii" | "chamfer_distances" => {
+            let made=wire_blend(session,r,line)?
+            wire_store(mut session,move made)
+        }
+        "slab" => {
+            let made=slab_block(wire_frame(r)?,r.size,line)?
+            wire_store(mut session,.Slab(move made))
+        }
+        "revolve" | "screw" | "loft" | "loft_through" | "sweep" | "sweep_path" => {
+            let made=swept_solid(r.cmd,line)?
+            wire_store(mut session,move made)
+        }
+        "move_faces" => {
+            let points:Vec<XYZ>=[]
+            for face in r.faces {points.push(wire_vector(face)?)}
+            let made=direct_move(wire_handle(session,r.s)?,points,r.matrix)?
+            wire_store(mut session,move made)
+        }
+        "offset" | "offset_faces" | "delete_faces" | "draft" | "thicken" | "shell" => {
+            let faces=if r.cmd=="shell" {r.open.view_of()} else {r.faces.view_of()}
+            let points:Vec<XYZ>=[]
+            for face in faces {points.push(wire_vector(face)?)}
+            let origin=if r.cmd=="draft" {wire_vector(r.origin)?} else {rx_zero()}
+            let pull=if r.cmd=="draft" {wire_vector(r.pull)?} else {rx_zero()}
+            let value=match r.cmd {
+                "draft" => r.angle
+                "shell" | "thicken" => r.thickness
+                _ => r.distance
+            }
+            let made=change_solid(wire_handle(session,r.s)?,r.cmd,points,value,origin,pull)?
+            wire_store(mut session,move made)
+        }
+        "union" | "intersection" | "difference" => {
+            let op:Op=if r.cmd=="union" {.Union} else if r.cmd=="intersection" {.Common} else {.Cut}
+            let link=CqLink{a:r.a,b:r.b,op}
+            let made=cq_build(session,link,r.cmd)?
+            let id=wire_store(mut session,move made)
+            let index=session.links.len()-1
+            session.links[index]=.Some(link)
+            id
+        }
+        "union_all" | "difference_all" => {
+            let made = if r.cmd == "union_all" {
+                if r.solids.len()<2 { fail .Invalid }
+                let a=wire_handle(session,r.solids[0])?
+                session_batch(a,session.bodies,session.base,r.solids[1..],.Union)?
+            } else {
+                let a=wire_handle(session,r.target)?
+                session_batch(a,session.bodies,session.base,r.tools,.Cut)?
+            }
+            wire_store(mut session,move made)
+        }
+        "sew" => {
+            let made=sew_exchange(r.text,r.tolerance)?
+            wire_store(mut session,move made)
+        }
+        "read_step" => {
+            if r.text.contains("B_SPLINE_CURVE_WITH_KNOTS('',8,") && r.text.contains("PLANE(") {
+                if (try hx_read(r.text)) is .Ok(q) {return wire_store(mut session,move q)}
+            }
+            // The older optional reader also accepts unlabeled history files.
+            if r.text.contains("CSG_SHAPE_REPRESENTATION('Garnet Boolean history'") ||
+               (session.constructive && r.text.contains("CSG_SHAPE_REPRESENTATION(")) {
+                if (try cq_read(r.text)) is .Ok(q) {return wire_store(mut session,move q)}
+            }
+            let made = read_exchange(r.text)?
+            wire_store(mut session,move made)
+        }
+        "project" => {
+            let drawing=project_solid(wire_handle(session,r.s)?,wire_vector(r.direction)?,r.tolerance)?
+            std.json.encode(drawing)
+        }
+        "split" => {
+            let halves=session_split(wire_handle(session,r.s)?,wire_vector(r.origin)?,wire_vector(r.normal)?)?
+            let a = wire_store(mut session,move halves.positive)
+            let b = wire_store(mut session,move halves.negative)
+            "[$a,$b]"
+        }
+        "interference" | "distance" => solid_separation(wire_handle(session,r.a)?,wire_handle(session,r.b)?,r.cmd)?
+        "transform" | "affine" => {
+            let made:WireSolid = match wire_handle(session,r.s)? {
+                .Rect(body) => .Rect(body.transformed(wire_transform(r.matrix)?)?)
+                .Round(body) => ss_round(body,wire_transform(r.matrix)?,r.matrix)?
+                .Poly(body) => .Poly(body.transformed(wire_transform(r.matrix)?)?)
+                .Change(body) => .Change(change_transform(body,r.matrix)?)
+                .Blend(body) => .Blend(ss_blend(body,wire_transform(r.matrix)?,r.matrix)?)
+                .Pair(body) => .Pair(ss_pair(body,wire_transform(r.matrix)?)?)
+                .Chained(body) => .Chained(cq_move(body,wire_transform(r.matrix)?)?)
+                .Height(body) => .Height(sj_transform(body,wire_transform(r.matrix)?)?)
+                .Feature(_) => fail .Unsupported
+                .Housing(_) => fail .Unsupported
+                .Drilled(_) => fail .Unsupported
+                .Column(body) => .Column(az_transform(body,wire_transform(r.matrix)?)?)
+                .Tiled(body) => .Tiled(dp_transform(body,wire_transform(r.matrix)?)?)
+                .Nested(body) => .Nested(ss_nested_transform(body,wire_transform(r.matrix)?)?)
+                .Cluster(body) => .Cluster(sc_transform(body,wire_transform(r.matrix)?)?)
+                .Bores(body) => .Bores(ss_bores(body,wire_transform(r.matrix)?)?)
+                .Slice(body) => .Slice(ss_slice_transform(body,wire_transform(r.matrix)?,r.matrix)?)
+                .Slab(body) => .Slab(slab_transform(body,wire_transform(r.matrix)?)?)
+                .AffineRound(body) => .AffineRound(ss_remap(body,wire_transform(r.matrix)?)?)
+                 .Contact(_) | .EdgeRoll(_) | .Opening(_) | .RimPlate(_) | .Layer(_) | .Imported(_) => fail .Unsupported
+                .Swept(body) => hx_move(body,wire_transform(r.matrix)?)?
+            }
+            wire_store(mut session,move made)
+        }
+        "betti" | "section" | "section_area" | "display" | "check" | "classify" | "volume" | "area" | "normal" | "curvature" | "closest" |
+        "inertia" | "centroid" | "mesh" | "bounding_box" | "write_step" | "raycast" => {
+            if (r.cmd=="section" || r.cmd=="mesh" || r.cmd=="display") && r.tolerance<=0.0 {
+                fail .Invalid
+            }
+            let solid = wire_handle(session,r.s)?
+            let points:Vec<XYZ> = []
+            if r.cmd == "section" || r.cmd == "section_area" {
+                points.push(wire_vector(r.origin)?)
+                points.push(wire_vector(r.normal)?)
+            } else if r.cmd == "raycast" {
+                if r.rays is .Some(rays) {
+                    let parts:Vec<str> = []
+                    for ray in rays {
+                        if ray.len()!=2 { fail .Invalid }
+                        let pair = [wire_vector(ray[0])?,wire_vector(ray[1])?]
+                        parts.push(wire_query(solid,r,pair)?)
+                    }
+                    let joined = std.text.join(parts,",")
+                    return "[$joined]"
+                }
+                points.push(wire_vector(r.origin)?)
+                points.push(wire_vector(r.direction)?)
+            } else {
+                for p in r.points { points.push(wire_vector(p)?) }
+            }
+            wire_query(solid,r,points)?
+        }
+        _ => fail .Unsupported
+    }
+}
+
+// Loft.top is a profile and cone.top is a radius. Decode each constructor
+// against its own schema instead of coercing the two representations.
+priv fn wire_decode(line:str) -> WireRequest fails { std.json.Bad } {
+    let head=std.json.decode<WireHeader>(line)?
+    match head.cmd {
+        "loft" | "loft_through" | "sweep" | "sweep_path" | "screw" | "revolve" =>
+            WireRequest {cmd:move head.cmd}
+        _ => std.json.decode<WireRequest>(line)?
+    }
+}
+
+priv fn wire_reply(mut session:WireSession,line:str) -> str {
+    let req = wire_decode(line) ?? return "{\"err\":\"Malformed command\",\"kind\":\"failed\"}\n"
+    match try wire_answer(mut session,req,line) {
+        .Ok(payload) => "{\"ok\":$payload}\n"
+        .Err(.Invalid) => "{\"err\":\"Invalid geometric input\",\"kind\":\"invalid\"}\n"
+        .Err(.Unsupported) => "{\"err\":\"Operation outside supported domain\",\"kind\":\"unsupported\"}\n"
+        .Err(.Failed) => "{\"err\":\"Kernel failure or missing handle\",\"kind\":\"failed\"}\n"
+    }
+}
+
+pub fn conformance() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let session = WireSession {}
+    let block = std.bytes.Bytes.with_capacity(65536)
+    let line = std.bytes.Bytes.new()
+    loop {
+        block.clear()
+        if std.sys.Stdio.read_in(mut block)? == 0 { break }
+        for byte in block.view_of() {
+            if byte == '\n' {
+                let request = line.to_str() ?? ""
+                line.clear()
+                std.sys.Stdio.write_out(wire_reply(mut session,request))?
+            } else { line.push_byte(byte) }
+        }
+    }
+    0
+}
+
+

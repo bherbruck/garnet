@@ -1,0 +1,216 @@
+namespace garnet
+
+priv fn rb_disk_overlap(a:f64,b:f64,d:f64) -> f64 {
+    if d>=a+b {return 0.0}
+    let lo=std.num.min(a,b)
+    if d<=std.f64.abs(a-b) {return std.f64.PI*lo*lo}
+    let x=0.5*(d+(a-b)*(a+b)/d)
+    rb_cap2(a,x)+rb_cap2(b,d-x)
+}
+
+priv fn rb_cap3(r:f64,h:f64) -> f64 {std.f64.PI*h*h*(r-h/3.0)}
+
+priv fn rb_ball_overlap(a:f64,b:f64,d:f64) -> f64 {
+    if d>=a+b {return 0.0}
+    let r=std.num.min(a,b)
+    if d<=std.f64.abs(a-b) {return (4.0/3.0)*std.f64.PI*r*r*r}
+    let q=(a+b-d)/(2.0*d)
+    rb_cap3(a,q*(d+b-a))+rb_cap3(b,q*(d+a-b))
+}
+
+// Axial integral of the portion of a centered ball's cross-section
+// held by a concentric circular bar, from its equator to signed height z.
+priv fn rb_ball_bar(r:f64,bar:f64,z:f64) -> f64 {
+    let h=std.num.clamp(z,-r,r)
+    let k=std.f64.sqrt(std.num.max(0.0,(r-bar)*(r+bar)))
+    let x=std.num.clamp(h,-k,k)
+    std.f64.PI*(x*bar*bar+(h-x)*(r*r-(h*h+h*x+x*x)/3.0))
+}
+
+@derive(Copy,std.Json)
+priv struct RbContact { gap:f64, volume:f64 }
+
+priv fn rb_ball_meets(ball:RoundBody,b:RoundBody,volume:bool) -> RbContact fails { RectError } {
+    let d=rx_sub(ball.frame.origin,b.frame.origin)
+    let r=ball.r
+    if b.kind==1 {
+        let dist=rx_len(d)
+        return .{gap:std.num.max(dist-(r+b.r),0.0),volume:rb_ball_overlap(r,b.r,dist)}
+    }
+    let z=rx_dot(d,b.frame.z)
+    let rho=rx_len(rx_cross(d,b.frame.z))
+    let foot=rb_foot(b,rho,z)
+    let dist=std.f64.hypot(rho-foot.rho,z-foot.z)
+    let gap=if foot.inside {0.0} else {std.num.max(dist-r,0.0)}
+    if !volume || (!foot.inside && dist>=r) {return .{gap,volume:0.0}}
+    if foot.inside && dist>=r {return .{gap,volume:rb_mass(ball).vol}}
+    if b.kind==2 && rho<1e-11 {
+        let a=rb_ball_bar(r,b.r,b.h-z)-rb_ball_bar(r,b.r,-z)
+        let inner=rb_ball_bar(r,b.inner,b.h-z)-rb_ball_bar(r,b.inner,-z)
+        return .{gap,volume:std.num.max(0.0,a-inner)}
+    }
+    if b.kind==2 && rho+r<=b.r && (b.inner==0.0 || rho-r>=b.inner) {
+        let top=std.num.clamp(b.h-z+r,0.0,2.0*r)
+        let bottom=std.num.clamp(r-z,0.0,2.0*r)
+        return .{gap,volume:rb_cap3(r,top)-rb_cap3(r,bottom)}
+    }
+    fail .Unsupported
+}
+
+@derive(Copy)
+priv struct RbAxes { lo:f64, hi:f64, d:f64 }
+
+priv fn rb_parallel(a:RoundBody,b:RoundBody) -> RbAxes fails { RectError } {
+    if rx_len(rx_cross(a.frame.z,b.frame.z))>1e-13 {fail .Unsupported}
+    let delta=rx_sub(b.frame.origin,a.frame.origin)
+    let d=rx_len(rx_cross(delta,a.frame.z))
+    let z=rx_dot(delta,a.frame.z)
+    let t=if rx_dot(a.frame.z,b.frame.z)>0.0 {z} else {z-b.h}
+    // A mirrored base can return to its own cap a few ulps away.
+    // Only identify coincident stations within a roundoff budget.
+    let eps=std.num.min(1e-10,3.0e-14*std.num.max(1.0,std.num.max(a.h,b.h)))
+    let lo=if std.f64.abs(t)<=eps {0.0} else if std.f64.abs(t-a.h)<=eps {a.h} else {t}
+    let upper=t+b.h
+    let hi=if std.f64.abs(upper)<=eps {0.0} else if std.f64.abs(upper-a.h)<=eps {a.h} else {upper}
+    .{lo,hi,d}
+}
+
+priv fn rb_contact(a:RoundBody,b:RoundBody,volume:bool) -> RbContact fails { RectError } {
+    if a.kind==5 || b.kind==5 {fail .Unsupported}
+    if (a.kind==4 && (b.kind==2 || b.kind==4)) || (a.kind==2 && b.kind==4) {
+        let body=rb_composite(a,b,2)?
+        let gap=std.num.max(0.0,std.num.max(body.lo2-body.h,-body.hi2))
+        return .{gap,volume:rb_band_mass(rb_bands(body)).vol}
+    }
+    if a.kind==1 {return rb_ball_meets(a,b,volume)?}
+    if b.kind==1 {return rb_ball_meets(b,a,volume)?}
+    let p=rb_parallel(a,b)?
+    if a.kind==3 && b.kind==3 {
+        let radial=std.num.max(std.num.max(p.d-a.r-b.r,std.f64.abs(a.r-b.r)-p.d),0.0)
+        let z=rx_dot(rx_sub(a.frame.origin,b.frame.origin),a.frame.z)
+        let gap=std.num.max(0.0,std.f64.hypot(radial,z)-a.h-b.h)
+        if !volume || gap>0.0 {return .{gap,volume:0.0}}
+        if rx_len(rx_sub(a.frame.origin,b.frame.origin))==0.0 && a.r==b.r {
+            return .{gap,volume:std.num.min(rb_mass(a).vol,rb_mass(b).vol)}
+        }
+        fail .Unsupported
+    }
+    if a.kind!=2 || b.kind!=2 {fail .Unsupported}
+    let overlap=std.num.min(a.h,p.hi)-std.num.max(0.0,p.lo)
+    let radial=std.num.max(p.d-a.r-b.r,std.num.max(a.inner-b.r,b.inner-a.r)-p.d)
+    let gap=std.f64.hypot(std.num.max(0.0,radial),std.num.max(0.0,-overlap))
+    let disk=rb_disk_overlap(a.r,b.r,p.d)-rb_disk_overlap(a.inner,b.r,p.d)-
+        rb_disk_overlap(a.r,b.inner,p.d)+rb_disk_overlap(a.inner,b.inner,p.d)
+    .{gap,volume:std.num.max(0.0,overlap)*std.num.max(0.0,disk)}
+}
+
+pub fn round_pair(a:RoundBody,b:RoundBody,cmd:str) -> str fails { RectError } {
+    if cmd=="distance" {return std.json.encode(rb_contact(a,b,false)?.gap)}
+    if cmd=="interference" {return std.json.encode(rb_contact(a,b,true)?)}
+    fail .Unsupported
+}
+
+priv fn rb_span(s:RoundBody,lo:f64,hi:f64,inner:f64,outer:f64) -> Option<RoundBody> {
+    if lo>=hi || inner>=outer {return .None}
+    let f=s.frame
+    f.origin=rx_add(f.origin,rx_scale(f.z,lo))
+    .Some(RoundBody {frame:f,kind:2,r:outer,top:outer,inner,h:hi-lo})
+}
+
+// A coaxial cylinder with a bore is the revolution of an interval product.
+// Retain a result only if its radial/axial section is again one rectangle.
+pub fn round_boolean(a:RoundBody,b:RoundBody,cmd:str) -> Option<RoundBody> fails { RectError } {
+    let add=cmd=="union"
+    let common=cmd=="intersection"
+    let cut=cmd=="difference"
+    if !(add || common || cut) {fail .Unsupported}
+    if a.kind==5 || b.kind==5 {fail .Unsupported}
+    let dist=rx_len(rx_sub(a.frame.origin,b.frame.origin))
+    if a.kind==b.kind && dist==0.0 && a.r==b.r && a.h==b.h && a.top==b.top && a.inner==b.inner &&
+        (a.kind==1 || rx_len(rx_sub(a.frame.z,b.frame.z))==0.0) {
+        if cut {return .None}
+        return .Some(a)
+    }
+    if a.kind==1 || b.kind==1 {
+        let ball=if a.kind==1 {a} else {b}
+        let other=if a.kind==1 {b} else {a}
+        let q=rb_local(other.frame,rx_sub(ball.frame.origin,other.frame.origin))
+        let rho=std.f64.hypot(q.x,q.y)
+        let foot=rb_foot(other,rho,q.z)
+        let d=std.f64.hypot(foot.rho-rho,foot.z-q.z)
+        if !foot.inside && d>=ball.r {
+            if common {return .None}
+            if cut {return .Some(a)}
+            fail .Unsupported
+        }
+        let held=foot.inside && d>=ball.r
+        let wraps=if other.kind==1 {dist+other.r<=ball.r}
+            else if other.kind==3 {std.f64.hypot(rho+other.r,q.z)+other.h<=ball.r}
+            else {std.f64.hypot(rho+other.r,q.z)<=ball.r &&
+                  std.f64.hypot(rho+other.top,q.z-other.h)<=ball.r}
+        if held || wraps {
+            if cut {
+                if (a.kind==1 && held) || (a.kind!=1 && wraps) {return .None}
+                fail .Unsupported
+            }
+            return if (common && held) || (add && wraps) {.Some(ball)} else {.Some(other)}
+        }
+        fail .Unsupported
+    }
+    if (a.kind==2 || a.kind==4) && (b.kind==2 || b.kind==4) && a.inner==0.0 && b.inner==0.0 {
+        let axes=rb_parallel(a,b)?
+        if axes.d<=1e-10 {
+            let mode:u64=if add {1} else if common {2} else {3}
+            let body=rb_composite(a,b,mode)?
+            if a.kind==4 || b.kind==4 {
+                if rb_bands(body).is_empty() {return .None}
+                return .Some(body)
+            }
+            // Keep exact single-interval results in their simpler form.
+            let spans=rb_bands(body)
+            if spans.is_empty() {return .None}
+            if spans.len()==1 {return rb_span(a,spans[0].lo,spans[0].hi,spans[0].i,spans[0].a)}
+            let single=true
+            for k in 1..spans.len() {
+                if spans[k-1].hi!=spans[k].lo || spans[k].a!=spans[0].a || spans[k].i!=spans[0].i {single=false}
+            }
+            if single {return rb_span(a,spans[0].lo,spans[spans.len()-1].hi,spans[0].i,spans[0].a)}
+            return .Some(body)
+        }
+    }
+    if a.kind!=2 || b.kind!=2 {fail .Unsupported}
+    let p=rb_parallel(a,b)?
+    if p.d>1e-11 {
+        if rb_contact(a,b,false)?.gap>0.0 || p.d>=a.r+b.r {
+            if common {return .None}
+            if cut {return .Some(a)}
+        }
+        fail .Unsupported
+    }
+    let low=std.num.max(0.0,p.lo)
+    let high=std.num.min(a.h,p.hi)
+    let inner=std.num.max(a.inner,b.inner)
+    let outer=std.num.min(a.r,b.r)
+    if common {return rb_span(a,low,high,inner,outer)}
+    if cut {
+        if low>=high || inner>=outer {return .Some(a)}
+        if inner==a.inner && outer==a.r {
+            if low==0.0 {return rb_span(a,high,a.h,a.inner,a.r)}
+            if high==a.h {return rb_span(a,0.0,low,a.inner,a.r)}
+        }
+        if low==0.0 && high==a.h {
+            if inner==a.inner {return rb_span(a,0.0,a.h,outer,a.r)}
+            if outer==a.r {return rb_span(a,0.0,a.h,a.inner,inner)}
+        }
+        fail .Unsupported
+    }
+    if low==0.0 && high==a.h && outer==a.r && inner==a.inner {return .Some(b)}
+    if low==p.lo && high==p.hi && outer==b.r && inner==b.inner {return .Some(a)}
+    if low<=high && a.r==b.r && a.inner==b.inner {
+        return rb_span(a,std.num.min(0.0,p.lo),std.num.max(a.h,p.hi),a.inner,a.r)
+    }
+    if p.lo==0.0 && p.hi==a.h && inner<=outer {
+        return rb_span(a,0.0,a.h,std.num.min(a.inner,b.inner),std.num.max(a.r,b.r))
+    }
+    fail .Unsupported
+}

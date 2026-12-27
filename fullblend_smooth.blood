@@ -1,0 +1,135 @@
+namespace garnet
+
+// Each corner spans the contact points a,b and the virtual tangent
+// intersection c. Positive weight is a rational quadratic. Negative
+// weight denotes the order-two section at complement -weight.
+@derive(Copy)
+priv struct BlendArc {a:XYZ,b:XYZ,c:XYZ,w:f64}
+pub struct SmoothBlend {f:Placement,h:f64,path:Vec<BlendArc>,m:PrMoments,area:f64}
+@derive(Copy)
+priv struct BlendJet {p:XYZ,v:XYZ,a:XYZ}
+@derive(Copy)
+priv struct BlendCoef {p:f64,v:f64,a:f64}
+
+priv fn sm_alpha(t:f64,w:f64) -> BlendCoef {
+    let u=1.0-t
+    let n=u*u
+    let dn= -2.0*u
+    let ddn=2.0
+    let d=n+2.0*w*u*t+t*t
+    let dd=2.0*(w-1.0)*(1.0-2.0*t)
+    let ddd=4.0*(1.0-w)
+    if w<0.0 {
+        let beta=1.0+w
+        let leg=t-u*w
+        let cub=u*u*u+t*t*t
+        n= -w*u*u*u*u
+        dn=4.0*w*u*u*u
+        ddn= -12.0*w*u*u
+        d=cub*leg
+        dd=(6.0*t-3.0)*leg+cub*beta
+        ddd=6.0*leg+2.0*(6.0*t-3.0)*beta
+    }
+    let p=n/d
+    let v=(dn-dd*p)/d
+    .{p,v,a:(ddn-ddd*p-2.0*dd*v)/d}
+}
+
+priv fn sm_jet(g:BlendArc,t:f64) -> BlendJet {
+    let x=rx_sub(g.a,g.c)
+    let y=rx_sub(g.b,g.c)
+    if g.w==0.0 {
+        let v=rx_sub(g.b,g.a)
+        return .{p:rx_add(g.a,rx_scale(v,t)),v,a:rx_zero()}
+    }
+    let a=sm_alpha(t,g.w)
+    let b=sm_alpha(1.0-t,g.w)
+    .{p:rx_add(g.c,rx_add(rx_scale(x,a.p),rx_scale(y,b.p))),
+      v:rx_sub(rx_scale(x,a.v),rx_scale(y,b.v)),
+      a:rx_add(rx_scale(x,a.a),rx_scale(y,b.a))}
+}
+
+// At t=1/2 symmetry makes acceleration and velocity perpendicular.
+// With x=1-w, alpha'^2/alpha''=x(5+3x)^2/[16(1+x)(2+x)].
+// This ratio is strictly increasing, so bisection selects a unique w.
+priv fn sm_ratio(x:f64) -> f64 {
+    let y=5.0+3.0*x
+    x*y*y/(16.0*(1.0+x)*(2.0+x))
+}
+
+priv fn sm_g2(g:BlendArc,center:f64) -> f64 fails {RectError} {
+    let v=rx_sub(g.a,g.b)
+    let a=rx_add(rx_sub(g.a,g.c),rx_sub(g.b,g.c))
+    let ratio=center*rx_len(a)/rx_dot(v,v)
+    if !(ratio>0.0 && std.f64.is_finite(ratio)) {fail .Invalid}
+    let lo=0.0
+    let hi=1.0
+    while sm_ratio(hi)<ratio && hi<1e10 {hi*=2.0}
+    if sm_ratio(hi)<ratio {fail .Unsupported}
+    for _ in 0..60 {
+        let mid=(lo+hi)*0.5
+        if sm_ratio(mid)<ratio {lo=mid} else {hi=mid}
+    }
+    -(lo+hi)*0.5
+}
+
+// Integrate a planar boundary using Green's theorem with compound
+// Gauss quadrature. The extrusion contributes exact axial moments.
+priv fn sm_body(f:Placement,h:f64,move path:Vec<BlendArc>) -> SmoothBlend fails {RectError} {
+    let m=PrMoments {}
+    let length=0.0
+    for g in path {
+        let panels=if g.w==0.0 {1u64} else {8u64}
+        let count=if g.w==0.0 {2u64} else {16u64}
+        for k in 0..panels {
+            for i in 0..count {
+                let pair:Vec<f64>=if count==2 {if i==0 {[0.21132486540518713,0.5]} else {[0.7886751345948129,0.5]}} else {pr_gauss(i)}
+                let u=(k.to_f64()+pair[0])/panels.to_f64()
+                let t=if g.w==0.0 {u} else {0.5*(1.0-std.f64.cos(std.f64.PI*u))}
+                let w=pair[1]/panels.to_f64()*(if g.w==0.0 {1.0} else {std.f64.HALF_PI*std.f64.sin(std.f64.PI*u)})
+                let q=sm_jet(g,t)
+                length+=w*rx_len(q.v)
+                pr_density(mut m,q.p.x,q.p.y,0.0,w*h*rx_cross(q.p,q.v).z)
+            }
+        }
+    }
+    if !(m.v>0.0 && length>0.0 && std.f64.is_finite(m.v+length)) {fail .Failed}
+    m.z=0.5*h*m.v
+    m.xz=0.5*h*m.x
+    m.yz=0.5*h*m.y
+    m.zz=h*h*m.v/3.0
+    .{f,h,path:move path,m,area:2.0*m.v/h+length*h}
+}
+
+priv fn sm_blend(p:Prism,req:PrRequest,q:[XYZ],g2:bool) -> BlendBody fails {RectError} {
+    if g2 {
+        if !(req.offset>0.0 && req.center>0.0) {fail .Invalid}
+    } else if !(req.setback>0.0 && req.rho>0.0 && req.rho<1.0) {fail .Invalid}
+    let v=p.polygon.view_of()
+    let n=v.len()
+    let dist:Vec<f64>=Vec.filled(n,0.0)
+    for pt in q {
+        let i=pr_vertex(v,pt)?
+        dist[i]=if g2 {req.offset*pr_tangent(v,i)?} else {req.setback}
+    }
+    let path:Vec<BlendArc>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        let u=rx_sub(v[j],v[i])
+        let d=rx_len(u)-dist[i]-dist[j]
+        if d< -1e-10 {fail .Invalid}
+        let face=rb_unit(u)?
+        let b=rx_add(v[i],rx_scale(face,dist[i]))
+        if dist[i]>0.0 {
+            let prev=rb_unit(rx_sub(v[(i+n-1)%n],v[i]))?
+            let a=rx_add(v[i],rx_scale(prev,dist[i]))
+            let g=BlendArc {a,b,c:v[i],w:0.0}
+            g.w=if g2 {sm_g2(g,req.center)?} else {req.rho/(1.0-req.rho)}
+            path.push(g)
+        }
+        if d>1e-10 {path.push(.{a:b,b:rx_sub(v[j],rx_scale(face,dist[j])),c:v[i],w:0.0})}
+    }
+    .Extended(.Smooth(sm_body(p.f,p.h,move path)?))
+}
+
+

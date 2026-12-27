@@ -1,0 +1,33 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "counts": {
+    "rebuilt": 4809,
+    "features": 47105,
+    "multi_feature": 4547,
+    "external_or_no_history": 159,
+    "outside_positive_passes": 249
+  },
+  "errors": [],
+  "longest": [
+    [
+      802,
+      "patterns-c103cc81250c09fc"
+    ],
+    [
+      802,
+      "patterns-9cd14e4103de3149"
+    ],
+    [
+      802,
+      "patterns-85a477b2e904c6e4"
+    ],
+    [
+      802,
+      "patterns-61f3f838b0ad49e1"
+    ],
+    [
+      802,
+      "patterns-19fbdfe90ef096d0"
+    ]
+  ]
+}

@@ -1,0 +1,123 @@
+namespace garnet
+
+// Complementary blends use the tool's exact offset sections. On an
+// opening where the tool and stock both end, the newly exposed stock
+// face replaces the removed area of the tool's cap, with opposite sign.
+pub struct PocketBlend {f:Placement,b:Brick,tool:ChainBlend,volume:f64,area:f64}
+pub struct NotchBlend {f:Placement,b:Brick,cut:CornerBlend,volume:f64,area:f64}
+
+priv fn gd_outer(s:RectBody) -> Brick fails {RectError} {
+    if s.cells.len()<2 {fail .Unsupported}
+    let b=s.cells[0]
+    for v in s.cells {
+        b.lo=rx_min(b.lo,v.lo)
+        b.hi=rx_max(b.hi,v.hi)
+    }
+    b
+}
+
+priv fn gd_block(f:Placement,b:Brick,p:XYZ) -> f64 {
+    let q=pr_local(f,p)
+    vc_max(rx_max(rx_sub(b.lo,q),rx_sub(q,b.hi)))
+}
+
+priv fn gd_pocket(s:RectBody,marks:[XYZ],radii:[f64],round:bool) -> BlendBody fails {RectError} {
+    let b=gd_outer(s)?
+    let f=rb_frame(s.frame) ?? fail .Unsupported
+    if !marks.is_empty() {
+        if (try rc_boss(s,b,marks,radii,round)) is .Ok(x) {return move x}
+    }
+    let tool=rx_body(f,[b],s.cells,.Cut)?
+    if (try rc_cut(s,b,tool,marks,radii,round)) is .Ok(body) {return move body}
+    if tool.cells.len()==1 && marks.len()==3 && round {
+        let c=vc_corner(tool,marks,radii,0.0) ?? return gd_floor(s,b,tool,marks,radii,round)?
+        let point=pr_local(f,c.f.origin)
+        let far=pr_local(f,rx_world(c.f,c.width))
+        let corrections=0.0
+        for i in 0..3 {
+            let start=rx_at(point,i)
+            let end=rx_at(far,i)
+            let gap=std.num.min(std.f64.abs(start-rx_at(b.lo,i)),std.f64.abs(start-rx_at(b.hi,i)))
+            if gap<1e-8 {fail .Unsupported}
+            if std.num.min(std.f64.abs(end-rx_at(b.lo,i)),std.f64.abs(end-rx_at(b.hi,i)))<1e-8 {
+                let r=rx_at(c.rad,i)
+                corrections+=2.0*(1.0-std.f64.PI/4.0)*r*r
+            }
+        }
+        let sizes=vc_measure(c)
+        let area=s.area()+sizes[1]-tool.area()+corrections
+        return .Extended(.Notch(.{f,b,cut:c,area,volume:rx_volume(b)-sizes[0]}))
+    }
+    gd_floor(s,b,tool,marks,radii,round)?
+}
+
+priv fn gd_floor(s:RectBody,b:Brick,tool:RectBody,marks:[XYZ],radii:[f64],round:bool) -> BlendBody fails {RectError} {
+    let .Extended(.Chain(c))=sk_rect(tool,marks,radii,round)? else {fail .Unsupported}
+    let f=s.frame
+    let volume=rx_volume(b)-c.volume
+    let area=s.area()+c.area-tool.area()
+    let z=if c.high {c.h} else {0.0}
+    let ctrl=c.path[0].a
+    let point=pr_local(f,rx_world(c.f,.{x:ctrl.x,y:ctrl.y,z}))
+    let z_axis=rb_local(f,c.f.z)
+    for k in 0..3 {
+        if std.f64.abs(rx_at(z_axis,k))>0.5 {
+            let a=rx_at(point,k)
+            if a<=rx_at(b.lo,k)+1e-9 || a>=rx_at(b.hi,k)-1e-9 {fail .Unsupported}
+        }
+    }
+    let final=gd_slice(c.path,c.chosen,c.r)?
+    let factor=if round {1.0-std.f64.PI/4.0} else {0.5}
+    for i in 0..c.path.len() {
+        let e=c.path[i]
+        if e.sense!=0.0 {fail .Unsupported}
+        let xy=sk_point(e,0.5)
+        let mid=rx_world(c.f,.{x:xy.x,y:xy.y,z:c.h*0.5})
+        if std.f64.abs(gd_block(f,b,mid))<1e-9 {
+            if c.chosen[i] {fail .Unsupported}
+            let lost=rx_len(rx_sub(e.a,e.b))-rx_len(rx_sub(final[i].a,final[i].b))
+            area+=2.0*c.r*factor*lost
+        }
+    }
+    .Extended(.Pocket(.{f,b,tool:move c,volume,area}))
+}
+
+priv fn gd_void(shape:ExtendedBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let volume=0.0
+    let area=0.0
+    match shape {
+        .Pocket(s) => {volume=s.volume;area=s.area}
+        .Notch(s) => {volume=s.volume;area=s.area}
+        _ => fail .Unsupported
+    }
+    match cmd {
+        "volume" => std.json.encode(volume)
+        "area" => std.json.encode(area)
+        "check" => {
+            if !(area>0.0 && volume>0.0 && std.f64.is_finite(area+volume)) {fail .Failed}
+            "[]"
+        }
+        "classify" => {
+            let out:Vec<str>=[]
+            for p in points {
+                let tool:str="out"
+                let stock=0.0
+                match shape {
+                    .Pocket(s) => {
+                        stock=gd_block(s.f,s.b,p)
+                        tool=gd_location(s.tool,p)?
+                    }
+                    .Notch(s) => {
+                        stock=gd_block(s.f,s.b,p)
+                        let d=vc_pick(s.cut,pr_local(s.cut.f,p)).gap
+                        tool=if d>1.01e-7 {"out"} else if d< -1.01e-7 {"in"} else {"on"}
+                    }
+                    _ => fail .Unsupported
+                }
+                out.push(if stock>1.01e-7 || tool=="in" {"out"} else if tool=="on" || stock>= -1.01e-7 {"on"} else {"in"})
+            }
+            std.json.encode(out)
+        }
+        _ => fail .Unsupported
+    }
+}

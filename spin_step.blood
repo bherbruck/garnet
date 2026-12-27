@@ -1,0 +1,75 @@
+namespace garnet.revolution
+
+pub struct LathePatch {
+    pub frame:AxisMap, pub controls:Vec<Oval>, pub inverted:bool=false
+}
+
+priv fn lathe_band(mut w:Writer,p:LathePatch,mut faces:Vec<u64>,mut caps:Skins,port:i64) fails {Error} {
+    let sections=p.controls.view_of()
+    let n=sections.len()
+    if n<3 || n%2==0 {fail Error{reason:"invalid quadratic spline"}}
+    let count=(n-1)/2
+    let mult="(3"
+    let knots="(0."
+    for i in 1..count {
+        mult.push(",2")
+        knots.push(",${number(i.to_f64()/count.to_f64())}")
+    }
+    mult.push(",3)")
+    knots.push(",1.)")
+    let v=Basis{degree:2,mult,knots}
+    w.position=.Some(p.frame)
+    let rims=oval_side(mut w,sections,v,mut faces,!p.inverted)?
+    for i in 0..2 {
+        if rims[i]==0 {continue}
+        let top=i==1
+        let z=if top {sections[n-1].z} else {sections[0].z}
+        if port!=0 && (port>0)==(top==p.inverted) {
+            let edges:Vec<u64>=[]
+            w.use_edge(mut edges,rims[i],port<0)
+            let path=w.record("EDGE_LOOP('',(${refs(edges)}))")
+            let bound=w.record("FACE_BOUND('',#$path,.T.)")
+            if port>0 {caps.top.push(bound)} else {caps.bottom.push(bound)}
+        } else {planar_cap(mut w,mut faces,rims[i],z,top!=p.inverted)}
+    }
+}
+
+// The box, if present, shares its upper (port=1) or lower (port=-1)
+// opening with the rational surface. Use one shared rim per opening.
+pub fn lathe_transfer(patches:[LathePatch],lo:V,hi:V,boxed:bool,port:i64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15}
+    let objects:Vec<u64>=[]
+    let caps=Skins{}
+    let faces:Vec<u64>=[]
+    let cavity=0u64
+    if boxed {
+        w.position=.Some(patches[0].frame)
+        let p=Plate{x:lo.x,y:lo.y,z:lo.z,length:hi.x-lo.x,width:hi.y-lo.y,height:hi.z-lo.z}
+        sweep_loop(mut w,mut caps,outline(p),lo.z,hi.z,true)?
+    }
+    for patch in patches {
+        let part:Vec<u64>=[]
+        lathe_band(mut w,patch,mut part,mut caps,port)?
+        if boxed && port!=0 {
+            for id in part {faces.push(id)}
+        } else {
+            let shell=w.record("CLOSED_SHELL('',(${refs(part)}))")
+            if boxed {cavity=w.record("ORIENTED_CLOSED_SHELL('',*,#$shell,.F.)")}
+            else {objects.push(w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)"))}
+        }
+    }
+    if boxed {
+        let a=w.frame(V{z:lo.z},V{z:-1.0},V{x:1.0})
+        let b=w.frame(V{z:hi.z},V{z:1.0},V{x:1.0})
+        let floor=w.record("PLANE('',#$a)")
+        let roof=w.record("PLANE('',#$b)")
+        for id in caps.walls {faces.push(id)}
+        faces.push(w.record("ADVANCED_FACE('',(${refs(caps.bottom)}),#$floor,.T.)"))
+        faces.push(w.record("ADVANCED_FACE('',(${refs(caps.top)}),#$roof,.T.)"))
+        let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+        let obj=if cavity==0 {w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")} else {w.record("BREP_WITH_VOIDS('Garnet',#$shell,(#$cavity))")}
+        objects.push(obj)
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(objects)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

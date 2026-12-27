@@ -1,0 +1,99 @@
+namespace garnet
+
+// Polynomial strip integration. At fixed x each oriented side supplies
+// the triangle between the two rails and the section origin. A 20-node
+// Gauss rule integrates the raw volume moments through degree 39.
+priv fn swx_velocity(row:[XYZ],t:f64) -> XYZ {
+    let u=1.0-t
+    let a=u*u
+    let b=t*t
+    let c=a*a
+    let d=b*b
+    let coeff=[c*a*u,7.0*c*a*t,21.0*c*u*b,35.0*c*t*b,35.0*d*u*a,21.0*d*t*a,7.0*d*b*u,d*b*t]
+    let v=rx_zero()
+    for j in 0..8 {v=rx_add(v,rx_scale(rx_sub(row[j+1],row[j]),8.0*coeff[j]))}
+    v
+}
+priv fn swx_mass(f:Placement,move panels:Vec<SwPanel>) -> SwNet fails {RectError} {
+    let nodes=[0.07652652113349733f64,0.22778585114164507,0.37370608871541955,0.5108670019508271,0.636053680726515,
+               0.7463319064601508,0.8391169718222188,0.9122344282513259,0.9639719272779138,0.9931285991850949]
+    let weights=[0.15275338713072585f64,0.14917298647260374,0.14209610931838205,0.13168863844917664,0.11819453196151842,
+                 0.10193011981724044,0.08327674157670475,0.06267204833410906,0.04060142980038694,0.01761400713915212]
+    let g=Placement {origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let m=moments(f.origin)
+    let area=0.0
+    let pts:Vec<XYZ>=[]
+    let jets:Vec<XYZ>=[]
+    for panel in panels {
+        for k in 0..10 {
+            for sign in [-1.0f64,1.0] {
+                let t=0.5*(1.0+nodes[k]*sign)
+                let w=0.5*weights[k]
+                let basis=swx_bern(t)
+                pts.clear()
+                jets.clear()
+                for row in panel.tracks {
+                    pts.push(swx_eval(row,basis))
+                    jets.push(swx_velocity(row,t))
+                }
+                let slice=SwSlice{}
+                for edge in panel.sides {
+                    let a=pts[edge.left]
+                    let b=pts[edge.right]
+                    let v=0.5*rx_cross(a,b).x
+                    slice.a+=v
+                    slice.x+=v*(a.y+b.y)/3.0
+                    slice.y+=v*(a.z+b.z)/3.0
+                    slice.xx+=v*(a.y*a.y+a.y*b.y+b.y*b.y)/6.0
+                    slice.yy+=v*(a.z*a.z+a.z*b.z+b.z*b.z)/6.0
+                    slice.xy+=v*(2.0*(a.y*a.z+b.y*b.z)+a.y*b.z+a.z*b.y)/12.0
+                    let d=rx_sub(b,a)
+                    let slope=sw_mix(jets[edge.left],jets[edge.right],0.5)
+                    area+=w*rx_len(rx_cross(d,slope))
+                }
+                if slice.a< -1e-8 || jets[0].x<=0.0 {fail .Unsupported}
+                sw_moment(mut m,g,pts[0].x,slice,w*jets[0].x)
+            }
+        }
+    }
+    if !(m.v>0.0 && area>0.0 && std.f64.is_finite(m.v+area)) {fail .Unsupported}
+    SwNet {panels:move panels,mass:move m,area}
+}
+priv fn swx_solid(f:Placement,move net:SwNet) -> WireSolid {
+    let p=SwProfile {low:rx_zero(),high:rx_zero()}
+    let v=net.mass.v
+    let a=net.area
+    .Swept(SweptBody {frame:f,mode:"ruled_patches",height:0.0,angle:0.0,rise:0.0,scale:1.0,
+        section:move p,profile:[],volume:v,area:a,net:.Some(move net)})
+}
+priv fn swx_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    let s=if a is .Swept(q) {q.frame} else {patch(a)?.f}
+    let t=if b is .Swept(q) {q.frame} else {patch(b)?.f}
+    let u=rx_cross(s.z,t.z)
+    if rx_len(u)<1e-6 || std.f64.abs(rx_dot(s.z,t.z))<1e-6 {fail .Unsupported}
+    let x=rb_unit(u)?
+    let f=Placement {origin:s.origin,x,y:rx_cross(s.z,x),z:s.z}
+    let l=swx_stock(a,f)?
+    let r=swx_stock(b,f)?
+    let panels=swx_panels(l,r,cmd)?
+    swx_solid(f,swx_mass(f,move panels)?)
+}
+priv fn swx_query(f:Placement,m:SwNet,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "raycast"=>std.json.encode(swx_ray(m,rb_local(f,rx_sub(points[0],f.origin)),rb_local(f,rb_unit(points[1])?)))
+        "section_area"=>std.json.encode(swx_section(m,rb_local(f,rx_sub(points[0],f.origin)),rb_local(f,rb_unit(points[1])?)))
+        "write_step"=>std.json.encode(swx_step(f,m)?)
+        "mesh"=>std.json.encode(swx_mesh(f,m,tol)?)
+        "classify"=>{
+            let result:Vec<str>=[]
+            for p in points {result.push(swx_location(m,rb_local(f,rx_sub(p,f.origin))))}
+            std.json.encode(result)
+        }
+        "volume"=>std.json.encode(m.mass.v)
+        "area"=>std.json.encode(m.area)
+        "centroid" | "inertia"=>sw_mass_query(m.mass,cmd)
+        "check"=>{let _=swx_seams(m.panels)?; "[]"}
+        _=>fail .Unsupported
+    }
+}
+

@@ -1,0 +1,6 @@
+Package {
+    name: "garnet"
+    version: "0.2.0"
+    entry: "garnet.main"
+}
+

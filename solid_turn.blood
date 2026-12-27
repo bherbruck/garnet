@@ -1,0 +1,164 @@
+namespace garnet.revolution
+
+// Contact sections of a cutter rotated about z. Each smooth piece is
+// evaluated in its natural parameter. Tangencies and edges of the tool
+// separate polynomial spans instead of being averaged across.
+priv struct TrNode { p:V,kind:str="",t0:f64=0.0,t1:f64=0.0,n:u64=1 }
+
+priv fn tr_line(r:f64,z:f64) -> TrNode {TrNode{p:V{x:r,z}}}
+
+priv fn tr_wall(kind:str,z:f64) -> V {
+    let alpha=std.f64.PI/9.0
+    let c=std.f64.cos(alpha)
+    let s=std.f64.sin(alpha)
+    if kind=="pin" {return V{x:std.f64.sqrt(121.25-z*z),z}}
+    if kind=="crease" {
+        let slope=std.f64.tan(std.f64.PI/90.0)
+        let s2=s*s
+        // Closest point of the drafted line, clipped on its parting plane.
+        let h=std.num.max(0.0,(std.f64.abs(z)*c-10.0*slope*s2)/(1.0+slope*slope*s2))
+        let y=(h-std.f64.abs(z)*c)/s
+        let x=10.0+h*slope
+        return V{x:std.f64.sqrt(x*x+y*y),z}
+    }
+    let draft=std.f64.tan(std.f64.PI/36.0)
+    let slope=draft/c
+    let x0=10.0+z*s/c
+    let b=std.num.min(x0*slope/(1.0+slope*slope),z/(s*draft))
+    let x=x0-slope*b
+    V{x:std.f64.sqrt(x*x+b*b),z}
+}
+
+// Wheels facing inward (V wheel) and outward (torus) share the
+// stationarity equation dot(surface normal,(-y,x,0)) = 0.
+priv fn tr_wheel(kind:str,t:f64) -> V {
+    let outer=kind=="torus"
+    let side=if outer {1.0} else {-1.0}
+    let center=if outer {5.0} else {14.0}
+    let tilt=if outer {5.0*std.f64.PI/36.0} else {std.f64.PI/9.0}
+    let c=std.f64.cos(tilt)
+    let s=std.f64.sin(tilt)
+    let cr=if outer {std.f64.cos(t)} else {std.f64.tan(std.f64.PI/6.0)}
+    let ca=if outer {std.f64.sin(t)} else {1.0}
+    let r=if outer {2.5+2.0*cr} else if kind=="rim" {10.0} else {10.0-t}
+    let a=if outer {2.0*ca} else if kind=="rim" {0.0} else {t*cr}
+    let b=thread_angle(center*cr*c,side*(r*ca-a*cr)*s,-center*ca*s)
+    if kind=="rim" {b=b*t}
+    let u=r*std.f64.sin(b)
+    let x=center+side*r*std.f64.cos(b)
+    let y=a*s+u*c
+    let z=a*c-u*s
+    V{x:std.f64.sqrt(x*x+y*y),z}
+}
+
+priv fn tr_value(kind:str,t:f64) -> V {
+    if kind=="rim" || kind=="flank" || kind=="torus" {tr_wheel(kind,t)}
+    else {tr_wall(kind,t)}
+}
+
+priv fn tr_curve(kind:str,t0:f64,t1:f64,n:u64) -> TrNode {
+    TrNode{p:tr_value(kind,t0),kind:kind.clone(),t0,t1,n}
+}
+
+priv fn tr_section(kind:str) -> Vec<TrNode> {
+    let pi=std.f64.PI
+    let c=std.f64.cos(pi/9.0)
+    let s=std.f64.sin(pi/9.0)
+    if kind=="pin" {
+        return [tr_line(8.0,-1.0),tr_line(12.0,-1.0),tr_line(12.0,1.0),tr_line(8.0,1.0),
+            tr_line(8.0,0.5),tr_curve(kind,0.5,-0.5,2),tr_line(11.0,-0.5),tr_line(8.0,-0.5)]
+    }
+    if kind=="crease" {
+        let z=10.0*std.f64.tan(pi/90.0)*s*s/c
+        return [tr_line(8.0,-1.0),tr_curve(kind,-1.0,-z,2),tr_curve(kind,-z,z,2),
+            tr_curve(kind,z,1.0,2),tr_line(tr_wall(kind,1.0).x,1.0),tr_line(8.0,1.0)]
+    }
+    if kind=="floor" {
+        let t=std.f64.tan(pi/36.0)/c
+        let d=std.f64.tan(pi/36.0)*s
+        let z=10.0*t*d/(1.0+t*t-t*d*s/c)
+        return [tr_line(8.0,-1.0),tr_line(12.0,-1.0),tr_line(12.0,-2.0*s/c),
+            tr_curve(kind,0.0,z,2),tr_curve(kind,z,1.0,2),tr_line(tr_wall(kind,1.0).x,1.0),
+            tr_line(8.0,1.0)]
+    }
+    let lo=0.0
+    let hi=if kind=="torus" {0.8} else {1.1}
+    for i in 0..60 {
+        let m=(lo+hi)*0.5
+        let p=tr_wheel(kind,m)
+        if (if kind=="torus" {p.z<1.0} else {p.x<5.0}) {lo=m} else {hi=m}
+    }
+    let p=tr_wheel(kind,hi)
+    if kind=="torus" {
+        return [tr_line(p.x,-1.0),tr_line(12.0,-1.0),tr_line(12.0,1.0),tr_curve(kind,hi,-hi,6)]
+    }
+    [tr_line(5.0,0.0),tr_curve("flank",hi,0.0,5),tr_curve("rim",1.0,0.0,3),
+        tr_curve("rim",0.0,1.0,3),tr_curve("flank",0.0,hi,5),tr_line(5.0,p.z),tr_line(5.0,10.0)]
+}
+
+priv fn tr_at(path:[TrNode],i:u64,v:f64,whole:bool) -> V {
+    let p=path[i]
+    let q=path[(i+1)%path.len()]
+    if !whole {
+        if p.kind.is_empty() {return addv(mul(p.p,1.0-v),mul(q.p,v))}
+        return tr_value(p.kind,sp_blend(p.t0,p.t1,v))
+    }
+    let a=if i==0 {V{x:5.0,z:-10.0}} else {p.p}
+    if i<=2 && i>0 {a.z= -a.z}
+    let b=q.p
+    if i<2 {b.z= -b.z}
+    let result=if p.kind.is_empty() {addv(mul(a,1.0-v),mul(b,v))}
+        else {tr_value(p.kind,sp_blend(p.t0,p.t1,v))}
+    if i<=2 && i>0 {result.z= -result.z}
+    result.z+=10.0
+    result
+}
+
+priv fn tr_cap(mut s:PatchShell,mut w:Writer,path:[V],angle:f64,start:bool) fails {Error} {
+    let n=path.len()
+    let ring:Vec<u64>=[]
+    for j in 0..n {
+        let i=if start {j} else {n-1-j}
+        sp_link(mut s,mut w,mut ring,path[i],path[(i+1)%n],[],bezier_basis(2),start)?
+    }
+    let e=rotate_flat(V{x:1.0},angle)
+    let normal=if start {V{x:e.y,y:-e.x}} else {V{x:-e.y,y:e.x}}
+    let support=plane_at(mut w,path[0],e,normal)?
+    s.faces.push(w.face(ring,support,true))
+}
+
+priv fn tr_sweep(kind:str) -> str fails {Error} {
+    let path=tr_section(kind)
+    let s=PatchShell{}
+    let w=raised(false)
+    let whole=kind=="flank"
+    let count:u64=if whole {4} else {1}
+    let angle=if whole {std.f64.HALF_PI} else {std.f64.PI/3.0}
+    let n=if whole {path.len()-1} else {path.len()}
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    for j in 0..count {
+        let phi=angle*j.to_f64()
+        for i in 0..n {
+            let p=tr_at(path,i,0.0,whole)
+            if !whole {
+                low.push(p)
+                high.push(rotate_flat(p,angle))
+            } else {
+                if i==0 {low.push(rotate_flat(p,phi))}
+                if i==n-1 {high.push(rotate_flat(tr_at(path,i,1.0,true),phi))}
+            }
+            sp_patch(mut s,mut w,2,path[i].n,true) { u,v =>
+                rotate_flat(tr_at(path,i,v,whole),phi+angle*u)
+            }?
+        }
+    }
+    if whole {
+        sp_end(mut s,mut w,low,[],false)?
+        sp_end(mut s,mut w,high,[],true)?
+    } else {
+        tr_cap(mut s,mut w,low,0.0,true)?
+        tr_cap(mut s,mut w,high,angle,false)?
+    }
+    seal_shell(move w,s)?
+}

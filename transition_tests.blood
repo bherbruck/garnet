@@ -1,0 +1,23 @@
+namespace garnet.loft
+
+test "unequal rational line speeds require interior section samples" {
+    let raw = r#"{"features":[{"id":"weighted","kind":"loft","op":"base","height":6,"lower":{"kind":"custom","spans":[{"points":[{"x":-2,"y":-1},{"x":2,"y":-1,"w":2}]},{"points":[{"x":2,"y":-1},{"x":2,"y":1}]},{"points":[{"x":2,"y":1},{"x":-2,"y":1}]},{"points":[{"x":-2,"y":1},{"x":-2,"y":-1}]}]},"upper":{"kind":"box","length":4,"width":2}}]}"#
+    let h = std.json.decode<garnet.field.History>(raw)?
+    let t = prepare(h)?
+    assert t.a.len()==43 && t.b.len()==43
+    assert std.f64.abs(t.a[20].x-2.0/3.0)<1e-12 && t.b[20].x==0.0
+}
+
+test "degree twenty is legal for an extruded profile" {
+    let p:Vec<P> = []
+    for i in 0..21 { p.push(.{x:i.to_f64(),y:0.0}) }
+    let custom = Profile {kind:"custom",spans:[
+        .{points:move p}, .{points:[uv(20.0,0.0),uv(10.0,10.0)]}, .{points:[uv(10.0,10.0),uv(0.0,0.0)]}
+    ]}
+    let shape = outline(custom)?
+    assert shape[0].points.len()==21
+    let mid = evaluate(shape[0],0.5)
+    assert mid.x==10.0 && mid.y==0.0
+    let pair = pair_sections(shape,shape)?
+    assert (try control_net(pair,1.0,2.0,1.0)) is .Err
+}

@@ -1,0 +1,111 @@
+namespace garnet
+
+priv fn change_cylinder_offset(a:RoundBody,d:f64) -> RimBlend fails {RectError} {
+    if a.inner>0.0 && a.inner<d {fail .Unsupported}
+    let f=a.frame
+    f.origin=rx_sub(f.origin,rx_scale(f.z,d))
+    let stock=RoundBody {frame:f,r:a.r+d,top:a.r+d,h:a.h+2.0*d,inner:std.num.max(0.0,a.inner-d),..a}
+    let bore=if a.inner>0.0 {d} else {0.0}
+    .{stock,rounded:true,low:d,high:d,bore_low:bore,bore_high:bore}
+}
+
+priv fn change_round_mask(a:RoundBody,points:[XYZ]) -> Vec<bool> fails {RectError} {
+    let mask:Vec<bool>=Vec.filled(4,false)
+    for point in points {
+        let q=rb_local(a.frame,rx_sub(point,a.frame.origin))
+        let r=std.f64.hypot(q.x,q.y)
+        let foot=rb_foot(a,r,q.z)
+        if foot.crease || std.f64.hypot(r-foot.rho,q.z-foot.z)>1.01e-6 {fail .Invalid}
+        if a.kind==1 || a.kind==3 {mask[2]=true}
+        else if foot.nr>0.0 {mask[2]=true}
+        else if foot.nr<0.0 {mask[3]=true}
+        else if foot.nz>0.0 {mask[1]=true}
+        else {mask[0]=true}
+    }
+    mask
+}
+
+// Shift a straight meridian support by its unit normal. Clip its axial
+// interval at a new apex rather than continuing to negative radii.
+priv fn change_frustum(a:RoundBody,mask:[bool],d:f64) -> RoundBody fails {RectError} {
+    let f=a.frame
+    let slope=(a.top-a.r)/a.h
+    let lo=if mask[0] {-d} else {0.0}
+    let hi=if mask[1] {a.h+d} else {a.h}
+    let r=a.r+(if mask[2] {d*std.f64.hypot(1.0,slope)} else {0.0})
+    let low=r+slope*lo
+    let high=r+slope*hi
+    if low<=0.0 && high<=0.0 {fail .Invalid}
+    if low<0.0 {lo= -r/slope;low=0.0}
+    if high<0.0 {hi= -r/slope;high=0.0}
+    if hi<=lo {fail .Invalid}
+    f.origin=rx_add(f.origin,rx_scale(f.z,lo))
+    let made=round_cone(f,low,high,hi-lo)?
+    made.inner=if mask[3] {std.num.max(a.inner-d,0.0)} else {a.inner}
+    if made.inner>0.0 && made.inner>=std.num.min(low,high) {fail .Invalid}
+    made
+}
+
+priv fn change_round(a:RoundBody,cmd:str,points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    if a.kind==5 {fail .Unsupported}
+    if cmd=="draft" {fail .Unsupported}
+    if cmd=="offset" && a.kind==2 {return .Blend(.Rim(change_cylinder_offset(a,d)?))}
+    if cmd=="offset" && a.kind==4 {return .Change(.Turn(ch_grow_cone(a,d)))}
+    let mask=change_round_mask(a,points)?
+    if a.kind==1 || a.kind==3 {
+        let x=if a.kind==1 {a.r} else {a.h}
+        let v=if cmd=="shell" {-d} else {d}
+        let y=x+v
+        if y<=0.0 {fail .Invalid}
+        if a.kind==3 && y>a.r {
+            if cmd=="offset" {return .Change(.Turn(ch_spindle(a.frame,a.r,y)))}
+            fail .Unsupported
+        }
+        let b=if a.kind==1 {round_make("sphere",a.frame,y,0.0)?} else {round_make("torus",a.frame,a.r,y)?}
+        if cmd=="offset" || cmd=="offset_faces" {return .Round(b)}
+        if cmd=="shell" && points.is_empty() {return .Change(.Skin(a,y))}
+        if cmd=="thicken" {
+            return if y>x {.Change(.Skin(b,x))} else {.Change(.Skin(a,y))}
+        }
+        fail .Unsupported
+    }
+    if cmd=="offset_faces" {return .Round(change_frustum(a,mask,d)?)}
+    if cmd=="delete_faces" && mask[3] && !mask[0] && !mask[1] && !mask[2] {
+        return .Round(.{inner:0.0,..a})
+    }
+    if cmd!="thicken" && cmd!="shell" {fail .Unsupported}
+    if cmd=="shell" {
+        for i in 0..4 {mask[i]= !mask[i]}
+        if a.inner==0.0 {mask[3]=false}
+        if a.r==0.0 {mask[0]=false}
+        if a.top==0.0 {mask[1]=false}
+    }
+    let delta=if cmd=="shell" {-d} else {d}
+    if a.kind==4 && cmd=="thicken" {fail .Unsupported}
+    let b=change_frustum(a,mask,delta)?
+    let outer=if delta>0.0 {b} else {a}
+    let inner=if delta>0.0 {a} else {b}
+    if !mask[0] && !mask[1] && a.kind==2 {
+        if mask[2] && !mask[3] {return .Round(.{inner:inner.r,..outer})}
+        if mask[3] && !mask[2] {return .Round(.{r:inner.inner,top:inner.inner,..outer})}
+    }
+    if a.inner>0.0 {fail .Unsupported}
+    if !mask[2] && mask[0]!=mask[1] && a.kind==2 {
+        let f=outer.frame
+        if mask[1] {f.origin=rx_add(f.origin,rx_scale(f.z,inner.h))}
+        return .Round(round_make("cylinder",f,a.r,std.f64.abs(delta))?)
+    }
+    let body=rb_composite(outer,inner,3)?
+    // Both operands were built in this exact frame. Restore the signed
+    // offsets without projecting translated origins back to local space.
+    body.lo2=if mask[0] {std.f64.abs(delta)} else {0.0}
+    body.hi2=if mask[1] {outer.h-std.f64.abs(delta)} else {outer.h}
+    if a.kind==4 {
+        body.lo2=rx_dot(rx_sub(inner.frame.origin,outer.frame.origin),outer.frame.z)
+        if std.f64.abs(body.lo2)<1e-11 {body.lo2=0.0}
+        body.hi2=body.lo2+inner.h
+        if std.f64.abs(body.hi2-outer.h)<1e-11 {body.hi2=outer.h}
+    }
+    if rb_bands(body).is_empty() {fail .Invalid}
+    .Round(body)
+}

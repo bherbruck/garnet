@@ -1,0 +1,72 @@
+namespace garnet
+
+// Intersect the solid with an oversized prism on each side of the plane.
+// Every vertex is in a ball of radius r about the first vertex. Projecting
+// that center onto the plane preserves both transverse coordinates.
+pub fn poly_split(body:PolySolid,origin:XYZ,normal:XYZ) -> PolySplit fails {RectError} {
+    if body.vertices.is_empty() || rx_len(normal)==0.0 {fail .Invalid}
+    let n=placed_unit(normal)?
+    let seed=if std.f64.abs(n.x)<0.8 {XYZ {x:1.0,y:0.0,z:0.0}} else {XYZ {x:0.0,y:1.0,z:0.0}}
+    let x=placed_unit(rx_cross(seed,n))?
+    let y=rx_cross(n,x)
+    let center=body.vertices[0]
+    let gap=rx_dot(rx_sub(center,origin),n)
+    let r=0.0
+    for p in body.vertices {r=std.num.max(r,rx_len(rx_sub(p,center)))}
+    if !(r>0.0) {fail .Invalid}
+    let base=rx_sub(rx_sub(center,rx_scale(n,gap)),rx_scale(rx_add(x,y),2.0*r))
+    let f=Placement {origin:base,x,y,z:n}
+    let box=rect_box(f,.{x:4.0*r,y:4.0*r,z:2.0*r+std.f64.abs(gap)})?
+    let half=poly_from_rect(box)?
+    let positive=pp_boolean(body,half,"intersection")?
+    let negative=pp_boolean(body,half,"difference")?
+    .{positive:move positive,negative:move negative}
+}
+
+// Endpoint-to-segment distances come from the vertex versus surface pass.
+// This handles the remaining minimum, with two interior feet.
+priv fn pp_edge_gap(p:XYZ,d:XYZ,q:XYZ,e:XYZ) -> f64 {
+    let n=rx_cross(d,e)
+    let m=rx_dot(n,n)
+    if m==0.0 {return 1.0e300}
+    let v=rx_sub(q,p)
+    let s=rx_dot(rx_cross(v,e),n)/m
+    let t=rx_dot(rx_cross(v,d),n)/m
+    if s<0.0 || s>1.0 || t<0.0 || t>1.0 {return 1.0e300}
+    std.f64.abs(rx_dot(v,n))/std.f64.sqrt(m)
+}
+
+pub fn planar_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let x=pp_boundary(a)?
+    let y=pp_boundary(b)?
+    if x.vertices.is_empty() || y.vertices.is_empty() {fail .Invalid}
+    let c=pp_boolean(x,y,"intersection")?
+    let volume=pp_mass(c).v
+    let gap:f64=0.0
+    if volume<=0.0 {
+        gap=1.0e300
+        for p in x.vertices {gap=std.num.min(gap,rx_len(rx_sub(pp_nearest(y,p)?,p)))}
+        for p in y.vertices {gap=std.num.min(gap,rx_len(rx_sub(pp_nearest(x,p)?,p)))}
+        for f in x.facets {
+            for j in 0..f.len() {
+                let k=(j+1)%f.len()
+                if f[j]>f[k] {continue}
+                let p=x.vertices[f[j]]
+                let d=rx_sub(x.vertices[f[k]],p)
+                for g in y.facets {
+                    for h in 0..g.len() {
+                        let l=(h+1)%g.len()
+                        if g[h]>g[l] {continue}
+                        let q=y.vertices[g[h]]
+                        let e=rx_sub(y.vertices[g[l]],q)
+                        gap=std.num.min(gap,pp_edge_gap(p,d,q,e))
+                    }
+                }
+            }
+        }
+    }
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd!="interference" {fail .Invalid}
+    std.json.encode(ContactMeasure {volume,gap})
+}
+

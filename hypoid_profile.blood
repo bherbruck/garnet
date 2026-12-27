@@ -1,0 +1,105 @@
+namespace garnet.revolution
+
+priv struct HpArc { f:str,a:f64,b:f64,spans:u64=1 }
+
+priv fn hp_segment(mut list:Vec<HpArc>,f:str,a:f64,b:f64,spans:u64=1) {
+    list.push(HpArc{f:f.clone(),a,b,spans})
+}
+
+// Trace the section from the low-azimuth lip to the high one. A single
+// letter denotes a plane characteristic. A pair denotes the intersection
+// of the corresponding tool planes. L,R are lateral flanks, U,D tip
+// and back, n,f the near and far stops.
+priv fn hp_profile(h:HpTool,i:u64,s:f64) -> Vec<HpArc> fails {Error} {
+    let path:Vec<HpArc>=[]
+    let x=s-h.base+10.0
+    let l=0.0
+    if i<6 {
+        if i<3 {
+            let u=hp_open(h,"LD",s,-0.11)?
+            let t=hp_contact(h,"Ln",s,-1.0).t
+            hp_segment(mut path,"LD",u,t)
+        } else if i==3 {
+            let v=hp_dn(h,s)?
+            hp_segment(mut path,"LD",hp_open(h,"LD",s,-0.12)?,v.x)
+            hp_segment(mut path,"Dn",v.y,-1.0)
+        } else {
+            hp_segment(mut path,"Dn",hp_open(h,"Dn",s,-0.7)?,-1.0)
+        }
+        if i>0 {
+            let a=hp_tangent(h,"Ln",s,-0.48,"L")?
+            hp_segment(mut path,"Ln",-1.0,a)
+            l=hp_contact(h,"Ln",s,a).t
+        }
+    } else if i<8 {
+        if i==6 {
+            hp_segment(mut path,"Dn",hp_open(h,"Dn",s,-0.8)?,-1.0)
+        }
+        let t=if i==6 {hp_contact(h,"Ln",s,-1.0).t} else {hp_open(h,"LD",s,-0.76)?}
+        l=hp_tangent(h,"LD",s,-0.65,"L")?
+        hp_segment(mut path,"LD",t,l)
+    } else {
+        l=hp_open(h,"L",s,-0.63+0.04*(x-3.0))?
+    }
+    let u=0.0
+    if i==0 {
+        let v=hp_pair(h,"LU",s,"Ln",0.33,-0.69)?
+        hp_segment(mut path,"Ln",-1.0,v.y)
+        u=v.x
+    } else if i<9 {
+        let v=hp_pair(h,"LU",s,"",0.34+0.06*x,-0.70-0.05*x)?
+        hp_segment(mut path,"L",l,v.y,2)
+        u=v.x
+    } else {
+        let v=hp_lf(h,s)?
+        hp_segment(mut path,"L",l,v.y,2)
+        hp_segment(mut path,"Lf",v.x,1.0)
+        u=hp_contact(h,"Lf",s,1.0).t
+    }
+    let a=hp_tangent(h,"LU",s,-0.24+0.04*x,"U")?
+    let b=hp_tangent(h,"RU",s,-0.12+0.04*x,"U")?
+    hp_segment(mut path,"LU",u,a,2)
+    hp_segment(mut path,"U",a,b,2)
+    let r=0.0
+    if i<5 {
+        let p=hp_contact(h,"Rn",s,1.0)
+        hp_segment(mut path,"RU",b,p.t,2)
+        if i<2 {
+            let v=hp_tangent(h,"Rn",s,0.65,"R")?
+            hp_segment(mut path,"Rn",1.0,v)
+            r=hp_contact(h,"Rn",s,v).t
+        } else {
+            let v=hp_rn(h,s)?
+            hp_segment(mut path,"Rn",1.0,v.x)
+            r=v.y
+        }
+    } else {
+        let y=s-24.7
+        let v=hp_pair(h,"RU",s,"",-0.53+0.046*y,0.28-0.027*y)?
+        hp_segment(mut path,"RU",b,v.x,2)
+        r=v.y
+    }
+    if i<10 {
+        hp_segment(mut path,"R",r,hp_open(h,"R",s,0.24+0.027*x)?,3)
+    } else {
+        if i<12 {
+            let t=hp_tangent(h,"RD",s,0.48,"R")?
+            let z=if i==10 {hp_open(h,"RD",s,0.51)?} else {hp_contact(h,"Rf",s,-1.0).t}
+            hp_segment(mut path,"R",r,t,3)
+            hp_segment(mut path,"RD",t,z)
+        } else {
+            let v=hp_tangent(h,"Rf",s,-0.89,"R")?
+            hp_segment(mut path,"R",r,hp_contact(h,"Rf",s,v).t,3)
+            hp_segment(mut path,"Rf",v,-1.0)
+        }
+        if i==13 {
+            let v=hp_df(h,s)?
+            hp_segment(mut path,"Df",1.0,v.y)
+            hp_segment(mut path,"RD",v.x,hp_open(h,"RD",s,0.17)?)
+        } else if i>10 {
+            hp_segment(mut path,"Df",1.0,hp_open(h,"Df",s,0.9)?)
+        }
+    }
+    path
+}
+

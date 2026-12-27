@@ -1,0 +1,136 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SwSlice {
+    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,yy:f64=0.0,xy:f64=0.0,
+    side:f64=0.0,cut:f64=0.0
+}
+priv struct SwMeasure {mass:Moments,side:f64=0.0,ends:f64=0.0,trim:f64=0.0}
+priv fn sw_difference(a:SwSlice,b:SwSlice) -> SwSlice {
+    .{a:a.a-b.a,x:a.x-b.x,y:a.y-b.y,xx:a.xx-b.xx,yy:a.yy-b.yy,xy:a.xy-b.xy,
+      side:a.side-b.side,cut:a.cut+b.cut}
+}
+priv fn sw_moment(mut m:Moments,f:Placement,z:f64,v:SwSlice,w:f64) {
+    let a=rx_scale(f.x,v.x)
+    let b=rx_scale(f.y,v.y)
+    let d=rx_sub(rx_add(f.origin,rx_scale(f.z,z)),m.refpoint)
+    let u=rx_add(a,b)
+    m.v+=w*v.a
+    m.first=rx_add(m.first,rx_scale(rx_add(rx_scale(d,v.a),u),w))
+    for i in 0..3 {
+        for j in 0..3 {
+            let raw=rx_at(d,i)*rx_at(d,j)*v.a+rx_at(d,i)*rx_at(u,j)+rx_at(u,i)*rx_at(d,j)
+            let s=v.xx*rx_at(f.x,i)*rx_at(f.x,j)+v.yy*rx_at(f.y,i)*rx_at(f.y,j)+
+                v.xy*(rx_at(f.x,i)*rx_at(f.y,j)+rx_at(f.y,i)*rx_at(f.x,j))
+            m.second[3*i+j]+=w*(s+raw)
+        }
+    }
+}
+// Moments of the circular segment to the right of x=cut. Side density
+// is the area element of the moving circle's parameterized wall.
+priv fn sw_disk_tail(j:SwJet,cut:f64) -> SwSlice {
+    let r=j.p.z
+    let x=j.p.x
+    let y=j.p.y
+    let u=std.num.clamp((cut-x)/r,-1.0,1.0)
+    if u>=1.0 {return SwSlice {}}
+    let s=std.f64.sqrt((1.0-u)*(1.0+u))
+    let theta=std.f64.atan2(s,u)
+    let r2=r*r
+    let a=r2*(theta-u*s)
+    let mx=2.0*r*r2*s*s*s/3.0
+    let xx=0.25*r2*r2*(theta-u*s*(2.0*u*u-1.0))
+    let yy=r2*r2*(3.0*theta+u*s*(2.0*u*u-5.0))/12.0
+    let side=0.0
+    let dt=theta/24.0
+    for i in 0..48 {
+        let alpha=dt*(i.to_f64()+0.5)-theta
+        let slope=j.t.z+j.t.x*std.f64.cos(alpha)+j.t.y*std.f64.sin(alpha)
+        side+=r*dt*std.f64.hypot(1.0,slope)
+    }
+    .{a,x:a*x+mx,y:a*y,xx:xx+2.0*x*mx+a*x*x,yy:yy+a*y*y,xy:(a*x+mx)*y,side,cut:2.0*r*s}
+}
+priv fn sw_prism_tail(p:SwProfile,s:f64,slope:f64,x:f64) -> SwSlice {
+    let k=s*s
+    if x<=p.low.x*s {
+        return .{a:k*p.area,x:k*s*p.mx,y:k*s*p.my,xx:k*k*p.xx,xy:k*k*p.xy,yy:k*k*p.yy,side:s*p.taper}
+    }
+    if x>=p.high.x*s {return SwSlice{}}
+    let m=SwSlice {}
+    for ring in p.loops {
+        for i in 0..ring.len() {
+            let a=rx_scale(ring[i],s)
+            let b=rx_scale(ring[(i+1)%ring.len()],s)
+            if a.x<x && b.x<x {continue}
+            if a.x<x {a=sw_mix(a,b,(x-a.x)/(b.x-a.x))}
+            if b.x<x {b=sw_mix(b,a,(x-b.x)/(a.x-b.x))}
+            let dy=b.y-a.y
+            m.cut+=dy
+            m.side+=std.f64.hypot(rx_len(rx_sub(b,a)),slope*rx_cross(a,b).z/s)
+            for t in [0.21132486540518713f64,0.7886751345948129] {
+                let u=sw_mix(a,b,t)
+                let v=0.5*dy*(u.x-x)
+                let mx=0.5*v*(u.x+x)
+                m.a+=v
+                m.x+=mx
+                m.y+=v*u.y
+                m.xx+=v*(u.x*u.x+u.x*x+x*x)/3.0
+                m.yy+=v*u.y*u.y
+                m.xy+=mx*u.y
+            }
+        }
+    }
+    m
+}
+priv fn sw_slice(body:SweptBody,z:f64,clip:Option<Brick>) -> SwSlice {
+    let lo=if clip is .Some(b) {b.lo.x} else {-1e100}
+    let hi=if clip is .Some(b) {b.hi.x} else {1e100}
+    if !body.stations.is_empty() {
+        let j=sw_disk(body.stations,z)
+        return sw_difference(sw_disk_tail(j,lo),sw_disk_tail(j,hi))
+    }
+    let slope=(body.scale-1.0)/body.height
+    let s=1.0+slope*z
+    sw_difference(sw_prism_tail(body.section,s,slope,lo),sw_prism_tail(body.section,s,slope,hi))
+}
+priv fn sw_measure(body:SweptBody,clip:Option<Brick>) -> SwMeasure {
+    let m=SwMeasure {mass:moments(body.frame.origin)}
+    let lo=if clip is .Some(b) {std.num.max(0.0,b.lo.z)} else {0.0}
+    let hi=if clip is .Some(b) {std.num.min(body.height,b.hi.z)} else {body.height}
+    if lo>=hi {return m}
+    let a=sw_slice(body,lo,clip)
+    let b=sw_slice(body,hi,clip)
+    if lo==0.0 {m.ends+=a.a} else {m.trim+=a.a}
+    if hi==body.height {m.ends+=b.a} else {m.trim+=b.a}
+    let nodes=[-0.8611363115940526f64,-0.3399810435848563,0.3399810435848563,0.8611363115940526]
+    let weights=[0.34785484513745385f64,0.6521451548625461,0.6521451548625461,0.34785484513745385]
+    let count=if body.stations.is_empty() {1u64} else {body.stations.len()-1}
+    for i in 0..count {
+        let start=if body.stations.is_empty() {lo} else {std.num.max(lo,body.stations[i].h)}
+        let stop=if body.stations.is_empty() {hi} else {std.num.min(hi,body.stations[i+1].h)}
+        if start>=stop {continue}
+        let n:u64=if body.stations.is_empty() && body.scale==1.0 {1} else {12}
+        let dz=(stop-start)/n.to_f64()
+        for j in 0..n {
+            for k in 0..4 {
+                let z=start+(j.to_f64()+0.5*(1.0+nodes[k]))*dz
+                let w=0.5*dz*weights[k]
+                let v=sw_slice(body,z,clip)
+                sw_moment(mut m.mass,body.frame,z,v,w)
+                m.side+=w*v.side
+                m.trim+=w*v.cut
+            }
+        }
+    }
+    m
+}
+priv fn sw_mass_query(m:Moments,cmd:str) -> str {
+    if m.v<=0.0 {return if cmd=="centroid" {"null"} else {"[[0,0,0],[0,0,0],[0,0,0]]"}}
+    let d=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_add(m.refpoint,d)))}
+    let q=m.second.clone()
+    for i in 0..3 {for j in 0..3 {q[3*i+j]-=m.v*rx_at(d,i)*rx_at(d,j)}}
+    let rows:Vec<Vec<f64>>=[[q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]]
+    std.json.encode(rows)
+}
+

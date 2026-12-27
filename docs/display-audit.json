@@ -1,0 +1,58 @@
+[
+  {
+    "model": "nurbs/oblique-hollow-pipe-cross",
+    "pixels_per_mm": 250,
+    "triangles": 792,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.11762906073107947
+  },
+  {
+    "model": "nurbs/oblique-hollow-pipe-cross",
+    "pixels_per_mm": 2000,
+    "triangles": 177,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.1176563239765941
+  },
+  {
+    "model": "nurbs/oblique-hollow-pipe-cross",
+    "pixels_per_mm": 100000,
+    "triangles": 11,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.09905137302368122
+  },
+  {
+    "model": "nurbs/oblique-hollow-pipe-cross",
+    "pixels_per_mm": 1000000,
+    "triangles": 4,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.08636225894974857
+  },
+  {
+    "model": "swept/drum-end-screwed-through-rod",
+    "pixels_per_mm": 250,
+    "triangles": 44249,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.1179963794483351
+  },
+  {
+    "model": "swept/drum-end-screwed-through-rod",
+    "pixels_per_mm": 2000,
+    "triangles": 3906,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.11797596736591713
+  },
+  {
+    "model": "swept/drum-end-screwed-through-rod",
+    "pixels_per_mm": 100000,
+    "triangles": 107,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.11718395334459232
+  },
+  {
+    "model": "swept/drum-end-screwed-through-rod",
+    "pixels_per_mm": 1000000,
+    "triangles": 28,
+    "interior_open_edge_midpoints": 0,
+    "sampled_error_px": 0.11561417721100202
+  }
+]

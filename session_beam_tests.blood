@@ -1,0 +1,33 @@
+namespace garnet
+
+test "transverse drill clips exactly to the two support planes" {
+    let f=rb_origin_frame()
+    let points=[ly_xy(0.0,0.0),ly_xy(4.0,0.0),ly_xy(4.0,8.0),ly_xy(0.0,8.0)]
+    let path:Vec<SwEdge>=[]
+    for i in 0..4 {path.push(ss_sw_line(points[i],points[(i+1)%4]))}
+    let profile:Vec<Vec<SwEdge>>=[move path]
+    let stock=ed_input(f,12.0,move profile)?
+    let axis=Placement{origin:XYZ{x:-1.0,y:4.0,z:6.0},x:f.y,y:f.z,z:f.x}
+    let drill=round_make("cylinder",axis,1.0,6.0)?
+    let beam=ad_cut(.Swept(move stock),.Round(drill))?
+    assert std.f64.abs(beam.mass.v-(384.0-4.0*std.f64.PI))<1e-9
+    assert std.f64.abs(beam.area-(352.0+6.0*std.f64.PI))<1e-9
+    assert ad_locate(beam,XYZ{x:2.0,y:4.0,z:6.0})?=="out"
+    assert ad_locate(beam,XYZ{x:2.0,y:5.0,z:6.0})?=="on"
+}
+
+test "post starts below the pocket floor and shares its corner support" {
+    let outer=AzLeaf{lo:rx_zero(),hi:XYZ{x:20.0,y:22.0,z:12.0},corner:4.0}
+    let hole=AzLeaf{lo:XYZ{x:1.0,y:1.0,z:1.0},hi:XYZ{x:19.0,y:21.0,z:13.0},corner:3.0}
+    let post=az_disk(4.0,4.0,0.5,10.0,3.0)
+    let s=AzStock{f:rb_origin_frame(),outer,hole,tool:.Some(post),op:.Common}
+    let common=az_build(s)?
+    assert std.f64.abs(common.mass.v-4.5*std.f64.PI)<1e-9
+    let base=az_build(AzStock{tool:.None,op:.Union,..s})?
+    let joined=az_build(AzStock{op:.Union,..s})?
+    assert std.f64.abs(joined.mass.v-base.mass.v-81.0*std.f64.PI)<1e-9
+    // Opposite skin meets across a quarter of a circumference. Both
+    // original copies vanish, leaving the other half as net added area.
+    assert std.f64.abs(joined.area-base.area-27.0*std.f64.PI)<1e-9
+}
+

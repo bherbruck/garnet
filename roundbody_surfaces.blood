@@ -1,0 +1,100 @@
+namespace garnet
+
+// Exposed segments of the common meridian, wound with material to the
+// left. Boundary intervals hidden inside a neighboring strip are removed.
+@derive(Copy)
+priv struct RbStroke { a:f64, z:f64, b:f64, w:f64 }
+
+priv fn rb_cap_line(mut out:Vec<RbStroke>,i:f64,r:f64,z:f64,base:bool) {
+    if r-i<=1e-12 {return}
+    if base {out.push(.{a:i,z,b:r,w:z})} else {out.push(.{a:r,z,b:i,w:z})}
+}
+
+priv fn rb_edge_lines(bands:[RbBand]) -> Vec<RbStroke> {
+    let out:Vec<RbStroke>=[]
+    for k in 0..bands.len() {
+        let b=bands[k]
+        out.push(.{a:b.a,z:b.lo,b:b.b,w:b.hi})
+        if b.i+b.j>0.0 {out.push(.{a:b.j,z:b.hi,b:b.i,w:b.lo})}
+        if k==0 || bands[k-1].hi!=b.lo {rb_cap_line(mut out,b.i,b.a,b.lo,true)}
+        else {
+            let prev=bands[k-1]
+            rb_cap_line(mut out,b.i,std.num.min(b.a,prev.j),b.lo,true)
+            rb_cap_line(mut out,std.num.max(b.i,prev.b),b.a,b.lo,true)
+        }
+        if k+1==bands.len() || bands[k+1].lo!=b.hi {rb_cap_line(mut out,b.j,b.b,b.hi,false)}
+        else {
+            let next=bands[k+1]
+            rb_cap_line(mut out,b.j,std.num.min(b.b,next.i),b.hi,false)
+            rb_cap_line(mut out,std.num.max(b.j,next.a),b.b,b.hi,false)
+        }
+    }
+    out
+}
+
+priv fn rb_band_mesh(s:RoundBody,tolerance:f64) -> RbMesh fails {RectError} {
+    let mesh=RbMesh {positions:[],triangles:[]}
+    let bands=rb_bands(s)
+    let largest=0.0
+    for b in bands {largest=std.num.max(largest,std.num.max(b.a,b.b))}
+    let n=rb_chords(largest,tolerance)?
+    let strokes=rb_edge_lines(bands)
+    if strokes.len()*2*n>800000 {fail .Unsupported}
+    for e in strokes {
+        let a=rb_ring(mut mesh,s.frame,n,e.a,e.z)
+        let b=rb_ring(mut mesh,s.frame,n,e.b,e.w)
+        rb_strip(mut mesh,n,a,b)
+    }
+    mesh
+}
+
+priv fn rb_band_box(s:RoundBody,bands:[RbBand]) -> Vec<Vec<f64>> {
+    let f=s.frame
+    let c=rx_array(f.origin)
+    let x=rx_array(f.x)
+    let y=rx_array(f.y)
+    let z=rx_array(f.z)
+    let lo:Vec<f64>=Vec.filled(3,1e300)
+    let hi:Vec<f64>=Vec.filled(3,-1e300)
+    for i in 0..3 {
+        let k=std.f64.hypot(x[i],y[i])
+        for b in bands {
+            let m=c[i]+z[i]*b.lo
+            let n=c[i]+z[i]*b.hi
+            lo[i]=std.num.min(lo[i],std.num.min(m-k*b.a,n-k*b.b))
+            hi[i]=std.num.max(hi[i],std.num.max(m+k*b.a,n+k*b.b))
+        }
+    }
+    [move lo,move hi]
+}
+
+// Within each connected set of meridian strips, revolving a component
+// detached from the axis makes one tunnel. Separate intervals on the axis
+// seal the ends of the intervening axial cavities.
+priv fn rb_band_betti(bands:[RbBand]) -> Vec<u64> {
+    let pieces=0u64
+    let tunnels=0u64
+    let cavities=0u64
+    let runs=0u64
+    for k in 0..bands.len() {
+        let b=bands[k]
+        let start=k==0 || bands[k-1].hi!=b.lo || bands[k-1].b<b.i || b.a<bands[k-1].j
+        if start {
+            if pieces>0 && runs==0 {tunnels+=1}
+            pieces+=1
+            runs=0
+        }
+        if b.i==0.0 && (start || bands[k-1].j>0.0) {
+            if runs>0 {cavities+=1}
+            runs+=1
+        }
+        if b.j==0.0 && b.i>0.0 {
+            if runs>0 {cavities+=1}
+            runs+=1
+        }
+    }
+    if pieces>0 && runs==0 {tunnels+=1}
+    [pieces,tunnels,cavities]
+}
+
+

@@ -1,0 +1,191 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct SwRequest {
+    pub frame:WireFrame, pub profile:Vec<Vec<SwEdge>>=[],
+    pub height:f64=0.0,pub rise:f64=0.0,pub angle:f64=0.0,pub twist:f64=0.0,
+    pub scale:f64=1.0,pub top:Vec<Vec<SwEdge>>=[],
+    pub heights:Vec<f64>=[],pub profiles:Vec<Vec<Vec<SwEdge>>>=[]
+}
+@derive(Copy,std.Json)
+priv struct SwTurn {pub radius:f64,pub angle:f64}
+@derive(Copy,std.Json)
+priv struct SwLeg {pub line:f64=0.0, pub arc:Option<SwTurn> = .None}
+@derive(std.Json)
+priv struct SwPath {pub path:Vec<SwLeg>}
+
+pub struct SweptBody {
+    helix:Option<HxBody> = .None,
+    tangent_bore:Option<XhBody> = .None,
+    interrupted:Option<SwInterrupted> = .None,
+    turned:Option<AjTurn> = .None,
+    joint:Option<AjBody> = .None,
+    lips:Vec<SwLip>=[],
+    column:Option<SwColumn> = .None,
+    sector:Option<SwSector> = .None,
+    pipe:Option<PathPipe> = .None,
+    zone:Option<SpinShape> = .None,
+    frame:Placement, mode:str, height:f64, angle:f64, rise:f64, scale:f64,
+    net:Option<SwNet> = .None,patches:Option<SwWalls> = .None,stations:Vec<SwKnot>=[],clip:Option<SwClip> = .None,
+    section:SwProfile, profile:Vec<Vec<SwEdge>>, path:Vec<SwLeg>=[], volume:f64,area:f64
+}
+priv fn sw_axis(f:WireFrame) -> Placement fails {RectError} {
+    rb_frame(.{origin:wire_vector(f.origin)?,x:wire_vector(f.x)?,y:wire_vector(f.y)?,z:wire_vector(f.z)?})?
+}
+priv fn sw_check_turns(p:SwProfile,shift:f64) fails {RectError} {
+    // A shifted copy intersects the profile iff turns one revolution
+    // apart share material. Check interiors as well as segment crossings.
+    if shift>=p.high.y-p.low.y {return}
+    let o=XYZ{x:0.0,y:shift,z:0.0}
+    let ring=p.loops[0].view_of()
+    for i in 0..ring.len() {
+        let a=rx_add(o,ring[i])
+        let b=rx_add(o,ring[(i+1)%ring.len()])
+        for j in 0..ring.len() {
+            if sw_crosses(a,b,ring[j],ring[(j+1)%ring.len()]) {fail .Invalid}
+        }
+    }
+}
+pub fn swept_solid(cmd:str,line:str) -> WireSolid fails {RectError} {
+    if cmd=="sweep_path" {
+        if (try swd_linear(line)) is .Ok(b) {return move b}
+        return path_solid(line)?
+    }
+    if cmd=="screw" {if (try hx_thread(line)) is .Ok(t) {return move t}}
+    if cmd=="screw" {if (try path_helix(line)) is .Ok(part) {return move part}}
+    if cmd=="sweep" {if (try path_planar(line)) is .Ok(part) {return move part}}
+    let r=std.json.decode<SwRequest>(line) ?? fail .Invalid
+    let f=sw_axis(r.frame)?
+    if cmd=="loft_through" {return sw_through(r)?}
+    let h=r.height
+    let s=if cmd=="loft" {r.scale} else {1.0}
+    let turn=2.0*std.f64.PI
+    if (cmd=="extrude" || cmd=="loft") && !(h>0.0 && s>0.0) {fail .Invalid}
+    let p=sw_profile(r.profile,r.rise,if cmd=="loft" {(s-1.0)/h} else {0.0})?
+    if cmd=="loft" {
+        let top=sw_profile(r.top,0.0,0.0)?
+        if top.loops.len()!=p.loops.len() {fail .Invalid}
+        for i in 0..p.loops.len() {
+            if p.loops[i].len()!=top.loops[i].len() {fail .Unsupported}
+            for j in 0..p.loops[i].len() {
+                if rx_len(rx_sub(rx_scale(p.loops[i][j],s),top.loops[i][j]))>1e-7 {fail .Unsupported}
+            }
+        }
+    }
+    let volume=0.0
+    let area=0.0
+    let legs:Vec<SwLeg>=[]
+    if cmd=="extrude" || cmd=="loft" {
+        volume=h*p.area*(1.0+s+s*s)/3.0
+        area=p.area*(1.0+s*s)+p.taper*(1.0+s)*0.5*h
+    } else if cmd=="revolve" || cmd=="screw" {
+        if p.low.x< -1e-10 || !(r.angle>0.0) {fail .Invalid}
+        if cmd=="revolve" && r.angle>turn+1e-12 {fail .Invalid}
+        if cmd=="revolve" && std.f64.abs(r.angle-turn)<=1e-12 && r.profile.len()==1 && r.profile[0].len()==4 {
+            let rectangle=true
+            for e in r.profile[0] {
+                if e.line.len()!=2 || (e.line[0][0]!=e.line[1][0] && e.line[0][1]!=e.line[1][1]) {rectangle=false}
+            }
+            if rectangle && p.low.x>=0.0 {
+                let axis=Placement {origin:rx_add(f.origin,rx_scale(f.z,p.low.y)),..f}
+                return .Round(RoundBody {frame:axis,kind:2,r:p.high.x,top:p.high.x,h:p.high.y-p.low.y,inner:p.low.x})
+            }
+        }
+        if cmd=="screw" && r.angle>turn {sw_check_turns(p,std.f64.abs(r.rise)*turn)?}
+        volume=p.mx*r.angle
+        area=p.helix*r.angle
+        if cmd=="screw" || r.angle<turn-1e-12 {area+=2.0*p.area}
+    } else if cmd=="sweep" {
+        let q=std.json.decode<SwPath>(line) ?? fail .Invalid
+        if q.path.is_empty() {fail .Invalid}
+        area=2.0*p.area
+        for leg in q.path {
+            if leg.arc is .Some(c) {
+                if !(c.angle>0.0 && c.radius>0.0) || c.radius<p.high.x-1e-10 {fail .Invalid}
+                volume+=c.angle*(p.area*c.radius-p.mx)
+                area+=c.angle*(p.perimeter*c.radius-p.radial)
+            } else {
+                if !(leg.line>0.0) {fail .Invalid}
+                volume+=leg.line*p.area
+                area+=leg.line*p.perimeter
+            }
+            legs.push(leg)
+        }
+    } else {fail .Unsupported}
+    if !(volume>0.0 && area>0.0 && std.f64.is_finite(volume+area)) {fail .Failed}
+    .Swept(SweptBody {frame:f,mode:cmd.clone(),height:h,angle:r.angle,rise:r.rise,scale:s,
+        section:move p,path:move legs,volume,area,profile:move r.profile})
+}
+priv fn sw_inside_section(p:SwProfile,q:XYZ) -> bool {
+    for i in 0..p.loops.len() {if sw_inside(p.loops[i],q)!=(i==0) {return false}}
+    true
+}
+pub fn swept_location(body:SweptBody,p:XYZ) -> str fails {RectError} {
+    let q=rb_local(body.frame,rx_sub(p,body.frame.origin))
+    if body.mode=="axial_twist" {return swd_point(body.frame,body.height,body.angle,p,body.profile,body.section)?}
+    if !body.stations.is_empty() {return sw_disk_loc(body.stations,q,body.height)}
+    if body.mode=="extrude" || body.mode=="loft" {
+        if q.z< -1e-7 || q.z>body.height+1e-7 {return "out"}
+        let u=rx_scale(q,1.0/(1.0+(body.scale-1.0)*q.z/body.height))
+        let loc=sw_region(body,u)?
+        if loc=="out" {return loc}
+        if !body.lips.is_empty() && body.profile[0][0].spline is .Some(a) {
+            for f in body.lips {loc=swlt_location(a,f,q,loc)?}
+        }
+        if loc!="in" {return loc}
+        return if q.z<1e-7 || q.z>body.height-1e-7 {"on"} else {"in"}
+    }
+    fail .Unsupported
+}
+pub fn swept_mesh(body:SweptBody,tol:f64) -> RbMesh fails {RectError} {am_mesh(body,[],tol)?}
+
+pub fn swept_query(body:SweptBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if body.helix is .Some(h) {return hx_query(body,h,cmd,points,tol)?}
+    if body.interrupted is .Some(run) {return sri_query(body,run,cmd,points)?}
+    if body.mode=="offset_foot" && body.clip is .Some(c) {return swot_query(body,c,cmd,points)?}
+    if body.clip is .Some(c) && !body.lips.is_empty() {return swlt_plate(body,c,cmd,points)?}
+    if body.turned is .Some(h) {return aj_turn_query(body,h,cmd,points)?}
+    if body.joint is .Some(j) {return aj_query(body,j,cmd,points)?}
+    if !body.lips.is_empty() && cmd!="check" && cmd!="classify" && cmd!="volume" && cmd!="area" && cmd!="betti" {fail .Unsupported}
+    if body.column is .Some(c) {return swd_query(body,c,cmd,points)?}
+    if body.sector is .Some(c) {return swsc_query(c,cmd,points,tol)?}
+    if body.zone is .Some(c) {return spin_query(c,cmd,points,tol)?}
+    if spin_basic(body,cmd) {return spin_base_query(body,cmd,points,tol)?}
+    if body.pipe is .Some(_) {return path_query(body,cmd,points,tol)?}
+    if body.net is .Some(n) {return swx_query(body.frame,n,cmd,points,tol)?}
+    if body.patches is .Some(m) {return swc_query(body.frame,m,cmd,points,tol)?}
+    if body.clip is .Some(c) {return sw_clip_query(body,c,cmd,points,tol)?}
+    match cmd {
+        "volume"=>std.json.encode(body.volume)
+        "area"=>std.json.encode(body.area)
+        "centroid" | "inertia"=>if body.mode=="extrude" || body.mode=="loft" || body.mode=="loft_through" {
+            sw_mass_query(sw_measure(body,.None).mass,cmd)
+        } else {de_mass_query(body,cmd)?}
+        "betti"=>if body.mode=="extrude" || body.mode=="loft" || body.mode=="loft_through" {
+            let result:Vec<u64>=[1,body.section.loops.len()-1,0]
+            std.json.encode(result)
+        } else {fail .Unsupported}
+        "section_area"=>{
+            if !(body.mode=="extrude" || body.mode=="loft" || body.mode=="loft_through") ||
+                rx_len(rx_cross(body.frame.z,rb_unit(points[1])?))>1e-10 {fail .Unsupported}
+            let z=rx_dot(body.frame.z,rx_sub(points[0],body.frame.origin))
+            std.json.encode(if z<0.0 || z>body.height {0.0} else {sw_slice(body,z,.None).a})
+        }
+        "normal"=>{
+            if body.stations.is_empty() {fail .Unsupported}
+            let normals:Vec<Option<Vec<f64>>>=[]
+            for p in points {normals.push(sw_disk_normal(body,p))}
+            std.json.encode(normals)
+        }
+        "raycast"=>if !body.stations.is_empty() {std.json.encode(sw_disk_ray(body,points[0],points[1])?)} else {fail .Unsupported}
+        "write_step"=>if body.mode=="revolve" {de_revolve_step(body)?} else if body.mode=="extrude" {std.json.encode(de_prismatic_step(body)?)} else {fail .Unsupported}
+        "mesh"=>std.json.encode(swept_mesh(body,tol)?)
+        "check"=>if body.section.loops.is_empty() || !(body.volume>0.0 && body.area>0.0) {r#"["invalid section or measure"]"#} else {"[]"}
+        "classify"=>{
+            let result:Vec<str>=[]
+            for p in points {result.push(swept_location(body,p)?)}
+            std.json.encode(result)
+        }
+        _=>fail .Unsupported
+    }
+}

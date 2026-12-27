@@ -1,0 +1,155 @@
+namespace garnet
+
+// Axis aligned in this particular local frame, allowing permutations.
+priv fn ap_local_box(b:PrimitivePatch,f:Placement) -> Brick fails {RectError} {
+    if b.kind!=0 {fail .Unsupported}
+    for u in [b.f.x,b.f.y,b.f.z] {
+        let a=rb_local(f,u)
+        if std.f64.abs(a.x)+std.f64.abs(a.y)+std.f64.abs(a.z)>1.0+1e-11 {fail .Unsupported}
+    }
+    let lo=pr_local(f,rx_world(b.f,b.lo))
+    let hi=pr_local(f,rx_world(b.f,b.hi))
+    .{lo:rx_min(lo,hi),hi:rx_max(lo,hi)}
+}
+
+// Flat portions of an extrusion exactly sharing a support line.
+priv fn ap_side(t:SweptBody,u:XYZ,level:f64) -> Vec<BoreSpan> fails {RectError} {
+    let spans:Vec<BoreSpan>=[]
+    let v=ly_xy(std.f64.abs(u.y),std.f64.abs(u.x))
+    for ring in t.profile {for edge in ring {
+        let e=de_span(edge)?
+        let d=ad_range(e,u)
+        if e.radius==0.0 && std.f64.abs(d.lo-level)+std.f64.abs(d.hi-level)<1e-10 {
+            spans.push(ad_range(e,v))
+        }
+    }}
+    move spans
+}
+
+priv fn ap_post(mut p:AdPart,t:SweptBody) fails {RectError} {
+    let .Solid(stock)=p.terms[0].shape else {fail .Unsupported}
+    let b=ap_local_box(stock,t.frame)?
+    let x=ap_box(t,t.frame)?
+    if b.lo.z>=0.0 || b.hi.z<=t.height {fail .Unsupported}
+    let overlap=0.0
+    if std.f64.abs(b.hi.x-x.lo.x)<1e-10 && x.lo.y>b.lo.y && x.hi.y<b.hi.y {
+        for side in ap_side(t,ly_xy(1.0,0.0),b.hi.x)? {overlap+=side.hi-side.lo}
+    } else if std.f64.abs(b.hi.y-x.lo.y)<1e-10 && x.lo.x>b.lo.x && x.hi.x<b.hi.x {
+        for side in ap_side(t,ly_xy(0.0,1.0),b.hi.y)? {overlap+=side.hi-side.lo}
+    }
+    if overlap<=0.0 {fail .Unsupported}
+    for i in 1..p.terms.len() {
+        if !p.terms[i].add {fail .Unsupported}
+        if p.terms[i].shape is .Solid(q) {
+            if q.kind!=4 && q.kind!=2 {fail .Unsupported}
+            let d=AdDrill{a:q.f.origin,b:q.f.origin,n:q.f.z,r:std.num.max(q.r,q.top),h:q.h}
+            if !ap_disjoint(ap_box(t,rb_origin_frame())?,ad_bounds(d)) {fail .Unsupported}
+            continue
+        }
+        let .Profile(.Extruded(prev))=p.terms[i].shape else {fail .Unsupported}
+        let y=ap_box(prev,t.frame)?
+        if ap_disjoint(x,y) {continue}
+        if rx_len(rx_sub(prev.frame.origin,t.frame.origin))+rx_len(rx_sub(prev.frame.x,t.frame.x))+
+           rx_len(rx_sub(prev.frame.y,t.frame.y))+std.f64.abs(prev.height-t.height)>1e-10 ||
+           std.f64.abs(x.hi.y-y.lo.y)>1e-10 {fail .Unsupported}
+        let contact=0.0
+        for side in ap_side(t,ly_xy(0.0,1.0),x.hi.y)? {
+            for edge in ap_side(prev,ly_xy(0.0,1.0),y.lo.y)? {
+                contact+=std.num.max(0.0,std.num.min(side.hi,edge.hi)-std.num.max(side.lo,edge.lo))
+            }
+        }
+        if contact<=0.0 {fail .Unsupported}
+        overlap+=contact
+    }
+    ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.volume,t.area-2.0*t.height*overlap)?
+}
+
+// A slot enters the curved end of a section with a constant rectangular
+// shank. Only the short rectangular part to the rear is left uncut.
+priv fn ap_fork(mut p:AdPart,s:SweptBody,tool:PrimitivePatch) fails {RectError} {
+    let b=ap_local_box(tool,s.frame)?
+    let x=ap_box(s,s.frame)?
+    if p.terms.len()!=1 || b.lo.z<=0.0 || b.hi.z>=s.height || b.lo.x<=x.lo.x || b.hi.x<=x.hi.x ||
+       b.lo.x>=x.hi.x || b.lo.y>=x.lo.y || b.hi.y<=x.hi.y {fail .Unsupported}
+    let width=x.hi.y-x.lo.y
+    let length=b.lo.x-x.lo.x
+    let rear=0.0
+    let sides=0u64
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        let u=ad_range(e,ly_xy(1.0,0.0))
+        if u.lo>b.lo.x {continue}
+        if e.radius!=0.0 || std.f64.abs(u.lo-x.lo.x)>1e-10 {fail .Unsupported}
+        if std.f64.abs(u.hi-u.lo)<1e-10 {rear+=rx_len(rx_sub(e.a,e.b));continue}
+        if u.hi<=b.lo.x || e.a.y!=e.b.y || (e.a.y!=x.lo.y && e.a.y!=x.hi.y) {fail .Unsupported}
+        sides+=1
+    }}
+    if sides!=2 || std.f64.abs(rear-width)>1e-10 {fail .Unsupported}
+    let h=b.hi.z-b.lo.z
+    let a=s.section.area-width*length
+    let da=2.0*a+h*(2.0*(width+length)-s.section.perimeter)
+    ap_term(mut p,.Solid(tool),false,a*h,da)?
+}
+
+priv fn ap_stem(mut p:AdPart,s:SweptBody,b:PrimitivePatch) fails {RectError} {
+    if p.terms.len()!=2 || p.terms[1].add || b.kind!=2 || rx_len(rx_sub(b.f.z,s.frame.x))>1e-10 {fail .Unsupported}
+    let tip=pr_local(s.frame,rx_add(b.f.origin,rx_scale(b.f.z,b.h)))
+    let x=ap_box(s,s.frame)?
+    if std.f64.abs(tip.x-x.lo.x)>1e-10 || tip.z<=b.r || tip.z+b.r>=s.height {fail .Unsupported}
+    for span in ap_side(s,ly_xy(1.0,0.0),tip.x)? {
+        if tip.y-b.r>span.lo && tip.y+b.r<span.hi {
+            ap_term(mut p,.Solid(b),true,b.volume,b.area-2.0*std.f64.PI*b.r*b.r)?
+            return
+        }
+    }
+    fail .Unsupported
+}
+
+// Blind cylindrical recess through an exposed cap of an isolated boss.
+priv fn ap_blind(mut p:AdPart,q:PrimitivePatch) fails {RectError} {
+    if q.kind!=2 || p.terms.len()!=3 {fail .Unsupported}
+    let pi=std.f64.PI
+    if p.terms[0].shape is .Solid(b) && b.kind==0 {
+        let .Solid(c)=p.terms[1].shape else {fail .Unsupported}
+        if !p.terms[1].add || c.kind!=4 || !p.terms[2].add {fail .Unsupported}
+        let z=ap_axis(p.terms[1].shape,q,q.r)?
+        if z.lo>=0.0 || z.hi<=0.0 || z.hi>=q.h {fail .Unsupported}
+        let box=ap_local_box(b,c.f)?
+        if std.f64.abs(box.hi.z)>1e-10 {fail .Unsupported}
+        return ap_term(mut p,.Solid(q),false,pi*q.r*q.r*z.hi,2.0*pi*q.r*z.hi)?
+    }
+    let .Solid(b)=p.terms[2].shape else {fail .Unsupported}
+    if !p.terms[2].add || b.kind!=2 || p.terms[1].add {fail .Unsupported}
+    let z=ap_axis(p.terms[2].shape,q,q.r)?
+    if z.lo<=0.0 || z.lo>=q.h || z.hi<=q.h {fail .Unsupported}
+    let h=q.h-z.lo
+    ap_term(mut p,.Solid(q),false,pi*q.r*q.r*h,2.0*pi*q.r*h)?
+}
+
+
+// Constant-radius rolling fillet at a reentrant right angle between the
+// land of a side extrusion and its supporting face. The added region is
+// the difference between a square and a quarter disk all along the edge.
+priv fn ap_root_blend(body:AdPart,edge:XYZ,r:f64) -> AdPart fails {RectError} {
+    if body.terms.len()!=2 || !body.terms[1].add {fail .Unsupported}
+    let .Solid(base)=body.terms[0].shape else {fail .Unsupported}
+    let .Profile(.Extruded(tab))=body.terms[1].shape else {fail .Unsupported}
+    let box=ap_local_box(base,tab.frame)?
+    let bounds=ap_box(tab,tab.frame)?
+    let q=pr_local(tab.frame,edge)
+    let x=box.hi.x
+    let y=bounds.lo.y
+    if std.f64.abs(x-bounds.lo.x)>1e-10 || std.f64.hypot(q.x-x,q.y-y)>1e-7 || q.z<=0.0 || q.z>=tab.height {fail .Invalid}
+    let lands=ap_side(tab,ly_xy(0.0,1.0),y)?
+    if lands.is_empty() || std.f64.abs(lands[0].lo-x)>1e-10 {fail .Unsupported}
+    if r<=0.0 || x+r>=lands[0].hi || y-r<=box.lo.y {fail .Invalid}
+    let a=ly_xy(x,y)
+    let b=ly_xy(x,y-r)
+    let c=ly_xy(x+r,y)
+    let arc=SwArc{center:[x+r,y-r],radius:r,start:std.f64.PI,sweep: -std.f64.HALF_PI}
+    let lines:Vec<SwEdge>=[ss_sw_line(a,b),SwEdge{arc:.Some(move arc)},ss_sw_line(c,a)]
+    let fillet=ed_input(tab.frame,tab.height,[move lines])?
+    let p=body.clone()
+    ap_post(mut p,fillet)?
+    move p
+}

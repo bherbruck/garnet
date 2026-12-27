@@ -1,0 +1,147 @@
+namespace garnet
+
+priv fn ch_rectangle(x:f64,y:f64,a:f64,b:f64) -> Vec<garnet.revolution.Node> {
+    [garnet.revolution.node(x,y),garnet.revolution.node(a,y),garnet.revolution.node(a,b),garnet.revolution.node(x,b)]
+}
+
+priv fn ch_circle(x:f64,y:f64,r:f64) -> Vec<garnet.revolution.Node> {
+    [garnet.revolution.arc(x+r,y,x,y,1),garnet.revolution.arc(x,y+r,x,y,1),
+        garnet.revolution.arc(x-r,y,x,y,1),garnet.revolution.arc(x,y-r,x,y,1)]
+}
+
+priv fn ch_bore_change(s:PairBody,cmd:str,points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    if s.op!=.Cut {fail .Unsupported}
+    let b=bore_basis(s.a,s.b,true)?
+    let circle=bore_disk(b,s.b,true)?
+    let r=circle.r
+    let x=circle.x
+    let y=circle.y
+    if cmd=="offset" {
+        let blank=ChTray {f:b.f,h:b.h,outer:ch_rectangle(0.0,0.0,b.w,b.d),inner:ch_circle(x,y,r),hi:b.h}
+        return .Change(.Grown(move blank,d))
+    }
+    if cmd=="shell" {
+        let low=false
+        let high=false
+        let bore=false
+        for p in points {
+            let q=rb_local(b.f,rx_sub(p,b.f.origin))
+            if std.f64.abs(q.z)<=1e-7 {low=true}
+            else if std.f64.abs(q.z-b.h)<=1e-7 {high=true}
+            else if std.f64.abs(std.f64.hypot(q.x-x,q.y-y)-r)<=1e-7 {bore=true}
+            else {fail .Unsupported}
+        }
+        if low && high || (bore && (low || high)) || points.is_empty() {fail .Unsupported}
+        let tray=ch_perforated(b.f,b.w,b.d,b.h,x,y,r,d,low,high)?
+        return .Change(.Tray(move tray))
+    }
+    if cmd!="thicken" || points.len()!=1 {fail .Unsupported}
+    let q=rb_local(b.f,rx_sub(points[0],b.f.origin))
+    let f=b.f
+    if std.f64.abs(q.z)<1e-7 || std.f64.abs(q.z-b.h)<1e-7 {
+        let low=if q.z<0.5*b.h {std.num.min(0.0,-d)} else {b.h+std.num.min(0.0,d)}
+        f.origin=rx_add(f.origin,rx_scale(f.z,low))
+        let stock=rect_box(f,.{x:b.w,y:b.d,z:std.f64.abs(d)})?
+        f.origin=rx_world(f,pr_xy(x,y))
+        let tool=round_make("cylinder",f,r,std.f64.abs(d))?
+        return .Pair(crossed(.Rect(move stock),.Round(tool),"difference")?)
+    }
+    if std.f64.abs(std.f64.hypot(q.x-x,q.y-y)-r)>1e-7 {fail .Unsupported}
+    if d>=r {fail .Invalid}
+    f.origin=rx_world(f,pr_xy(x,y))
+    let radius=std.num.max(r,r-d)
+    .Round(.{frame:f,kind:2,r:radius,top:radius,h:b.h,inner:std.num.min(r,r-d)})
+}
+
+// Parallel area A(t)=A+P*t+C*t^2 before nonlocal contacts. A convex
+// vertex contributes a circular sector. At a reflex corner adjacent
+// side strips overlap by t^2*tan(|turn|/2), counted exactly once.
+priv fn ch_parallel_constant(p:[garnet.revolution.Node]) -> f64 fails {RectError} {
+    let c=0.0
+    for i in 0..p.len() {
+        let a=p[i]
+        let b=p[(i+1)%p.len()]
+        let prev=p[(i+p.len()-1)%p.len()]
+        let x=ch_eval(prev,a,1.0)
+        let y=ch_eval(a,b,0.0)
+        let turn=std.f64.atan2(x.nr*y.nz-x.nz*y.nr,x.nr*y.nr+x.nz*y.nz)
+        if a.arc<0 {fail .Unsupported}
+        if a.arc>0 {c+=0.5*ch_angle(a,b)}
+        if turn>=0.0 {c+=turn*0.5}
+        else {c+=std.f64.sin(turn)/(1.0+std.f64.cos(turn))}
+    }
+    c
+}
+
+@derive(Copy)
+priv struct ChArea {vol:f64,area:f64}
+
+priv fn ch_expanded(s:ChTray,d:f64) -> ChArea fails {RectError} {
+    let pi=std.f64.PI
+    let a=ch_loop_area(s.outer)
+    let p=ch_loop_length(s.outer)
+    let c=ch_parallel_constant(s.outer)?
+    // In each rounded cap the horizontal expansion is sqrt(d^2-z^2).
+    // Integrating A(t) and dA/dt with this change of variable gives
+    // the cap volume and the area swept by its moving boundary.
+    let vol=s.h*(a+p*d+c*d*d)+2.0*d*a+pi*d*d*p*0.5+4.0*c*d*d*d/3.0
+    let area=2.0*a+s.h*(p+2.0*c*d)+pi*d*p+4.0*c*d*d
+    if !s.inner.is_empty() {
+        // A through bore shrinks until the two lip patches meet the
+        // axis. Beyond that contact integrate only the surviving arcs.
+        let p0=s.inner[0]
+        let r=std.f64.hypot(p0.r-p0.cr,p0.z-p0.cz)
+        let hole=std.num.max(0.0,r-d)
+        let z0=std.f64.sqrt(std.num.max(0.0,(d-r)*(d+r)))
+        let theta=if r>=d {std.f64.HALF_PI} else {std.f64.asin(r/d)}
+        let circular=0.5*(d*d*theta-z0*std.num.min(r,d))
+        let integral=(d-z0)*(r*r+d*d)-(d*d*d-z0*z0*z0)/3.0-2.0*r*circular
+        vol-=pi*(s.h*hole*hole+2.0*integral)
+        area+=2.0*pi*(s.h*hole-r*r+2.0*d*(r*theta-d+z0))
+    }
+    .{vol,area}
+}
+
+priv fn ch_expand_query(s:ChTray,d:f64,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let m=ch_expanded(s,d)?
+    if !(m.vol>0.0 && m.area>0.0 && std.f64.is_finite(m.vol+m.area)) {fail .Failed}
+    match cmd {
+        "write_step" => std.json.encode(ch_expand_step(s,d)?)
+        "check" => "[]"
+        "centroid" | "inertia" => ch_moments(s,d,cmd)?
+        "volume" => std.json.encode(m.vol)
+        "area" => std.json.encode(m.area)
+        "betti" => {
+            if s.inner.is_empty() {return "[1,0,0]"}
+            let a=s.inner[0]
+            if d>=std.f64.hypot(a.r-a.cr,a.z-a.cz) {"[1,0,0]"} else {"[1,1,0]"}
+        }
+        "classify" => {
+            let labels:Vec<str>=[]
+            for point in points {
+                let q=rb_local(s.f,rx_sub(point,s.f.origin))
+                let h=std.num.max(0.0,std.num.max(-q.z,q.z-s.h))
+                let r=std.num.max(0.0,ch_loop_gap(s.outer,q.x,q.y))
+                if !s.inner.is_empty() {r=std.num.max(r,-ch_loop_gap(s.inner,q.x,q.y))}
+                let gap=std.f64.hypot(r,h)-d
+                labels.push(if std.f64.abs(gap)<=1.01e-7 {"on"} else if gap>0.0 {"out"} else {"in"})
+            }
+            std.json.encode(labels)
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn ch_expand_step(s:ChTray,d:f64) -> str fails {RectError} {
+    let bore:Option<garnet.revolution.V>=.None
+    if !s.inner.is_empty() {
+        let p=s.inner[0]
+        if p.arc!=1 {fail .Unsupported}
+        let r=std.f64.hypot(p.r-p.cr,p.z-p.cz)
+        bore=.Some(.{x:p.cr,y:p.cz,z:r})
+    }
+    let corners=ch_nodes(s.outer)?
+    let p=ch_parallel(corners,Vec.filled<f64>(corners.len(),0.0),d)?
+    let f=garnet.revolution.AxisMap {o:rs_vec(s.f.origin),x:rs_vec(s.f.x),y:rs_vec(s.f.y),z:rs_vec(s.f.z)}
+    garnet.revolution.grow_prism(f,p,s.h,d,bore) ?? fail .Failed
+}

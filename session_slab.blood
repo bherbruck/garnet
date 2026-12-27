@@ -1,0 +1,230 @@
+namespace garnet
+
+/// Clamped, tensor-product bicubic height field in affine coordinates.
+/// Parameters u and v range over [0,1]. The frame's first two columns
+/// include the footprint dimensions, and the third maps height units.
+pub struct HeightBlock {
+    pub f:Placement, pub u:Vec<f64>, pub v:Vec<f64>, pub net:Vec<Vec<f64>>,
+    priv moments:Moments, priv area:f64,
+}
+
+@derive(std.Json)
+priv struct SlabInput {
+    knots_u:Vec<f64>, knots_v:Vec<f64>, heights:Vec<Vec<f64>>
+}
+
+@derive(Copy)
+priv struct SlabJet { z:f64, du:f64, dv:f64 }
+
+priv fn slab_verify(k:[f64]) fails {RectError} {
+    if k.len()<8 {fail .Invalid}
+    if k.len()>132 {fail .Unsupported}
+    let n=k.len()-4
+    for i in 0..k.len() {
+        if !std.f64.is_finite(k[i]) || (i>0 && k[i]<k[i-1]) {fail .Invalid}
+        if (i<4 && k[i]!=0.0) || (i>=n && k[i]!=1.0) {fail .Invalid}
+        if i>=4 && i<n && (k[i]<=0.0 || k[i]>=1.0 || k[i]==k[i-3]) {fail .Invalid}
+    }
+}
+
+priv fn slab_span(k:[f64],t:f64) -> u64 {
+    let lo:u64=3
+    let hi=k.len()-4
+    while hi-lo>1 {
+        let i=(lo+hi)/2
+        if k[i]<=t {lo=i} else {hi=i}
+    }
+    lo
+}
+
+// De Boor interpolation with the derivative propagated through each
+// affine step. Strictly positive denominators follow from a nonzero span.
+priv fn slab_eval(k:[f64],i:u64,t:f64,a:SlabJet,b:SlabJet,c:SlabJet,d:SlabJet,along_u:bool) -> SlabJet {
+    let columns=[a,b,c,d]
+    for depth in 1..4 {
+        for pos in 0..(4-depth) {
+            let j=3-pos
+            let lo=k[i+j-3]
+            let gap=k[i+j+1-depth]-lo
+            let l=columns[j-1]
+            let r=columns[j]
+            let alpha=(t-lo)/gap
+            let beta=1.0-alpha
+            let slope=(r.z-l.z)/gap
+            let du=l.du*beta+r.du*alpha
+            let dv=l.dv*beta+r.dv*alpha
+            if along_u {du+=slope} else {dv+=slope}
+            columns[j]=SlabJet {z:l.z*beta+r.z*alpha,du,dv}
+        }
+    }
+    columns[3]
+}
+
+priv fn slab_at(s:HeightBlock,x:f64,y:f64) -> SlabJet {
+    let u=std.num.clamp(x,0.0,1.0)
+    let v=std.num.clamp(y,0.0,1.0)
+    let i=slab_span(s.u,u)
+    let j=slab_span(s.v,v)
+    let zero=SlabJet {z:0.0,du:0.0,dv:0.0}
+    let rows=[zero,zero,zero,zero]
+    for r in 0..4 {
+        let line=s.net[i+r-3].view_of()
+        rows[r]=slab_eval(s.v,j,v,.{z:line[j-3],du:0.0,dv:0.0},.{z:line[j-2],du:0.0,dv:0.0},
+                          .{z:line[j-1],du:0.0,dv:0.0},.{z:line[j],du:0.0,dv:0.0},false)
+    }
+    slab_eval(s.u,i,u,rows[0],rows[1],rows[2],rows[3],true)
+}
+
+priv fn slab_nodes(i:u64) -> f64 {
+    let x=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    if i<4 { -x[i] } else { x[i-4] }
+}
+priv fn slab_weight(i:u64) -> f64 {
+    let w=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    w[i%4]
+}
+
+priv fn slab_metric(f:Placement,s:SlabJet) -> f64 {
+    rx_len(rx_cross(rx_add(f.x,rx_scale(f.z,s.du)),rx_add(f.y,rx_scale(f.z,s.dv))))
+}
+
+// After analytic integration along the vertical fiber all first and
+// second moment integrands have bidegree <= (9,9). Tensor Gauss of order
+// eight is exact on each such cell in real arithmetic. The top's area
+// involves a square root, so it is refined independently by subdivision.
+priv fn slab_quad(s:HeightBlock,mut m:Moments,x:f64,y:f64,w:f64,h:f64,accumulate:bool) -> f64 {
+    let area=0.0
+    let jac=std.f64.abs(rx_det(s.f))
+    for i in 0..8 {
+        let u=x+w*slab_nodes(i)
+        for j in 0..8 {
+            let v=y+h*slab_nodes(j)
+            let g=slab_at(s,u,v)
+            let weight=slab_weight(i)*slab_weight(j)*w*h
+            area+=weight*slab_metric(s.f,g)
+            if accumulate {
+                let volume=weight*g.z*jac
+                let p=rx_world(s.f,XYZ {x:u,y:v,z:0.5*g.z})
+                lump(mut m,p,volume)
+                dyad(mut m,s.f.z,volume*g.z*g.z/12.0)
+            }
+        }
+    }
+    area
+}
+
+priv fn slab_refine(s:HeightBlock,mut m:Moments,x:f64,y:f64,w:f64,h:f64,initial:f64,depth:u64) -> f64 {
+    let sum=0.0
+    let values=[0.0f64,0.0,0.0,0.0]
+    let u=[x-w/2.0,x+w/2.0,x-w/2.0,x+w/2.0]
+    let v=[y-h/2.0,y-h/2.0,y+h/2.0,y+h/2.0]
+    for k in 0..4 {
+        values[k]=slab_quad(s,mut m,u[k],v[k],w*0.5,h*0.5,false)
+        sum+=values[k]
+    }
+    if depth==0 || std.f64.abs(sum-initial)<1e-9*sum {return sum}
+    let refined=0.0
+    for k in 0..4 {refined+=slab_refine(s,mut m,u[k],v[k],w*0.5,h*0.5,values[k],depth-1)}
+    refined
+}
+
+priv fn slab_new(f:Placement,move u:Vec<f64>,move v:Vec<f64>,move net:Vec<Vec<f64>>) -> HeightBlock fails {RectError} {
+    slab_verify(u)?
+    slab_verify(v)?
+    if net.len()+4!=u.len() || rx_det(f)==0.0 {fail .Invalid}
+    for line in net {
+        if line.len()+4!=v.len() {fail .Invalid}
+        for z in line {if !std.f64.is_finite(z) || z<=0.0 {fail .Invalid}}
+    }
+    let s=HeightBlock {f,u:move u,v:move v,net:move net,moments:moments(f.origin),area:0.0}
+    let m=moments(f.origin)
+    let area=rx_len(rx_cross(f.x,f.y))
+    let lx=rx_len(rx_cross(f.x,f.z))
+    let ly=rx_len(rx_cross(f.y,f.z))
+    for i in 3..(s.u.len()-4) {
+        let w=0.5*(s.u[i+1]-s.u[i])
+        if w==0.0 {continue}
+        let x=s.u[i]+w
+        for k in 0..8 {
+            let t=x+w*slab_nodes(k)
+            area+=lx*slab_weight(k)*w*(slab_at(s,t,0.0).z+slab_at(s,t,1.0).z)
+        }
+        for j in 3..(s.v.len()-4) {
+            let h=0.5*(s.v[j+1]-s.v[j])
+            if h==0.0 {continue}
+            let y=s.v[j]+h
+            let value=slab_quad(s,mut m,x,y,w,h,true)
+            area+=slab_refine(s,mut m,x,y,w,h,value,3)
+        }
+    }
+    for j in 3..(s.v.len()-4) {
+        let h=0.5*(s.v[j+1]-s.v[j])
+        for k in 0..8 {
+            let t=s.v[j]+h*(1.0+slab_nodes(k))
+            area+=ly*slab_weight(k)*h*(slab_at(s,0.0,t).z+slab_at(s,1.0,t).z)
+        }
+    }
+    if !(m.v>0.0 && area>0.0 && std.f64.is_finite(area+m.v)) {fail .Failed}
+    s.area=area
+    s.moments=move m
+    s
+}
+
+pub fn slab_block(frame:Placement,size:[f64],text:str) -> HeightBlock fails {RectError} {
+    let data=std.json.decode<SlabInput>(text) ?? fail .Invalid
+    if size.len()!=2 || size[0]<=0.0 || size[1]<=0.0 {fail .Invalid}
+    let f=Placement {origin:frame.origin,x:rx_scale(frame.x,size[0]),y:rx_scale(frame.y,size[1]),z:frame.z}
+    slab_new(f,move data.knots_u,move data.knots_v,move data.heights)?
+}
+
+priv fn slab_transform(s:HeightBlock,map:Placement) -> HeightBlock fails {RectError} {
+    slab_new(ss_compose(map,s.f),s.u.clone(),s.v.clone(),s.net.clone())?
+}
+
+priv fn slab_gap(s:HeightBlock,p:XYZ) -> f64 {
+    let q=rx_inverse(s.f,rx_sub(p,s.f.origin))
+    let dx=rx_len(s.f.x)*std.num.max(-q.x,q.x-1.0)
+    let dy=rx_len(s.f.y)*std.num.max(-q.y,q.y-1.0)
+    let dz=rx_len(s.f.z)*std.num.max(-q.z,q.z-slab_at(s,q.x,q.y).z)
+    std.num.max(dx,std.num.max(dy,dz))
+}
+
+priv fn ss_moment_result(m:Moments,cmd:str) -> str fails {RectError} {
+    if cmd=="volume" {return std.json.encode(m.v)}
+    if m.v<=0.0 {return "null"}
+    let d=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_add(m.refpoint,d)))}
+    if cmd!="inertia" {fail .Unsupported}
+    let q=moments(rx_zero())
+    for i in 0..9 {q.second[i]=m.second[i]}
+    dyad(mut q,d,-m.v)
+    ss_inertia(q.second)
+}
+
+pub fn slab_query(s:HeightBlock,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="check" {
+        if s.moments.v<=0.0 || !std.f64.is_finite(s.area+s.moments.v) {return r#"["nonfinite slab measures"]"#}
+        return "[]"
+    }
+    if cmd=="betti" {return "[1,0,0]"}
+    if cmd=="classify" {
+        let words:Vec<str>=[]
+        for p in points {
+            let d=slab_gap(s,p)
+            words.push(if d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(words)
+    }
+    ss_moment_result(s.moments,cmd)?
+}
+
+test "bicubic slab integrates a nonconstant Bezier height exactly for volume" {
+    let text=r#"{"knots_u":[0,0,0,0,1,1,1,1],"knots_v":[0,0,0,0,1,1,1,1],"heights":[[5,5,5,5],[5,7,7,5],[5,7,7,5],[5,5,5,5]]}"#
+    let dims=[10.0f64,10.0]
+    let block=slab_block(bench_frame(),dims,text)?
+    assert std.f64.abs(block.moments.v-550.0)<1e-10
+    let p=slab_at(block,0.5,0.5)
+    assert p.z==6.125 && p.du==0.0 && p.dv==0.0
+}
+

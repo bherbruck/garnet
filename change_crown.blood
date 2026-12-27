@@ -1,0 +1,340 @@
+namespace garnet
+
+// Fillet a cylindrical crown where its supporting beam joins a boss.
+// Local coordinates run along the beam, across its width and upwards.
+// The lower shoulder is independent of the upper trims provided that
+// the crown's lowest contact clears the hub.
+priv struct ChCrown {
+    f:Placement,l:f64,b:f64,c:f64,r:f64,hub:f64,h:f64,
+    wall:f64=0.0,a:f64=0.0,d:f64=0.0,sequential:bool=false,
+    deck:Vec<garnet.revolution.Node>=[],vol:f64=0.0,area:f64=0.0
+}
+
+priv fn ch_crown_join(t:SweptBody,h:RoundBody) -> WireSolid fails {RectError} {
+    if h.kind!=2 || h.inner!=0.0 || t.mode!="extrude" || t.clip is .Some(_) || t.profile.len()!=1 ||
+       t.profile[0].len()!=4 || rx_dot(t.frame.y,h.frame.z)<1.0-1e-12 {fail .Unsupported}
+    let f=Placement {origin:h.frame.origin,x:t.frame.z,y:t.frame.x,z:t.frame.y}
+    let shift=pr_local(f,t.frame.origin)
+    let ring=t.profile[0].view_of()
+    let .Some(arc)=ring[2].arc else {fail .Unsupported}
+    let r=arc.radius
+    let c=arc.center[1]+shift.z
+    let b=0.5*(sw_jet(ring[0],0,1.0)?.p.x-sw_jet(ring[0],0,0.0)?.p.x)
+    if b<=0.0 || r<=b || h.r<=b || h.r>=t.height || c<0.0 || arc.sweep<=0.0 ||
+       arc.sweep>=std.f64.PI || std.f64.abs(arc.center[0]+shift.y)>1e-8 || std.f64.abs(shift.x)>1e-8 {fail .Unsupported}
+    let z=c+std.f64.sqrt((r-b)*(r+b))
+    if z<=h.h {fail .Unsupported}
+    let targets=[pr_xy(-b,0.0),pr_xy(b,0.0),pr_xy(b,z),pr_xy(-b,z)]
+    for i in 0..4 {
+        if i!=2 && ring[i].line.len()!=2 {fail .Unsupported}
+        let p=rx_add(sw_jet(ring[i],0,0.0)?.p,pr_xy(shift.y,shift.z))
+        if rx_len(rx_sub(p,targets[i]))>1e-8 {fail .Unsupported}
+    }
+    let s=ChCrown {f,l:t.height,b,c,r,hub:h.r,h:h.h}
+    ch_crown_compute(mut s)?
+    .Change(.Crown(move s))
+}
+
+priv fn ch_crown_deck(s:ChCrown) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let p:Vec<garnet.revolution.Node>=[]
+    let r=s.hub
+    let b=s.b
+    let w=s.wall
+    let x=std.f64.sqrt((r-b)*(r+b+2.0*w))
+    let u=x*r/(r+w)
+    let v=(b+w)*r/(r+w)
+    if x>=s.l-std.num.max(s.d,s.a) {fail .Unsupported}
+    p.push(garnet.revolution.node(s.l,b))
+    if w>0.0 {p.push(garnet.revolution.arc(x,b,x,b+w,-1))}
+    p.push(garnet.revolution.arc(u,v,0.0,0.0,1))
+    p.push(garnet.revolution.arc(-r,0.0,0.0,0.0,1))
+    if w>0.0 {
+        p.push(garnet.revolution.arc(u,-v,x,-b-w,-1))
+        p.push(garnet.revolution.node(x,-b))
+    } else {p.push(garnet.revolution.node(u,-v))}
+    p.push(garnet.revolution.node(s.l,-b))
+    move p
+}
+
+priv fn ch_crown_roll(s:ChCrown,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    let wall=0i64
+    let side=0i64
+    let end=0u64
+    let high=s.c+std.f64.sqrt(s.r*s.r-s.b*s.b)
+    let corner=std.f64.sqrt(s.hub*s.hub-s.b*s.b)
+    for e in edges {
+        let p=pr_local(s.f,e)
+        let y=std.f64.abs(p.y)
+        let bit=if p.y>0.0 {1i64} else {2i64}
+        if std.f64.abs(y-s.b)<1e-7 && std.f64.abs(p.x-corner)<1e-7 && p.z>0.0 && p.z<s.h {wall+=bit}
+        else if std.f64.abs(y-s.b)<1e-7 && p.x>0.0 && p.x<s.l-s.a && std.f64.abs(p.z-high)<1e-7 {side+=bit}
+        else if std.f64.abs(p.x-s.l)<1e-7 && y<s.b && p.z>s.c && std.f64.abs(std.f64.hypot(y,p.z-s.c)-s.r)<1e-7 {end+=1}
+        else {fail .Unsupported}
+    }
+    let out=s.clone()
+    if wall==3 && edges.len()==2 && s.wall==0.0 {out.wall=r}
+    else if side==3 && edges.len()==end+2 && end<=1 && s.d==0.0 {
+        if end==1 && s.a==0.0 {out.a=r}
+        else if end==0 && s.a>0.0 {out.sequential=true}
+        else {fail .Unsupported}
+        out.d=r
+    } else if end==1 && edges.len()==1 && s.a==0.0 {out.a=r}
+    else {fail .Unsupported}
+    if out.a>=s.r-s.b || out.d>=s.b || out.d>=s.r {fail .Unsupported}
+    ch_crown_compute(mut out)?
+    .Change(.Crown(move out))
+}
+
+priv fn ch_crown_center(s:ChCrown) -> f64 {
+    s.c+std.f64.sqrt((s.r-s.b)*(s.r+s.b-2.0*s.d))
+}
+
+priv fn ch_crown_height(s:ChCrown,y:f64) -> f64 {
+    let t=s.b-s.d
+    if y<=t*s.r/(s.r-s.d) {return s.c+std.f64.sqrt(s.r*s.r-y*y)}
+    ch_crown_center(s)+std.f64.sqrt(std.num.max(0.0,(s.b-y)*(s.d+y-t)))
+}
+
+priv fn ch_crown_cap(s:ChCrown,x:f64,y:f64) -> f64 {
+    let u=std.num.max(0.0,x-s.l+s.a)
+    let rho=s.r-s.a+std.f64.sqrt(std.num.max(0.0,(s.a-u)*(s.a+u)))
+    s.c+std.f64.sqrt(std.num.max(0.0,rho*rho-y*y))
+}
+
+priv fn ch_crown_sector(r:f64,y:f64) -> f64 {
+    let z=std.f64.sqrt(std.num.max(0.0,(r-y)*(r+y)))
+    0.5*(y*z+r*r*std.f64.atan2(y,z))
+}
+
+// Measure one longitudinal slice of the trimmed beam. Use the torus'
+// angle for its portion, avoiding the singular derivative at the end.
+priv fn ch_crown_slice(s:ChCrown,y:f64,xmax:f64) -> ChStrip {
+    let z=ch_crown_height(s,y)
+    let t=s.b-s.d
+    let scale=if y<=t*s.r/(s.r-s.d) {s.r/(z-s.c)} else {
+        if y>=s.b {0.0} else {s.d/std.f64.sqrt((s.b-y)*(s.d+y-t))}
+    }
+    let diff=std.num.clamp(std.f64.hypot(y,z-s.c)-s.r+s.a,0.0,s.a)
+    let start=std.f64.atan2(std.f64.sqrt((s.a-diff)*(s.a+diff)),diff)
+    let cut=std.num.min(s.l-s.a+s.a*std.f64.sin(start),xmax)
+    let result=ChStrip {vol:cut*z,area:cut*scale}
+    if cut>=xmax || s.a==0.0 {return result}
+    let stop=std.f64.asin(std.num.clamp((xmax-s.l+s.a)/s.a,0.0,1.0))
+    let h=stop-start
+    for i in 0..16 {
+        let g=ch_gauss(i)
+        let c=std.f64.cos(start+g.x*h)
+        let radius=s.r-s.a+s.a*c
+        let up=std.f64.sqrt(radius*radius-y*y)
+        let da=h*g.y*s.a
+        result.vol+=da*c*(s.c+up)
+        result.area+=da*radius/up
+    }
+    result
+}
+
+// For a simultaneous call, two convex trims meet at a crease. When
+// the next radius exceeds the rolling limit we also cut by the end's
+// vertical cylinder. In both cases intersect the independent sweeps.
+priv fn ch_crown_independent(s:ChCrown) -> ChStrip {
+    let r=s.r
+    let b=s.b
+    let d=s.d
+    let w=if s.sequential {s.d} else {0.0}
+    let contact=r*(b-d)/(r-d)
+    let pivot=std.num.min(contact,b-w)
+    let m=ChStrip {area:b*s.l-w*w*(1.0-std.f64.PI/4.0)}
+    let strips=[0.0f64,pivot,contact,b]
+    for j in 0..3 {
+        let low=strips[j]
+        let high=strips[j+1]
+        if low>=high {continue}
+        for k in 0..8 {for i in 0..16 {
+            let g=ch_gauss(i)
+            let u=(k.to_f64()+g.x)/8.0
+            let q=std.f64.HALF_PI*u
+            let sn=std.f64.sin(q)
+            let y=low+(high-low)*sn*sn
+            let dy=(high-low)*std.f64.PI*sn*std.f64.cos(q)*g.y/8.0
+            let x=if y<=b-w {s.l} else {s.l-w+std.f64.sqrt((b-y)*(2.0*w+y-b))}
+            let dm=ch_crown_slice(s,y,x)
+            m.vol+=dy*dm.vol
+            m.area+=dy*(dm.area+ch_crown_height(s,y))
+            if y<=b-w {m.area+=dy*std.num.min(ch_crown_height(s,y),ch_crown_cap(s,s.l,y))}
+        }}
+    }
+    if w>0.0 {
+        for i in 0..16 {
+            let g=ch_gauss(i)
+            let t=std.f64.HALF_PI*g.x
+            let x=s.l-w+w*std.f64.sin(t)
+            let y=b-w+w*std.f64.cos(t)
+            m.area+=w*std.f64.HALF_PI*g.y*std.num.min(ch_crown_height(s,y),ch_crown_cap(s,x,y))
+        }
+    }
+    m.area+=ch_crown_slice(s,b,s.l-w).vol
+    m
+}
+
+// A later round sweeps the intersection of the offset side plane and
+// the torus of reduced minor radius. Its normal fan still has finite
+// area when the centre path shrinks to one point.
+priv fn ch_crown_fan(s:ChCrown,t:f64) -> ChStrip {
+    let u=s.a-s.d
+    let y=s.b-s.d
+    let sn=std.f64.sin(t)
+    let cs=std.f64.cos(t)
+    let ring=s.r-s.a
+    let rho=ring+u*cs
+    let k=ring+s.a*cs
+    let z=std.f64.sqrt(rho*rho-y*y)
+    let angle=std.f64.atan2(y,z)
+    let da=s.a*k
+    // The toroidal part on this half of the crown and the exposed side.
+    let m=ChStrip {area:da*angle+u*cs*(s.c+z),
+        vol:da*cs*(s.c*y/rho+0.5*k*(angle+y*z/(rho*rho)))}
+    let dy=y*u*sn/(rho*rho)
+    let dz= -y*dy/z
+    let normal=XYZ {x:sn,y:cs*y/rho,z:cs*z/rho}
+    let dn=XYZ {x:cs,y:cs*dy-sn*y/rho,z:cs*dz-sn*z/rho}
+    let velocity=XYZ {x:u*cs,y:0.0,z:-u*sn*rho/z}
+    let side=pr_xy(0.0,1.0)
+    for i in 0..16 {
+        let g=ch_gauss(i)
+        let a=sw_mix(side,normal,g.x)
+        let length=rx_len(a)
+        let n=rx_scale(a,1.0/length)
+        let d=rx_scale(dn,g.x)
+        let w=rx_sub(normal,side)
+        let dt=rx_add(velocity,rx_scale(rx_sub(d,rx_scale(n,rx_dot(d,n))),s.d/length))
+        let dw=rx_scale(rx_sub(w,rx_scale(n,rx_dot(w,n))),s.d/length)
+        let density=rx_cross(dw,dt)
+        m.area+=g.y*rx_len(density)
+        m.vol+=g.y*(s.c+z+s.d*n.z)*density.z
+    }
+    m
+}
+
+priv fn ch_crown_sequence(s:ChCrown) -> ChStrip {
+    let t=s.b-s.d
+    let side=ch_crown_center(s)
+    let reach=t*s.r/(s.r-s.d)
+    let z=std.f64.sqrt((s.r-s.a)*(s.r-s.a)-t*t)
+    let end=s.c*t+ch_crown_sector(s.r-s.a,t)
+    let run=s.l-s.a
+    let angle=std.f64.asin(t/(s.r-s.d))
+    let section=s.c*reach+ch_crown_sector(s.r,reach)+(s.b-reach)*side+
+        s.d*s.d*std.f64.PI*0.25-ch_crown_sector(s.d,reach-t)
+    let perimeter=s.r*angle+s.d*(std.f64.HALF_PI-angle)+side
+    let bottom=s.b*s.l-s.d*s.d*(1.0-std.f64.PI/4.0)
+    let m=ChStrip {vol:section*run,area:section+bottom+perimeter*run+end+s.d*std.f64.HALF_PI*(s.c+z)}
+    for k in 0..4 {for i in 0..16 {
+        let g=ch_gauss(i)
+        let dt=std.f64.HALF_PI/4.0
+        let q=ch_crown_fan(s,(k.to_f64()+g.x)*dt)
+        m.vol+=q.vol*g.y*dt
+        m.area+=q.area*g.y*dt
+    }}
+    m
+}
+
+priv fn ch_crown_compute(mut s:ChCrown) fails {RectError} {
+    if ch_crown_center(s)<=s.h {fail .Unsupported}
+    s.deck=ch_crown_deck(s)?
+    let excess=ch_loop_area(s.deck)-2.0*s.b*s.l
+    let perimeter=ch_loop_length(s.deck)-2.0*(2.0*s.b+s.l)
+    let m=if s.sequential && s.d<=s.a {ch_crown_sequence(s)} else {ch_crown_independent(s)}
+    s.vol=2.0*m.vol+s.h*excess
+    s.area=2.0*m.area+2.0*excess+s.h*perimeter
+    if !(s.vol>0.0 && s.area>0.0) {fail .Failed}
+}
+
+priv fn ch_crown_distance(s:ChCrown,x:f64,z:f64,t:f64) -> f64 {
+    let y=s.b-s.d
+    let k=s.r-s.a+(s.a-s.d)*std.f64.cos(t)
+    let h=z-s.c-std.f64.sqrt(k*k-y*y)
+    let u=x-s.l+s.a-(s.a-s.d)*std.f64.sin(t)
+    h*h+u*u
+}
+
+priv fn ch_crown_gap(s:ChCrown,p:XYZ) -> f64 {
+    let q=pr_local(s.f,p)
+    let y=std.f64.abs(q.y)
+    let x=q.x
+    let z=q.z
+    let h=s.h
+    let face=std.num.max(std.num.max(-x,x-s.l),y-s.b)
+    let cap=std.num.max(z-h,-z)
+    let base=if cap<=1e-7 && x<=s.l-std.num.max(s.d,s.a) {std.num.max(cap,ch_loop_gap(s.deck,x,y))} else {1e300}
+    if face>1e-7 || z< -1e-7 {return std.num.min(base,std.num.max(face,-z))}
+    let edge=s.l-s.a
+    let u=s.b-s.d
+    let dx=std.num.max(0.0,x-edge)
+    let rho=std.f64.hypot(y,std.num.max(0.0,z-s.c))
+    let dr=std.num.max(0.0,rho-s.r+s.a)
+    let gap=std.num.max(face,std.num.max(-z,std.f64.hypot(dx,dr)-s.a))
+    if s.a==0.0 {gap=std.num.max(face,std.num.max(-z,rho-s.r))}
+    else if dx==0.0 && dr==0.0 {gap=std.num.max(face,std.num.max(-z,-s.a))}
+    if gap<=1e-7 && s.d>0.0 && y>u {
+        let v=std.num.max(0.0,x-s.l+s.d)
+        if !s.sequential || s.d>s.a {
+            gap=std.num.max(gap,z-ch_crown_height(s,y))
+            if s.sequential {gap=std.num.max(gap,std.f64.hypot(v,y-u)-s.d)}
+        } else if x<=edge {
+            gap=std.num.max(gap,z-ch_crown_height(s,y))
+        } else {
+            let bottom=s.c+std.f64.sqrt((s.r-s.a)*(s.r-s.a)-u*u)
+            if z<=bottom {gap=std.num.max(gap,std.f64.hypot(v,y-u)-s.d)}
+            // Orthogonal projection to the plane of allowed centres
+            // may already lie under the reduced torus. Such a point is
+            // interior even if far from its circular boundary.
+            else if dx<=s.a-s.d && std.f64.hypot(u,z-s.c)<=s.r-s.a+
+                    std.f64.sqrt(std.num.max(0.0,(s.a-s.d)*(s.a-s.d)-dx*dx)) {
+                return std.num.min(base,gap)
+            }
+            else if dr<=0.0 || y-s.d*dr*y/(rho*std.f64.hypot(dx,dr))>u {
+                let lo=0.0f64
+                let hi=std.f64.HALF_PI
+                for _ in 0..48 {
+                    let w=(hi-lo)/3.0
+                    if ch_crown_distance(s,x,z,lo+w)<ch_crown_distance(s,x,z,hi-w) {hi-=w} else {lo+=w}
+                }
+                let distance=ch_crown_distance(s,x,z,(lo+hi)*0.5)
+                gap=std.num.max(gap,std.f64.sqrt(distance+(y-u)*(y-u))-s.d)
+            }
+        }
+    }
+    std.num.min(base,gap)
+}
+
+priv fn ch_crown_query(s:ChCrown,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.vol)
+        "area"=>std.json.encode(s.area)
+        "check"=>if s.vol>0.0 && s.area>0.0 && !s.deck.is_empty() {"[]"} else {fail .Failed}
+        "classify"=>{
+            let labels:Vec<str>=[]
+            for p in points {
+                let gap=ch_crown_gap(s,p)
+                labels.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(labels)
+        }
+        "normal"=>{
+            let v:Vec<Vec<f64>>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                let n=rx_zero()
+                if std.f64.abs(q.x-s.l)<1e-7 {n=s.f.x}
+                else if std.f64.abs(std.f64.abs(q.y)-s.b)<1e-7 {n=rx_scale(s.f.y,if q.y>0.0 {1.0} else {-1.0})}
+                else if std.f64.abs(std.f64.hypot(q.y,q.z-s.c)-s.r)<1e-7 {
+                    n=rx_vector(s.f,.{x:0.0,y:q.y/s.r,z:(q.z-s.c)/s.r})
+                } else {fail .Unsupported}
+                v.push(rx_array(n))
+            }
+            std.json.encode(v)
+        }
+        _=>fail .Unsupported
+    }
+}
+

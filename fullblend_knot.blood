@@ -1,0 +1,170 @@
+namespace garnet
+
+// Trim a bicubic deck against a vertical wall. Evaluate the envelope
+// per polynomial span so C1 joins do not get smoothed across the knot.
+// All parameter derivatives below are in physical length units.
+pub struct KnotBlend {
+    s:HeightBlock,f:Placement,w:f64,h:f64,d:f64,sign:f64,r:f64,
+    round:bool,volume:f64,area:f64,wall:f64=0.0
+}
+@derive(Copy)
+priv struct FkStation {wall:XYZ,top:XYZ,center:XYZ,side:XYZ,angle:f64}
+@derive(Copy)
+priv struct FkJet {p:XYZ,dt:XYZ}
+
+priv fn fk_top(s:KnotBlend,x:f64,y:f64) -> SlabJet {
+    let v=if s.sign>0.0 {y/s.h} else {(s.d-y)/s.h}
+    let q=slab_at(s.s,x/s.w,v)
+    .{z:q.z,du:q.du/s.w,dv:q.dv*s.sign/s.h}
+}
+
+priv fn fk_station(s:KnotBlend,x:f64) -> FkStation fails {RectError} {
+    let r=s.r
+    if s.round {
+        let y=r
+        for _ in 0..22 {
+            let q=fk_top(s,x,y)
+            let n=rb_unit(.{x: -q.du,y: -q.dv,z:1.0})?
+            let p=XYZ {x,y,z:q.z}
+            let center=rx_sub(p,rx_scale(n,r))
+            let gap=center.y-r
+            if std.f64.abs(gap)<2e-13 {
+                let side=rb_unit(.{y:0.0,..n})?
+                return .{wall:.{y:0.0,..center},top:p,center,side,angle:std.f64.acos(-n.y)}
+            }
+            y-=gap
+        }
+        fail .Unsupported
+    }
+    let edge=fk_top(s,x,0.0)
+    let p=XYZ {x,y:0.0,z:edge.z}
+    let wall=rx_add(p,rx_scale(rb_unit(.{x:edge.du,y:0.0,z: -1.0})?,s.wall))
+    let a=x
+    let b=r
+    for _ in 0..16 {
+        let q=fk_top(s,a,b)
+        let v=rx_sub(.{x:a,y:b,z:q.z},p)
+        let u=v.x+edge.du*v.z
+        let w=0.5*(rx_square(v)-r*r)
+        if std.f64.abs(u)+std.f64.abs(w)<1e-13 {
+            return .{wall,top:rx_add(p,v),center:p,side:rx_zero(),angle:0.0}
+        }
+        let ax=1.0+edge.du*q.du
+        let ay=edge.du*q.dv
+        let bx=v.x+v.z*q.du
+        let by=v.y+v.z*q.dv
+        let det=ax*by-bx*ay
+        if std.f64.abs(det)<1e-12 {fail .Unsupported}
+        a-=(by*u-ay*w)/det
+        b-=(ax*w-bx*u)/det
+    }
+    fail .Unsupported
+}
+
+priv fn fk_jet(q:FkStation,t:f64,r:f64) -> FkJet {
+    if q.angle==0.0 {return .{p:sw_mix(q.wall,q.top,t),dt:rx_sub(q.top,q.wall)}}
+    let a=t*q.angle
+    let v=std.f64.sin(a)
+    let u=std.f64.cos(a)
+    let p=rx_add(q.center,rx_scale(q.side,r*v))
+    let dt=rx_scale(q.side,r*u*q.angle)
+    .{p:.{y:r*(1.0-u),..p},dt:.{y:r*v*q.angle,..dt}}
+}
+
+priv fn fk_side(s:KnotBlend,x:f64) -> f64 fails {RectError} {
+    let q=fk_station(s,x)?
+    if std.f64.abs(q.wall.x-x)>1e-8 || std.f64.abs(q.top.x-x)>1e-8 {fail .Unsupported}
+    let area=0.0
+    for j in 0..16 {
+        let g=pr_gauss(j)
+        let a=fk_jet(q,g[0],s.r)
+        area+=g[1]*a.dt.y*(fk_top(s,x,a.p.y).z-a.p.z)
+    }
+    area
+}
+
+// Integrate z over the projected top to obtain the volume. Integrate
+// the two boundary traces in their own parameters, allowing either
+// contact to slide along x, independently of the other.
+priv fn fk_patch(mut s:KnotBlend,lo:f64,hi:f64) fails {RectError} {
+    if hi-lo<1e-12 {return}
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let x=lo+(hi-lo)*g[0]
+        let dx=(hi-lo)*g[1]
+        let step=std.num.min(0.0002,0.4*std.num.min(x-lo,hi-x))
+        let q=fk_station(s,x)?
+        let a=fk_station(s,x-step)?
+        let b=fk_station(s,x+step)?
+        let u=(b.top.x-a.top.x)/(2.0*step)
+        let v=(b.wall.x-a.wall.x)/(2.0*step)
+        let h=s.d-q.top.y
+        if !(h>0.0 && q.top.y>0.0 && q.wall.z>0.0 && u>0.0 && v>0.0) {fail .Unsupported}
+        s.area+=dx*(v*q.wall.z+fk_top(s,x,s.d).z)
+        for k in 0..16 {
+            let z=pr_gauss(k)
+            let t=z[0]
+            let w=dx*z[1]
+            let p=fk_jet(q,t,s.r)
+            let tangent=rx_scale(rx_sub(fk_jet(b,t,s.r).p,fk_jet(a,t,s.r).p),0.5/step)
+            let n=rx_cross(tangent,p.dt)
+            if n.z<=0.0 {fail .Unsupported}
+            s.area+=w*rx_len(n)
+            s.volume+=w*p.p.z*n.z
+            let field=fk_top(s,q.top.x,q.top.y+t*h)
+            s.area+=w*u*h*std.f64.sqrt(1.0+field.du*field.du+field.dv*field.dv)
+            s.volume+=w*u*h*field.z
+        }
+    }
+}
+
+priv fn fk_make(a:HeightBlock,d:f64,back:bool,edge:XYZ,r:f64,round:bool) -> BlendBody fails {RectError} {
+    fk_two(a,d,back,edge,r,r,round)?
+}
+priv fn fk_two(a:HeightBlock,d:f64,back:bool,edge:XYZ,r:f64,wall:f64,round:bool) -> BlendBody fails {RectError} {
+    let w=rx_len(a.f.x)
+    let h=rx_len(a.f.y)
+    if d<=r || d>h+1e-9 || a.v.len()!=8 || std.f64.abs(rx_dot(a.f.x,a.f.y))>1e-10 {fail .Unsupported}
+    let sign=if back {-1.0} else {1.0}
+    let y=rb_unit(a.f.y)?
+    let origin=if back {rx_add(a.f.origin,rx_scale(y,d))} else {a.f.origin}
+    let f=Placement {origin,x:rb_unit(a.f.x)?,y:rx_scale(y,sign),z:a.f.z}
+    let s=KnotBlend {s:a.clone(),f,w,h,d,sign,r,round,wall,area:w*d,volume:0.0}
+    let q=pr_local(f,edge)
+    if q.x<=0.0 || q.x>=w || std.f64.abs(q.y)>1e-7 || std.f64.abs(q.z-fk_top(s,q.x,0.0).z)>1e-7 {fail .Unsupported}
+    for x in [0.0f64,w] {
+        s.area-=fk_side(s,x)?
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            s.area+=d*g[1]*fk_top(s,x,d*g[0]).z
+        }
+    }
+    let cuts:Vec<f64>=[]
+    for i in 3..(a.u.len()-3) {
+        let pos=w*a.u[i]
+        if i>3 && a.u[i-1]==a.u[i] {continue}
+        cuts.push(pos)
+        if !round && pos>0.0 && pos<w {
+            let lo=0.0
+            let hi=w
+            for _ in 0..50 {
+                let t=0.5*(lo+hi)
+                if fk_station(s,t)?.top.x<pos {lo=t} else {hi=t}
+            }
+            if std.f64.abs(hi-pos)>1e-8 {cuts.push(hi)}
+        }
+    }
+    cuts.sort()
+    for i in 1..cuts.len() {fk_patch(mut s,cuts[i-1],cuts[i])?}
+    .Extended(.Knot(move s))
+}
+
+priv fn fk_cut(q:HeightJoin,edge:XYZ,r:f64,round:bool) -> BlendBody fails {RectError} {
+    let a=q.left
+    let b=q.right
+    if q.op!=.Cut || q.flip || q.orbit is .Some(_) || b.lo.z>a.lo.z || b.hi.z<a.hi.z ||
+       b.lo.x>a.lo.x || b.hi.x<a.hi.x || b.hi.y<a.hi.y || b.lo.y<=a.lo.y {fail .Unsupported}
+    for row in q.b.net {for z in row {if z+b.lo.z<a.hi.z {fail .Unsupported}}}
+    fk_make(q.a,b.lo.y-a.lo.y,true,edge,r,round)?
+}
+

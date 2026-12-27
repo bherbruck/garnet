@@ -1,0 +1,136 @@
+namespace garnet
+
+// Green's theorem reduces each integral of x^i y^j over a region to
+// integral(x^(i+1) y^j dy)/(i+1) on its directed boundary. The third
+// order terms supply the extra radial factor of the polar Jacobian.
+@derive(Copy)
+priv struct DeIntegrals {
+    a:f64=0.0,x:f64=0.0,y:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0,
+    xxx:f64=0.0,xxy:f64=0.0,xyy:f64=0.0
+}
+priv fn de_interval(mut m:DeIntegrals,e:SwEdge,i:u64,u:f64,v:f64,n:u64) fails {RectError} {
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    let h=(v-u)/n.to_f64()
+    for k in 0..n {
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0] {
+                let q=sw_jet(e,i,u+h*(k.to_f64()+0.5*(1.0+sign*nodes[j])))?
+                let x=q.p.x
+                let y=q.p.y
+                let area=x*q.t.y*h*0.5*weights[j]
+                m.a+=area
+                m.x+=area*x*0.5
+                m.y+=area*y
+                m.xx+=area*x*x/3.0
+                m.xy+=area*x*y*0.5
+                m.yy+=area*y*y
+                m.xxx+=area*x*x*x*0.25
+                m.xxy+=area*x*x*y/3.0
+                m.xyy+=area*x*y*y*0.5
+            }
+        }
+    }
+}
+
+priv fn de_integrals(rings:[Vec<SwEdge>]) -> DeIntegrals fails {RectError} {
+    let m=DeIntegrals{}
+    for ring in rings {
+        for e in ring {
+            if e.spline is .Some(s) {
+                for j in s.degree..s.ctrl.len() {
+                    if s.knots[j+1]>s.knots[j] {
+                        de_interval(mut m,e,j,s.knots[j],s.knots[j+1],if s.degree<4 {1} else {12})?
+                    }
+                }
+            } else {
+                de_interval(mut m,e,0,0.0,1.0,if e.line.is_empty() {16} else {1})?
+            }
+        }
+    }
+    if !(m.a>0.0) {fail .Invalid}
+    m
+}
+
+// Convert the local raw tensor to a central tensor in the world basis.
+// Local first moments avoid subtracting two large world positions.
+priv fn de_tensor(f:Placement,v:f64,first:XYZ,xx:f64,yy:f64,zz:f64,xy:f64,xz:f64,yz:f64) -> Moments {
+    let local=rx_scale(first,1.0/v)
+    let m=moments(rx_world(f,local))
+    m.v=v
+    dyad(mut m,f.x,xx-xy-xz)
+    dyad(mut m,f.y,yy-xy-yz)
+    dyad(mut m,f.z,zz-xz-yz)
+    dyad(mut m,rx_add(f.x,f.y),xy)
+    dyad(mut m,rx_add(f.x,f.z),xz)
+    dyad(mut m,rx_add(f.y,f.z),yz)
+    dyad(mut m,rx_vector(f,local),-v)
+    m
+}
+
+priv fn de_mass(s:SweptBody) -> Moments fails {RectError} {
+    if s.mode!="extrude" && s.mode!="loft" && s.mode!="revolve" && s.mode!="screw" {fail .Unsupported}
+    let p=de_integrals(s.profile)?
+    if s.mode=="extrude" || s.mode=="loft" {
+        // Integral of (1+(scale-1)t)^n times t^k on [0,1].
+        let d=s.scale
+        let h=s.height
+        let a=h*(1.0+d+d*d)/3.0
+        let b=h*(1.0+d+d*d+d*d*d)/4.0
+        let c=h*(1.0+d+d*d+d*d*d+d*d*d*d)/5.0
+        let z=h*h*(1.0+2.0*d+3.0*d*d)/12.0
+        let zz=h*h*h*(1.0+3.0*d+6.0*d*d)/30.0
+        let xz=h*h*(1.0+2.0*d+3.0*d*d+4.0*d*d*d)/20.0
+        return de_tensor(s.frame,p.a*a,XYZ{x:p.x*b,y:p.y*b,z:p.a*z},p.xx*c,p.yy*c,p.a*zz,p.xy*c,p.x*xz,p.y*xz)
+    }
+    let t=s.angle
+    let u=std.f64.sin(t)
+    let w=std.f64.cos(t)
+    let r=if s.mode=="screw" {s.rise} else {0.0}
+    let first=XYZ{x:p.xx*u,y:p.xx*(1.0-w),z:p.xy*t+p.x*r*t*t*0.5}
+    let xx=p.xxx*0.5*(t+u*w)
+    let yy=p.xxx*0.5*(t-u*w)
+    let zz=p.xyy*t+p.xy*r*t*t+p.x*r*r*t*t*t/3.0
+    let xy=p.xxx*u*u*0.5
+    let xz=p.xxy*u+p.xx*r*(t*u+w-1.0)
+    let yz=p.xxy*(1.0-w)+p.xx*r*(u-t*w)
+    de_tensor(s.frame,p.x*t,first,xx,yy,zz,xy,xz,yz)
+}
+
+pub fn de_mass_query(s:SweptBody,cmd:str) -> str fails {RectError} {
+    let result=de_mass(s)?
+    if cmd=="centroid" {return std.json.encode(rx_array(result.refpoint))}
+    if cmd=="inertia" {return ss_inertia(result.second)}
+    fail .Unsupported
+}
+
+pub fn de_revolve_step(s:SweptBody) -> str fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 {fail .Unsupported}
+    let path:Vec<garnet.revolution.Node>=[]
+    for edge in s.profile[0] {
+        let e=de_span(edge)?
+        let count=if e.radius==0.0 {1u64} else {std.f64.ceil(std.f64.abs(e.sweep)/std.f64.HALF_PI).to_u64()}
+        for j in 0..count {
+            let a=sw_jet(edge,0,j.to_f64()/count.to_f64())?.p
+            path.push(.{r:if std.f64.abs(a.x)<1e-12 {0.0} else {a.x},z:a.y,cr:e.center.x,cz:e.center.y,
+                         arc:if e.radius==0.0 {0} else if e.sweep>0.0 {1} else {-1}})
+        }
+    }
+    // Use the original endpoints of horizontal/vertical generators.
+    // Trigonometric arc evaluations can differ from them by one ulp,
+    // which would turn a plane into an almost 90 degree cone in STEP.
+    let k=0u64
+    for edge in s.profile[0] {
+        let e=de_span(edge)?
+        if e.radius==0.0 {
+            let j=(k+1)%path.len()
+            if e.a.y==e.b.y {path[k].z=e.a.y;path[j].z=e.a.y}
+            if e.a.x==e.b.x {path[k].r=e.a.x;path[j].r=e.a.x}
+            k+=1
+        } else {k+=std.f64.ceil(std.f64.abs(e.sweep)/std.f64.HALF_PI).to_u64()}
+    }
+    let b=rs_place(s.frame,garnet.revolution.turn(move path))
+    b.sweep=std.num.min(360.0,180.0*s.angle/std.f64.PI)
+    let txt=garnet.revolution.step(b) catch {_ => fail .Unsupported}
+    std.json.encode(txt)
+}

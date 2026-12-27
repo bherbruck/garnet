@@ -1,0 +1,86 @@
+namespace garnet
+
+priv fn patch_gap(a:PrimitivePatch,b:PrimitivePatch) -> f64 fails {RectError} {
+    if a.kind>0 && b.kind>0 && (a.kind==1 || b.kind==1) {
+        let t=if a.kind==1 {a} else {b}
+        let s=if a.kind==1 {b} else {a}
+        return std.num.max(0.0,xr_signed(s,t.f.origin)-t.r)
+    }
+    if xd_valid(a,b) {let _=xd_setup(a,b)?;return 0.0}
+    if a.kind==4 && b.kind==4 && a.r==0.0 && b.r==0.0 && rx_len(rx_sub(a.f.origin,b.f.origin))==0.0 {return 0.0}
+    if (a.kind==3 && b.kind==2) || (a.kind==2 && b.kind==3) {
+        let t=if a.kind==3 {a} else {b}
+        let s=if a.kind==3 {b} else {a}
+        if rx_len(rx_cross(t.f.z,s.f.z))>1e-13 {fail .Unsupported}
+        let delta=rx_sub(t.f.origin,s.f.origin)
+        let z=rx_dot(delta,s.f.z)
+        let radial=std.num.max(0.0,std.f64.abs(rx_len(rx_cross(delta,s.f.z))-t.r)-s.r)
+        return std.num.max(0.0,std.f64.hypot(radial,std.num.max(0.0,std.num.max(-z,z-s.h)))-t.h)
+    }
+    if a.kind==2 && b.kind==2 {
+        if rx_len(rx_cross(a.f.z,b.f.z))>1e-5 {
+            let q=x_setup(a,b)
+            if q.alo<=0.0 && q.ahi>=0.0 && q.blo<=0.0 && q.bhi>=0.0 {
+                return std.num.max(0.0,std.f64.abs(q.gap)-a.r-b.r)
+            }
+        }
+        let common=overlap_bars(a,b)?
+        if common.v>0.0 {return 0.0}
+        fail .Unsupported
+    }
+    let x=if a.kind==0 {b} else {a}
+    let box=if a.kind==0 {a} else {b}
+    if box.kind!=0 || x.kind==0 {fail .Unsupported}
+    let axis=rb_local(box.f,x.f.z)
+    let center=rb_local(box.f,rx_sub(x.f.origin,box.f.origin))
+    if x.kind==2 && xc_valid(a,b) && xc_overlap(x,box)?.v>0.0 {return 0.0}
+    if x.kind>=3 {
+        let relation=xr_box(x,box)
+        if relation==2 {return 0.0}
+        if x.kind==3 {let _=xtb_half(x,box)?;return 0.0}
+        if x.kind!=4 {fail .Unsupported}
+        if relation==0 && xc_overlap(x,box)?.v>0.0 {return 0.0}
+        // A separating plane gives the exact gap if a supporting point
+        // projects onto the rectangle bounded by the other four planes.
+        for i in 0..3 {
+            for sign in [-1.0f64,1.0] {
+                let n=rx_scale(bx_axis(box.f,i),sign)
+                let extent=xr_support(x,n)
+                let t=if sign>0.0 {rx_at(box.lo,i)} else {-rx_at(box.hi,i)}
+                let gap=t-sign*rx_at(center,i)-extent
+                if gap< -1e-12 {continue}
+                let plane=rx_sub(n,rx_scale(x.f.z,rx_dot(x.f.z,n)))
+                let p=if x.r*rx_len(plane)>=extent {x.f.origin} else {rx_add(x.f.origin,rx_scale(x.f.z,x.h))}
+                let r=if x.r*rx_len(plane)>=extent {x.r} else {x.top}
+                if rx_len(plane)>1e-13 {p=rx_add(p,rx_scale(plane,r/rx_len(plane)))}
+                if patch_distance(box,rx_add(p,rx_scale(n,gap)))<=1e-11 {return std.num.max(0.0,gap)}
+            }
+        }
+        fail .Unsupported
+    }
+    let radial=0.0
+    let axial=0.0
+    for i in 0..3 {
+        let t=rx_at(center,i)
+        let dir=rx_at(axis,i)
+        let lo=rx_at(box.lo,i)
+        let hi=rx_at(box.hi,i)
+        if x.kind==2 && std.f64.abs(dir)>1.0e-12 {
+            if std.f64.abs(std.f64.abs(dir)-1.0)>1.0e-12 {fail .Unsupported}
+            let end=t+dir*x.h
+            axial=std.num.max(0.0,std.num.max(lo-std.num.max(t,end),std.num.min(t,end)-hi))
+        } else {
+            let dist=std.num.max(0.0,std.num.max(lo-t,t-hi))
+            radial+=dist*dist
+        }
+    }
+    std.f64.hypot(axial,std.num.max(0.0,std.f64.sqrt(radial)-x.r))
+}
+
+pub fn patch_pair(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let gap=patch_gap(patch(a)?,patch(b)?)?
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd!="interference" {fail .Unsupported}
+    let volume=if gap>0.0 {0.0} else {crossed(a,b,"intersection")?.volume}
+    std.json.encode(RbContact{gap,volume})
+}

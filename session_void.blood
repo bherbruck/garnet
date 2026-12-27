@@ -1,0 +1,171 @@
+namespace garnet
+
+// Locate each enclosed shell by strict containment in the smallest
+// surrounding convex shell. An island within a void remains a separate
+// solid. Do not add an inward shell to the list of positive bodies.
+priv fn az_void_text(s:PolySolid) -> str fails {RectError} {
+    let groups=pp_shells(s)?
+    if groups.len()<2 || groups.len()>64 || s.facets.len()>10000 {fail .Unsupported}
+    let faces=s.facets.clone()
+    let sizes:Vec<f64>=[]
+    let eps=pp_eps(s)
+    for g in groups {
+        let base=s.vertices[s.facets[g[0]][0]]
+        let v=0.0
+        for id in g {
+            let ring=s.facets[id]
+            let a=rx_sub(s.vertices[ring[0]],base)
+            for j in 2..ring.len() {
+                let b=rx_sub(s.vertices[ring[j-1]],base)
+                let c=rx_sub(s.vertices[ring[j]],base)
+                v+=rx_dot(a,rx_cross(b,c))
+            }
+        }
+        if v==0.0 {fail .Unsupported}
+        if v<0.0 {for id in g {faces[id].reverse()}}
+        sizes.push(v)
+    }
+    let owner=Vec.filled<u64>(groups.len(),groups.len())
+    for i in 0..groups.len() {
+        if sizes[i]>=0.0 {continue}
+        let best=1e300
+        for j in 0..groups.len() {
+            if sizes[j]<= -sizes[i] || sizes[j]>=best {continue}
+            let contained=true
+            for id in groups[j] {
+                let plane=pp_plane(s,s.facets[id])?
+                for k in groups[i] {
+                    for p in s.facets[k] {
+                        if pp_side(plane,s.vertices[p],eps)>=0.0 {contained=false;break}
+                    }
+                    if !contained {break}
+                }
+                if !contained {break}
+            }
+            if contained {owner[i]=j;best=sizes[j]}
+        }
+        if owner[i]==groups.len() {fail .Unsupported}
+    }
+    let base=25+s.vertices.len()
+    let w=BxWriter{text:placed_entities(s.vertices,faces)?,n:base+7*faces.len()-1}
+    let shells:Vec<u64>=[]
+    for g in groups {
+        let ids:Vec<u64>=[]
+        for i in g {ids.push(base+7*i+6)}
+        shells.push(bxw_shell(mut w,ids))
+    }
+    let solids:Vec<u64>=[]
+    for i in 0..groups.len() {
+        if sizes[i]<0.0 {continue}
+        let holes:Vec<u64>=[]
+        for j in 0..groups.len() {
+            if owner[j]==i {holes.push(bxw_add(mut w,"ORIENTED_CLOSED_SHELL('',*,#${shells[j]},.F.)"))}
+        }
+        let shell=shells[i]
+        if holes.is_empty() {solids.push(bxw_add(mut w,"MANIFOLD_SOLID_BREP('Garnet',#$shell)"))}
+        else {solids.push(bxw_add(mut w,"BREP_WITH_VOIDS('Garnet',#$shell,(${bx_refs(holes)}))"))}
+    }
+    w.text.push("#24=SHAPE_REPRESENTATION('',(${bx_refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}
+
+priv fn az_rect_step(s:RectBody) -> str fails {RectError} {
+    if (try s.step()) is .Ok(text) {return move text}
+    if s.topology().shells<2 {fail .Unsupported}
+    let faces:Vec<Vec<u64>>=[]
+    for q in s.quads() {faces.push([q.a,q.b,q.c,q.d])}
+    let v:Vec<XYZ>=[]
+    for p in s.points() {v.push(p)}
+    az_void_text(PolySolid{vertices:move v,facets:move faces})?
+}
+
+// Canonical planar writer inverse. Inspect every face reference against
+// the regenerated graph including units, normals, loop senses and voids.
+priv fn az_rect_read(source:str) -> PolySolid fails {RectError} {
+    let text=source.replace("\r\n","\n")
+    if !text.starts_with(step_preamble()) {fail .Unsupported}
+    let file=parse_step(text) ?? fail .Invalid
+    let body=PolySolid{vertices:[],facets:[]}
+    let id=25u64
+    while file.get_view(id) is .Some(e) {
+        if e.kind!="CARTESIAN_POINT" {break}
+        body.vertices.push(ar_xyz(file,id,"CARTESIAN_POINT")?)
+        id+=1
+    }
+    let base=id
+    while file.get_view(id) is .Some(e) {
+        if e.kind!="POLY_LOOP" {break}
+        if e.refs.len()!=4 {fail .Unsupported}
+        let ring:Vec<u64>=[]
+        for v in e.refs {
+            if v<25 || v>=base {fail .Invalid}
+            ring.push(v-25)
+        }
+        body.facets.push(move ring)
+        id+=7
+    }
+    for label in file.keys_view() {
+        let e=file.get_view(label) ?? fail .Invalid
+        if e.kind!="ORIENTED_CLOSED_SHELL" {continue}
+        if e.refs.len()!=1 {fail .Invalid}
+        let shell=file.get_view(e.refs[0]) ?? fail .Invalid
+        for f in shell.refs {
+            if f<base+6 || f>=id || (f-base)%7!=6 {fail .Invalid}
+            body.facets[(f-base)/7].reverse()
+        }
+    }
+    if az_void_text(body)?!=text {fail .Unsupported}
+    move body
+}
+
+// Multiple connected components in one representation (no instances).
+// Sum oriented face integrals separately for each positive shell.
+priv fn az_multibody(source:str) -> WireSolid fails {RectError} {
+    let text=source.replace("\r\n","\n")
+    if !text.starts_with(step_preamble()) {fail .Unsupported}
+    let file=parse_step(text) ?? fail .Invalid
+    let shape=file.get_view(24) ?? fail .Unsupported
+    if shape.kind!="ADVANCED_BREP_SHAPE_REPRESENTATION" || shape.refs.len()<3 {fail .Unsupported}
+    let uses:Vec<EdgeUse>=[]
+    let report=inspect_records(file,mut uses,true) ?? fail .Unsupported
+    if report.solids!=report.shells || report.solids+1!=shape.refs.len() || uses.is_empty() {fail .Unsupported}
+    // The verified preamble fixes the units of representation context
+    // #14. No coordinate maps or assembly instances are allowed here.
+    if shape.refs[shape.refs.len()-1]!=14 {fail .Unsupported}
+    for id in file.keys_view() {
+        let e=file.get_view(id) ?? fail .Invalid
+        if e.kind.contains("ASSEMBLY_USAGE") || e.kind=="MAPPED_ITEM" {fail .Unsupported}
+    }
+    let u=ImUnits{mm:1.0,rad:1.0,tol:1e-7}
+    let repairs=im_repairs(file,uses,u)?
+    let mass=moments(ar_xyz(file,uses[0].start,"CARTESIAN_POINT")?)
+    let volume=0.0
+    let area=0.0
+    let count=0u64
+    let seen:Set<u64>=Set.new()
+    for k in 0..(shape.refs.len()-1) {
+        let id=shape.refs[k]
+        if !seen.insert(id) {fail .Invalid}
+        let shell=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Invalid
+        let v=0.0
+        let a=0.0
+        let i=0u64
+        while i<uses.len() {
+            let j=i+1
+            while j<uses.len() && uses[j].face==uses[i].face {j+=1}
+            if uses[i].shell==shell.refs[0] {
+                let m=im_patch(file,uses[i..j],u,repairs,mut mass)?
+                v+=m.vol
+                a+=m.area
+                count+=1
+            }
+            i=j
+        }
+        if !(v>0.0 && a>0.0 && std.f64.is_finite(v+a)) {fail .Invalid}
+        volume+=v*u.mm*u.mm*u.mm
+        area+=a*u.mm*u.mm
+    }
+    if count!=report.faces {fail .Invalid}
+    .Imported(.{file:move file,uses:move uses,report,volume,area,scale:u.mm,mom:.Some(move mass),repairs:move repairs})
+}
+

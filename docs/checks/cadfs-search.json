@@ -1,0 +1,34 @@
+{
+  "source": "cadfs-loft.json",
+  "source_sha256": "daf42b2f811f0ab64a0980412f2b71f6583483eeb2a27143ee076d701bf6db8c",
+  "exe_sha256": "90da2b314fa27d42f025ea5a32761f69c7a9b4ab49746fbddea86d65b103c2ac",
+  "result": "adjusted",
+  "limit": 24,
+  "steps": [
+    {
+      "lower": 0,
+      "upper": 0,
+      "status": "LoftError { reason: Loft slice self-intersects at edges 278 and 297 }",
+      "volume_mm3": null,
+      "sweep": null
+    },
+    {
+      "lower": 1,
+      "upper": 2,
+      "status": "ok",
+      "volume_mm3": 876979.4826779171,
+      "sweep": {
+        "passed": true,
+        "chords": 384,
+        "nonadjacent_pairs": 73152,
+        "nonadjacent_pairs_tested_after_filter": 971,
+        "chords_per_span": 32,
+        "spans": 12,
+        "max_angular_endpoint_adjustment_mm": 0.0,
+        "max_axial_seam_gap_mm": 0.0,
+        "scope": "angular chord polygon at all blend fractions"
+      }
+    }
+  ],
+  "proposal_sha256": "42ffcd99948e8d1d8b239455524fc24f6cb6a9847b24596b0236c02907e0a249"
+}

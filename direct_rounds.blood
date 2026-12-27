@@ -1,0 +1,68 @@
+namespace garnet
+
+// Recover the sharp rims by extending each selected cylindrical wall to
+// its cap. An unselected treatment remains on the surviving body.
+priv fn de_remove_rims(s:RimPlate,picks:[XYZ]) -> WireSolid fails {RectError} {
+    let b=s.b
+    let clean=s.holes.clone()
+    for v in picks {
+        let p=rx_inverse(b.f,rx_sub(v,b.f.origin))
+        let hits=0u64
+        for i in 0..clean.len() {
+            let c=s.holes[i].base
+            let rho=std.f64.hypot(p.x-c.x,p.y-c.y)-c.r
+            if rho<=1e-8 {continue}
+            for top in [false,true] {
+                let t=if top {s.holes[i].top} else {s.holes[i].bottom}
+                let d=if top {b.h-p.z} else {p.z}
+                if d<=1e-8 || d>=std.f64.abs(t) || rho>=std.f64.abs(t) {continue}
+                if std.f64.abs(ss_rim_gap(t,rho,d))>1.01e-7 {continue}
+                if top {clean[i].top=0.0} else {clean[i].bottom=0.0}
+                hits+=1
+            }
+        }
+        if hits!=1 {fail .Invalid}
+    }
+    let tools:Vec<PrimitivePatch>=[]
+    let remaining=false
+    for h in clean {
+        if h.top!=0.0 || h.bottom!=0.0 {remaining=true}
+        let f=b.f
+        f.origin=rx_world(b.f,de_xy(h.base.x,h.base.y))
+        tools.push(patch(.Round(round_make("cylinder",f,h.base.r,b.h)?))?)
+    }
+    if remaining {return .RimPlate(ss_rim_plate(b,move clean)?)}
+    let stock=from_bricks(b.f,[Brick{lo:rx_zero(),hi:XYZ{x:b.w,y:b.d,z:b.h}}])?
+    .Bores(bored_plate(patch(.Rect(stock))?,tools,true)?)
+}
+
+// Each coordinate of a cylindrical or spherical patch belongs to one
+// of three regions relative to the inset box. Those signs uniquely name
+// all twenty patches, including the eight trihedral corner sectors.
+priv fn de_unround(a:FullBlend,picks:[XYZ]) -> WireSolid fails {RectError} {
+    if !a.round {fail .Unsupported}
+    let seen=Vec.filled(27,false)
+    let count=0u64
+    for p in picks {
+        let q=rx_inverse(a.f,rx_sub(p,a.f.origin))
+        let r2=0.0
+        let key=0u64
+        let n=0u64
+        for i in 0..3 {
+            let x=rx_at(q,i)
+            let d=std.f64.abs(x)-rx_at(a.core,i)
+            if std.f64.abs(d)<1e-8 {fail .Invalid}
+            key*=3
+            if d>0.0 {
+                key+=if x<0.0 {1u64} else {2u64}
+                r2+=d*d
+                n+=1
+            }
+        }
+        if n<2 || std.f64.abs(std.f64.sqrt(r2)-a.r)>1.01e-7 {fail .Invalid}
+        if !seen[key] {count+=1;seen[key]=true}
+    }
+    if count!=20 {fail .Unsupported}
+    let extent=rx_add(a.core,fb_ones(a.r))
+    .Rect(from_bricks(a.f,[Brick{lo:rx_scale(extent,-1.0),hi:extent}])?)
+}

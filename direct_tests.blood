@@ -1,0 +1,39 @@
+namespace garnet
+
+test "support projection follows a changed setback and rejects the crease" {
+    let p=[rx_zero(),de_xy(40.0,0.0),de_xy(40.0,30.0),de_xy(0.0,30.0)]
+    for d in [3.0f64,4.0,5.0] {
+        let shape=pr_body(ed_world(),12.0,p,[0.0,0.0,-d,0.0])?
+        let foot=de_prism_foot(shape,XYZ{x:38.0,y:28.0,z:6.0})?
+        assert direct_near(foot.x,40.0-d*0.5) && direct_near(foot.y,30.0-d*0.5)
+        let .Some(n)=de_pick_prism(shape,foot)? else {assert false;return}
+        assert direct_near(n.x,std.f64.sqrt(0.5)) && direct_near(n.y,n.x)
+        assert de_pick_prism(shape,XYZ{x:40.0,y:30.0-d,z:6.0})? is .None
+    }
+}
+
+test "re-extending a bore keeps treatments on the opposite side" {
+    let basis=BoreBasis{f:ed_world(),w:20.0,d:10.0,h:10.0}
+    let d=1.0-std.f64.sqrt(0.5)
+    let before=ss_rim_plate(basis,[HoleEdge{base:BoreDisk{x:10.0,y:5.0,r:2.0},top:1.0,bottom:-2.0}])?
+    let mid=de_remove_rims(before,[XYZ{x:12.0+d,y:5.0,z:10.0-d}])?
+    let .RimPlate(p)=mid else {assert false;return}
+    assert p.holes[0].bottom== -2.0 && p.holes[0].top==0.0
+    let after=de_remove_rims(p,[XYZ{x:13.0,y:5.0,z:1.0}])?
+    let .Bores(plate)=after else {assert false;return}
+    assert plate.tools.len()==1 && plate.tools[0].r==2.0
+}
+
+test "partial or off-face boss selection cannot restore a toroidal support" {
+    let f=ed_world()
+    let ring=round_make("torus",f,19.0,6.0)?
+    let g=Placement{origin:de_xy(19.0,0.0),x:f.y,y:f.z,z:f.x}
+    let post=patch(.Round(round_make("cylinder",g,1.5,12.0)?))?
+    let joined=de_attachment(ring,post,true)?
+    let a=de_xy(27.0,1.5)
+    let b=de_xy(31.0,0.0)
+    assert (try de_suppress(joined,[a])) is .Err(_)
+    assert (try de_suppress(joined,[b,de_xy(20.0,1.5)])) is .Err(_)
+    let .Round(s)=de_suppress(joined,[a,b])? else {assert false;return}
+    assert s.kind==3 && s.r==19.0 && s.h==6.0
+}

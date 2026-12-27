@@ -1,0 +1,150 @@
+namespace garnet.revolution
+
+/// Sweep of a right circular cone about an oblique axis through its
+/// interior. Use coordinates symmetric about the mid-turn. At a fixed
+/// direction only the largest and smallest dot products with the moving
+/// axis can bound the swept radius. If m is such a dot product, the
+/// radial extent to the conical side is
+///     apex * sin(beta) / sin(acos(m) - beta).
+/// The base rims sweep the limiting sphere when the azimuthal interval
+/// of contact covers the base. That is tested before construction.
+@derive(Copy)
+priv struct ConeTurn {
+    apex:f64,base:f64,tilt:f64,beta:f64,half:f64,
+    s:f64,c:f64,sb:f64,cb:f64,
+}
+
+priv fn spun_radial(h:ConeTurn,m:f64) -> f64 {
+    h.apex*h.sb/(h.cb*std.f64.sqrt(1.0-m*m)-h.sb*m)
+}
+
+/// On the switch curve acos(m_min) + acos(m_max) = pi + 2*beta.
+/// Substituting k=z/rho and eliminating the angle leaves a quadratic.
+/// The lower root selects the negative-axis lobe.
+priv fn cone_switch(h:ConeTurn,az:f64) -> V fails {Error} {
+    let pi=3.141592653589793
+    let high=if az<=h.half {1.0} else {std.f64.cos(az-h.half)}
+    let low=if az>=pi-h.half {-1.0} else {std.f64.cos(az+h.half)}
+    let x=h.s*0.5*(high+low)
+    let y=h.s*0.5*(high-low)
+    let a=h.c*h.c-h.sb*h.sb
+    let b=h.c*x
+    let c=x*x+h.sb*h.sb*(y*y/(h.cb*h.cb)-1.0)
+    let delta=b*b-a*c
+    if !(delta>0.0 && a>0.0) {fail Error{reason:"split cone switch curve"}}
+    let k=(-b-std.f64.sqrt(delta))/a
+    let den=std.f64.sqrt(1.0+k*k)
+    let m=(h.s*high+h.c*k)/den
+    let n=(h.s*low+h.c*k)/den
+    let d=spun_radial(h,m)
+    if !(d>0.0 && m> -h.sb && n< -h.sb && std.f64.abs(d-spun_radial(h,n))<1e-8*h.apex) {
+        fail Error{reason:"unverified cone switch branch"}
+    }
+    let r=d/den
+    if az==pi {return V{x:-r,z:k*r}}
+    V{x:r*std.f64.cos(az),y:r*std.f64.sin(az),z:k*r}
+}
+
+priv fn cone_switch_edge(mut s:PatchShell,mut w:Writer,h:ConeTurn,sign:f64,a:V,b:V,lo:f64,hi:f64,meridian:bool) fails {Error} {
+    let cp:Vec<V>=[]
+    let basis=cardinal(8)
+    let n:u64=24
+    for i in 0..n {
+        let samples:Vec<V>=[]
+        for j in 0..=8 {
+            let u=lo+(hi-lo)*(i*8+j).to_f64()/(8*n).to_f64()
+            if meridian {
+                let x=sign*std.f64.sin(u)
+                let z=std.f64.cos(u)
+                let d=spun_radial(h,h.s*std.f64.cos(h.half)*x+h.c*z)
+                samples.push(V{x:d*x,z:d*z})
+            } else {
+                let p=cone_switch(h,u)?
+                samples.push(V{x:p.x,y:sign*p.y,z:p.z})
+            }
+        }
+        let c=interpolating_control(samples,basis)
+        for j in 0..8 {cp.push(c[j])}
+    }
+    cp[0]=a
+    cp.push(b)
+    let curve=polynomial_curve(mut w,cp,equal_spans(8,n))
+    add_curve(mut s,mut w,a,b,curve)
+}
+
+priv fn conic_generator(mut w:Writer,origin:V,axis:V,ref:V,r:f64,angle:f64) -> u64 {
+    let ax=w.frame(origin,axis,ref)
+    w.record("CONICAL_SURFACE('',#$ax,${number(r)},${number(angle)})")
+}
+
+pub fn sweep_crossing_cone(apex:f64,base:f64,tilt:f64,beta:f64,angle:f64) -> str fails {Error} {
+    let pi=3.141592653589793
+    let half=0.5*angle
+    let h=ConeTurn{apex,base,tilt,beta,half,s:std.f64.cos(tilt),c:std.f64.sin(tilt),sb:std.f64.sin(beta),cb:std.f64.cos(beta)}
+    if !(apex>0.0 && base>0.0 && tilt>beta && beta>0.0 && tilt+beta<pi*0.5 && angle>0.0 && angle<pi) {
+        fail Error{reason:"unsupported cone turn interval"}
+    }
+    let r=(apex+base)*h.sb/h.cb
+    let extent=std.f64.sqrt(base*base+r*r)
+    let reach=h.s*std.f64.cos(half)
+    if !(base/extent>std.f64.sqrt(h.c*h.c+reach*reach)) {
+        fail Error{reason:"base leaves an exposed planar region"}
+    }
+    let w=raised(false)
+    w.position=.Some(AxisMap{o:V{},x:rotate_flat(V{x:1.0},half),y:rotate_flat(V{y:1.0},half),z:V{z:1.0}})
+    let s=PatchShell{}
+    let x=V{x:1.0}
+    let z=V{z:1.0}
+    let nz=V{z:-1.0}
+    let high=V{x:base*h.s-r*h.c,z:base*h.c+r*h.s}
+    let low=V{x:base*h.s+r*h.c,z:base*h.c-r*h.s}
+    let tip=V{x:-apex*h.s,z:-apex*h.c}
+    let pole=V{z:spun_radial(h,h.c)}
+    let foot=V{z:-spun_radial(h,-h.c)}
+    let j0=cone_switch(h,0.0)?
+    let j3=cone_switch(h,pi)?
+    let a1=cone_switch(h,half)?
+    let a2=cone_switch(h,pi-half)?
+    let sphere=sphere_surface(mut w,BallSite{p:V{},r:extent})
+    let steep=pi*0.5-tilt-beta
+    let shallow=pi*0.5-tilt+beta
+    let rise=conic_generator(mut w,V{z:high.z},z,x,high.x,steep)
+    let drop=conic_generator(mut w,V{z:low.z},z,x,low.x,shallow)
+    let return_high=conic_generator(mut w,V{z:tip.z},nz,x,-tip.x,steep)
+    let return_low=conic_generator(mut w,V{z:tip.z},nz,x,-tip.x,shallow)
+    register_minor(mut s,mut w,V{},high,low)?
+    cone_switch_edge(mut s,mut w,h,1.0,j0,foot,std.f64.atan2(j0.x,j0.z),pi,true)?
+    cone_switch_edge(mut s,mut w,h,-1.0,pole,j3,0.0,std.f64.atan2(-j3.x,j3.z),true)?
+    for sign in [1.0f64,-1.0] {
+        let t=half*sign
+        let a=rotate_flat(high,t)
+        let b=rotate_flat(low,t)
+        let v=rotate_flat(V{x:h.s,z:h.c},t)
+        let f=rotate_flat(V{y:1.0},t)
+        let center=mul(v,base)
+        let side=addv(center,mul(f,r*sign))
+        let other=rotate_flat(tip,-t)
+        let j1=V{x:a1.x,y:sign*a1.y,z:a1.z}
+        let j2=V{x:a2.x,y:sign*a2.y,z:a2.z}
+        register_minor(mut s,mut w,V{z:high.z},high,a)?
+        register_minor(mut s,mut w,V{z:low.z},low,b)?
+        register_minor(mut s,mut w,V{z:tip.z},tip,other)?
+        register_minor(mut s,mut w,center,a,side)?
+        register_minor(mut s,mut w,center,side,b)?
+        cone_switch_edge(mut s,mut w,h,sign,j0,j1,0.0,half,false)?
+        cone_switch_edge(mut s,mut w,h,sign,j1,j2,half,pi-half,false)?
+        cone_switch_edge(mut s,mut w,h,sign,j2,j3,pi-half,pi,false)?
+        let end=conic_generator(mut w,center,v,f,r,beta)
+        let u=V{x:v.x,y:-v.y,z:v.z}
+        let start=conic_generator(mut w,mul(u,base),u,V{x:-f.x,y:f.y},r,beta)
+        signed_skin(mut s,mut w,[pole,high,a],rise,false,sign)?
+        signed_skin(mut s,mut w,[high,low,b,side,a],sphere,true,sign)?
+        signed_skin(mut s,mut w,[j0,j1,b,low],drop,true,sign)?
+        signed_skin(mut s,mut w,[pole,a,side,b,j1,j2,j3],end,true,sign)?
+        signed_skin(mut s,mut w,[foot,other,j2,j1,j0],start,true,sign)?
+        signed_skin(mut s,mut w,[j2,other,tip,j3],return_high,true,sign)?
+        signed_skin(mut s,mut w,[foot,tip,other],return_low,false,sign)?
+    }
+    seal_shell(move w,s)?
+}
+

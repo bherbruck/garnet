@@ -1,0 +1,112 @@
+namespace garnet
+
+// Extreme point on an analytic primitive in a given unit direction.
+// For a torus it is also an extreme point of its convex hull.
+priv fn ss_extreme(s:PrimitivePatch,n:XYZ) -> XYZ {
+    if s.kind==0 {
+        let x=s.f.origin
+        for i in 0..3 {
+            let a=bx_axis(s.f,i)
+            x=rx_add(x,rx_scale(a,rx_at(if rx_dot(a,n)>0.0 {s.hi} else {s.lo},i)))
+        }
+        return x
+    }
+    let f=s.f
+    if s.kind==1 {return rx_add(f.origin,rx_scale(n,s.r))}
+    let h=rx_dot(n,f.z)
+    let v=rx_sub(n,rx_scale(f.z,h))
+    let q=rx_len(v)
+    let direction=if q<1e-14 {f.x} else {rx_scale(v,1.0/q)}
+    if s.kind==3 {return rx_add(f.origin,rx_add(rx_scale(direction,s.r),rx_scale(n,s.h)))}
+    if s.top*q+s.h*h>s.r*q {
+        return rx_add(f.origin,rx_add(rx_scale(direction,s.top),rx_scale(f.z,s.h)))
+    }
+    rx_add(f.origin,rx_scale(direction,s.r))
+}
+
+// Closest point on a triangle, including a degenerate triangle. Return
+// barycentric support by dropping vertices with zero weight.
+priv fn ss_simplex(q:[XYZ],mut kept:Vec<u64>) -> XYZ {
+    let best=q[0]
+    kept.push(0)
+    for i in 0..q.len() {
+        if rx_square(q[i])<rx_square(best) {kept=[i];best=q[i]}
+        for j in (i+1)..q.len() {
+            let a=q[i]
+            let v=rx_sub(q[j],a)
+            let vv=rx_square(v)
+            let av=rx_dot(a,v)
+            if av<0.0 && -av<vv {
+                let foot=rx_add(a,rx_scale(v,-av/vv))
+                if rx_square(foot)<rx_square(best) {best=foot;kept=[i,j]}
+            }
+            for k in (j+1)..q.len() {
+                let w=rx_sub(q[k],a)
+                let normal=rx_cross(v,w)
+                let d=rx_square(normal)
+                let t=rx_dot(rx_cross(w,a),normal)
+                let u=rx_dot(rx_cross(a,v),normal)
+                if t<=0.0 || u<=0.0 || t+u>=d {continue}
+                let foot=rx_scale(normal,rx_dot(a,normal)/d)
+                if rx_square(foot)<rx_square(best) {best=foot;kept=[i,j,k]}
+            }
+        }
+    }
+    best
+}
+
+// Gilbert's distance iteration. The lower bound uses a separating plane
+// and is valid even on the torus. The upper bound can use convex
+// combinations only when both operands are convex. A positive separation
+// certificate suffices for a disjoint Boolean.
+priv fn ss_gap(a:PrimitivePatch,b:PrimitivePatch,certificate:bool) -> f64 fails {RectError} {
+    let v=rx_sub(a.f.origin,b.f.origin)
+    if rx_square(v)==0.0 {v=a.f.x}
+    let margin=2e-13*(1.0+rx_len(v)+a.r+b.r+a.h+b.h+rx_len(a.hi)+rx_len(b.hi))
+    let current:Vec<XYZ>=[]
+    let lower=0.0
+    for _ in 0..128 {
+        let upper=rx_len(v)
+        if upper<margin {fail .Unsupported}
+        let n=rx_scale(v,1.0/upper)
+        let back=rx_scale(n,-1.0)
+        lower=std.num.max(lower,-ss_support(a,back)-ss_support(b,n))
+        if lower>margin {
+            if certificate {return lower}
+            if !current.is_empty() && upper-lower<margin+1e-10 && a.kind!=3 && b.kind!=3 {return upper}
+        }
+        let p=rx_sub(ss_extreme(a,back),ss_extreme(b,n))
+        if lower>margin && rx_len(p)-lower<margin+1e-10 {return rx_len(p)}
+        current.push(p)
+        let kept:Vec<u64>=[]
+        v=ss_simplex(current,mut kept)
+        let next:Vec<XYZ>=[]
+        for i in kept {next.push(current[i])}
+        current=move next
+    }
+    fail .Unsupported
+}
+
+priv fn ss_separate(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    let x=patch(a)?
+    let y=patch(b)?
+    let _=ss_gap(x,y,true)?
+    if cmd=="intersection" {
+        let empty:Vec<Brick>=[]
+        return .Rect(from_bricks(x.f,empty)?)
+    }
+    if cmd=="difference" {
+        if x.kind==0 {return .Rect(from_bricks(x.f,[Brick{lo:x.lo,hi:x.hi}])?)}
+        return .Round(xr_round(x))
+    }
+    if cmd!="union" {fail .Invalid}
+    .Pair(PairBody {a:x,b:y,op:.Union,volume:x.volume+y.volume,area:x.area+y.area,relation:1})
+}
+
+priv fn ss_separated_distance(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let gap=ss_gap(patch(a)?,patch(b)?,false)?
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd=="interference" {return std.json.encode(RbContact{gap,volume:0.0})}
+    fail .Unsupported
+}
+

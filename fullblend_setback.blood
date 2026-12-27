@@ -1,0 +1,195 @@
+namespace garnet
+
+// Equal-area order-two section on orthogonal supports. The stored
+// weight is 1 minus the thumbweight. Bisection is monotone in this
+// parameter, which is positive even for a negative thumbweight.
+priv fn vc_equal_area() -> f64 {
+    let lo=0.25
+    let hi=4.0
+    for _ in 0..50 {
+        let x=0.5*(lo+hi)
+        let loss=0.0
+        for k in 0..4 {
+            for j in 0..16 {
+                let g=pr_gauss(j)
+                let t=0.25*(k.to_f64()+g[0])
+                loss-=0.25*g[1]*sm_alpha(t,-x).v*sm_alpha(1.0-t,-x).p
+            }
+        }
+        if loss>1.0-std.f64.PI/4.0 {hi=x} else {lo=x}
+    }
+    0.5*(lo+hi)
+}
+
+@derive(Copy)
+priv struct VcField {f:f64,df:f64}
+
+// Let x=alpha(t), y=alpha(1-t), speed=sqrt(x'^2+y'^2).
+// The primitive H(t) of -x'y'/speed has symmetric density. Divide
+// it by its full integral N so H(t)+H(1-t)=1. Then F(x)=H(t)
+// reproduces the section exactly, with F'=-y'/(speed*N) and
+// F''=section_curvature/N. Convexity and the vanishing endpoint
+// curvatures follow from the edge profile itself.
+priv fn vc_density(t:f64,w:f64) -> f64 {
+    let a=sm_alpha(t,-w).v
+    let b=sm_alpha(1.0-t,-w).v
+    a*b/std.f64.hypot(a,b)
+}
+
+priv fn vc_integral(t:f64,w:f64) -> f64 {
+    let sum=0.0
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let s=g[0]*0.5*t
+        sum+=g[1]*(vc_density(s,w)+vc_density(s+0.5*t,w))
+    }
+    0.5*t*sum
+}
+
+priv fn vc_norm(w:f64) -> f64 {
+    if std.f64.abs(w-1.525212404587047)<1.0e-12 {return 0.5024013983310354}
+    2.0*vc_integral(0.5,w)
+}
+
+// For the equal-area profile only, interpolate H(t)/t^4 at the
+// 36 Chebyshev nodes on [0,1/2]. Coefficients from 64-point Gaussian
+// quadrature of the density above. Factoring t^4 retains the endpoint jet.
+priv fn vc_short(t:f64,w:f64,scale:f64) -> f64 {
+    if t==0.5 {return 0.5}
+    if std.f64.abs(w-1.525212404587047)>=1.0e-12 {return vc_integral(t,w)/scale}
+    let c:[f64;36]=[
+        5.9122333111827912,2.9014049545383394,-0.29716764070822116,-0.43236657963022845,
+        -0.1102135774392916,0.010682872183451852,0.013381784269252303,0.0025315764417332479,
+        -0.00026627869539977753,-0.00014962422403976669,-4.157615760604058e-05,-3.0241067631593438e-05,
+        -6.1222527809844039e-06,5.1176965845578538e-06,2.5663006626409113e-06,-1.8251792796774321e-07,
+        -3.6568257910070323e-07,-3.0872481771719031e-08,3.6009345969474778e-08,4.5312956958812379e-09,
+        -4.2091600049795491e-09,-3.7296671792636902e-10,7.2264298955605142e-10,8.0637971888877511e-11,
+        -1.228256186688936e-10,-2.3564149332744311e-11,1.7724471718002417e-11,5.0443156374272953e-12,
+        -2.3072983552811055e-12,-8.9921266668788557e-13,3.0879239406602602e-13,1.4612763465217207e-13,
+        -3.6882265782875312e-14,-2.6948142559254364e-14,6.7025097383625655e-15,5.2020207133445532e-15,
+    ]
+    let x=4.0*t-1.0
+    let a=0.0
+    let b=0.0
+    for i in 0..35 {
+        let p=2.0*x*a-b+c[35-i]
+        b=a
+        a=p
+    }
+    t*t*t*t*(c[0]+x*a-b)
+}
+
+priv fn vc_field(x:f64,w:f64) -> VcField {
+    if x>=1.0 {return .{f:0.0,df:0.0}}
+    let scale=vc_norm(w)
+    if x<=0.0 {return .{f:1.0-x/scale,df: -1.0/scale}}
+    let t=if x<0.1 {1.0-std.f64.sqrt(std.f64.sqrt(x/w))} else {1.0-x}
+    let lo=0.0
+    let hi=1.0
+    for _ in 0..22 {
+        let val=sm_alpha(t,-w)
+        let residual=val.p-x
+        if std.f64.abs(residual)<1e-14*x {break}
+        if residual<0.0 {hi=t} else {lo=t}
+        let next=t-residual/val.v
+        if next==t {break}
+        t=if next>lo && next<hi {next} else {0.5*(lo+hi)}
+    }
+    let a=sm_alpha(t,-w).v
+    let b=sm_alpha(1.0-t,-w).v
+    let df=b/(std.f64.hypot(a,b)*scale)
+    let f=if t<=0.5 {vc_short(t,w,scale)} else {1.0-vc_short(1.0-t,w,scale)}
+    .{f,df}
+}
+
+priv fn vc_inverse(y:f64,w:f64) -> f64 {
+    if y<=0.0 {return 1.0}
+    if y>=1.0 {return 0.0}
+    let a=std.num.min(y,1.0-y)
+    let t=0.5*std.f64.sqrt(std.f64.sqrt(2.0*a))
+    let lo=0.0
+    let hi=0.5
+    let scale=vc_norm(w)
+    for _ in 0..18 {
+        let r=vc_short(t,w,scale)-a
+        if std.f64.abs(r)<=1e-14*a {break}
+        if r>0.0 {hi=t} else {lo=t}
+        let next=t-r*scale/vc_density(t,w)
+        if next==t {break}
+        t=if next>lo && next<hi {next} else {0.5*(lo+hi)}
+    }
+    sm_alpha(if y<=0.5 {t} else {1.0-t},-w).p
+}
+
+
+// Integrate one sixth of the symmetric corner using x>=y>=z.
+// Here F(z)>=1/3, so solving for z does not approach a vertical tangent.
+priv fn vc_octant(w:f64) -> Vec<f64> {
+    if w==0.0 {return [std.f64.PI/6.0,std.f64.PI/2.0]}
+    let x0=vc_inverse(1.0/3.0,w)
+    let volume=0.0
+    let area=0.0
+    for i in 0..16 {
+        let u=pr_gauss(i)
+        let x=x0+u[0]*(1.0-x0)
+        let a=vc_field(x,w)
+        let y0=vc_inverse(0.5*(1.0-a.f),w)
+        for j in 0..16 {
+            let v=pr_gauss(j)
+            let y=y0+v[0]*(x-y0)
+            let b=vc_field(y,w)
+            let z=vc_inverse(1.0-a.f-b.f,w)
+            let c=vc_field(z,w)
+            let dw=6.0*u[1]*v[1]*(1.0-x0)*(x-y0)
+            volume+=dw*(y-z)
+            area+=dw*std.f64.sqrt(1.0+(a.df*a.df+b.df*b.df)/(c.df*c.df))
+        }
+    }
+    [volume,area]
+}
+
+priv fn vc_arc_factor(w:f64,t:f64,slope:f64) -> f64 {
+    if w==0.0 {
+        let angle=std.f64.HALF_PI*t
+        return std.f64.HALF_PI*std.f64.hypot(1.0,slope*(std.f64.cos(angle)+std.f64.sin(angle)-1.0))
+    }
+    let a=sm_alpha(t,-w)
+    let b=sm_alpha(1.0-t,-w)
+    return std.f64.hypot(std.f64.hypot(a.v,b.v),slope*(a.v*b.p+b.v*a.p))
+}
+
+priv fn vc_g2_point(p:XYZ,w:f64,size:VcSize,axis:u64) -> SmoothPick {
+    let r=size.radius
+    let u=rx_scale(p,1.0/r)
+    let a=vc_field(u.x,w)
+    let b=vc_field(u.y,w)
+    let c=vc_field(u.z,w)
+    let v=XYZ{x:a.df,y:b.df,z:c.df}
+    let g=rx_sub(v,rx_scale(vc_axis(axis),size.slope*rx_dot(v,u)))
+    let len=rx_len(g)
+    if len<1e-12 {return .{gap: -r,n:rx_zero(),k:0.0}}
+    .{gap:std.num.max(-r,r*(a.f+b.f+c.f-1.0)/len),n:rx_scale(g,1.0/len),k:0.0}
+}
+
+priv fn vc_dnormal(s:CornerBlend,p:XYZ,x:XYZ,h:f64) -> XYZ {
+    let d=rx_scale(x,h)
+    rx_scale(rx_sub(vc_pick(s,rx_add(p,d)).n,vc_pick(s,rx_sub(p,d)).n),0.5/h)
+}
+
+// The local shape operator is the differential of the unit normal
+// restricted to the tangent plane. Evaluate it by central differences.
+priv fn vc_curve(s:CornerBlend,q:XYZ,n:XYZ) -> str {
+    let index=if std.f64.abs(n.x)<0.7 {0u64} else {1u64}
+    let x=rb_unit(rx_cross(n,vc_axis(index))) ?? return "null"
+    let y=rx_cross(n,x)
+    let h=s.core*1e-5
+    let dx=vc_dnormal(s,q,x,h)
+    let dy=vc_dnormal(s,q,y,h)
+    let a=rx_dot(x,dx)
+    let c=rx_dot(y,dy)
+    let b=rx_dot(y,dx)+rx_dot(x,dy)
+    let trace=a+c
+    let delta=std.f64.hypot(a-c,b)
+    "[${0.5*(trace+delta)},${0.5*(trace-delta)}]"
+}
+

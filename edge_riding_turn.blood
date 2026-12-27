@@ -1,0 +1,38 @@
+namespace garnet
+
+// A transverse rod intersects both sides of a drum. The same wall
+// chart is periodic in arc length, without the two planar end caps.
+priv fn xg_turned(drum:PrimitivePatch,tool:PrimitivePatch,plate:Option<PrimitivePatch>) -> XgWall fails {RectError} {
+    if drum.kind!=2 || tool.kind!=2 || drum.r<=tool.r ||
+       std.f64.abs(rx_dot(drum.f.z,tool.f.z))>1e-11 {fail .Unsupported}
+    let z=drum.f.z
+    let x=tool.f.z
+    let f=Placement{origin:drum.f.origin,x,y:rx_cross(z,x),z}
+    let origin=pr_local(f,tool.f.origin)
+    if origin.z<=tool.r || origin.z+tool.r>=drum.h || origin.x>= -drum.r ||
+       origin.x+tool.h<=drum.r || std.f64.abs(origin.y)+tool.r>=drum.r {fail .Unsupported}
+    let mode=if plate is .Some(_) {XgMode.Tower} else {XgMode.Drum}
+    .{mode,f,length:2.0*std.f64.PI*drum.r,height:drum.h,depth:drum.r,drum:drum.r,
+      origin,axis:pr_xy(1.0,0.0),tool,stock:plate}
+}
+
+priv fn xg_drum(pair:PairBody) -> XgBody fails {RectError} {
+    if pair.op!=.Union || pair.blend!=0.0 {fail .Unsupported}
+    let a=if pair.a.r>pair.b.r {pair.a} else {pair.b}
+    let b=if pair.a.r>pair.b.r {pair.b} else {pair.a}
+    let g=xg_turned(a,b,.None)?
+    .{shape:.Wall(g),volume:pair.volume,area:pair.area}
+}
+
+priv fn xg_tower(pair:PairBody,tool:PrimitivePatch) -> XgBody fails {RectError} {
+    if pair.op!=.Union || pair.blend!=0.0 {fail .Unsupported}
+    let a=if pair.a.kind==0 {pair.a} else {pair.b}
+    let b=if pair.a.kind==0 {pair.b} else {pair.a}
+    if a.kind!=0 || b.kind!=2 {fail .Unsupported}
+    let p=pr_local(a.f,b.f.origin)
+    if rx_len(rx_sub(a.f.z,b.f.z))>1e-11 || std.f64.abs(p.z-a.hi.z)>1e-9 ||
+       p.x-b.r<=a.lo.x || p.x+b.r>=a.hi.x || p.y-b.r<=a.lo.y || p.y+b.r>=a.hi.y {fail .Unsupported}
+    let g=xg_turned(b,tool,.Some(a))?
+    let q=overlap_bars(b,tool)?
+    .{volume:pair.volume-q.v,area:pair.area-q.a+q.b,shape:.Wall(g)}
+}

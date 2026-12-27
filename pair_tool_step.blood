@@ -1,0 +1,74 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct XaDrill { connected:f64=1.0,step:f64=0.01 }
+
+priv fn xa_circle(mut w:BxWriter,p:Placement,r:f64) -> Vec<u64> {
+    let curve=bxw_circle(mut w,p.origin,p.z,p.x,r)
+    let ids:Vec<u64>=[]
+    let arcs:Vec<u64>=[]
+    for i in 0..4 {ids.push(bxw_vertex(mut w,rx_add(p.origin,rx_scale(bx_dir(p,i),r))))}
+    for i in 0..4 {arcs.push(bxw_edge(mut w,ids[i],ids[(i+1)%4],curve))}
+    arcs
+}
+
+// A ball-end cutter contributes a circular wall and its inward-facing
+// hemisphere. Where the round bottoms overlap they share a throat on
+// their radical plane. It is one wire used in opposite orientations.
+priv fn xa_bores(params:str) -> str fails {RectError} {
+    let q=if params.is_empty() {XaDrill{}} else {std.json.decode<XaDrill>(params) ?? fail .Invalid}
+    if (q.connected!=0.0 && q.connected!=1.0) || !(q.step>=0.0001 && q.step<=2.0) {fail .Invalid}
+    let g=8.0+(1.0-2.0*q.connected)*q.step
+    let f=rb_origin_frame()
+    let block=BxSlice{f,lo:.{x:-20.0,y:-15.0,z:-15.0},hi:.{x:20.0,y:15.0,z:15.0},
+                      ball:false,r:0.0,start:-15.0,stop:15.0}
+    let w=BxWriter{text:step_preamble()}
+    let faces:Vec<u64>=[]
+    let holes:Vec<u64>=[]
+    let v=XYZ{x:-3.0,y:0.0,z:0.5*g}
+    let d=rx_len(v)
+    let throat:Vec<u64>=[]
+    if d<5.0 {
+        let section=pm_frame(f.origin,v)?
+        throat=xa_circle(mut w,section,pm_width(5.0,d))
+    }
+    for side in 0..2 {
+        let upper=side==1
+        let p=f
+        p.origin=if upper {v} else {rx_scale(v,-1.0)}
+        let bore=BxSlice{f:p,r:5.0,ball:false,..block}
+        let end=if upper {15.0-p.origin.z} else {-15.0-p.origin.z}
+        let mouth=bxw_latitude(mut w,bore,end,false)
+        let base=bxw_latitude(mut w,bore,0.0,false)
+        holes.push(bxw_ring(mut w,mouth.edges,!upper,false))
+        let ax=bxw_ax(mut w,p.origin,p.z,p.x)
+        let cyl=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,5.)")
+        let edges:Vec<u64>=[]
+        for i in 0..4 {
+            let line=bxw_line(mut w,base.points[i],p.z)
+            let a=base.nodes[i]
+            let b=mouth.nodes[i]
+            edges.push(if upper {bxw_edge(mut w,a,b,line)} else {bxw_edge(mut w,b,a,line)})
+        }
+        for i in 0..4 {
+            let a=base.edges[i]
+            let b=mouth.edges[i]
+            xb_quad(mut w,mut faces,cyl,if upper {a} else {b},edges[(i+1)%4],if upper {b} else {a},edges[i],false)
+        }
+        let ref=bxw_ax(mut w,p.origin,p.x,p.y)
+        let ball=bxw_add(mut w,"SPHERICAL_SURFACE('',#$ref,5.)")
+        let bound=bxw_ring(mut w,base.edges,upper,true)
+        let hole=if throat.is_empty() {0u64} else {bxw_ring(mut w,throat,!upper,false)}
+        faces.push(bxw_face(mut w,bound,hole,ball,false))
+    }
+    bxw_band(mut w,block,-15.0,15.0,true,true,false,false,mut faces,mut holes)
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "ball cutter throat changes the genus without a hidden spherical cap" {
+    let join=inspect_advanced(xa_bores("")?)?
+    let apart=inspect_advanced(xa_bores(r#"{"connected":0,"step":0.1}"#)?)?
+    assert join.euler==0 && apart.euler==2
+}

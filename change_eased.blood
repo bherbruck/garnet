@@ -1,0 +1,110 @@
+namespace garnet.revolution
+
+// A quarter-circle section is a rational quadratic with poles at the
+// two contacts and their tangent intersection. Each of those three
+// poles varies affinely along a straight half-side when the setback is
+// linear. The two rows below therefore represent the whole patch exactly.
+priv fn eased_half(mut w:Writer,bottom:RollRow,wall:RollRow,i:u64,j:u64) -> u64 {
+    let points=""
+    let q=number(std.f64.sqrt(0.5))
+    for k in [i,j] {
+        let a=bottom.pts[k]
+        let b=wall.pts[k]
+        let row=[w.point(a),w.point(V{x:b.x,y:b.y,z:a.z}),w.point(b)]
+        if !points.is_empty() {points.push(",")}
+        points.push("(${refs(row)})")
+    }
+    net_surface(mut w,points,"(1.,$q,1.),(1.,$q,1.)",bezier_basis(2),bezier_basis(3))
+}
+
+// Each circular corner has the same radius as its floor-round section.
+// The floor seam then reduces to one shared vertex and the corner
+// support is spherical. The wall and the neighbouring patches consume
+// exactly the same circle EDGE_CURVEs, with opposite senses.
+pub fn eased_floor(x:f64,y:f64,height:f64,pocket:[Node],floor:f64,corner:f64,mid:f64) -> str fails {Error} {
+    if pocket.len()<6 || !(x>0.0 && y>0.0 && floor>0.0 && corner>0.0 && mid>0.0 &&
+       std.num.max(corner,mid)<height-floor) {fail Error {reason:"invalid pocket clearance"}}
+    let p:Vec<Node>=[]
+    let sizes:Vec<f64>=[]
+    for i in 0..pocket.len() {
+        let a=pocket[i]
+        let b=pocket[(i+1)%pocket.len()]
+        if std.f64.abs(a.r)>=x || std.f64.abs(a.z)>=y || (a.arc==0)==(b.arc==0) {
+            fail Error {reason:"expected alternating pocket sides and tangent arcs inside stock"}
+        }
+        p.push(a)
+        sizes.push(corner)
+        if a.arc==0 {
+            p.push(node(0.5*(a.r+b.r),0.5*(a.z+b.z)))
+            sizes.push(mid)
+        } else if a.arc!=1 || std.f64.abs(hypot(a.r-a.cr,a.z-a.cz)-corner)>1e-9 ||
+                  std.f64.abs(hypot(b.r-a.cr,b.z-a.cz)-corner)>1e-9 {
+            fail Error {reason:"corner radius does not match floor blend"}
+        }
+    }
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let stock=[node(-x,-y),node(x,-y),node(x,y),node(-x,y)]
+    let base=roll_row(mut w,stock,0.0,0.0)?
+    let lid=roll_row(mut w,stock,height,0.0)?
+    faces.push(roll_cap(mut w,base,false)?)
+    roll_faces(mut w,mut faces,stock,base,lid,false)?
+    let mouth=roll_row(mut w,p,height,0.0)?
+    faces.push(db_table(mut w,lid,mouth))
+    let low=RollRow {z:floor,d:0.0}
+    let high=RollRow {z:floor+corner,d:0.0}
+    let seams:Vec<u64>=[]
+    for i in 0..p.len() {
+        let a=p[i]
+        let n=roll_normal(a,p[(i+1)%p.len()])?
+        let r=sizes[i]
+        let x=V {x:a.r-r*n.x,y:a.z-r*n.y,z:floor}
+        let y=V {x:a.r,y:a.z,z:floor+r}
+        let vertex=0u64
+        for j in 0..i {
+            if norm(addv(x,mul(low.pts[j],-1.0)))<=1e-10 {vertex=low.ids[j];break}
+        }
+        if vertex==0 {vertex=w.vertex(x)}
+        low.ids.push(vertex)
+        low.pts.push(x)
+        let end=w.vertex(y)
+        high.pts.push(y)
+        high.ids.push(end)
+        let center=V {x:x.x,y:x.y,z:y.z}
+        let curve=w.circle(center,.{x:n.y,y:-n.x},.{z:-1.0},r)
+        seams.push(w.edge(vertex,end,curve))
+    }
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        let a=p[i]
+        let x=low.pts[i]
+        let y=high.pts[i]
+        let loop_ids:Vec<u64>=[]
+        let support=0u64
+        if a.arc!=0 {
+            if low.ids[i]!=low.ids[j] {fail Error {reason:"corner contact did not collapse"}}
+            low.rims.push(0)
+            let center=V {x:a.cr,y:a.cz,z:floor+corner}
+            let n=unit(addv(y,mul(center,-1.0)))?
+            let axis=V {z:1.0}
+            let arc=w.circle(center,axis,n,corner)
+            high.rims.push(w.edge(high.ids[i],high.ids[j],arc))
+            let basis=w.frame(center,axis,n)
+            support=w.record("SPHERICAL_SURFACE('',#$basis,${number(corner)})")
+        } else {
+            let u=w.line(x,addv(low.pts[j],mul(x,-1.0)))?
+            let v=w.line(y,addv(high.pts[j],mul(y,-1.0)))?
+            low.rims.push(w.edge(low.ids[i],low.ids[j],u))
+            high.rims.push(w.edge(high.ids[i],high.ids[j],v))
+            support=eased_half(mut w,low,high,i,j)
+        }
+        w.use_edge(mut loop_ids,seams[i],true)
+        w.use_edge(mut loop_ids,high.rims[i],true)
+        w.use_edge(mut loop_ids,seams[j],false)
+        w.use_edge(mut loop_ids,low.rims[i],false)
+        faces.push(w.face(loop_ids,support,false))
+    }
+    faces.push(roll_cap(mut w,low,true)?)
+    roll_join(mut w,mut faces,p,high,mouth,false,[],0.0,0.0,0.0,false,true)?
+    finish_faces(move w,faces)
+}

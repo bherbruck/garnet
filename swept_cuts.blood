@@ -1,0 +1,106 @@
+namespace garnet
+
+// Isolate roots of the Bernstein form by convex hull exclusion and
+// de Casteljau subdivision. The caller removes duplicate station hits.
+priv fn swx_roots(coeff:[f64],a:f64,b:f64,depth:u64,mut roots:Vec<f64>) {
+    let lo=coeff[0]
+    let hi=lo
+    for c in coeff {lo=std.num.min(c,lo);hi=std.num.max(c,hi)}
+    if lo>0.0 || hi<0.0 || (lo==0.0 && hi==0.0) {return}
+    if depth==0 {roots.push(0.5*(a+b));return}
+    let u=Vec.filled(9,0.0f64)
+    let v=Vec.filled(9,0.0f64)
+    let w:Vec<f64>=[]
+    for c in coeff {w.push(c)}
+    for k in 0..9 {
+        u[k]=w[0]
+        v[8-k]=w[8-k]
+        for i in 0..8-k {w[i]=0.5*(w[i]+w[i+1])}
+    }
+    let mid=0.5*(a+b)
+    swx_roots(u,a,mid,depth-1,mut roots)
+    swx_roots(v,mid,b,depth-1,mut roots)
+}
+priv fn swx_plane(row:[XYZ],n:XYZ,d:f64,mut roots:Vec<f64>) {
+    let data:Vec<f64>=[]
+    for p in row {data.push(rx_dot(n,p)-d)}
+    swx_roots(data,0.0,1.0,42,mut roots)
+}
+priv fn swx_ray(m:SwNet,p:XYZ,d:XYZ) -> Vec<f64> {
+    let ts:Vec<f64>=[]
+    for panel in m.panels {
+        let low=panel.tracks[0][0].x
+        let high=panel.tracks[0][8].x
+        if (d.x>=0.0 && p.x>high) || (d.x<=0.0 && p.x<low) {continue}
+        for s in panel.sides {
+            let a=panel.tracks[s.left].view_of()
+            let b=panel.tracks[s.right].view_of()
+            let axis=rx_sub(swx_curve(b,0.5),swx_curve(a,0.5))
+            let normal=rx_cross(axis,d)
+            let roots:Vec<f64>=[]
+            if std.f64.abs(d.x)>1e-10 {swx_plane(a,normal,rx_dot(normal,p),mut roots)}
+            else if p.x>=low && p.x<=high {roots.push(swx_pitch(panel,p.x))}
+            for t in roots {
+                let u=swx_curve(a,t)
+                let v=swx_curve(b,t)
+                let q=rx_sub(v,u)
+                let n=rx_cross(q,d)
+                let den=rx_dot(n,n)
+                if den<1e-25 {continue}
+                let diff=rx_sub(p,u)
+                let w=rx_dot(rx_cross(diff,d),n)/den
+                let hit=rx_dot(rx_cross(diff,q),n)/den
+                if hit>=0.0 && w>= -1e-9 && w<=1.0+1e-9 {ts.push(hit)}
+            }
+        }
+    }
+    ts.sort_by {(a:f64,b:f64)->Ordering=>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    let result:Vec<f64>=[]
+    for t in ts {if result.is_empty() || t>result[result.len()-1]+1e-8 {result.push(t)}}
+    result
+}
+// Intersect the moving polygon with the section plane. Its chord
+// length is smooth between intersections of a vertex with the plane.
+priv fn swx_section(m:SwNet,p:XYZ,n:XYZ) -> f64 {
+    let h=rx_dot(n,p)
+    let scale=std.f64.hypot(n.y,n.z)
+    let area=0.0
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    for q in m.panels {
+        if scale<1e-12 {
+            if p.x>=q.tracks[0][0].x && p.x<q.tracks[0][8].x {
+                let basis=swx_bern(swx_pitch(q,p.x))
+                for e in q.sides {area+=0.5*rx_cross(swx_eval(q.tracks[e.left],basis),swx_eval(q.tracks[e.right],basis)).x}
+            }
+            continue
+        }
+        let roots:Vec<f64>=[0.0,1.0]
+        for row in q.tracks {swx_plane(row,n,h,mut roots)}
+        roots.sort_by {(a:f64,b:f64)->Ordering=>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+        for k in 1..roots.len() {
+            let lo=roots[k-1]
+            let hi=roots[k]
+            if hi-lo<1e-13 {continue}
+            for j in 0..4 {
+                for sign in [-1.0f64,1.0] {
+                    let t=lo+0.5*(hi-lo)*(1.0+sign*nodes[j])
+                    let dx=swx_velocity(q.tracks[0],t).x
+                    let basis=swx_bern(t)
+                    let sum=0.0
+                    for e in q.sides {
+                        let a=swx_eval(q.tracks[e.left],basis)
+                        let b=swx_eval(q.tracks[e.right],basis)
+                        let u=rx_dot(a,n)-h
+                        let v=rx_dot(b,n)-h
+                        if (u>0.0)==(v>0.0) {continue}
+                        let r=sw_mix(a,b,u/(u-v))
+                        sum+=rx_cross(n,r).x*(if u>0.0 {1.0} else {-1.0})
+                    }
+                    area+=0.5*(hi-lo)*weights[j]*dx*sum/(scale*scale)
+                }
+            }
+        }
+    }
+    std.num.max(0.0,area)
+}

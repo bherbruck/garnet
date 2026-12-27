@@ -1,0 +1,227 @@
+namespace garnet
+
+// The net is shared by validation, measures, tessellation and STEP.
+// Every longitudinal edge must have two incident walls. A horizontal
+// edge has either two walls or one wall and one cap.
+@derive(Copy)
+priv struct SwChain {a:u64,b:u64,curve:SwCubic,top:bool,joint:bool=false}
+@derive(Copy)
+priv struct SwLine {a:u64,b:u64,twice:bool=false}
+@derive(Copy)
+priv struct SwFace {low:u64,high:u64,left:u64,right:u64}
+priv struct SwGraph {
+    points:Vec<XYZ>=[],arcs:Vec<SwChain>=[],lines:Vec<SwLine>=[],
+    walls:Vec<SwFace>=[],caps:Vec<Vec<u64>>=[],cap_sense:Vec<bool>=[],parents:Vec<u64>=[]
+}
+priv fn swc_vertex(mut g:SwGraph,p:XYZ,z:f64) -> u64 {
+    let q=XYZ{x:p.x,y:p.y,z}
+    for i in 0..g.points.len() {if rx_len(rx_sub(g.points[i],q))<=1e-8 {return i}}
+    g.points.push(q)
+    g.points.len()-1
+}
+priv fn swc_trace(mut g:SwGraph,c:SwCubic,z:f64,top:bool) -> u64 fails {RectError} {
+    let a=swc_vertex(mut g,c.a,z)
+    let b=swc_vertex(mut g,c.d,z)
+    if a==b {fail .Unsupported}
+    for i in 0..g.arcs.len() {
+        let x=g.arcs[i]
+        if x.a==a && x.b==b && rx_len(rx_sub(x.curve.b,c.b))<=1e-8 && rx_len(rx_sub(x.curve.c,c.c))<=1e-8 {
+            if x.top==top || x.joint {fail .Unsupported}
+            g.arcs[i].joint=true
+            return i
+        }
+    }
+    g.arcs.push(.{a,b,curve:c,top})
+    g.arcs.len()-1
+}
+priv fn swc_line(mut g:SwGraph,a:u64,b:u64) -> u64 fails {RectError} {
+    for i in 0..g.lines.len() {
+        let x=g.lines[i]
+        if x.a==a && x.b==b {
+            if x.twice {fail .Unsupported}
+            g.lines[i].twice=true
+            return i
+        }
+    }
+    g.lines.push(.{a,b})
+    g.lines.len()-1
+}
+priv fn swc_moments(c:SwCubic) -> SwSlice {
+    let q=SwSlice{}
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    for k in 0..3 {
+        for i in 0..4 {
+            for dir in [-1.0f64,1.0] {
+                let j=swc_at(c,(k.to_f64()+0.5*(1.0+dir*nodes[i]))/3.0)
+                let w=weights[i]/6.0
+                let v=rx_cross(j.p,j.t).z*w
+                q.a+=0.5*v
+                q.x+=j.p.x*v/3.0
+                q.y+=j.p.y*v/3.0
+                q.xx+=j.p.x*j.p.x*v*0.25
+                q.yy+=j.p.y*j.p.y*v*0.25
+                q.xy+=j.p.x*j.p.y*v*0.25
+                q.side+=w*rx_len(j.t)
+            }
+        }
+    }
+    q
+}
+priv fn swc_graph(walls:[SwWall]) -> SwGraph fails {RectError} {
+    let g=SwGraph {}
+    for w in walls {
+        if w.hi<=w.lo {fail .Invalid}
+        let low=swc_trace(mut g,w.curve,w.lo,false)?
+        let high=swc_trace(mut g,w.curve,w.hi,true)?
+        let a=g.arcs[low]
+        let b=g.arcs[high]
+        let left=swc_line(mut g,a.a,b.a)?
+        let right=swc_line(mut g,a.b,b.b)?
+        g.walls.push(.{low,high,left,right})
+    }
+    for s in g.lines {if !s.twice {fail .Unsupported}}
+    let seen=Vec.filled(g.arcs.len(),false)
+    for start in 0..g.arcs.len() {
+        if seen[start] || g.arcs[start].joint {continue}
+        let ring:Vec<u64>=[]
+        let i=start
+        let area=0.0
+        loop {
+            let edge=g.arcs[i]
+            ring.push(i)
+            seen[i]=true
+            area+=swc_moments(edge.curve).a*(if edge.top {1.0} else {-1.0})
+            let target=if edge.top {edge.b} else {edge.a}
+            let next=g.arcs.len()
+            for j in 0..g.arcs.len() {
+                let c=g.arcs[j]
+                if !c.joint && (if c.top {c.a} else {c.b})==target {
+                    if next<g.arcs.len() {fail .Unsupported}
+                    next=j
+                }
+            }
+            if next==start {break}
+            if next==g.arcs.len() || seen[next] {fail .Unsupported}
+            i=next
+        }
+        if ring.len()<2 || area==0.0 {fail .Unsupported}
+        g.caps.push(move ring)
+        g.cap_sense.push(area>0.0)
+        g.parents.push(g.parents.len())
+    }
+    // An inner wire is attached to its containing planar cap. A
+    // second level of nesting needs a separate face and is rejected.
+    for i in 0..g.caps.len() {
+        let p=g.points[g.arcs[g.caps[i][0]].a]
+        for j in 0..g.caps.len() {
+            if i==j || g.cap_sense[i]==g.cap_sense[j] {continue}
+            let o=g.points[g.arcs[g.caps[j][0]].a]
+            if std.f64.abs(p.z-o.z)>1e-9 {continue}
+            let n=0i64
+            for k in g.caps[j] {
+                let r=g.arcs[k]
+                let v=swc_count(r.curve,p)
+                n+=if r.top {v} else {-v}
+            }
+            if n!=0 {
+                if g.parents[i]!=i {fail .Unsupported}
+                g.parents[i]=j
+            }
+        }
+    }
+    for i in g.parents {if g.parents[i]!=i {fail .Unsupported}}
+    g
+}
+priv fn swc_measures(f:Placement,move walls:Vec<SwWall>) -> SwWalls fails {RectError} {
+    let g=swc_graph(walls)?
+    let m=moments(f.origin)
+    let area=0.0
+    for w in walls {
+        let q=swc_moments(w.curve)
+        let h=w.hi-w.lo
+        area+=q.side*h
+        for t in [0.21132486540518713f64,0.7886751345948129] {
+            sw_moment(mut m,f,w.lo+t*h,q,0.5*h)
+        }
+    }
+    for k in 0..g.caps.len() {
+        let a=0.0
+        for i in g.caps[k] {
+            let e=g.arcs[i]
+            a+=swc_moments(e.curve).a*(if e.top {1.0} else {-1.0})
+        }
+        area+=if g.parents[k]==k {std.f64.abs(a)} else {-std.f64.abs(a)}
+    }
+    if !(m.v>0.0 && area>0.0) {fail .Unsupported}
+    SwWalls {walls:move walls,mass:move m,area}
+}
+
+priv fn swc_pair(a:SweptBody,b:SweptBody,cmd:str) -> SwWalls fails {RectError} {
+    let f=a.frame
+    let g=b.frame
+    if rx_len(rx_sub(f.z,g.z))>1e-11 {fail .Unsupported}
+    let map=Placement {origin:rb_local(f,rx_sub(g.origin,f.origin)),x:rb_local(f,g.x),y:rb_local(f,g.y),z:rb_local(f,g.z)}
+    let left=swc_curves(a,.{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}})?
+    let right=swc_curves(b,map)?
+    let lo=map.origin.z
+    let hi=lo+b.height
+    let start=std.num.max(0.0,lo)
+    let stop=std.num.min(a.height,hi)
+    if start>=stop {fail .Unsupported}
+    let ca:Vec<f64>=[]
+    let cb:Vec<f64>=[]
+    swc_split(left,right,mut ca,mut cb)
+    if ca.len()<2 || ca.len()!=cb.len() {fail .Unsupported}
+    let parts:Vec<SwSeg>=[]
+    swc_parts(mut parts,left,right,ca,true)
+    swc_parts(mut parts,right,left,cb,false)
+    let walls:Vec<SwWall>=[]
+    if cmd=="union" {swc_boundary(parts,lo,0.0,"b",mut walls)}
+    if cmd!="intersection" {swc_boundary(parts,0.0,lo,"a",mut walls)}
+    swc_boundary(parts,start,stop,cmd,mut walls)
+    if cmd!="intersection" {swc_boundary(parts,hi,a.height,"a",mut walls)}
+    if cmd=="union" {swc_boundary(parts,a.height,hi,"b",mut walls)}
+    let m=swc_measures(f,move walls)?
+    if cmd=="intersection" || (lo==0.0 && hi==a.height) {
+        if (try fc_source(left,right,ca,cb,cmd,start,stop)) is .Ok(src) {m.source=.Some(move src)}
+    }
+    move m
+}
+priv fn swc_solid(f:Placement,move m:SwWalls) -> WireSolid {
+    let p=SwProfile {low:rx_zero(),high:rx_zero()}
+    let v=m.mass.v
+    let a=m.area
+    .Swept(SweptBody {frame:f,mode:"spline_walls",height:0.0,angle:0.0,rise:0.0,scale:1.0,
+        section:move p,profile:[],volume:v,area:a,patches:.Some(move m)})
+}
+priv fn swc_location(f:Placement,m:SwWalls,p:XYZ) -> str {
+    let q=rb_local(f,rx_sub(p,f.origin))
+    let n=0i64
+    for w in m.walls {
+        if q.z>=w.lo && q.z<w.hi {n+=swc_count(w.curve,q)}
+    }
+    if n==0 {"out"} else {"in"}
+}
+priv fn swc_query(f:Placement,m:SwWalls,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "section_area"=>std.json.encode(swc_section(f,m,points[0],points[1])?)
+        "raycast"=>std.json.encode(swc_ray(f,m,points[0],points[1])?)
+        "mesh"=>std.json.encode(swc_mesh(f,m.walls,tol)?)
+        "write_step"=>std.json.encode(swc_step(f,m)?)
+        "volume"=>std.json.encode(m.mass.v)
+        "area"=>std.json.encode(m.area)
+        "centroid" | "inertia"=>sw_mass_query(m.mass,cmd)
+        "check"=>{
+            let _=swc_graph(m.walls)?
+            "[]"
+        }
+        "classify"=>{
+            let result:Vec<str>=[]
+            for p in points {result.push(swc_location(f,m,p))}
+            std.json.encode(result)
+        }
+        _=>fail .Unsupported
+    }
+}
+

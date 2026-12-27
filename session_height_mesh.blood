@@ -1,0 +1,227 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SjNode {p:XYZ,a:f64,b:f64,below:f64,rim:bool=false}
+@derive(Copy,Eq,Hash)
+priv struct SjVertex {x:i64,y:i64,z:i64}
+priv struct SjMaker {mesh:PolySolid,pool:Map<SjVertex,u64>}
+
+priv fn sj_q(x:f64) -> i64 {std.f64.floor(x*1e9+0.5).to_i64()}
+priv fn sj_id(mut out:SjMaker,q:HeightJoin,t:SjNode,z:f64) -> u64 {
+    let key=SjVertex{x:sj_q(t.p.x),y:sj_q(t.p.y),z:sj_q(z)}
+    if out.pool.lookup(key) is .Some(id) {return id}
+    let id=out.mesh.vertices.len()
+    out.mesh.vertices.push(rx_world(q.frame,XYZ{x:t.p.x,y:t.p.y,z}))
+    out.pool.insert(key,id)
+    id
+}
+
+priv fn sj_select(q:HeightJoin,t:SjNode,level:u64) -> f64 {
+    if level==0 {q.left.lo.z} else if level==1 {t.a} else if level==2 {t.below} else {t.b}
+}
+priv fn sj_order(q:HeightJoin,t:SjNode,condition:u64) -> f64 {
+    let v=match condition {
+        0=>t.a-t.b,1=>t.a-t.below,2=>t.b-q.left.lo.z,3=>t.below-q.left.lo.z,
+        4=>t.p.x-q.left.lo.x,5=>t.p.x-q.left.hi.x,6=>t.p.y-q.left.lo.y,_=>t.p.y-q.left.hi.y
+    }
+    if std.f64.abs(v)<1e-11 {0.0} else {v}
+}
+priv fn sj_seam(t:Brick,u:XYZ,v:XYZ) -> bool {
+    for k in 0..2 {
+        let a=rx_at(u,k)
+        let side=0.5*(rx_at(u,1-k)+rx_at(v,1-k))
+        if side<rx_at(t.lo,1-k)-1e-10 || side>rx_at(t.hi,1-k)+1e-10 {continue}
+        if std.f64.abs(a-rx_at(v,k))>1e-10 {continue}
+        if std.f64.abs(a-rx_at(t.lo,k))<1e-10 || std.f64.abs(a-rx_at(t.hi,k))<1e-10 {return true}
+    }
+    false
+}
+priv fn sj_inside(q:HeightJoin,t:SjNode,z:f64,a:bool,b:bool) -> bool {
+    dp_use(q.op,q.flip,a && z>q.left.lo.z && z<t.a,b && z>t.below && z<t.b)
+}
+priv fn sj_tri(mut out:SjMaker,a:u64,b:u64,c:u64) {
+    if a!=b && a!=c && b!=c {out.mesh.facets.push([a,b,c])}
+}
+priv fn sj_face(mut out:SjMaker,q:HeightJoin,p:[SjNode],level:u64,up:bool) {
+    let a=sj_id(mut out,q,p[0],sj_select(q,p[0],level))
+    let b=sj_id(mut out,q,p[1],sj_select(q,p[1],level))
+    for j in 2..p.len() {
+        let c=sj_id(mut out,q,p[j],sj_select(q,p[j],level))
+        if up {sj_tri(mut out,a,b,c)} else {sj_tri(mut out,a,c,b)}
+        b=c
+    }
+}
+
+// The height order is fixed on this planar cell. Emit horizontal sheets
+// only where material starts or ends. Split a perimeter panel at every
+// incident height, including levels invisible on this side of the wall.
+priv fn sj_cell(mut out:SjMaker,q:HeightJoin,p:[SjNode],a:bool,b:bool) {
+    let t=SjNode {p:rx_zero(),a:0.0,b:0.0,below:0.0}
+    for u in p {t.a+=u.a;t.b+=u.b;t.below+=u.below}
+    t.a/=p.len().to_f64()
+    t.b/=p.len().to_f64()
+    t.below/=p.len().to_f64()
+    let levels=[0u64,1,2,3]
+    for i in 1..4 {
+        let j=i
+        while j>0 && sj_select(q,t,levels[j])<sj_select(q,t,levels[j-1]) {
+            let old=levels[j]
+            levels[j]=levels[j-1]
+            levels[j-1]=old
+            j-=1
+        }
+    }
+    let active=false
+    for j in 0..3 {
+        let k=levels[j]
+        let l=levels[j+1]
+        let low=sj_select(q,t,k)
+        let high=sj_select(q,t,l)
+        if high-low<=1e-11 {continue}
+        let z=0.5*(low+high)
+        let fill=sj_inside(q,t,z,a,b)
+        if active!=fill {sj_face(mut out,q,p,k,active)}
+        active=fill
+        if !fill {continue}
+        for i in 0..p.len() {
+            let u=p[i]
+            let v=p[(i+1)%p.len()]
+            let change_a=sj_seam(q.left,u.p,v.p)
+            let change_b=if q.orbit is .Some(_) {u.rim && v.rim} else {sj_seam(q.right,u.p,v.p)}
+            if !change_a && !change_b {continue}
+            if sj_inside(q,t,z,a!=change_a,b!=change_b) {continue}
+            let ia=sj_id(mut out,q,u,sj_select(q,u,k))
+            let ib=sj_id(mut out,q,v,sj_select(q,v,k))
+            let ic=sj_id(mut out,q,v,sj_select(q,v,l))
+            let id=sj_id(mut out,q,u,sj_select(q,u,l))
+            sj_tri(mut out,ia,ib,ic)
+            sj_tri(mut out,ia,ic,id)
+        }
+    }
+    if active {sj_face(mut out,q,p,levels[3],true)}
+}
+
+// Split both sides of a shared edge by the same three linear equations,
+// even where only one material reaches it. This prevents T junctions.
+priv fn sj_split(mut out:SjMaker,q:HeightJoin,p:[SjNode],a:bool,b:bool,condition:u64) {
+    if p.len()<3 {return}
+    if condition==3 && q.orbit is .None {sj_cell(mut out,q,p,a,b);return}
+    if condition==8 {
+        let center=rx_zero()
+        for vertex in p {center=rx_add(center,vertex.p)}
+        center=rx_scale(center,1.0/p.len().to_f64())
+        let inside=sj_active(q.left,center.x,center.y)
+        if inside || b {sj_cell(mut out,q,p,inside,b)}
+        return
+    }
+    let pos=false
+    let neg=false
+    for v in p {
+        let d=sj_order(q,v,condition)
+        if d>0.0 {pos=true} else if d<0.0 {neg=true}
+    }
+    if !pos || !neg {sj_split(mut out,q,p,a,b,condition+1);return}
+    let left:Vec<SjNode>=[]
+    let right:Vec<SjNode>=[]
+    for i in 0..p.len() {
+        let u=p[i]
+        let v=p[(i+1)%p.len()]
+        let d=sj_order(q,u,condition)
+        let e=sj_order(q,v,condition)
+        if d<=0.0 {left.push(u)}
+        if d>=0.0 {right.push(u)}
+        if d*e<0.0 {
+            let t=d/(d-e)
+            let m=SjNode {p:rx_add(u.p,rx_scale(rx_sub(v.p,u.p),t)),
+                          a:u.a+t*(v.a-u.a),b:u.b+t*(v.b-u.b),below:u.below+t*(v.below-u.below),rim:u.rim && v.rim}
+            left.push(m)
+            right.push(m)
+        }
+    }
+    sj_split(mut out,q,left,a,b,condition+1)
+    sj_split(mut out,q,right,a,b,condition+1)
+}
+
+priv fn sj_active(s:Brick,x:f64,y:f64) -> bool {
+    x>s.lo.x && x<s.hi.x && y>s.lo.y && y<s.hi.y
+}
+
+priv fn sj_node(q:HeightJoin,x:f64,y:f64) -> SjNode {
+    .{p:ly_xy(x,y),a:sj_top(q.a,q.frame,x,y),b:sj_top(q.b,q.frame,x,y),below:q.right.lo.z}
+}
+
+priv fn sj_size(s:HeightBlock,tol:f64) -> f64 {
+    // A conservative bound on the maximum slope variation of the
+    // clamped bicubic follows from the derivative control polygons.
+    let value=0.0
+    let lu=rx_len(s.f.x)
+    let lv=rx_len(s.f.y)
+    for i in 0..s.net.len() {
+        let line=s.net[i].view_of()
+        for j in 0..line.len() {
+            if i+2<s.net.len() {
+                let a=(s.net[i+1][j]-line[j])/(s.u[i+4]-s.u[i+1])
+                let b=(s.net[i+2][j]-s.net[i+1][j])/(s.u[i+5]-s.u[i+2])
+                value=std.num.max(value,6.0*std.f64.abs(b-a)/(s.u[i+4]-s.u[i+2])/(lu*lu))
+            }
+            if j+2<line.len() {
+                let a=(line[j+1]-line[j])/(s.v[j+4]-s.v[j+1])
+                let b=(line[j+2]-line[j+1])/(s.v[j+5]-s.v[j+2])
+                value=std.num.max(value,6.0*std.f64.abs(b-a)/(s.v[j+4]-s.v[j+2])/(lv*lv))
+            }
+            if j+1<line.len() && i+1<s.net.len() {
+                let d=s.net[i+1][j+1]+line[j]-s.net[i+1][j]-line[j+1]
+                value=std.num.max(value,9.0*std.f64.abs(d)/(s.u[i+4]-s.u[i+1])/(s.v[j+4]-s.v[j+1])/(lu*lv))
+            }
+        }
+    }
+    if value<=0.0 {1e100} else {std.f64.sqrt(2.0*tol/value)}
+}
+
+priv fn sj_knots(a:Brick,b:Brick,k:u64,ha:f64,hb:f64) -> Vec<f64> fails {RectError} {
+    let breaks:Vec<f64>=[rx_at(a.lo,k),rx_at(a.hi,k),rx_at(b.lo,k),rx_at(b.hi,k)]
+    let ordered=ly_levels(mut breaks,1e-10)
+    let knots:Vec<f64>=[ordered[0]]
+    for j in 1..ordered.len() {
+        let u=ordered[j-1]
+        let v=ordered[j]
+        let t=(u+v)*0.5
+        let h=1e100
+        if t>rx_at(a.lo,k) && t<rx_at(a.hi,k) {h=ha}
+        if t>rx_at(b.lo,k) && t<rx_at(b.hi,k) {h=std.num.min(h,hb)}
+        let pieces=std.f64.ceil((v-u)/h)
+        if !(pieces<=300.0) {fail .Unsupported}
+        let n=std.num.max(1u64,pieces.to_u64())
+        for i in 1..n {knots.push(u+(v-u)*i.to_f64()/n.to_f64())}
+        knots.push(v)
+    }
+    move knots
+}
+
+priv fn sj_mesh(q:HeightJoin,tol:f64) -> PolySolid fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let ha=sj_size(q.a,tol)
+    if q.orbit is .Some(tool) {return sj_round_mesh(q,tool,tol,ha)?}
+    let hb=sj_size(q.b,tol)
+    let x=sj_knots(q.left,q.right,0,ha,hb)?
+    let y=sj_knots(q.left,q.right,1,ha,hb)?
+    if x.len()*y.len()>100000 {fail .Unsupported}
+    let out=SjMaker {mesh:PolySolid{vertices:[],facets:[]},pool:Map.new()}
+    for i in 1..x.len() {
+        for j in 1..y.len() {
+            let u=0.5*(x[i-1]+x[i])
+            let v=0.5*(y[j-1]+y[j])
+            let a=sj_active(q.left,u,v)
+            let b=sj_active(q.right,u,v)
+            if !a && !b {continue}
+            if q.op==.Common && (!a || !b) {continue}
+            let p=sj_node(q,x[i-1],y[j-1])
+            let r=sj_node(q,x[i],y[j-1])
+            let t=sj_node(q,x[i],y[j])
+            let w=sj_node(q,x[i-1],y[j])
+            sj_split(mut out,q,[p,r,t],a,b,0)
+            sj_split(mut out,q,[p,t,w],a,b,0)
+        }
+    }
+    move out.mesh
+}

@@ -1,0 +1,115 @@
+namespace garnet.revolution
+
+/// Tangent transport on a cubic transition between two horizontal
+/// tangents. The longitudinal and transverse half sizes are a and b.
+@derive(Copy)
+pub struct KeyMotion {pub dx:f64,pub dy:f64,pub a:f64,pub b:f64}
+
+priv fn key_top(k:KeyMotion,t:f64,xi:f64) -> V {
+    let g=6.0*k.dy*t*(1.0-t)/k.dx
+    let inv=1.0/std.f64.sqrt(1.0+g*g)
+    V{x:k.dx*t+(xi-k.b*g)*inv,y:k.dy*t*t*(3.0-2.0*t)+(k.b+xi*g)*inv}
+}
+
+priv fn key_inverse(k:KeyMotion,x:f64,xi:f64) -> f64 {
+    let lo=0.0
+    let hi=1.0
+    for i in 0..54 {
+        let t=0.5*(lo+hi)
+        if key_top(k,t,xi).x<x {lo=t} else {hi=t}
+    }
+    0.5*(lo+hi)
+}
+
+/// A planar track bounding a vertical extrusion. The two horizontal
+/// edges are identical polynomial splines, at their respective levels.
+priv fn contour_wall(mut s:PatchShell,mut w:Writer,cp:[V],basis:Basis,low:f64,high:f64,clockwise:bool) fails {Error} {
+    let a:Vec<V>=[]
+    let b:Vec<V>=[]
+    for p in cp {a.push(z_at(p,low));b.push(z_at(p,high))}
+    quadrant_trim(mut s,mut w,a,basis)
+    quadrant_trim(mut s,mut w,b,basis)
+    let support=ruled_guide(mut w,a,b,basis)
+    let last=cp.len()-1
+    let sign=if clockwise {1.0} else {-1.0}
+    signed_skin(mut s,mut w,[a[0],a[last],b[last],b[0]],support,clockwise,sign)?
+}
+
+priv fn key_path(k:KeyMotion,xi:f64,t0:f64,t1:f64,p:V,q:V,reverse:bool) -> Vec<V> {
+    let basis=cardinal(8)
+    let out:Vec<V>=[]
+    let limit=V{x:k.dx,y:k.dy}
+    let n:u64=12
+    for i in 0..n {
+        let a:Vec<V>=[]
+        for j in 0..=8 {
+            let t=t0+(t1-t0)*(8*i+j).to_f64()/(8*n).to_f64()
+            let b=key_top(k,t,xi)
+            a.push(if reverse {vminus(limit,b)} else {b})
+        }
+        let b=interpolating_control(a,basis)
+        for j in 0..8 {out.push(b[j])}
+    }
+    out[0]=p
+    out.push(q)
+    out
+}
+
+/// For an edge carried by the tangent frame, the normal velocity of
+/// a point on it is curvature times its longitudinal coordinate xi.
+/// Between inflections the outline therefore follows xi=0 or a corner.
+/// On the upper side the stationary branch changes to the trailing
+/// corner after they cross. Near the end the leading corner overtakes
+/// the straight edge. The lower boundary follows by central inversion.
+pub fn sweep_key(k:KeyMotion,depth:f64,lo:V,hi:V) -> str fails {Error} {
+    if !(k.dx>0.0 && k.dy>0.0 && k.a>0.0 && k.b>0.0 && k.dx*k.dx>6.0*k.dy*(k.a+k.b) &&
+         0.0<depth && depth<hi.z-lo.z) {fail Error{reason:"nonmonotone key rail"}}
+    let left=0.5
+    let right=key_inverse(k,key_top(k,0.5,0.0).x,-k.a)
+    for i in 0..52 {
+        let mid=0.5*(left+right)
+        let q=key_top(k,mid,-k.a)
+        let t=key_inverse(k,q.x,0.0)
+        if key_top(k,t,0.0).y>q.y {left=mid} else {right=mid}
+    }
+    let trail=0.5*(left+right)
+    let p=key_top(k,trail,-k.a)
+    let fixed=key_inverse(k,p.x,0.0)
+    left=key_inverse(k,k.dx-k.a,k.a)
+    right=key_inverse(k,k.dx,k.a)
+    for i in 0..52 {
+        let mid=0.5*(left+right)
+        if key_top(k,mid,k.a).y<k.dy+k.b {left=mid} else {right=mid}
+    }
+    let lead=0.5*(left+right)
+    let q=key_top(k,lead,k.a)
+    if !(std.f64.abs(key_top(k,fixed,0.0).y-p.y)<1e-10 && std.f64.abs(q.y-k.dy-k.b)<1e-10) {
+        fail Error{reason:"key envelope transition unresolved"}
+    }
+    let stations:[V;6]=[key_top(k,0.0,-k.a),key_top(k,0.0,0.0),p,key_top(k,1.0,-k.a),q,key_top(k,1.0,k.a)]
+    let w=raised(false)
+    let s=PatchShell{}
+    let limit=V{x:k.dx,y:k.dy}
+    let top:Vec<V>=[]
+    let bottom:Vec<V>=[]
+    let low=hi.z-depth
+    let z=V{z:1.0}
+    for reverse in [false,true] {
+        for i in 0..6 {
+            let a=if reverse {vminus(limit,stations[i])} else {stations[i]}
+            let b=if reverse!=(i==5) {vminus(limit,stations[(i+1)%6])} else {stations[(i+1)%6]}
+            top.push(z_at(a,hi.z))
+            bottom.push(z_at(a,low))
+            if i==1 || i==2 || i==4 {
+                let cp=if i==1 {key_path(k,0.0,0.0,fixed,a,b,reverse)}
+                    else if i==2 {key_path(k,-k.a,trail,1.0,a,b,reverse)}
+                    else {key_path(k,k.a,lead,1.0,a,b,reverse)}
+                contour_wall(mut s,mut w,cp,equal_spans(8,12),low,hi.z,true)?
+            } else {z_flat(mut s,mut w,a,b,low,hi.z,cross(vminus(b,a),z))?}
+        }
+    }
+    flat_face(mut s,mut w,bottom,z)?
+    stock_caps(mut s,mut w,lo,hi,[],top)?
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,273 @@
+namespace garnet
+
+priv struct ApThread { body:SweptBody,lo:f64,hi:f64 }
+
+// A screw clipped by two planes wholly inside its complete turns. At
+// every axial station its angular span is the local profile thickness
+// divided by the lead per radian. Each wall retains H/rise radians.
+priv fn ap_thread(s:SweptBody,tool:PrimitivePatch) -> AdPart fails {RectError} {
+    if s.mode!="screw" || s.rise<=0.0 || tool.kind!=2 || tool.r<=s.section.high.x ||
+       s.section.low.x<=0.0 || s.section.high.y-s.section.low.y>=2.0*std.f64.PI*s.rise ||
+       rx_len(rx_sub(tool.f.z,s.frame.z))>1e-11 {fail .Unsupported}
+    let q=pr_local(s.frame,tool.f.origin)
+    let lo=q.z
+    let hi=lo+tool.h
+    if std.f64.hypot(q.x,q.y)>1e-10 || lo<=s.section.high.y || hi>=s.section.low.y+s.angle*s.rise {fail .Unsupported}
+    let t=ApThread{body:s.clone(),lo,hi}
+    let area=s.section.mx/s.rise
+    let m=AdPart{terms:[],volume:0.0,area:0.0}
+    ap_term(mut m,.Thread(move t),true,tool.h*area,tool.h*s.section.helix/s.rise+2.0*area)?
+    move m
+}
+
+priv fn ap_thread_position(t:ApThread,p:XYZ) -> str fails {RectError} {
+    let s=t.body
+    let q=pr_local(s.frame,p)
+    if q.z<t.lo-1e-7 || q.z>t.hi+1e-7 {return "out"}
+    let r=std.f64.hypot(q.x,q.y)
+    let z=q.z-s.rise*std.f64.atan2(q.y,q.x)
+    let pitch=2.0*std.f64.PI*s.rise
+    let k=std.f64.floor((z-s.section.low.y+1e-7)/pitch)
+    let result=sw_region(s,ly_xy(r,z-pitch*k))?
+    if result=="out" {return "out"}
+    if q.z<t.lo+1e-7 || q.z>t.hi-1e-7 {"on"} else {result}
+}
+
+// Check the meridian over a rectangular radial/axial window. Exactly
+// one upright segment may traverse it, leaving the rest of the annulus
+// free from additional shoulders, fillets or internal cavities.
+priv fn ap_wall(s:SweptBody,r0:f64,r1:f64,z0:f64,z1:f64,outward:bool) -> f64 fails {RectError} {
+    let radius=0.0
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        let v=ad_range(e,ly_xy(0.0,1.0))
+        let u=ad_range(e,ly_xy(1.0,0.0))
+        if v.hi<z0 || v.lo>z1 || u.hi<r0 || u.lo>r1 {continue}
+        if e.radius!=0.0 || u.hi-u.lo>1e-10 || v.lo>=z0 || v.hi<=z1 ||
+           radius>0.0 || (e.b.y>e.a.y)!=outward {fail .Unsupported}
+        radius=e.a.x
+    }}
+    if radius<=r0 || radius>=r1 {fail .Unsupported}
+    radius
+}
+
+priv fn ap_grip(mut p:AdPart,s:SweptBody,t:SweptBody) fails {RectError} {
+    let q=pr_local(s.frame,t.frame.origin)
+    if t.mode!="extrude" || p.terms.len()!=1 || t.profile.len()!=2 || t.profile[1].len()!=1 ||
+       rx_len(rx_sub(t.frame.z,s.frame.z))>1e-11 || std.f64.hypot(q.x,q.y)>1e-10 {fail .Unsupported}
+    let inner=de_span(t.profile[1][0])?
+    let tau=2.0*std.f64.PI
+    if rx_len(inner.center)>1e-10 || std.f64.abs(inner.sweep+tau)>1e-10 {fail .Unsupported}
+    let r=ap_wall(s,inner.radius,ap_range(t,rx_zero())?.hi,q.z,q.z+t.height,true)?
+    for edge in t.profile[0] {
+        if ap_radius(de_span(edge)?,rx_zero()).lo<r-1e-10 {fail .Unsupported}
+    }
+    let area=t.section.area-std.f64.PI*(r*r-inner.radius*inner.radius)
+    let wall=t.section.perimeter-tau*(r+inner.radius)
+    ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.height*area,2.0*area+t.height*wall)?
+}
+
+// Clip the actual generator against the cylindrical bore before
+// integrating its helical side metric. The closure edge on the bore
+// replaces exactly the corresponding wetted portion of the original wall.
+priv fn ap_fasten(mut p:AdPart,s:SweptBody,t:ApThread) fails {RectError} {
+    let u=t.body
+    if u.profile.len()!=1 || rx_len(rx_sub(u.frame.z,s.frame.z))>1e-11 ||
+       rx_len(rx_sub(u.frame.origin,s.frame.origin))>1e-10 {fail .Unsupported}
+    for i in 1..p.terms.len() {
+        let .Profile(.Extruded(knurl))=p.terms[i].shape else {fail .Unsupported}
+        if !p.terms[i].add || knurl.mode!="extrude" || ap_range(knurl,rx_zero())?.lo<=u.section.high.x {fail .Unsupported}
+    }
+    let r=ap_wall(s,u.section.low.x,u.section.high.x,t.lo,t.hi,false)?
+    let poly:Vec<XYZ>=[]
+    let hits:Vec<f64>=[]
+    for edge in u.profile[0] {
+        let e=de_span(edge)?
+        if e.radius!=0.0 || std.f64.abs(e.a.x-r)<1e-10 {fail .Unsupported}
+        if e.a.x<r {poly.push(e.a)}
+        if (e.a.x<r)!=(e.b.x<r) {
+            let pt=rx_add(e.a,rx_scale(rx_sub(e.b,e.a),(r-e.a.x)/(e.b.x-e.a.x)))
+            poly.push(pt)
+            hits.push(pt.y)
+        }
+    }
+    if hits.len()!=2 || poly.len()<3 {fail .Unsupported}
+    let ring:Vec<SwEdge>=[]
+    for i in 0..poly.len() {ring.push(ss_sw_line(poly[i],poly[(i+1)%poly.len()]))}
+    let profile=sw_profile([move ring],u.rise,0.0)?
+    let angle=(t.hi-t.lo)/u.rise
+    let area=angle*(profile.helix-2.0*r*std.f64.abs(hits[0]-hits[1]))+2.0*profile.mx/u.rise
+    ap_term(mut p,.Thread(t.clone()),true,angle*profile.mx,area)?
+}
+
+// Find an exposed annular land with no other face inside the requested
+// machining window. Meridian direction determines its outward normal.
+priv fn ap_land_z(s:SweptBody,lo:f64,hi:f64,z0:f64,z1:f64,up:bool) -> f64 fails {RectError} {
+    let found=false
+    let z=0.0f64
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        let u=ad_range(e,ly_xy(1.0,0.0))
+        let v=ad_range(e,ly_xy(0.0,1.0))
+        if u.hi<lo || u.lo>hi || v.hi<z0 || v.lo>z1 {continue}
+        if found || e.radius>0.0 || v.hi-v.lo>1e-10 || u.lo>=lo || u.hi<=hi || (e.a.x>e.b.x)!=up {fail .Unsupported}
+        found=true
+        z=e.a.y
+    }}
+    if !found {fail .Unsupported}
+    z
+}
+
+priv fn ap_extra_clear(p:AdPart,s:SweptBody,start:u64,lo:f64,hi:f64,z0:f64,z1:f64) fails {RectError} {
+    for i in 1..start {
+        let term=p.terms[i]
+        if !term.add {fail .Unsupported}
+        if term.shape is .Thread(t) {
+            if t.lo>z1 || t.hi<z0 || t.body.section.low.x>hi || t.body.section.high.x<lo {continue}
+            fail .Unsupported
+        }
+        let .Profile(.Extruded(t))=term.shape else {fail .Unsupported}
+        let o=pr_local(s.frame,t.frame.origin)
+        if std.f64.hypot(o.x,o.y)>1e-10 || rx_len(rx_sub(s.frame.z,t.frame.z))>1e-11 {fail .Unsupported}
+        if t.mode=="extrude" {
+            if o.z>z1 || o.z+t.height<z0 {continue}
+            let r=ap_range(t,rx_zero())?
+            if r.hi<lo || (r.lo>hi && sw_region(t,rx_zero())?=="out") {continue}
+        } else if t.mode=="revolve" {
+            if o.z+t.section.low.y>z1 || o.z+t.section.high.y<z0 || t.section.low.x>hi || t.section.high.x<lo {continue}
+        }
+        fail .Unsupported
+    }
+}
+
+priv fn ap_ring_add(mut p:AdPart,s:SweptBody,t:SweptBody) fails {RectError} {
+    if t.mode!="revolve" || rx_len(rx_sub(s.frame.origin,t.frame.origin))>1e-10 ||
+       rx_len(rx_sub(s.frame.z,t.frame.z))>1e-11 || t.profile.len()!=1 {fail .Unsupported}
+    let lo=t.section.low.x
+    let hi=t.section.high.x
+    let z0=t.section.low.y
+    let z1=t.section.high.y
+    ap_extra_clear(p,s,p.terms.len(),lo,hi,z0,z1)?
+    if z1<s.section.low.y {
+        ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.volume,t.area)?
+        return
+    }
+    let z=ap_land_z(s,lo,hi,z0,z1,false)?
+    if z>=z1 || z<=z0 {fail .Unsupported}
+    let shoulders=0u64
+    for edge in t.profile[0] {
+        let e=de_span(edge)?
+        let u=ad_range(e,ly_xy(1.0,0.0))
+        let v=ad_range(e,ly_xy(0.0,1.0))
+        if v.hi<z {continue}
+        if e.radius>0.0 || std.f64.abs(v.hi-z1)>1e-10 {fail .Unsupported}
+        if v.lo<z && (std.f64.abs(e.a.x-e.b.x)>1e-10 ||
+           std.num.min(std.f64.abs(u.lo-lo),std.f64.abs(u.lo-hi))>1e-10) {fail .Unsupported}
+        if v.lo>=z && (std.f64.abs(v.lo-z1)+std.f64.abs(u.hi-hi)+std.f64.abs(u.lo-lo)>1e-10) {fail .Unsupported}
+        shoulders+=1
+    }
+    if shoulders!=3 {fail .Unsupported}
+    let a=std.f64.PI*(hi-lo)*(hi+lo)
+    let h=z1-z
+    ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.volume-a*h,t.area-2.0*a-2.0*std.f64.PI*h*(hi+lo))?
+}
+
+// Vertical prisms penetrating both facing lands. The inserted material
+// is exactly the footprint times the free gap. Each footprint also
+// removes an equal patch of skin from both of its supporting faces.
+priv fn ap_bridge(mut p:AdPart,s:SweptBody,b:PolySolid) fails {RectError} {
+    if p.terms.len()<2 {fail .Unsupported}
+    let last=p.terms.len()-1
+    let .Profile(.Extruded(t))=p.terms[last].shape else {fail .Unsupported}
+    if !p.terms[last].add || t.mode!="revolve" || t.section.high.y>=s.section.low.y {fail .Unsupported}
+    let r0=1e99f64
+    let r1=0.0f64
+    let top= -1e99f64
+    let bottom=1e99f64
+    let az=0.0f64
+    let perimeter=0.0f64
+    for v in b.vertices {
+        let q=pr_local(s.frame,v)
+        top=std.num.max(top,q.z)
+        bottom=std.num.min(bottom,q.z)
+    }
+    for face in b.facets {
+        let plane=pp_plane(b,face)?
+        let sense=rx_dot(s.frame.z,plane.n)
+        if std.f64.abs(sense)<1e-11 {continue}
+        if rx_len(rx_cross(s.frame.z,plane.n))>1e-11 {fail .Unsupported}
+        if sense<0.0 {
+            if std.f64.abs(pr_local(s.frame,plane.p).z-bottom)>1e-10 {fail .Unsupported}
+            continue
+        }
+        if std.f64.abs(pr_local(s.frame,plane.p).z-top)>1e-10 {fail .Unsupported}
+        for i in 0..face.len() {
+            let a=pr_local(s.frame,b.vertices[face[i]])
+            let c=pr_local(s.frame,b.vertices[face[(i+1)%face.len()]])
+            let x=ly_xy(a.x,a.y)
+            let y=ly_xy(c.x,c.y)
+            r0=std.num.min(r0,rx_len(rx_clamp_segment(x,y,rx_zero())))
+            r1=std.num.max(r1,rx_len(x))
+            az+=std.f64.atan2(rx_cross(x,y).z,rx_dot(x,y))
+        }
+    }
+    if std.f64.abs(az)>1e-8 || bottom>=top {fail .Unsupported}
+    ap_extra_clear(p,s,last,r0,r1,bottom,top)?
+    let upper=ap_land_z(s,r0,r1,bottom,top,false)?
+    let lower=ap_land_z(t,r0,r1,bottom,top,true)?
+    if upper<=lower || lower<=bottom || upper>=top {fail .Unsupported}
+    let m=pp_mass(b)
+    let a=m.v/(top-bottom)
+    perimeter=(m.area-2.0*a)/(top-bottom)
+    let h=upper-lower
+    ap_term(mut p,.Profile(.Faceted(b.clone())),true,a*h,perimeter*h-2.0*a)?
+}
+
+priv fn ap_clip_turn(t:SweptBody) -> ApThread fails {RectError} {
+    let .Some(pipe)=t.pipe else {fail .Unsupported}
+    let .Some(trim)=pipe.clip else {fail .Unsupported}
+    if t.mode!="sweep_path" || pipe.op!="intersection" || !pipe.caps.is_empty() || t.rise<=0.0 {fail .Unsupported}
+    let section=sw_profile(t.profile,t.rise,0.0)?
+    let u=SweptBody{frame:t.frame,mode:"screw",height:0.0,rise:t.rise,angle:t.angle,scale:1.0,
+        section:move section,profile:t.profile.clone(),volume:t.volume,area:t.area}
+    let result=ap_thread(u,trim)?
+    let .Thread(a)=result.terms[0].shape else {fail .Unsupported}
+    a.clone()
+}
+
+// The cylindrical Boolean solver also preserves the original generator.
+// Convert its intersection with a coaxial cylinder into a bounded sheet
+// when both clip planes lie strictly within the region of complete turns.
+priv fn ap_helical_cut(t:SweptBody) -> ApThread fails {RectError} {
+    let .Some(body)=t.helix else {fail .Unsupported}
+    if body.nodes.len()!=3 || body.nodes[2].kind!=3 || body.nodes[2].op!=.Common {fail .Unsupported}
+    let a=body.nodes[0]
+    let b=body.nodes[1]
+    if a.kind!=1 || b.kind!=0 || a.phi!=0.0 || a.z!=0.0 || b.path.len()!=4 {fail .Unsupported}
+    let ring:Vec<SwEdge>=[]
+    for e in a.path {
+        if e.r!=0.0 {fail .Unsupported}
+        ring.push(ss_sw_line(e.a,e.b))
+    }
+    let loops:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(loops,a.rise,0.0)?
+    let s=SweptBody{frame:t.frame,mode:"screw",height:0.0,rise:a.rise,angle:a.angle,scale:1.0,
+        section:move section,profile:move loops,volume:t.volume,area:t.area}
+    let lo=1e99f64
+    let hi= -1e99f64
+    let radius=0.0f64
+    let inner=1e99f64
+    for e in b.path {
+        if e.r!=0.0 || (e.a.x!=e.b.x && e.a.y!=e.b.y) {fail .Unsupported}
+        lo=std.num.min(lo,e.a.y)
+        hi=std.num.max(hi,e.a.y)
+        radius=std.num.max(radius,e.a.x)
+        inner=std.num.min(inner,e.a.x)
+    }
+    if inner!=0.0 || hi<=lo {fail .Unsupported}
+    let f=Placement{origin:rx_add(t.frame.origin,rx_scale(t.frame.z,b.z+lo)),..t.frame}
+    let cylinder=RoundBody{frame:f,kind:2,r:radius,top:radius,h:hi-lo,inner:0.0}
+    let clipped=ap_thread(s,patch(.Round(cylinder))?)?
+    let .Thread(q)=clipped.terms[0].shape else {fail .Unsupported}
+    q.clone()
+}

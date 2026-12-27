@@ -1,0 +1,149 @@
+namespace garnet
+
+priv fn oc_make(f:Placement,h:f64,side:f64,round:bool,move ctrl:Vec<OffPoint>) -> OffsetBlend fails {RectError} {
+    if !(side>0.0 && h>side) || ctrl.len()<10 || (ctrl.len()-1)%9!=0 {fail .Unsupported}
+    let samples:Vec<XYZ>=[]
+    let area=0.0
+    let m=PrMoments{}
+    let shaft=h-side
+    let pieces=(ctrl.len()-1)/9
+    for i in 0..pieces {
+        for j in 0..4 {samples.push(oc_jet(ctrl,9*i,j.to_f64()/4.0).p.a)}
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let jet=oc_jet(ctrl,9*i,g[0])
+            let x=jet.p.a
+            let y=jet.p.b
+            let tx=jet.t.a
+            let ty=jet.t.b
+            if rx_dot(tx,ty)< -1e-9*rx_square(tx) {fail .Invalid}
+            let stripe=g[1]*rx_cross(x,tx).z
+            area+=g[1]*(rx_len(tx)*shaft+0.5*(rx_cross(x,tx).z+rx_cross(y,ty).z))
+            for u in [0.21132486540518713f64,0.7886751345948129] {
+                pr_density(mut m,x.x,x.y,shaft*u,0.5*shaft*stripe)
+            }
+            for k in 0..16 {
+                let v=pr_gauss(k)
+                let angle=std.f64.HALF_PI*v[0]
+                let fraction=if round {1.0-std.f64.cos(angle)} else {v[0]}
+                let z=shaft+side*(if round {std.f64.sin(angle)} else {v[0]})
+                let dz=side*(if round {std.f64.HALF_PI*std.f64.cos(angle)} else {1.0})
+                let factor=if round {std.f64.HALF_PI*std.f64.sin(angle)} else {1.0}
+                let p=sw_mix(x,y,fraction)
+                let tangent=sw_mix(tx,ty,fraction)
+                let meridian=rx_add(rx_scale(rx_sub(y,x),factor),XYZ{x:0.0,y:0.0,z:dz})
+                area+=g[1]*v[1]*rx_len(rx_cross(tangent,meridian))
+                pr_density(mut m,p.x,p.y,z,rx_cross(p,tangent).z*g[1]*v[1]*dz)
+            }
+        }
+    }
+    if !(m.v>0.0 && area>0.0 && std.f64.is_finite(m.v+area)) {fail .Failed}
+    .{f,h,side,round,ctrl:move ctrl,samples:move samples,area,m}
+}
+
+priv fn oc_closest(s:OffsetBlend,q:XYZ) -> OffJet {
+    let best=1e300
+    let first=0u64
+    let n=s.samples.len()
+    for i in 0..n {
+        let gap=rx_square(rx_sub(s.samples[i],q))
+        if gap<best {best=gap;first=i}
+    }
+    let winner=oc_jet(s.ctrl,9*(first/4),(first%4).to_f64()/4.0)
+    for j in 0..2 {
+        let i=if j==0 {(first+n-1)%n} else {first}
+        let start=9*(i/4)
+        let lo=(i%4).to_f64()/4.0
+        let hi=lo+0.25
+        let t=if j==0 {hi} else {lo}
+        for _ in 0..9 {
+            let x=oc_jet(s.ctrl,start,t)
+            let delta=rx_sub(x.p.a,q)
+            let dot=rx_dot(x.t.a,delta)
+            let dist=rx_square(delta)
+            if dist<best {winner=x;best=dist}
+            if (dot>=0.0 && t==lo) || (dot<=0.0 && t==hi) || std.f64.abs(dot)<1e-13 {break}
+            if dot<0.0 {lo=t} else {hi=t}
+            let d=rx_scale(rx_sub(oc_jet(s.ctrl,start,t+1e-5).t.a,x.t.a),1e5)
+            let slope=rx_square(x.t.a)+rx_dot(d,delta)
+            let next=if slope>0.0 {t-dot/slope} else {0.5*(lo+hi)}
+            if std.f64.abs(t-next)<1e-13 {break}
+            t=if next>lo && next<hi {next} else {0.5*(lo+hi)}
+        }
+    }
+    winner
+}
+
+priv fn oc_pick(b:OffsetBlend,p:XYZ) -> SmoothPick fails {RectError} {
+    let q=pr_local(b.f,p)
+    let xy=pr_xy(q.x,q.y)
+    let s=oc_closest(b,xy)
+    let n=rx_scale(sk_turn(rb_unit(s.t.a)?),-1.0)
+    let d=rx_dot(rx_sub(xy,s.p.a),n)
+    let top=rx_len(rx_sub(s.p.b,s.p.a))
+    let side=SmoothPick {gap:d,n,k:0.0}
+    let up=XYZ{x:0.0,y:0.0,z:1.0}
+    let cap=SmoothPick {gap:q.z-b.h,n:up,k:0.0}
+    let low=SmoothPick {gap: -q.z,n:rx_scale(up,-1.0),k:0.0}
+    let pick=sm_better(side,cap)
+    if b.round {
+        let x=d+top
+        let y=q.z-b.h+b.side
+        if x>0.0 && y>0.0 {
+            let length=std.f64.hypot(x,y)
+            pick=.{gap:length-top,n:rx_scale(rx_add(rx_scale(n,x),rx_scale(up,y)),1.0/length),k:1.0/top}
+        }
+    } else {
+        let length=std.f64.hypot(top,b.side)
+        let g=(b.side*d+top*(q.z-b.h+b.side))/length
+        let normal=rx_scale(rx_add(rx_scale(n,b.side),rx_scale(up,top)),1.0/length)
+        pick=sm_better(pick,.{gap:g,n:normal,k:0.0})
+    }
+    sm_better(pick,low)
+}
+
+priv fn oc_query(s:OffsetBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume" => std.json.encode(s.m.v)
+        "area" => std.json.encode(s.area)
+        "centroid" | "inertia" => pr_mass_reply(s.f,s.m,cmd)?
+        "betti" => "[1,0,0]"
+        "check" => {
+            if !(s.m.v>0.0 && s.area>0.0 && s.ctrl.len()>9) {fail .Failed}
+            "[]"
+        }
+        "write_step" => std.json.encode(oc_step(s)?)
+        "normal" | "classify" => {
+            let data:Vec<str>=[]
+            for p in points {
+                let q=oc_pick(s,p)?
+                if cmd=="classify" {
+                    data.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if q.crease || std.f64.abs(q.gap)>1.01e-7 {data.push("null")}
+                else {data.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let values=std.text.join(data,",")
+            "[$values]"
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn oc_transform(b:OffsetBlend,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let ctrl:Vec<OffPoint>=[]
+    for c in b.ctrl {ctrl.push(oc_scale(c,k))}
+    .Extended(.Offset(oc_make(ss_place(map,b.f,k),b.h*k,b.side*k,b.round,move ctrl)?))
+}
+priv fn oc_blend(a:SweptBody,picks:[XYZ],top:f64,side:f64,round:bool) -> BlendBody fails {RectError} {
+    if a.mode!="extrude" || a.profile.len()!=1 || a.clip is .Some(_) {fail .Unsupported}
+    if !(top>0.0 && side>0.0 && side<a.height) {fail .Invalid}
+    let ctrl=oc_profile(a.profile[0],top)?
+    let b=oc_make(a.frame,a.height,side,round,move ctrl)?
+    for p in picks {
+        let q=pr_local(a.frame,p)
+        if std.f64.abs(q.z-a.height)>1.01e-7 {fail .Unsupported}
+        let v=pr_xy(q.x,q.y)
+        if rx_len(rx_sub(v,oc_closest(b,v).p.a))>1.01e-7 {fail .Unsupported}
+    }
+    .Extended(.Offset(move b))
+}

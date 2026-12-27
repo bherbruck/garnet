@@ -1,0 +1,344 @@
+namespace garnet
+
+// Transfer a single plane-bounded extrusion or a periodic cone/cylinder.
+// All distances are in mm. Verify the actual supports and trim curves before
+// replacing a boundary representation by a constructive primitive.
+priv fn sr_near(a:XYZ,b:XYZ) -> bool {rx_len(rx_sub(a,b))<=1e-8}
+
+priv fn sr_line(file:Map<u64,StepEntity>,use:EdgeUse) fails {RectError} {
+    let e=require_entity(file,use.edge,"EDGE_CURVE",3) ?? fail .Invalid
+    let .Some(curve)=file.get_view(e.refs[2]) else {fail .Invalid}
+    let id=if curve.kind=="SURFACE_CURVE" && !curve.refs.is_empty() {curve.refs[0]} else {e.refs[2]}
+    let line=require_entity(file,id,"LINE",2) ?? fail .Unsupported
+    let a=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+    let b=ar_xyz(file,use.end,"CARTESIAN_POINT")?
+    let delta=rx_sub(b,a)
+    let p=ar_xyz(file,line.refs[0],"CARTESIAN_POINT")?
+    let vec=require_entity(file,line.refs[1],"VECTOR",1) ?? fail .Invalid
+    let v=rb_unit(ar_xyz(file,vec.refs[0],"DIRECTION")?)?
+    let magnitude=ar_radius(vec,1)?
+    if rx_len(delta)==0.0 && magnitude==0.0 && sr_near(a,p) {return}
+    if magnitude<=0.0 {fail .Invalid}
+    let d=rb_unit(delta)?
+    let forward=e.sense is .Some(true)
+    let sign=if forward==use.forward {1.0} else {-1.0}
+    if !sr_near(d,rx_scale(v,sign)) || rx_len(rx_cross(rx_sub(p,a),v))>1e-8 {fail .Invalid}
+}
+
+priv fn sr_normal(file:Map<u64,StepEntity>,use:EdgeUse) -> XYZ fails {RectError} {
+    let .Some(face)=file.get_view(use.face) else {fail .Invalid}
+    let .Some(positive)=face.sense else {fail .Invalid}
+    let plane=require_entity(file,use.surface,"PLANE",1) ?? fail .Unsupported
+    let f=ar_frame(file,plane.refs[0])?
+    let p=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+    if std.f64.abs(rx_dot(f.z,rx_sub(p,f.origin)))>1e-8 {fail .Invalid}
+    if positive {f.z} else {rx_scale(f.z,-1.0)}
+}
+
+priv struct SrCircle {origin:XYZ,normal:XYZ,r:f64,point:XYZ}
+
+priv fn sr_cap(file:Map<u64,StepEntity>,use:EdgeUse) -> SrCircle fails {RectError} {
+    if use.start!=use.end {fail .Unsupported}
+    let normal=sr_normal(file,use)?
+    let e=require_entity(file,use.edge,"EDGE_CURVE",3) ?? fail .Invalid
+    let c=require_entity(file,e.refs[2],"CIRCLE",1) ?? fail .Unsupported
+    let f=ar_frame(file,c.refs[0])?
+    let r=ar_radius(c,1)?
+    let point=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+    let off=rx_sub(point,f.origin)
+    let forward=e.sense is .Some(true)
+    let z=if forward==use.forward {f.z} else {rx_scale(f.z,-1.0)}
+    if !(r>0.0) || std.f64.abs(rx_len(off)-r)>1e-8 || std.f64.abs(rx_dot(off,z))>1e-8 ||
+       !sr_near(z,normal) {fail .Invalid}
+    .{origin:f.origin,normal,r,point}
+}
+
+priv fn sr_periodic(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> RoundBody fails {RectError} {
+    let caps:Vec<SrCircle>=[]
+    let side=0u64
+    let seam=0u64
+    let count=0u64
+    for use in uses {
+        let .Some(s)=file.get_view(use.surface) else {fail .Invalid}
+        if s.kind=="PLANE" {
+            caps.push(sr_cap(file,use)?)
+            continue
+        }
+        if s.kind!="CYLINDRICAL_SURFACE" && s.kind!="CONICAL_SURFACE" {fail .Unsupported}
+        let .Some(face)=file.get_view(use.face) else {fail .Invalid}
+        if !(face.sense is .Some(true)) {fail .Unsupported}
+        if side!=0 && side!=use.surface {fail .Unsupported}
+        side=use.surface
+        if use.start!=use.end {
+            if seam!=0 && seam!=use.edge {fail .Unsupported}
+            sr_line(file,use)?
+            seam=use.edge
+            count+=1
+        }
+    }
+    if caps.len()!=2 || count!=2 {fail .Unsupported}
+    let .Some(wall)=file.get_view(side) else {fail .Unsupported}
+    if wall.refs.len()!=1 {fail .Invalid}
+    let f=ar_frame(file,wall.refs[0])?
+    let taper=wall.kind=="CONICAL_SURFACE"
+    let base=ar_radius(wall,if taper {2} else {1})?
+    let slope=if taper {std.f64.tan(ar_radius(wall,1)?)} else {0.0}
+    if !(base>=0.0 && (!taper || slope>0.0)) {fail .Invalid}
+    let low=if rx_dot(caps[0].normal,f.z)<0.0 {0u64} else {1u64}
+    let a=caps[low]
+    let b=caps[1-low]
+    let h=rx_dot(rx_sub(b.origin,a.origin),f.z)
+    if h<=0.0 || !sr_near(b.normal,f.z) || !sr_near(a.normal,rx_scale(f.z,-1.0)) {fail .Invalid}
+    for cap in caps {
+        let d=rx_sub(cap.origin,f.origin)
+        if rx_len(rx_cross(d,f.z))>1e-8 || std.f64.abs(base+slope*rx_dot(d,f.z)-cap.r)>1e-8 {fail .Invalid}
+    }
+    let radial=rb_unit(rx_sub(a.point,a.origin))?
+    if !sr_near(radial,rb_unit(rx_sub(b.point,b.origin))?) {fail .Invalid}
+    f.origin=a.origin
+    round_cone(f,a.r,b.r,h)?
+}
+
+priv struct SrFace { normal:XYZ, vertices:Vec<XYZ> }
+
+priv fn sr_faces(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> Vec<SrFace> fails {RectError} {
+    let faces:Vec<SrFace>=[]
+    let ring=0u64
+    for edge in uses {
+        sr_line(file,edge)?
+        let normal=sr_normal(file,edge)?
+        let a=ar_xyz(file,edge.start,"CARTESIAN_POINT")?
+        let b=ar_xyz(file,edge.end,"CARTESIAN_POINT")?
+        if rx_len(rx_sub(a,b))==0.0 {continue}
+        if edge.ring!=ring {
+            ring=edge.ring
+            faces.push(.{normal,vertices:[]})
+        }
+        let k=faces.len()-1
+        faces[k].vertices.push(a)
+    }
+    faces
+}
+
+// Find the pair of translated caps by testing every candidate rather than
+// relying on a face order. Check the distinct oriented side quads and cap
+// correspondence, including the concave corners of a rectilinear profile.
+priv fn sr_extrusion(faces:[SrFace],i:u64) -> WireSolid fails {RectError} {
+    let n=faces[i].vertices.len()
+    if n<3 || n+2!=faces.len() {fail .Unsupported}
+    let z=faces[i].normal
+    let p=faces[i].vertices.view_of()
+    let origin=p[0]
+    let x=rb_unit(rx_sub(p[1],origin))?
+    let y=rx_cross(z,x)
+    let top=Placement{origin,x,y,z}
+    let opposite=faces.len()
+    for j in 0..faces.len() {
+        if j==i {continue}
+        if sr_near(faces[j].normal,rx_scale(z,-1.0)) {
+            if opposite!=faces.len() || faces[j].vertices.len()!=n {fail .Unsupported}
+            opposite=j
+        } else if faces[j].vertices.len()!=4 || std.f64.abs(rx_dot(faces[j].normal,z))>1e-9 {fail .Unsupported}
+    }
+    if opposite==faces.len() {fail .Unsupported}
+    let q=faces[opposite].vertices.view_of()
+    let h=rx_dot(rx_sub(origin,q[0]),z)
+    if h<=0.0 {fail .Unsupported}
+    let shift=rx_scale(z,-h)
+    let first=n
+    for j in 0..n {
+        if sr_near(q[j],rx_add(origin,shift)) {first=j}
+    }
+    if first==n {fail .Unsupported}
+    let sides:Set<u64>=Set.new()
+    let points:Vec<XYZ>=[]
+    for k in 0..n {
+        let a=p[k]
+        let b=p[(k+1)%n]
+        if !sr_near(q[(first+n-k)%n],rx_add(a,shift)) {fail .Unsupported}
+        let normal=rb_unit(rx_cross(rx_sub(b,a),z))?
+        let found=false
+        for j in 0..faces.len() {
+            if j==i || j==opposite || !sr_near(faces[j].normal,normal) {continue}
+            let v=faces[j].vertices.view_of()
+            for m in 0..4 {
+                if sr_near(v[m],b) && sr_near(v[(m+1)%4],a) &&
+                   sr_near(v[(m+2)%4],rx_add(a,shift)) && sr_near(v[(m+3)%4],rx_add(b,shift)) {
+                    if !sides.insert(j) {fail .Invalid}
+                    found=true
+                }
+            }
+        }
+        if !found {fail .Unsupported}
+        let local=rb_local(top,rx_sub(a,origin))
+        if std.f64.abs(local.z)>1e-8 {fail .Invalid}
+        for v in points {
+            if std.f64.abs(local.x-v.x)<1e-10 {local.x=v.x}
+            if std.f64.abs(local.y-v.y)<1e-10 {local.y=v.y}
+        }
+        points.push(local)
+    }
+    let contour:Vec<SketchEdge>=[]
+    for k in 0..n {
+        let a=points[k]
+        let b=points[(k+1)%n]
+        contour.push(.{line:[[a.x,a.y],[b.x,b.y]]})
+    }
+    let profile:Vec<Vec<SketchEdge>>=[move contour]
+    top.origin=rx_add(origin,shift)
+    solid_extrude(top,profile,h)?
+}
+
+priv fn sr_prism(faces:[SrFace]) -> WireSolid fails {RectError} {
+    if faces.len()>514 {fail .Unsupported}
+    for i in 0..faces.len() {
+        if (try sr_extrusion(faces,i)) is .Ok(s) {return move s}
+    }
+    fail .Unsupported
+}
+
+priv fn sr_simple(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> WireSolid fails {RectError} {
+    if report.solids!=1 || report.shells!=1 || report.loops!=report.faces || report.euler!=2 {fail .Unsupported}
+    if report.faces==3 && report.edges==3 && report.vertices==2 {
+        return .Round(sr_periodic(file,uses)?)
+    }
+    if report.edges>1536 || report.faces<5 || report.vertices+4<2*report.faces {fail .Unsupported}
+    let faces=sr_faces(file,uses)?
+    sr_prism(faces)?
+}
+
+priv fn sr_poles(file:Map<u64,StepEntity>,report:Inspection) -> RoundBody fails {RectError} {
+    if report.solids!=1 || report.faces!=1 || report.vertices!=2 || report.loops!=2 || report.edges!=0 {fail .Unsupported}
+    for id in file.keys_view() {
+        let .Some(solid)=file.get_view(id) else {fail .Invalid}
+        if solid.kind!="MANIFOLD_SOLID_BREP" {continue}
+        let shell=require_entity(file,solid.refs[0],"CLOSED_SHELL",1) ?? fail .Invalid
+        let face=require_entity(file,shell.refs[0],"ADVANCED_FACE",3) ?? fail .Invalid
+        if !(face.sense is .Some(true)) {fail .Invalid}
+        let surface=require_entity(file,face.refs[2],"SPHERICAL_SURFACE",1) ?? fail .Unsupported
+        let f=ar_frame(file,surface.refs[0])?
+        let r=ar_radius(surface,1)?
+        let signs=0i64
+        for i in 0..2 {
+            let .Some(bound)=file.get_view(face.refs[i]) else {fail .Invalid}
+            let ring=require_entity(file,bound.refs[0],"VERTEX_LOOP",1) ?? fail .Invalid
+            let v=vertex_point(file,ring.refs[0]) ?? fail .Invalid
+            let d=rx_sub(ar_xyz(file,v,"CARTESIAN_POINT")?,f.origin)
+            if sr_near(d,rx_scale(f.z,r)) {signs+=1}
+            else if sr_near(d,rx_scale(f.z,-r)) {signs-=1}
+            else {fail .Invalid}
+        }
+        if signs!=0 {fail .Invalid}
+        return round_make("sphere",f,r,0.0)?
+    }
+    fail .Unsupported
+}
+
+// Contract a coincident pair only when carried by a zero-length vector.
+// For an all-planar outer shell, an
+// interior void must also fit entirely within its vertex bounding box.
+priv fn sr_guard(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) fails {RectError} {
+    if report.solids!=1 || report.edges>10000 {return}
+    let outer=0u64
+    if report.shells>1 {
+        for id in file.keys_view() {
+            let .Some(e)=file.get_view(id) else {continue}
+            if e.kind=="BREP_WITH_VOIDS" {outer=e.refs[0]}
+        }
+    }
+    let low:XYZ=.{x:1e101,y:1e101,z:1e101}
+    let high=rx_scale(low,-1.0)
+    let flat=outer!=0
+    for edge in uses {
+        let .Some(e)=file.get_view(edge.edge) else {fail .Invalid}
+        let .Some(c)=file.get_view(e.refs[2]) else {fail .Invalid}
+        let .Some(s)=file.get_view(edge.surface) else {fail .Invalid}
+        if edge.shell==outer && (c.kind!="LINE" || s.kind!="PLANE") {flat=false}
+        if c.kind!="LINE" || !edge.forward {continue}
+        let p=ar_xyz(file,edge.start,"CARTESIAN_POINT")?
+        let q=ar_xyz(file,edge.end,"CARTESIAN_POINT")?
+        if rx_len(rx_sub(p,q))==0.0 {sr_line(file,edge)?}
+        if flat && edge.shell==outer {low=rx_min(low,p);high=rx_max(high,p)}
+    }
+    if !flat {return}
+    for edge in uses {
+        if edge.shell==outer {continue}
+        let p=ar_xyz(file,edge.start,"CARTESIAN_POINT")?
+        for i in 0..3 {
+            if rx_at(p,i)<rx_at(low,i) || rx_at(p,i)>rx_at(high,i) {fail .Invalid}
+        }
+    }
+}
+
+// A tangent circular corner determines its original vertex uniquely as
+// the intersection of its endpoint tangents. Recover that construction,
+// then verify every wall, cap, orientation and trim by regeneration.
+priv fn sr_rounded(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> WireSolid fails {RectError} {
+    if report.solids!=1 || report.shells!=1 || report.faces<5 || report.loops!=report.faces ||
+       report.vertices+4!=2*report.faces || report.vertices>2048 || uses.len()<6 {fail .Unsupported}
+    let n=report.vertices/2
+    let first=uses.len()-n
+    let top=require_entity(file,uses[first].surface,"PLANE",1) ?? fail .Unsupported
+    let floor=require_entity(file,uses[first-1].surface,"PLANE",1) ?? fail .Unsupported
+    let f=ar_frame(file,top.refs[0])?
+    let base=ar_frame(file,floor.refs[0])?
+    let h=rx_dot(rx_sub(f.origin,base.origin),f.z)
+    if h<=0.0 || !sr_near(f.z,rx_scale(base.z,-1.0)) {fail .Unsupported}
+    f.origin=base.origin
+    let polygon:Vec<XYZ>=[]
+    let sizes:Vec<f64>=[]
+    let rounded=false
+    for i in first..uses.len() {
+        let edge=uses[i]
+        if edge.face!=uses[first].face {fail .Unsupported}
+        let e=require_entity(file,edge.edge,"EDGE_CURVE",3) ?? fail .Unsupported
+        let .Some(c)=file.get_view(e.refs[2]) else {fail .Invalid}
+        let a=pr_local(f,ar_xyz(file,edge.start,"CARTESIAN_POINT")?)
+        if c.kind=="CIRCLE" && c.refs.len()==1 {
+            let b=pr_local(f,ar_xyz(file,edge.end,"CARTESIAN_POINT")?)
+            let center=pr_local(f,ar_frame(file,c.refs[0])?.origin)
+            let u=rb_unit(rx_sub(a,center))?
+            let v=rb_unit(rx_sub(b,center))?
+            let radius=ar_radius(c,1)?
+            let den=if rx_dot(u,v)<0.0 {0.5*rx_dot(rx_add(u,v),rx_add(u,v))} else {1.0+rx_dot(u,v)}
+            if den<=1e-12 || radius<=0.0 || rx_cross(u,v).z<=0.0 {fail .Unsupported}
+            let p=rx_add(center,rx_scale(rx_add(u,v),radius/den))
+            polygon.push(pr_xy(p.x,p.y))
+            sizes.push(radius)
+            rounded=true
+        } else if c.kind=="LINE" {
+            let prev=if i==first {uses.len()-1} else {i-1}
+            let pe=require_entity(file,uses[prev].edge,"EDGE_CURVE",3) ?? fail .Unsupported
+            let .Some(p)=file.get_view(pe.refs[2]) else {fail .Invalid}
+            if p.kind=="LINE" {
+                polygon.push(pr_xy(a.x,a.y))
+                sizes.push(0.0)
+            }
+        } else {fail .Unsupported}
+    }
+    if !rounded {fail .Unsupported}
+    let prism=pr_body(f,h,polygon,sizes)?
+    let g=garnet.revolution.AxisMap{o:pair_origin(f.origin),x:pair_origin(f.x),y:pair_origin(f.y),z:pair_origin(f.z)}
+    let generated=garnet.revolution.polygon_step(g,prism.path,prism.h) ?? fail .Unsupported
+    if !ar_matches(file,generated) {fail .Unsupported}
+    .Blend(.Prism(move prism))
+}
+
+priv fn sr_dome(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> ChangeShape fails {RectError} {
+    if uses.len()!=2 {fail .Unsupported}
+    let .Some(surface)=file.get_view(uses[0].surface) else {fail .Invalid}
+    let i=if surface.kind=="PLANE" {0u64} else {1u64}
+    let cap=sr_cap(file,uses[i])?
+    let ball=require_entity(file,uses[1-i].surface,"SPHERICAL_SURFACE",1) ?? fail .Unsupported
+    let .Some(face)=file.get_view(uses[1-i].face) else {fail .Invalid}
+    if !(face.sense is .Some(true)) {fail .Unsupported}
+    let center=ar_frame(file,ball.refs[0])?.origin
+    let r=ar_radius(ball,1)?
+    let z=rx_scale(cap.normal,-1.0)
+    let x=rb_unit(rx_sub(cap.point,cap.origin))?
+    let shift=rx_sub(center,cap.origin)
+    if rx_len(rx_cross(z,shift))>1e-8 || std.f64.abs(rx_len(rx_sub(cap.point,center))-r)>1e-8 {fail .Invalid}
+    let f=Placement {origin:cap.origin,x,z,y:rx_cross(z,x)}
+    ch_cap(f,r,r+rx_dot(z,shift))?
+}
+

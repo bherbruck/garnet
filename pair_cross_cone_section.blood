@@ -1,0 +1,59 @@
+namespace garnet
+
+// Foliate the section plane by lines parallel to the frustum base.
+// Every line cuts a horizontal disk and a finite cylinder interval.
+@derive(Copy)
+priv struct XdPlane {
+    g:XdSetup,origin:XYZ,u:XYZ,v:XYZ,x:f64,dx:f64,r:f64,dr:f64
+}
+priv fn xd_length(s:XdPlane,t:f64) -> f64 {
+    let h=pm_width(s.r+s.dr*t,s.x+s.dx*t)
+    let span=pair_line(s.g.drill,rx_add(s.origin,rx_scale(s.v,t)),s.u)
+    std.num.max(0.0,std.num.min(h,span.hi)-std.num.max(-h,span.lo))
+}
+priv fn xd_panel(s:XdPlane,lo:f64,hi:f64) -> f64 {
+    let mid=(lo+hi)*0.5
+    let h=(hi-lo)*0.5
+    let a=0.3399810435848563*h
+    let b=0.8611363115940526*h
+    h*(0.6521451548625461*(xd_length(s,mid-a)+xd_length(s,mid+a))+
+       0.3478548451374538*(xd_length(s,mid-b)+xd_length(s,mid+b)))
+}
+priv fn xd_slice(s:XdPlane,lo:f64,hi:f64,whole:f64,depth:u64) -> f64 {
+    let mid=(lo+hi)*0.5
+    let a=xd_panel(s,lo,mid)
+    let b=xd_panel(s,mid,hi)
+    if depth>20 || std.f64.abs(a+b-whole)<1e-12*s.g.drill.r*s.g.cone.h {return a+b}
+    xd_slice(s,lo,mid,a,depth+1)+xd_slice(s,mid,hi,b,depth+1)
+}
+priv fn xd_section(g:XdSetup,o:XYZ,n:XYZ) -> f64 {
+    let axis=g.cone.f.z
+    let d=rx_dot(rx_sub(o,g.cone.f.origin),n)
+    let cross=rx_cross(axis,n)
+    let q=rx_len(cross)
+    let z=rx_dot(axis,n)
+    let u=if q<1e-14 {g.cone.f.y} else {rx_scale(cross,1.0/q)}
+    let v=rx_cross(u,n)
+    let origin=rx_add(g.cone.f.origin,rx_scale(n,d))
+    let x=d*q
+    let r=g.cone.r+g.k*d*z
+    let dr= -q*g.k
+    let inf=std.f64.INFINITY
+    let span=pair_slab(PairSpan{lo:-inf,hi:inf},d*z,-q,0.0,g.cone.h)
+    span=pair_slab(span,r-x,dr-z,0.0,inf)
+    span=pair_slab(span,r+x,dr+z,0.0,inf)
+    let a=rx_dot(g.f.z,v)
+    let b=rx_dot(rx_sub(g.drill.f.origin,origin),v)
+    let h=g.drill.r*rx_len(rx_cross(v,g.f.z))
+    let lo=std.num.max(span.lo,b+std.num.min(0.0,a*g.drill.h)-h)
+    let hi=std.num.min(span.hi,b+std.num.max(0.0,a*g.drill.h)+h)
+    if lo>=hi {return 0.0}
+    let s=XdPlane{g,origin,u,v,x,dx:z,r,dr}
+    let area=0.0
+    let width=(hi-lo)/96.0
+    for i in 0..96 {
+        let t=lo+width*i.to_f64()
+        area+=xd_slice(s,t,t+width,xd_panel(s,t,t+width),0)
+    }
+    area
+}

@@ -1,0 +1,110 @@
+namespace garnet
+
+// One polynomial fit of the moving orthonormal basis on a short path
+// interval. The swept patches use this same basis, including after STEP
+// transfer. All columns are in world coordinates.
+priv struct PathTrack {o:Vec<XYZ>,x:Vec<XYZ>,y:Vec<XYZ>}
+
+priv fn pt_frame(row:PathTrack,t:f64) -> Placement {
+    let b=swx_bern(t)
+    let x=swx_eval(row.x,b)
+    let y=swx_eval(row.y,b)
+    .{origin:swx_eval(row.o,b),x,y,z:rx_cross(x,y)}
+}
+
+priv fn pt_arc(c:SwSpline,i:u64,a:f64,b:f64) -> f64 {
+    let nodes=im_nodes()
+    let weights=im_weights()
+    let h=0.5*(b-a)
+    let ds=0.0f64
+    for j in 0..4 {
+        for sign in [-1.0f64,1.0f64] {
+            ds+=weights[j]*rx_len(sw_curve(c,i,a+h*(1.0+sign*nodes[j])).t)
+        }
+    }
+    h*ds
+}
+
+priv fn pt_mirror(p:XYZ,n:XYZ) -> XYZ {
+    let nn=rx_dot(n,n)
+    if nn<=1e-30 {p} else {rx_sub(p,rx_scale(n,2.0*rx_dot(p,n)/nn))}
+}
+
+// Double reflection parallel transport (Wang et al., ACM TOG 2008).
+// Track arc length separately so twist is uniform in physical distance.
+priv fn pt_walk(mut f:Placement,p:XYZ,t:XYZ) fails {RectError} {
+    let z=rb_unit(t)?
+    let d=rx_sub(p,f.origin)
+    let w=rx_sub(z,pt_mirror(f.z,d))
+    let x=pt_mirror(pt_mirror(f.x,d),w)
+    let y=rb_unit(rx_cross(z,x))?
+    f=.{origin:p,x:rx_cross(y,z),y,z}
+}
+
+priv fn pt_tracks(c:SwSpline,frame:Placement,shift:XYZ,twist:f64) -> Vec<PathTrack> fails {RectError} {
+    sw_validate_spline(c,3)?
+    let n=c.ctrl.len()
+    let d=c.degree
+    if d>5 || n>64 {fail .Unsupported}
+    let origin=wire_vector(c.ctrl[0])?
+    if rx_len(origin)>1e-9 || !sr_near(rb_unit(wire_vector(c.ctrl[1])?)?,bench_frame().z) {fail .Invalid}
+    for i in 0..d+1 {
+        if c.knots[i]!=c.knots[d] || c.knots[n+i]!=c.knots[n] {fail .Unsupported}
+    }
+    let steps=std.num.max(8u64,std.f64.ceil(std.f64.abs(twist)/1.1).to_u64())
+    if steps*(n-d)>1000 {fail .Unsupported}
+    let length=0.0f64
+    for i in d..n {
+        let start=c.knots[i]
+        let dt=(c.knots[i+1]-start)/steps.to_f64()
+        if dt<=0.0 {fail .Unsupported}
+        for j in 0..steps {
+            let a=start+dt*j.to_f64()
+            length+=pt_arc(c,i,a,a+dt)
+        }
+    }
+    if !(length>0.0 && std.f64.is_finite(length)) {fail .Invalid}
+    let out:Vec<PathTrack>=[]
+    let f=bench_frame()
+    let nodes=swx_nodes()
+    let inverse=swx_inverse()
+    let s=0.0f64
+    for i in d..n {
+        let start=c.knots[i]
+        let dt=(c.knots[i+1]-start)/steps.to_f64()
+        for j in 0..steps {
+            let a=start+dt*j.to_f64()
+            let prev=a
+            let q=PathTrack{o:[],x:[],y:[]}
+            for k in 0..9 {
+                let u=a+nodes[k]*dt
+                if k>0 {
+                    for m in 1..5 {
+                        let jet=sw_curve(c,i,prev+(u-prev)*0.25*m.to_f64())
+                        pt_walk(mut f,jet.p,jet.t)?
+                    }
+                    s+=pt_arc(c,i,prev,u)
+                    prev=u
+                }
+                let phi=twist*s/length
+                let cosine=std.f64.cos(phi)
+                let sine=std.f64.sin(phi)
+                let x=rx_vector(frame,rx_add(rx_scale(f.x,cosine),rx_scale(f.y,sine)))
+                let y=rx_vector(frame,rx_sub(rx_scale(f.y,cosine),rx_scale(f.x,sine)))
+                q.x.push(x)
+                q.y.push(y)
+                q.o.push(rx_add(rx_world(frame,f.origin),rx_add(rx_scale(x,shift.x),rx_scale(y,shift.y))))
+            }
+            out.push(pt_interpolate(q,inverse))
+        }
+    }
+    out
+}
+
+priv fn pt_closed(tracks:[PathTrack]) -> bool {
+    if tracks.is_empty() {return false}
+    let n=tracks.len()-1
+    sr_near(tracks[0].o[0],tracks[n].o[8]) && sr_near(tracks[0].x[0],tracks[n].x[8]) &&
+        sr_near(tracks[0].y[0],tracks[n].y[8])
+}
+

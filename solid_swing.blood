@@ -1,0 +1,146 @@
+namespace garnet.revolution
+
+// A stopped swing through an annular workpiece. For each height the
+// cutter reaches a radial interval swept round the spindle plus the
+// leading half section at the stop. A ring reaches the same interval
+// when its hole has passed completely over the entry plane.
+priv struct SwSpan { a:V,b:V,c:V=V{},radius:f64=0.0 }
+
+priv fn sw_segment(r0:f64,h0:f64,r1:f64,h1:f64) -> SwSpan {
+    SwSpan{a:V{x:r0,z:h0},b:V{x:r1,z:h1}}
+}
+
+priv fn sw_curve(r:f64,h:f64,fillet:f64,a:f64,b:f64) -> SwSpan {
+    SwSpan{a:V{x:a},b:V{x:b},c:V{x:r,z:h},radius:fillet}
+}
+
+priv fn sw_point(s:SwSpan,v:f64) -> V {
+    if s.radius==0.0 {return addv(mul(s.a,1.0-v),mul(s.b,v))}
+    let angle=sp_blend(s.a.x,s.b.x,v)
+    V{x:s.c.x+s.radius*std.f64.cos(angle),z:s.c.z+s.radius*std.f64.sin(angle)}
+}
+
+priv fn sw_center(p:V,side:f64,t:f64) -> V {
+    sp_point(10.0+side*p.x,t,p.z)
+}
+
+priv fn sw_cap_profile(p:V,half:bool) -> Vec<V> {
+    let t=std.f64.PI/6.0
+    let path:Vec<V>=[sw_center(p,-1.0,0.0),sw_center(p,1.0,0.0),sw_center(p,1.0,t)]
+    if !half {path.push(rotate_flat(V{x:10.0,y:p.x,z:p.z},t))}
+    path.push(sw_center(p,-1.0,t))
+    path
+}
+
+priv fn sw_bound(mut s:PatchShell,mut w:Writer,pts:[V],hole:[V]) fails {Error} {
+    let outer=sp_bound(mut s,mut w,pts,true,true)?
+    let loops:Vec<u64>=[outer]
+    if !hole.is_empty() {loops.push(sp_bound(mut s,mut w,hole,false,true)?)}
+    let plane=plane_at(mut w,pts[0],V{x:1.0},V{y:-1.0})?
+    s.faces.push(face_loops(mut w,loops,plane))
+}
+
+priv fn sw_stock(mut s:PatchShell,mut w:Writer,a:f64,b:f64,h:f64) -> Vec<V> fails {Error} {
+    for j in 0..2 {
+        let r=if j==0 {8.0} else {12.0}
+        sp_patch(mut s,mut w,2,1,j!=0) { u,v =>
+            sp_point(r,sp_blend(a,b,u),sp_blend(-h,h,v))
+        }?
+    }
+    sp_patch(mut s,mut w,2,1,true) { u,v =>
+        sp_point(sp_blend(8.0,12.0,v),sp_blend(a,b,u),-h)
+    }?
+    sp_patch(mut s,mut w,2,1,false) { u,v =>
+        sp_point(sp_blend(8.0,12.0,v),sp_blend(a,b,u),h)
+    }?
+    [sp_point(8.0,b,-h),sp_point(12.0,b,-h),sp_point(12.0,b,h),sp_point(8.0,b,h)]
+}
+
+priv fn sw_mill(profile:[SwSpan],half:bool) -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let t=std.f64.PI/6.0
+    let first=sw_point(profile[0],0.0)
+    let last=sw_point(profile[profile.len()-1],1.0)
+    let open=last.z==1.0
+    let points:Vec<V>=[]
+    for span in profile {
+        points.push(sw_point(span,0.0))
+        for i in 0..2 {
+            let sign=if i==0 {-1.0} else {1.0}
+            sp_patch(mut s,mut w,1,3,i==0) { u,v =>
+                sw_center(sw_point(span,v),sign,t*u)
+            }?
+        }
+        if half {
+            sp_patch(mut s,mut w,1,2,false) { u,v =>
+                sw_center(sw_point(span,v),1.0-2.0*u,t)
+            }?
+        } else {
+            for i in 0..2 {
+                sp_patch(mut s,mut w,2,3,false) { u,v =>
+                    let p=sw_point(span,v)
+                    let angle=std.f64.HALF_PI*(u+i.to_f64())
+                    rotate_flat(addv(V{x:10.0},sp_point(p.x,angle,p.z)),t)
+                }?
+            }
+        }
+    }
+    points.push(last)
+    if first.x>1.0e-10 {sp_end(mut s,mut w,sw_cap_profile(first,half),[],true)?}
+    let roof=sw_cap_profile(last,half)
+    if !open {sp_end(mut s,mut w,roof,[],false)?}
+    // Outer wall, inner wall and lower annular sector. The upper face is
+    // one disk sector with a notch if the cutter emerges through it.
+    for i in 0..3 {
+        sp_patch(mut s,mut w,2,1,i!=0) { u,v =>
+            if i==2 {sp_point(8.0+4.0*v,2.0*t*u,-1.0)}
+            else {sp_point(if i==0 {8.0} else {12.0},2.0*t*u,2.0*v-1.0)}
+        }?
+    }
+    let upper:Vec<V>=[V{x:8.0,z:1.0}]
+    if open {
+        upper.push(roof[0])
+        for i in 1..roof.len() {upper.push(roof[roof.len()-i])}
+    }
+    upper.push(V{x:12.0,z:1.0})
+    upper.push(sp_point(12.0,2.0*t,1.0))
+    upper.push(sp_point(8.0,2.0*t,1.0))
+    // The outer arcs on the upper boundary are already supplied by the walls.
+    sp_end(mut s,mut w,upper,[],true)?
+    let side:[V;4]=[sp_point(8.0,2.0*t,-1.0),sp_point(12.0,2.0*t,-1.0),
+        sp_point(12.0,2.0*t,1.0),sp_point(8.0,2.0*t,1.0)]
+    tr_cap(mut s,mut w,side,2.0*t,false)?
+    let entry:Vec<V>=[V{x:8.0,z:-1.0},V{x:12.0,z:-1.0},V{x:12.0,z:1.0}]
+    let port:Vec<V>=[]
+    for p in points {port.push(sw_center(p,1.0,0.0))}
+    for i in 0..points.len() {
+        let p=points[points.len()-1-i]
+        if p.x>1.0e-10 {port.push(sw_center(p,-1.0,0.0))}
+    }
+    if open {
+        for i in 0..points.len() {entry.push(port[points.len()-1-i])}
+        for i in points.len()..port.len() {entry.push(port[port.len()-1-(i-points.len())])}
+        port.clear()
+    }
+    entry.push(V{x:8.0,z:1.0})
+    sw_bound(mut s,mut w,entry,port)?
+    seal_shell(move w,s)?
+}
+
+priv fn sw_case(kind:str) -> str fails {Error} {
+    let pi=std.f64.PI
+    if kind=="ring" {return sw_mill([sw_curve(1.0,0.0,0.4,-pi*0.5,pi*0.5)],false)?}
+    if kind=="bull" {
+        return sw_mill([sw_curve(0.7,-0.2,0.3,-pi*0.5,0.0),sw_segment(1.0,-0.2,1.0,0.5)],false)?
+    }
+    if kind=="drill" {
+        let h= -0.8+1.0/std.f64.tan(59.0*pi/180.0)
+        return sw_mill([sw_segment(0.0,-0.8,1.0,h),sw_segment(1.0,h,1.0,1.0)],false)?
+    }
+    if kind=="dome" {
+        let h=1.2-std.f64.sqrt(3.0)
+        return sw_mill([sw_curve(0.0,1.2,2.0,-pi*0.5,-pi/3.0),sw_segment(1.0,h,1.0,1.0)],false)?
+    }
+    sw_mill([sw_segment(1.0,-0.5,1.0,0.5)],kind=="half")?
+}

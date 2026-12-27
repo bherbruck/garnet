@@ -1,0 +1,183 @@
+namespace garnet
+
+// Join a support extrusion to a deeper back plate. In the section normal
+// to a smooth shoulder, the square fillet spandrel is constant. Its volume
+// density at offset t is exactly 1+k*t including signed concave turns.
+priv struct ChValley {
+    f:Placement,h:f64,w:f64,path:Vec<garnet.revolution.Node>,back:Vec<garnet.revolution.Node>,
+    radius:f64=0.0,length:f64,turn:f64,reach:f64,volume:f64,area:f64,
+    ends:Vec<ChSide>=[]
+}
+@derive(Copy)
+priv struct ChSide {o:XYZ,u:XYZ,n:XYZ,height:f64,floor:f64,depth:f64=0.0}
+
+priv fn ch_valley_join(a:SweptBody,b:Prism) -> WireSolid fails {RectError} {
+    if a.mode!="extrude" || a.profile.len()!=1 || a.profile[0].len()<5 || b.path.len()!=4 ||
+       a.clip is .Some(_) || rx_dot(a.frame.x,b.f.x)<1.0-1e-12 || rx_dot(a.frame.z,b.f.z)<1.0-1e-12 {fail .Unsupported}
+    let shift=pr_local(b.f,a.frame.origin)
+    if rx_len(rx_add(shift,.{x:0.0,y:0.0,z:a.height}))>1e-8 {fail .Unsupported}
+    for p in b.path {if p.arc!=0 {fail .Unsupported}}
+    let path:Vec<garnet.revolution.Node>=[]
+    let n=a.profile[0].len()
+    for i in 0..n {
+        let e=a.profile[0][i]
+        if e.conic is .Some(_) || e.spline is .Some(_) {fail .Unsupported}
+        let p=sw_jet(e,0,0.0)?
+        if i<2 && rx_len(rx_sub(p.p,b.polygon[i]))>1e-8 {fail .Unsupported}
+        if e.arc is .Some(c) {
+            if i<2 || i+1>=n || std.f64.abs(c.sweep)>=std.f64.PI {fail .Unsupported}
+            let o=sw_xy(c.center)?
+            path.push(garnet.revolution.arc(p.p.x,p.p.y,o.x,o.y,if c.sweep>0.0 {1} else {-1}))
+
+        } else {path.push(garnet.revolution.node(p.p.x,p.p.y))}
+    }
+    ch_valley_path(move path,a.frame,a.height,b)?
+}
+
+priv fn ch_valley_path(move path:Vec<garnet.revolution.Node>,f:Placement,h:f64,b:Prism) -> WireSolid fails {RectError} {
+    let n=path.len()
+    if n<5 || b.path.len()!=4 || b.polygon.len()!=4 || rx_dot(f.x,b.f.x)<1.0-1e-12 || rx_dot(f.z,b.f.z)<1.0-1e-12 {fail .Unsupported}
+    if rx_len(rx_add(pr_local(b.f,f.origin),.{x:0.0,y:0.0,z:h}))>1e-8 {fail .Unsupported}
+    for p in b.path {if p.arc!=0 {fail .Unsupported}}
+    for i in 0..2 {
+        if path[i].arc!=0 || rx_len(rx_sub(pr_xy(path[i].r,path[i].z),b.polygon[i]))>1e-8 {fail .Unsupported}
+    }
+    if path[n-1].arc!=0 {fail .Unsupported}
+    let reach=h
+    let length=0.0
+    let turn=0.0
+    for i in 2..n-1 {
+        length+=ch_eval(path[i],path[i+1],0.0).speed
+        let e=path[i]
+        if e.arc!=0 {
+            turn+=ch_angle(e,path[i+1])
+            if e.arc<0 {reach=std.num.min(reach,std.f64.hypot(e.r-e.cr,e.z-e.cz))}
+        }
+    }
+    for i in 2..n-1 {
+        let p=ch_eval(path[i],path[i+1],0.0)
+        let q=ch_eval(path[i],path[i+1],1.0)
+        let prev=ch_eval(path[i-1],path[i],1.0)
+        let dot=p.nr*prev.nr+p.nz*prev.nz
+        if (i==2 && std.f64.abs(dot)>1e-9) || (i>2 && dot<1.0-1e-10) {fail .Unsupported}
+        if i+2==n {
+            let next=ch_eval(path[i+1],path[0],0.0)
+            if std.f64.abs(q.nr*next.nr+q.nz*next.nz)>1e-9 {fail .Unsupported}
+        }
+        // The back plate must contain the entire swept offset.
+        for j in 0..=8 {
+            let v=ch_eval(path[i],path[i+1],j.to_f64()/8.0)
+            let p=pr_xy(v.r,v.z)
+            for k in 0..4 {
+                let t=b.polygon[k]
+                let dir=rb_unit(rx_sub(b.polygon[(k+1)%4],t))?
+                let gap=rx_cross(dir,rx_sub(p,t)).z
+                let speed= -rx_cross(dir,pr_xy(v.nr,v.nz)).z
+                if gap< -1e-8 {fail .Unsupported}
+                if speed>1e-9 {reach=std.num.min(reach,gap/speed)}
+            }
+        }
+    }
+    for k in 0..2 {
+        let p=path[if k==0 {n-1} else {2u64}]
+        let d=rx_sub(pr_xy(p.r,p.z),b.polygon[k])
+        let t=rb_unit(rx_sub(b.polygon[3-k],b.polygon[k]))?
+        if rx_dot(d,t)<=0.0 || rx_len(rx_cross(d,t))>1e-8 {fail .Unsupported}
+    }
+    if reach<=0.0 {fail .Unsupported}
+    let volume=ch_loop_area(path)*h+b.area*b.h
+    let area=ch_loop_length(path)*h+b.perimeter*b.h+2.0*b.area
+    .Change(.Valley(.{f:b.f,h,w:b.h,path:move path,back:b.path.clone(),length,turn,reach,volume,area}))
+}
+
+priv fn ch_valley_walls(s:ChValley,p:PolySolid) -> WireSolid fails {RectError} {
+    if !s.ends.is_empty() || p.vertices.is_empty() || s.radius>0.0 {fail .Unsupported}
+    let result=s.clone()
+    let volume=0.0
+    let width=s.h+s.w
+    for k in 0..2 {
+        let a=s.back[k]
+        let b=s.back[3-k]
+        let c=s.path[if k==0 {s.path.len()-1} else {2u64}]
+        let u=rb_unit(pr_xy(b.r-a.r,b.z-a.z))?
+        let n=if k==0 {pr_xy(-u.y,u.x)} else {pr_xy(u.y,-u.x)}
+        let o=pr_xy(a.r,a.z)
+        let height=std.f64.hypot(b.r-a.r,b.z-a.z)
+        let floor=std.f64.hypot(c.r-a.r,c.z-a.z)
+        let depth=0.0f64
+        for point in p.vertices {
+            let q=rx_sub(pr_local(s.f,point),o)
+            let d=rx_dot(n,q)
+            if d>0.0 {depth=std.num.max(depth,d)}
+        }
+        if depth<=1e-8 {fail .Unsupported}
+        result.ends.push(.{o,u,n,height,floor,depth})
+        volume+=depth*height*width
+        result.area+=2.0*(width*height+depth*(width+height)-s.h*floor-s.w*height)
+    }
+    let m=pp_mass(p)
+    if std.f64.abs(volume-m.v)>1e-8*volume {fail .Unsupported}
+    for point in p.vertices {
+        let q=pr_local(s.f,point)
+        if ch_valley_side(result,q)>1e-8 {fail .Unsupported}
+    }
+    result.volume+=volume
+    .Change(.Valley(move result))
+}
+
+priv fn ch_valley_side(s:ChValley,q:XYZ) -> f64 {
+    let gap=1e300f64
+    for e in s.ends {
+        let p=rx_sub(q,e.o)
+        let d=rx_dot(e.n,p)
+        let h=rx_dot(e.u,p)
+        gap=std.num.min(gap,std.num.max(std.num.max(-d,d-e.depth),std.num.max(-h,h-e.height)))
+    }
+    gap
+}
+
+priv fn ch_valley_round(s:ChValley,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    if s.radius>0.0 || r>s.reach+1e-10 {fail .Unsupported}
+    for p in edges {
+        let q=pr_local(s.f,p)
+        let hit=false
+        for i in 2..s.path.len()-1 {
+            let t=ch_near(s.path[i],s.path[i+1],q.x,q.y)
+            if std.f64.hypot(q.x-t.r,q.y-t.z)<1e-7 {hit=true}
+        }
+        if !hit || std.f64.abs(q.z)>1e-7 {fail .Unsupported}
+    }
+    let result=s.clone()
+    let a=r*r*(1.0-std.f64.PI/4.0)
+    let m=r*r*r*(5.0/6.0-std.f64.PI/4.0)
+    result.radius=r
+    result.volume+=a*s.length+m*s.turn
+    result.area+=r*s.length*(std.f64.HALF_PI-2.0)+r*r*s.turn*(std.f64.HALF_PI-1.5)
+    result.area+=if s.ends.is_empty() {2.0*a} else {-2.0*a}
+    .Change(.Valley(move result))
+}
+
+priv fn ch_valley_query(s:ChValley,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if s.radius<=s.reach+1e-9 && s.volume>0.0 && s.area>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let v:Vec<str>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                let r=s.radius
+                let back=ch_loop_gap(s.back,q.x,q.y)
+                let wall= -q.z
+                let floor=ch_loop_gap(s.path,q.x,q.y)
+                let gap=std.num.min(wall,floor)
+                if r>0.0 && wall<r && floor<r {gap=r-std.f64.hypot(r-wall,r-floor)}
+                gap=std.num.min(std.num.max(gap,back),ch_valley_side(s,q))
+                gap=std.num.max(gap,std.num.max(wall-s.h,q.z-s.w))
+                v.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(v)
+        }
+        _=>fail .Unsupported
+    }
+}

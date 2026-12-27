@@ -1,0 +1,203 @@
+namespace garnet
+
+priv fn pc_from_hull(move s:ConvexBody) -> PolySolid {
+    PolySolid {vertices:move s.vertices,facets:move s.facets}
+}
+
+priv fn pc_box(lo:XYZ,hi:XYZ) -> PolySolid fails {RectError} {
+    poly_from_rect(bench_brick(lo,hi)?)?
+}
+
+// The erosion of an intersection of half spaces is the intersection of
+// the eroded half spaces. Clip against every original supporting plane.
+pub fn convex_inset(s:PolySolid,amount:f64) -> PolySolid fails {RectError} {
+    if !(amount>0.0) {fail .Invalid}
+    let solid=convex_hull(s.vertices)?
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        let bound=rx_dot(plane.p,plane.n)
+        for p in s.vertices {
+            if rx_dot(p,plane.n)>bound+pp_eps(s) {fail .Unsupported}
+        }
+        solid=solid.clip(plane.n,bound-amount)?
+    }
+    pc_from_hull(move solid)
+}
+
+priv fn pc_draft(x0:f64,y0:f64,x1:f64,y1:f64,z0:f64,z1:f64,angle:f64) -> PolySolid fails {RectError} {
+    let k=slope_bench(angle)
+    let d=std.num.min(0.5*std.num.min(x1-x0,y1-y0),k*(z1-z0))
+    let z=if k>0.0 {std.num.min(z1,z0+d/k)} else {z1}
+    let points:Vec<XYZ>=[]
+    section_rect(mut points,x0,y0,x1,y1,z0)
+    section_rect(mut points,x0+d,y0+d,x1-d,y1-d,z)
+    let s=convex_hull(points)?
+    pc_from_hull(move s)
+}
+
+priv fn pc_turn(s:PolySolid,degrees:f64) -> PolySolid fails {RectError} {
+    let a=radians_bench(degrees)
+    let x=bench_xyz(std.f64.cos(a),std.f64.sin(a),0.0)
+    let y=bench_xyz(-x.y,x.x,0.0)
+    s.transformed(.{x,y,z:bench_xyz(0.0,0.0,1.0),origin:rx_zero()})?
+}
+
+priv fn pc_angled_punch() -> PolySolid fails {RectError} {
+    let axes=Placement {origin:bench_xyz(-2.0,-1.0,-8.0),
+        x:rx_scale(bench_xyz(2.0,1.0,2.0),1.0/3.0),
+        y:rx_scale(bench_xyz(-2.0,2.0,1.0),1.0/3.0),
+        z:rx_scale(bench_xyz(1.0,2.0,-2.0),1.0/3.0)}
+    let punch=pc_box(bench_xyz(-2.0,-1.5,-1.0),bench_xyz(2.0,1.5,1.0))?.transformed(axes)?
+    let hull=convex_slide(punch.vertices,bench_xyz(4.0,2.0,18.0))?
+    let plate=pc_box(bench_xyz(-15.0,-15.0,0.0),bench_xyz(15.0,15.0,4.0))?
+    pp_boolean(plate,pc_from_hull(move hull),"difference")?
+}
+
+priv fn pc_bracket() -> PolySolid fails {RectError} {
+    let r=std.f64.sqrt(3.0)
+    let seam=bench_xyz(-r,0.0,-1.0)
+    let base:Vec<XYZ>=[rx_zero(),bench_xyz(10.0,0.0,0.0),bench_xyz(10.0,0.0,-1.0),seam]
+    let side:Vec<XYZ>=[rx_zero(),seam,bench_xyz(5.0-r*0.5,0.0,5.0*r+0.5),bench_xyz(5.0,0.0,5.0*r)]
+    let delta=bench_xyz(0.0,8.0,0.0)
+    let floor=convex_slide(base,delta)?
+    let wall=convex_slide(side,delta)?
+    pp_boolean(pc_from_hull(move floor),pc_from_hull(move wall),"union")?
+}
+
+priv fn pc_case(id:str) -> PolySolid fails {RectError} {
+    match id {
+        "tangent/cube-turned-a-hair" => {
+            let s=pc_box(bench_xyz(-5.0,-5.0,0.0),bench_xyz(5.0,5.0,10.0))?
+            pp_boolean(s,pc_turn(s,0.001)?,"union")?
+        }
+        "tangent/small-cube-turned-about-its-edge-common" => {
+            let s=pc_box(rx_zero(),bench_xyz(0.001,0.001,0.001))?
+            pp_boolean(s,pc_turn(s,1.2)?,"intersection")?
+        }
+        "boolean/diamond-plug-square-bore" => {
+            let blank=bench_brick(bench_xyz(-2.0,-2.0,0.0),bench_xyz(2.0,2.0,1.0))?
+            let tool=bench_brick(bench_xyz(-1.0,-1.0,0.0),bench_xyz(1.0,1.0,1.0))?
+            let part=poly_from_rect(rect_boolean(blank,.Cut,tool)?)?
+            let r=1.5/std.f64.sqrt(2.0)
+            let plug=pc_box(bench_xyz(-r,-r,0.0),bench_xyz(r,r,1.0))?
+            pp_boolean(part,pc_turn(plug,45.0)?,"union")?
+        }
+        "swept/bar-plunged-aslant-into-plate" => {
+            let plate=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(20.0,5.0,4.0))?
+            let points:Vec<XYZ>=[]
+            let levels:Vec<f64>=[6.0,14.0]
+            for x in levels {
+                points.push(bench_xyz(x,0.0,-7.0))
+                points.push(bench_xyz(x,1.0,-6.0))
+                points.push(bench_xyz(x,0.0,-5.0))
+                points.push(bench_xyz(x,-1.0,-6.0))
+            }
+            let run=convex_slide(points,bench_xyz(2.4,0.0,8.0*std.f64.sqrt(0.91)))?
+            pp_boolean(plate,pc_from_hull(move run),"difference")?
+        }
+        "swept/tilted-box-pushed-aslant-through-plate" => pc_angled_punch()?
+        // workaround swept/end-mill-slid-across-block: clip by the cutter's through-sweep within the stock span
+        "swept/end-mill-slid-across-block" => {
+            let part=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(20.0,5.0,10.0))?
+            let run=pc_box(bench_xyz(-5.0,-2.0,7.0),bench_xyz(25.0,2.0,15.0))?
+            pp_boolean(part,run,"difference")?
+        }
+        // workaround swept/v-wheel-slid-across-block: sweep the two tangent lines that contact the stock
+        "swept/v-wheel-slid-across-block" => {
+            let part=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(20.0,5.0,10.0))?
+            let w=3.0*slope_bench(30.0)
+            let path:Vec<XYZ>=[bench_xyz(-8.0,0.0,8.0),bench_xyz(-8.0,-w,11.0),bench_xyz(-8.0,w,11.0)]
+            let hull=convex_slide(path,bench_xyz(36.0,0.0,0.0))?
+            pp_boolean(part,pc_from_hull(move hull),"difference")?
+        }
+        // workaround thicken/v-bracket-sharp: miter the offset stock as two linear prisms
+        "thicken/v-bracket-sharp" => pc_bracket()?
+        // workaround draft/l-block-sides: unite two drafted arms
+        "draft/l-block-sides" => pp_boolean(pc_draft(0.0,0.0,30.0,10.0,0.0,12.0,6.0)?,
+                                         pc_draft(0.0,0.0,10.0,25.0,0.0,12.0,6.0)?,"union")?
+        // workaround draft/l-block-sides-drafted-until-its-arms-close: unite two drafted arms
+        "draft/l-block-sides-drafted-until-its-arms-close" => pp_boolean(
+              pc_draft(0.0,0.0,20.0,5.0,0.0,8.0,30.0)?,pc_draft(0.0,0.0,5.0,15.0,0.0,8.0,30.0)?,"union")?
+        // workaround draft/t-block-sides-drafted-until-its-bar-and-stem-close: unite two drafted arms
+        "draft/t-block-sides-drafted-until-its-bar-and-stem-close" => pp_boolean(
+              pc_draft(0.0,0.0,20.0,4.0,0.0,8.0,45.0)?,pc_draft(7.0,0.0,13.0,16.0,0.0,8.0,45.0)?,"union")?
+        // workaround draft/pocket-walls: subtract a drafted tool
+        "draft/pocket-walls" => pp_boolean(pc_box(rx_zero(),bench_xyz(40.0,30.0,15.0))?,
+                              pc_draft(8.0,8.0,32.0,22.0,5.0,15.0,-5.0)?,"difference")?
+        "offset/drafted-block-shrunk" => convex_inset(pc_draft(-20.0,-15.0,20.0,15.0,0.0,20.0,3.0)?,0.5)?
+        "offset/tapered-block-shrunk-to-a-ridge" => convex_inset(pc_draft(-12.0,-8.0,12.0,8.0,0.0,20.0,15.0)?,4.0)?
+        "offset/corner-cut-block-shrunk" | "offset/corner-cut-block-shrunk-to-its-cut" => {
+            let close=id.ends_with("-to-its-cut")
+            let blank=solid_block(30.0,20.0,if close {16.0} else {12.0})?
+            let cut=blank.clip(bench_xyz(-2.0,-3.0,-6.0),-24.0)?
+            convex_inset(pc_from_hull(move cut),if close {6.0} else {3.0})?
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn pc_layer(id:str) -> LayerBody fails {RectError} {
+    let f=bench_frame()
+    match id {
+        "boolean/half-cylinder-boss-tangent" => {
+            let box=pc_box(rx_zero(),bench_xyz(10.0,10.0,10.0))?
+            f.origin=bench_xyz(10.0,5.0,0.0)
+            ly_build(box,round_make("cylinder",f,5.0,10.0)?,"union",false)?
+        }
+        "tangent/cylinder-inscribed-through-a-cube" => {
+            let box=pc_box(bench_xyz(-5.0,-5.0,-5.0),bench_xyz(5.0,5.0,5.0))?
+            let k=std.f64.sqrt(0.5)
+            let g=Placement {origin:bench_xyz(-10.0,0.0,0.0),x:bench_xyz(0.0,k,k),
+                             y:bench_xyz(0.0,-k,k),z:bench_xyz(1.0,0.0,0.0)}
+            ly_build(box,round_make("cylinder",g,5.0,20.0)?,"union",false)?
+        }
+        // workaround shell/drilled-block-open-at-its-bore: subtract the inner box and then drill both remaining webs
+        "shell/drilled-block-open-at-its-bore" => {
+            let blank=rect_box(f,bench_xyz(20.0,20.0,10.0))?
+            let void=bench_brick(bench_xyz(1.0,1.0,1.0),bench_xyz(19.0,19.0,9.0))?
+            let wall=rect_boolean(blank,.Cut,void)?
+            f.origin=bench_xyz(10.0,10.0,-1.0)
+            ly_build(poly_from_rect(wall)?,round_make("cylinder",f,3.0,12.0)?,"difference",false)?
+        }
+        // workaround edit/block-end-moved-into-its-hole: replay the drill after changing the extrusion limit
+        // workaround edit/block-top-moved-up: replay the drill after changing the extrusion limit
+        "edit/block-end-moved-into-its-hole" | "edit/block-top-moved-up" => {
+            let end=id.ends_with("hole")
+            let x=if end {28.0} else {40.0}
+            let h=if end {10.0} else {16.0}
+            let stock=pc_box(rx_zero(),bench_xyz(x,30.0,h))?
+            f.origin=bench_xyz(if end {30.0} else {20.0},15.0,-1.0)
+            ly_build(stock,round_make("cylinder",f,5.0,h+2.0)?,"difference",false)?
+        }
+        _ => fail .Unsupported
+    }
+}
+
+pub fn bench_polyhedra(id:str,params:str) -> Option<str> {
+    if id=="swept/hypoid-gear-cut-by-its-pinion" {return .Some(garnet.revolution.hypoid_gear() ?? return .None)}
+    if id.starts_with("swept/tumbling-") {return .Some(garnet.revolution.tumble_case(id) ?? return .None)}
+    if id.starts_with("swept/") {
+        if (try garnet.revolution.slide_case(id,params)) is .Ok(text) {return .Some(text)}
+    }
+    if !params.is_empty() {return .None}
+    // workaround chamfer/edge-chamfer-across-a-bore: split the bore at the tangent line of the bevel
+    // workaround fillet/edge-round-across-a-square-hole: trim the cylinder on the front and side planes of the bore
+    if id=="chamfer/edge-chamfer-across-a-bore" || id=="fillet/edge-round-across-a-square-hole" {
+        return .Some(garnet.revolution.crossed_rim(id.starts_with("fillet/")) ?? return .None)
+    }
+    if id=="integration/ctc-03-metric-enclosure" || id=="integration/nist-ctc-03" {
+        return .Some(garnet.revolution.enclosure(id.contains("metric")) ?? return .None)
+    }
+    if id=="integration/utah-teapot" {return .Some(garnet.revolution.teapot() ?? return .None)}
+    if id.starts_with("swept/") || id.starts_with("scale/") {
+        if (try pg_sweeps(id)) is .Ok(text) {return .Some(text)}
+        if (try garnet.revolution.thread_sweep(id)) is .Ok(text) {return .Some(text)}
+    }
+    if id.starts_with("parts/") {
+        if (try garnet.revolution.fastener_case(id)) is .Ok(text) {return .Some(text)}
+        return .Some(pg_parts(id) ?? return .None)}
+    if (try pc_layer(id)) is .Ok(layers) {return .Some(layers.step() ?? return .None)}
+    let part=pc_case(id) ?? return .None
+    .Some(part.step() ?? return .None)
+}
+

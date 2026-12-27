@@ -1,0 +1,192 @@
+namespace garnet.field
+
+// Preserve connectivity. Update one vertex at a time and check its incident
+// triangles against both the current winding and the original extraction.
+priv fn difference(a:V,b:V) -> V { .{x:a.x-b.x,y:a.y-b.y,z:a.z-b.z} }
+
+priv fn normal_at(a:V,b:V,c:V) -> V {
+    cross(difference(b,a),difference(c,a))
+}
+
+priv fn field_value(plan:Plan,paths:[CornerPath],p:V,band:f64) -> f64 {
+    let d = band
+    for i in 0..plan.features.len() {
+        let t = plan.features[i]
+        let b = prism(t,local(t,p),band,paths[i])
+        let v = if t.op=="cut" { rounded(d,-b,t.blend) } else { -rounded(-d,-b,t.blend) }
+        d = std.num.clamp(v,-band,band)
+    }
+    d
+}
+
+priv fn valid_move(m:Mesh,links:Incidence,initial:[V],index:u64,candidate:V,project:bool) -> bool {
+    let p = m.points[index]
+    let j = links.head[index]
+    while j < links.next.len() {
+        let t = m.triangles[j/3]
+        let a = m.points[tri_corner(t,j+1)]
+        let b = m.points[tri_corner(t,j+2)]
+        let n = normal_at(p,a,b)
+        let v = normal_at(candidate,a,b)
+        let before = dot(n,n)
+        let after = dot(v,v)
+        let alignment = dot(n,v)
+        // With the opposite edge fixed the normal is affine in displacement.
+        // Positive endpoint projections stay positive throughout this move.
+        if !(alignment > 0.1*before && alignment*alignment > 0.5*before*after) { return false }
+        let refn = initial[j/3]
+        let saved = dot(refn,v)
+        if !(saved > 0.0 && saved*saved > 0.09*dot(refn,refn)*after) { return false }
+        // During projection protect the quality obtained by relaxation. Squared
+        // mean ratio is 12 |cross|² / (sum of squared edge lengths)².
+        let u = difference(a,candidate)
+        let w = difference(b,candidate)
+        let e = difference(a,b)
+        let sum = dot(u,u)+dot(w,w)+dot(e,e)
+        if project && 12.0*after < 0.04*sum*sum {
+            let x = difference(a,p)
+            let y = difference(b,p)
+            let old = dot(x,x)+dot(y,y)+dot(e,e)
+            if after*old*old < 0.999*before*sum*sum { return false }
+        }
+        j = links.next[j]
+    }
+    true
+}
+
+@derive(Copy)
+priv struct Stencil { normal:V, tangent:V }
+
+priv fn stencil(m:Mesh,links:Incidence,index:u64) -> Option<Stencil> {
+    let p = m.points[index]
+    let n = V { x:0.0,y:0.0,z:0.0 }
+    let sum = n
+    let j = links.head[index]
+    let degree:u64 = 0
+    while j < links.next.len() {
+        let t = m.triangles[j/3]
+        let a = m.points[tri_corner(t,j+1)]
+        let b = m.points[tri_corner(t,j+2)]
+        sum = plus(sum,difference(a,p))
+        n = plus(n,normal_at(p,a,b))
+        degree += 1
+        j = links.next[j]
+    }
+    let mag2 = dot(n,n)
+    if !(mag2 > 0.0) || degree < 3 { return .None }
+    let normal = scale(n,1.0/std.f64.sqrt(mag2))
+    // The link is a closed oriented cycle. The sum of cross products
+    // equals six times the derivative of signed volume with respect to p.
+    // Volume is affine in one point, so a tangent step preserves it in
+    // exact arithmetic. The separate field correction may change volume.
+    let tangent = scale(difference(sum,scale(normal,dot(normal,sum))),1.0/degree.to_f64())
+    .Some(.{normal,tangent})
+}
+
+priv fn relax_sweep(mut m:Mesh,links:Incidence,initial:[V],origin:[V],pitch:f64,reverse:bool) {
+    for k in 0..m.points.len() {
+        let i = if reverse { m.points.len()-k-1 } else { k }
+        let .Some(frame) = stencil(m,links,i) else { continue }
+        let p = m.points[i]
+        let amount = 0.83
+        for _ in 0..5 {
+            let q = plus(p,scale(frame.tangent,amount))
+            let drift = difference(q,origin[i])
+            if dot(drift,drift) < 0.64*pitch*pitch && valid_move(m,links,initial,i,q,false) {
+                m.points[i] = q
+                break
+            }
+            amount *= 0.5
+        }
+    }
+}
+
+// A directional secant correction starts with unit slope. A transition is
+// not a Euclidean distance field, so every correction must reduce residual.
+priv fn project_sweep(mut m:Mesh,links:Incidence,initial:[V],origin:[V],plan:Plan,paths:[CornerPath],band:f64) {
+    let h = plan.pitch
+    for i in 0..m.points.len() {
+        let .Some(frame) = stencil(m,links,i) else { continue }
+        let p = m.points[i]
+        let d = field_value(plan,paths,p,band)
+        let slope = 1.0
+        for _ in 0..3 {
+            if std.f64.abs(d) < 1e-6*h { break }
+            let delta = std.num.clamp(-d/slope,-0.35*h,0.35*h)
+            let ok = for _ in 0..5 {
+                let q = plus(p,scale(frame.normal,delta))
+                let drift = difference(q,origin[i])
+                if dot(drift,drift) < 0.64*h*h && valid_move(m,links,initial,i,q,true) {
+                    let v = field_value(plan,paths,q,band)
+                    if std.f64.abs(v) < std.f64.abs(d) {
+                        slope = std.num.clamp((v-d)/delta,0.45,4.0)
+                        p = q
+                        m.points[i] = q
+                        d = v
+                        break true
+                    }
+                }
+                delta *= 0.5
+            } else { false }
+            if !ok { break }
+        }
+    }
+}
+
+/// Optional post-process for implicit meshes. The sampling pitch and vertex
+/// and face counts are unchanged. The flip checks are local, not a guarantee
+/// against global self-intersection. Run audit_iso on the returned result.
+pub fn mesh_relaxed(plan:Plan) -> Mesh fails { MeshError, DesignError } {
+    let paths = corner_paths(plan)?
+    let m = mesh_with_paths(plan,paths)?
+    let links = incidence(m) catch { _ => fail invalid("relax","invalid triangle incidence") }
+    let initial:Vec<V> = []
+    let origin = m.points.clone()
+    for t in m.triangles { initial.push(normal_at(origin[t.a],origin[t.b],origin[t.c])) }
+    for pass in 0..5 { relax_sweep(mut m,links,initial,origin,plan.pitch,pass%2==1) }
+    let g = lattice(plan)?
+    project_sweep(mut m,links,initial,origin,plan,paths,g.band)
+    m
+}
+
+test "field relaxation keeps sphere connectivity and reduces radial residual" {
+    let plan = resolve(History { pitch:1.0, features:[.{id:"ball",op:"base",kind:"sphere",length:12.0}] })?
+    let raw = mesh_plan(plan)?
+    let fair = mesh_relaxed(plan)?
+    let report = audit_iso(fair)?
+    assert report.shells == 1 && report.euler == 2
+    assert raw.points.len() == fair.points.len()
+    assert raw.triangles.len() == fair.triangles.len()
+    let old_error = 0.0
+    let new_error = 0.0
+    for i in 0..raw.points.len() {
+        let p = raw.points[i]
+        let q = fair.points[i]
+        let d = difference(q,p)
+        assert dot(d,d) <= 0.641
+        old_error += std.f64.abs(std.f64.sqrt(dot(p,p))-6.0)
+        new_error += std.f64.abs(std.f64.sqrt(dot(q,q))-6.0)
+    }
+    assert new_error < 0.01*old_error
+    for i in 0..raw.triangles.len() {
+        let t = raw.triangles[i]
+        let u = fair.triangles[i]
+        assert t.a == u.a && t.b == u.b && t.c == u.c
+        let a = normal_at(raw.points[t.a],raw.points[t.b],raw.points[t.c])
+        let b = normal_at(fair.points[u.a],fair.points[u.b],fair.points[u.c])
+        assert dot(a,b) > 0.0
+    }
+}
+
+test "a proposed face flip and collapse are rejected" {
+    let m = Mesh {
+        points:[.{x:0.0,y:0.0,z:0.0},.{x:1.0,y:0.0,z:0.0},.{x:0.0,y:1.0,z:0.0}],
+        triangles:[.{a:0,b:1,c:2}]
+    }
+    let links = incidence(m)?
+    let ns = [V{x:0.0,y:0.0,z:1.0}]
+    assert valid_move(m,links,ns,0,.{x:0.1,y:0.1,z:0.0},false)
+    assert !valid_move(m,links,ns,0,.{x:0.5,y:0.5,z:0.0},false)
+    assert !valid_move(m,links,ns,0,.{x:1.0,y:1.0,z:0.0},true)
+}
+

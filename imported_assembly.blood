@@ -1,0 +1,113 @@
+namespace garnet
+
+// A flat assembly links product definitions to shape representations,
+// then places each occurrence by two axis systems. Repetition of a part
+// is permitted. Nested products and intersecting part bounds are refused.
+priv fn ia_frame(local:Placement,source:Placement,destination:Placement) -> Placement {
+    .{origin:rx_world(destination,pr_local(source,local.origin)),
+      x:rx_vector(destination,rb_local(source,local.x)),
+      y:rx_vector(destination,rb_local(source,local.y)),
+      z:rx_vector(destination,rb_local(source,local.z))}
+}
+
+priv fn ia_bounds(item:PrimitivePatch) -> Brick {
+    let a=if item.kind==0 {item.lo} else {XYZ{x: -item.r,y: -item.r,z:0.0}}
+    let b=if item.kind==0 {item.hi} else {XYZ{x:item.r,y:item.r,z:item.h}}
+    let lo=rx_world(item.f,a)
+    let hi=lo
+    for x in [a.x,b.x] {
+        for y in [a.y,b.y] {
+            for z in [a.z,b.z] {
+                let p=rx_world(item.f,.{x,y,z})
+                lo=rx_min(lo,p)
+                hi=rx_max(hi,p)
+            }
+        }
+    }
+    .{lo,hi}
+}
+
+priv fn ia_part(file:Map<u64,StepEntity>,id:u64) -> PrimitivePatch fails {RectError} {
+    let solid=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    let uses:Vec<EdgeUse>=[]
+    let report=Inspection {solids:1}
+    inspect_shell(file,solid.refs[0],mut report,mut uses,false) ?? fail .Invalid
+    report.euler=report.vertices.to_i64()-report.edges.to_i64()+2*report.faces.to_i64()-report.loops.to_i64()
+    patch(sr_simple(file,uses,report)?)?
+}
+
+priv fn ia_resolve(move file:Map<u64,StepEntity>,move uses:Vec<EdgeUse>,report:Inspection) -> WireSolid fails {RectError} {
+    let products:Map<u64,u64>=Map.new()
+    let context:Vec<u64>=[]
+    let count=0u64
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {fail .Invalid}
+        if e.kind=="SHAPE_DEFINITION_REPRESENTATION" {
+            if e.refs.len()!=2 {fail .Invalid}
+            let p=require_entity(file,e.refs[0],"PRODUCT_DEFINITION_SHAPE",1) ?? fail .Unsupported
+            if products.contains(p.refs[0]) {fail .Unsupported}
+            products.insert(p.refs[0],e.refs[1])
+        } else if e.kind=="CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" {context.push(id)}
+        else if e.kind=="NEXT_ASSEMBLY_USAGE_OCCURRENCE" {count+=1}
+    }
+    if count==0 || count!=context.len() || count>256 {fail .Unsupported}
+    let parts:Vec<PrimitivePatch>=[]
+    let bounds:Vec<Brick>=[]
+    let seen:Set<u64>=Set.new()
+    let owners:Set<u64>=Set.new()
+    let root=0u64
+    for id in context {
+        let link=require_entity(file,id,"CONTEXT_DEPENDENT_SHAPE_REPRESENTATION",2) ?? fail .Unsupported
+        let owner=require_entity(file,link.refs[1],"PRODUCT_DEFINITION_SHAPE",1) ?? fail .Unsupported
+        let usage=require_entity(file,owner.refs[0],"NEXT_ASSEMBLY_USAGE_OCCURRENCE",2) ?? fail .Unsupported
+        if !seen.insert(owner.refs[0]) {fail .Invalid}
+        let .Some(parent)=products.lookup(usage.refs[0]) else {fail .Invalid}
+        let .Some(child)=products.lookup(usage.refs[1]) else {fail .Invalid}
+        if root!=0 && root!=parent {fail .Unsupported}
+        root=parent
+        let .Some(rel)=file.get_view(link.refs[0]) else {fail .Invalid}
+        if !rel.args.contains("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(") ||
+           rel.refs.len()!=3 || rel.refs[0]!=child || rel.refs[1]!=parent {fail .Unsupported}
+        let transform=require_entity(file,rel.refs[2],"ITEM_DEFINED_TRANSFORMATION",2) ?? fail .Unsupported
+        let rep=require_entity(file,child,"ADVANCED_BREP_SHAPE_REPRESENTATION",3) ?? fail .Unsupported
+        let .Some(group)=file.get_view(parent) else {fail .Invalid}
+        if group.kind!="SHAPE_REPRESENTATION" || group.refs.len()<2 ||
+           rep.refs[2]!=group.refs[group.refs.len()-1] {fail .Unsupported}
+        let .Some(units)=file.get_view(rep.refs[2]) else {fail .Invalid}
+        let mm=false
+        for key in units.refs {
+            let .Some(e)=file.get_view(key) else {fail .Invalid}
+            if e.args.contains("LENGTH_UNIT()") {
+                if mm || im_scale(file,e,true)?!=1.0 {fail .Unsupported}
+                mm=true
+            }
+        }
+        let located=false
+        for item in group.refs {
+            if item==transform.refs[1] {located=true}
+        }
+        if !mm || !located || rep.refs[0]!=transform.refs[0] {fail .Unsupported}
+        let a=im_frame(file,transform.refs[0])?
+        let b=im_frame(file,transform.refs[1])?
+        let instance=ia_part(file,rep.refs[1])?
+        let _=owners.insert(rep.refs[1])
+        instance.f=ia_frame(instance.f,a,b)
+        let box=ia_bounds(instance)
+        for prior in bounds {
+            let apart=false
+            for k in 0..3 {
+                if rx_at(prior.hi,k)<rx_at(box.lo,k) || rx_at(box.hi,k)<rx_at(prior.lo,k) {apart=true}
+            }
+            if !apart {fail .Unsupported}
+        }
+        parts.push(instance)
+        bounds.push(box)
+    }
+    if owners.len()!=report.solids || report.solids!=report.shells {fail .Unsupported}
+    let mass=moments(parts[0].f.origin)
+    let area=0.0f64
+    for p in parts {area+=p.area;full_moments(mut mass,p,1.0)}
+    let volume=mass.v
+    .Imported(.{file:move file,uses:move uses,report,area,volume,scale:1.0,mom:.Some(move mass),parts:move parts})
+}
+

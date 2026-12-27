@@ -1,0 +1,156 @@
+namespace garnet
+
+// STEP may supply an approximating space curve in addition to the two
+// defining surfaces of an edge. Keep the original entity graph intact,
+// and store any corrected integration contour once for both edge uses.
+priv struct ImRepair {samples:Vec<ImSample>,deviation:f64}
+priv fn im_trace(file:Map<u64,StepEntity>,edge:EdgeUse,s:ImFace,repairs:Map<u64,ImRepair>,
+                 mut out:ImIntegral) fails {RectError} {
+    if repairs.get_view(edge.edge) is .Some(trim) {
+        for sample in trim.samples {
+            let d=if edge.forward {sample.d} else {rx_scale(sample.d,-1.0)}
+            im_point(mut out,s,.{p:sample.p,d})?
+        }
+        return
+    }
+    im_edge(file,edge,s,mut out)?
+}
+
+priv fn ih_distance(s:ImFace,p:XYZ) -> f64 {
+    let d=rx_sub(p,s.f.origin)
+    let z=rx_dot(d,s.f.z)
+    if s.kind==0 {return std.f64.abs(z)}
+    if s.kind==3 {return std.f64.abs(rx_len(d)-s.r)}
+    let rho=rx_len(rx_sub(d,rx_scale(s.f.z,z)))
+    if s.kind==4 {return std.f64.abs(std.f64.hypot(rho-s.r,z)-s.k)}
+    std.f64.abs(rho-s.r-s.k*z)/std.f64.hypot(1.0,s.k)
+}
+
+priv fn ih_radial(v:XYZ,z:XYZ) -> XYZ {rx_sub(v,rx_scale(z,rx_dot(v,z)))}
+
+// Reconstruct a cylinder seam from its azimuth and the other support.
+// The nearest intersection root fixes the branch. Differentiate its
+// constraint to recover dz instead of using the spline's old tangent.
+priv fn ih_contact(a:ImFace,b:ImFace,sample:ImSample) -> ImSample fails {RectError} {
+    let z=a.f.z
+    let local=rx_sub(sample.p,a.f.origin)
+    let spoke=ih_radial(local,z)
+    let r=rx_len(spoke)
+    if r==0.0 {fail .Unsupported}
+    let unit=rx_scale(spoke,1.0/r)
+    let offset=rx_add(a.f.origin,rx_scale(unit,a.r))
+    let dr=rx_scale(ih_radial(ih_radial(sample.d,z),unit),a.r/r)
+    let old=rx_dot(local,z)
+    let q=rx_sub(offset,b.f.origin)
+    let t=0.0f64
+    let normal=b.f.z
+    if b.kind==0 {
+        let den=rx_dot(z,normal)
+        if std.f64.abs(den)<1e-10 {fail .Unsupported}
+        t= -rx_dot(q,normal)/den
+    } else if b.kind==1 {
+        let x=ih_radial(q,b.f.z)
+        let v=ih_radial(z,b.f.z)
+        let den=rx_dot(v,v)
+        if den<1e-12 {fail .Unsupported}
+        let mid= -rx_dot(x,v)/den
+        let span2=(b.r*b.r-rx_square(rx_add(x,rx_scale(v,mid))))/den
+        if span2<=0.0 {fail .Unsupported}
+        let span=std.f64.sqrt(span2)
+        t=if old>mid {mid+span} else {mid-span}
+        normal=rx_add(x,rx_scale(v,t))
+    } else if b.kind==3 {
+        // Equal, coaxial sphere/cylinder contact is a tangent circle.
+        if std.f64.abs(a.r-b.r)>1e-9 || rx_len(ih_radial(rx_sub(a.f.origin,b.f.origin),z))>1e-9 {
+            fail .Unsupported
+        }
+        t= -rx_dot(q,z)
+        normal=z
+    } else {fail .Unsupported}
+    let den=rx_dot(normal,z)
+    if std.f64.abs(den)<1e-11 {fail .Unsupported}
+    let p=rx_add(offset,rx_scale(z,t))
+    let d=rx_sub(dr,rx_scale(z,rx_dot(dr,normal)/den))
+    if ih_distance(a,p)>a.tol || ih_distance(b,p)>a.tol {fail .Unsupported}
+    .{p,d}
+}
+
+priv fn ih_reader(file:Map<u64,StepEntity>,left:EdgeUse,right:EdgeUse,u:ImUnits,
+                  mut repairs:Map<u64,ImRepair>) fails {RectError} {
+    let .Some(e)=file.get_view(left.edge) else {fail .Invalid}
+    let .Some(c)=file.get_view(e.refs[2]) else {fail .Invalid}
+    if c.kind!="B_SPLINE_CURVE_WITH_KNOTS" && !c.args.contains("B_SPLINE_CURVE_WITH_KNOTS(") {return}
+    let .Some(l)=file.get_view(left.surface) else {fail .Invalid}
+    let .Some(r)=file.get_view(right.surface) else {fail .Invalid}
+    let lt=l.kind.contains("SPLINE_SURFACE") || l.args.contains("B_SPLINE_SURFACE(")
+    let rt=r.kind.contains("SPLINE_SURFACE") || r.args.contains("B_SPLINE_SURFACE(")
+    if lt && rt {return}
+    let tensor=lt || rt
+    let a=if lt {im_face(file,right,u)?} else {im_face(file,left,u)?}
+    let b=if tensor {ImFace{kind:6,f:bench_frame(),r:0.0,k:0.0,sense:1.0,tol:u.tol}}
+          else {im_face(file,right,u)?}
+    if !tensor && a.kind!=1 && b.kind!=1 {return}
+    let out=ImIntegral{vector:rx_zero(),pole:rx_zero(),mass:moments(rx_zero()),nodes:[],weights:[]}
+    let key=ImFace{kind:6,f:bench_frame(),r:0.0,k:0.0,sense:1.0,tol:u.tol}
+    im_edge(file,left,key,mut out)?
+    let projected:Vec<ImSample>=[]
+    let heal=false
+    if tensor {
+        let surface=if lt {im_surface(file,l)?} else {im_surface(file,r)?}
+        let seeds=im_seeds(surface)?
+        for sample in out.samples {
+            let uv=im_pullback(surface,seeds,sample.p,2.0*u.tol)?
+            let jet=im_jet(surface,uv.u,uv.v)?
+            let tangent=im_uv_differential(jet,sample.d)?
+            let d=rx_add(rx_scale(jet.u,tangent.u),rx_scale(jet.v,tangent.v))
+            projected.push(.{p:jet.p,d})
+            if rx_len(rx_sub(jet.p,sample.p))>u.tol || ih_distance(a,sample.p)>u.tol {heal=true}
+        }
+    } else {
+        for sample in out.samples {
+            if ih_distance(a,sample.p)>u.tol || ih_distance(b,sample.p)>u.tol {heal=true}
+        }
+    }
+    if !heal {return}
+    let swap=b.kind==1 && (a.kind!=1 || a.r>b.r)
+    let limit=if tensor {u.tol} else {0.025*(if swap {b.r} else {a.r})}
+    let samples:Vec<ImSample>=[]
+    let deviation=0.0f64
+    for i in 0..out.samples.len() {
+        let v=out.samples[i]
+        let q=if tensor {
+            // Where two tolerance tubes meet, move to the common portion,
+            // then recheck both supports during their normal integrations.
+            let other=projected[i]
+            let mid=ImSample{p:rx_scale(rx_add(v.p,other.p),0.5),d:rx_scale(rx_add(v.d,other.d),0.5)}
+            if ih_distance(a,mid.p)>u.tol && a.kind==1 {
+                let z=a.f.z
+                let x=ih_radial(rx_sub(v.p,a.f.origin),z)
+                let r=rx_len(x)
+                let n=rb_unit(x)?
+                let p=rx_add(v.p,rx_scale(n,a.r-r))
+                let d=rx_add(rx_scale(z,rx_dot(v.d,z)),rx_scale(ih_radial(ih_radial(v.d,z),n),a.r/r))
+                mid=.{p:rx_scale(rx_add(p,other.p),0.5),d:rx_scale(rx_add(d,other.d),0.5)}
+            }
+            if ih_distance(a,mid.p)>u.tol || rx_len(rx_sub(mid.p,other.p))>u.tol {fail .Unsupported}
+            mid
+        } else if swap {ih_contact(b,a,v)?} else {ih_contact(a,b,v)?}
+        deviation=std.num.max(deviation,rx_len(rx_sub(q.p,v.p)))
+        if deviation>limit || rx_dot(v.d,q.d)<=0.0 {fail .Unsupported}
+        let d=if left.forward {q.d} else {rx_scale(q.d,-1.0)}
+        samples.push(.{p:q.p,d})
+    }
+    repairs.insert(left.edge,.{samples:move samples,deviation})
+}
+
+priv fn im_repairs(file:Map<u64,StepEntity>,uses:[EdgeUse],u:ImUnits) -> Map<u64,ImRepair> fails {RectError} {
+    let repairs:Map<u64,ImRepair>=Map.new()
+    let seen:Map<u64,u64>=Map.new()
+    for i in 0..uses.len() {
+        if seen.lookup(uses[i].edge) is .Some(k) {
+            ih_reader(file,uses[k],uses[i],u,mut repairs)?
+        } else {seen.insert(uses[i].edge,i)}
+    }
+    repairs
+}
+

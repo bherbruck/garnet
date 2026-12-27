@@ -1,0 +1,112 @@
+namespace garnet
+
+// The two separated components have independent, closed STEP shells.
+// Every side is the exact linear extrusion of its bottom trim.
+priv fn cg_shell(mut w:SwcFile,f:Placement,s:SweptBody) -> u64 fails {RectError} {
+    let spans=cg_profile(s)?
+    let n=spans.len()
+    let z=w.put("DIRECTION('',${placed_triple(f.z)})")
+    let v=w.put("VECTOR('',#$z,${placed_real(s.height)})")
+    let ends:Vec<Vec<u64>>=[]
+    let ids:Vec<Vec<u64>>=[]
+    let axes:Vec<u64>=[]
+    for h in [0.0f64,s.height] {
+        let t=Placement{origin:rx_add(f.origin,rx_scale(f.z,h)),..f}
+        axes.push(pt_axis(mut w,t))
+        let row:Vec<u64>=[]
+        let vs:Vec<u64>=[]
+        for c in spans {
+            let p=w.point(rx_world(t,c.a))
+            row.push(p)
+            vs.push(w.put("VERTEX_POINT('',#$p)"))
+        }
+        ends.push(move row)
+        ids.push(move vs)
+    }
+    let posts:Vec<u64>=[]
+    for i in 0..n {
+        let line=w.put("LINE('',#${ends[0][i]},#$v)")
+        posts.push(w.edge(ids[0][i],ids[1][i],line))
+    }
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    let faces:Vec<u64>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        let c=spans[i]
+        let p=w.point(rx_world(f,c.m))
+        let q=w.point(rx_world(f,.{z:s.height,..c.m}))
+        let a=pt_cap_curve(mut w,ends[0][i],p,ends[0][j],c.w)
+        let b=pt_cap_curve(mut w,ends[1][i],q,ends[1][j],c.w)
+        let lo=w.edge(ids[0][i],ids[0][j],a)
+        let hi=w.edge(ids[1][i],ids[1][j],b)
+        let side=w.put("SURFACE_OF_LINEAR_EXTRUSION('',#$a,#$v)")
+        let wire=[w.oriented(lo,true),w.oriented(posts[j],true),w.oriented(hi,false),w.oriented(posts[i],false)]
+        faces.push(w.face(wire,side,true))
+        bottom.push(w.oriented(lo,false))
+        top.push(w.oriented(hi,true))
+    }
+    let rev:Vec<u64>=[]
+    for i in 0..n {rev.push(bottom[n-1-i])}
+    let base=w.put("PLANE('',#${axes[0]})")
+    let cap=w.put("PLANE('',#${axes[1]})")
+    faces.push(w.face(rev,base,false))
+    faces.push(w.face(top,cap,true))
+    let shell=w.put("CLOSED_SHELL('',(${swc_refs(faces)}))")
+    w.put("MANIFOLD_SOLID_BREP('',#$shell)")
+}
+priv fn cg_step(g:ChGear) -> str fails {RectError} {
+    let .Some(b)=g.mate else {fail .Unsupported}
+    let w=SwcFile{data:step_preamble().replace("Orthogonal solid","Rational prismatic solids")}
+    let left=cg_shell(mut w,g.f,g.stock)?
+    let right=cg_shell(mut w,g.f,b)?
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$left,#$right),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn cg_read_shell(file:Map<u64,StepEntity>,id:u64) -> SweptBody fails {RectError} {
+    let brep=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    let .Some(sh)=file.get_view(brep.refs[0]) else {fail .Unsupported}
+    if sh.kind!="CLOSED_SHELL" || sh.refs.len()<4 || sh.refs.len()>2050 {fail .Unsupported}
+    let n=sh.refs.len()-2
+    let base=require_entity(file,sh.refs[n],"ADVANCED_FACE",2) ?? fail .Unsupported
+    let plane=require_entity(file,base.refs[1],"PLANE",1) ?? fail .Unsupported
+    let frame=ar_frame(file,plane.refs[0])?
+    let ring:Vec<SwEdge>=[]
+    let h=0.0f64
+    for i in 0..n {
+        let face=require_entity(file,sh.refs[i],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let side=require_entity(file,face.refs[1],"SURFACE_OF_LINEAR_EXTRUSION",2) ?? fail .Unsupported
+        let .Some(curve)=file.get_view(side.refs[0]) else {fail .Unsupported}
+        if curve.refs.len()!=3 || !curve.args.contains("RATIONAL_B_SPLINE_CURVE(") {fail .Unsupported}
+        if i==0 {
+            let v=require_entity(file,side.refs[1],"VECTOR",1) ?? fail .Unsupported
+            h=ar_radius(v,1)?
+            if h<=0.0 {fail .Unsupported}
+        }
+        let c=im_curve(file,curve)?
+        let pts:Vec<Vec<f64>>=[]
+        for q in c.points {
+            let p=pr_local(frame,rx_scale(q.p,1.0/q.w))
+            pts.push([p.x,p.y])
+        }
+        if pts.len()!=3 {fail .Unsupported}
+        ring.push(.{conic:.Some(SwConic{a:pts[0].clone(),apex:pts[1].clone(),b:pts[2].clone(),w:c.points[1].w})})
+    }
+    let profile:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(profile,0.0,0.0)?
+    let volume=section.area*h
+    let area=2.0*section.area+section.perimeter*h
+    .{frame,mode:"extrude",height:h,angle:0.0,rise:0.0,scale:1.0,volume,area,section:move section,profile:move profile}
+}
+priv fn cg_read(file:Map<u64,StepEntity>) -> WireSolid fails {RectError} {
+    let .Some(root)=file.get_view(ar_root(file)) else {fail .Unsupported}
+    if root.refs.len()!=3 {fail .Unsupported}
+    let a=cg_read_shell(file,root.refs[0])?
+    let b=cg_read_shell(file,root.refs[1])?
+    let result=cg_pair(a,b,"union")?
+    let .Change(.Gear(g))=result else {fail .Unsupported}
+    // Confirm both orientations, trims, seam sharing, and placement.
+    if !ar_matches(file,cg_step(g)?) {fail .Unsupported}
+    result
+}

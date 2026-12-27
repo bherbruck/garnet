@@ -1,0 +1,140 @@
+namespace garnet
+
+priv fn dp_edge(mut w:BxWriter,body:TiledPlate,verts:[u64],i:u64,j:u64) -> u64 fails {RectError} {
+    let a=body.boundary.vertices[i]
+    let b=body.boundary.vertices[j]
+    let f=body.base.f
+    let curve=if dp_arc(body.disks,a,b) is .Some(d) {
+        let c=dp_c(d)
+        let center=rx_world(f,XYZ{x:d.x,y:d.y,z:a.z})
+        let angle=ly_theta(rx_sub(a,c),rx_sub(b,c))
+        let axis=if angle>0.0 {f.z} else {rx_scale(f.z,-1.0)}
+        bxw_circle(mut w,center,axis,f.x,d.r)
+    } else {bxw_line(mut w,rx_world(f,a),rx_vector(f,placed_unit(rx_sub(b,a))?))}
+    bxw_edge(mut w,verts[i],verts[j],curve)
+}
+
+// Analytic tiles share EDGE_CURVEs at adjacent face boundaries. Cylinder
+// placements use a radial reference through the middle of each sector so
+// that neither endpoint lies on a period seam.
+priv fn dp_step(body:TiledPlate) -> str fails {RectError} {
+    let s=body.boundary
+    let f=body.base.f
+    let groups=pp_shells(s)?
+    if groups.is_empty() {fail .Unsupported}
+    let w=BxWriter {text:step_preamble().replace("Orthogonal solid","Tiled perforated solid")}
+    let verts:Vec<u64>=[]
+    for p in s.vertices {verts.push(bxw_vertex(mut w,rx_world(f,p)))}
+    let edges:Map<HalfEdge,u64>=Map.new()
+    let faces:Vec<u64>=[]
+    for face in s.facets {
+        let ring:Vec<u64>=[]
+        for k in 0..face.len() {
+            let i=face[k]
+            let j=face[(k+1)%face.len()]
+            let reverse=HalfEdge {source:j,target:i}
+            if edges.lookup(reverse) is .Some(edge) {
+                bxw_use_edge(mut w,mut ring,edge,false)
+            } else {
+                let edge=dp_edge(mut w,body,verts,i,j)?
+                edges.insert(HalfEdge {source:i,target:j},edge)
+                bxw_use_edge(mut w,mut ring,edge,true)
+            }
+        }
+        let outer=bxw_bound(mut w,ring,true)
+        let a=s.vertices[face[0]]
+        let b=s.vertices[face[1]]
+        let last=s.vertices[face[face.len()-1]]
+        if std.f64.abs(a.z-last.z)>1e-10 {
+            if dp_arc(body.disks,a,b) is .Some(d) {
+                let c=dp_c(d)
+                let p=rx_sub(a,c)
+                let q=rx_sub(b,c)
+                let mid=ly_xy(p.x+q.x,p.y+q.y)
+                let direction=rx_vector(f,placed_unit(mid)?)
+                let ax=bxw_ax(mut w,rx_world(f,c),f.z,direction)
+                let surface=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,${placed_real(d.r)})")
+                faces.push(bxw_face(mut w,outer,0,surface,ly_theta(p,q)>0.0))
+                continue
+            }
+        }
+        let n=rx_vector(f,pp_plane(s,face)?.n)
+        let e=rx_vector(f,placed_unit(rx_sub(b,a))?)
+        let plane=bxw_plane(mut w,rx_world(f,a),n,e)
+        faces.push(bxw_face(mut w,outer,0,plane,true))
+    }
+    let solids:Vec<u64>=[]
+    for group in groups {
+        let ids:Vec<u64>=[]
+        for i in group {ids.push(faces[i])}
+        solids.push(bxw_solid(mut w,ids,0))
+    }
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${bx_refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}
+
+priv fn dp_nodes(mut out:PolySolid,mut cache:Map<HalfEdge,LyRange>,d:BoreDisk,i:u64,j:u64,tol:f64)
+    -> Vec<u64> fails {RectError} {
+    let lo=std.num.min(i,j)
+    let hi=std.num.max(i,j)
+    let key=HalfEdge{source:lo,target:hi}
+    let range=if cache.lookup(key) is .Some(stored) {stored} else {
+        let a=rx_sub(out.vertices[lo],dp_c(d))
+        let b=rx_sub(out.vertices[hi],dp_c(d))
+        let angle=ly_theta(a,b)
+        let t=std.f64.atan2(a.y,a.x)
+        let count=std.f64.ceil(std.f64.abs(angle)*std.f64.sqrt(d.r/(4.0*tol)))
+        if count>4096.0 {fail .Unsupported}
+        let n=std.num.max(2u64,count.to_u64())
+        let start=out.vertices.len()
+        for k in 1..n {
+            let p=rx_add(dp_c(d),rx_scale(ly_direction(t+angle*k.to_f64()/n.to_f64()),d.r))
+            p.z=a.z
+            out.vertices.push(p)
+        }
+        let info=LyRange {base:start,segments:n}
+        cache.insert(key,info)
+        info
+    }
+    let ids:Vec<u64>=[i]
+    for k in 1..range.segments {
+        let m=if i==lo {k} else {range.segments-k}
+        ids.push(range.base+m-1)
+    }
+    ids.push(j)
+    move ids
+}
+
+priv fn dp_mesh(t:TiledPlate,tol:f64) -> str fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let s=t.boundary
+    let out=PolySolid {vertices:s.vertices.clone(),facets:[]}
+    let cache:Map<HalfEdge,LyRange>=Map.new()
+    for face in s.facets {
+        let a=s.vertices[face[0]]
+        let b=s.vertices[face[1]]
+        let last=s.vertices[face[face.len()-1]]
+        if std.f64.abs(a.z-last.z)>1e-10 {
+            if dp_arc(t.disks,a,b) is .Some(d) {
+                let u=dp_nodes(mut out,mut cache,d,face[0],face[1],tol)?
+                let v=dp_nodes(mut out,mut cache,d,face[3],face[2],tol)?
+                if u.len()!=v.len() {fail .Failed}
+                for j in 1..u.len() {out.facets.push([u[j-1],u[j],v[j],v[j-1]])}
+                continue
+            }
+        }
+        let ids:Vec<u64>=[]
+        for k in 0..face.len() {
+            let i=face[k]
+            let j=face[(k+1)%face.len()]
+            if dp_arc(t.disks,s.vertices[i],s.vertices[j]) is .Some(d) {
+                let list=dp_nodes(mut out,mut cache,d,i,j,tol)?
+                for l in 0..(list.len()-1) {ids.push(list[l])}
+            } else {ids.push(i)}
+        }
+        if ids.len()>face.len() {ly_ears(mut out,mut ids,pp_plane(s,face)?.n)?}
+        else {out.facets.push(move ids)}
+    }
+    for j in 0..out.vertices.len() {out.vertices[j]=rx_world(t.base.f,out.vertices[j])}
+    pp_mesh(out)
+}

@@ -1,0 +1,61 @@
+namespace garnet
+
+priv fn ch_skin_inner(s:RoundBody,r:f64) -> RoundBody {
+    if s.kind==1 {RoundBody {r,top:r,..s}} else {RoundBody {h:r,..s}}
+}
+
+priv fn ch_skin_body(s:RoundBody) -> garnet.revolution.Body {
+    let a=if s.kind==1 {garnet.revolution.sphere(s.r)} else {garnet.revolution.torus(s.r,s.h)}
+    rs_place(s.frame,move a)
+}
+
+priv fn change_skin_query(s:RoundBody,r:f64,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let t=ch_skin_inner(s,r)
+    let a=rb_mass(s)
+    let b=rb_mass(t)
+    let vol=a.vol-b.vol
+    if !(vol>0.0) {fail .Failed}
+    match cmd {
+        "check" => "[]"
+        "volume" => std.json.encode(vol)
+        "area" => std.json.encode(a.area+b.area)
+        "centroid" => std.json.encode(rx_array(s.frame.origin))
+        "inertia" => {
+            let m=RbMass {vol,area:a.area+b.area,z:0.0,
+                axial:(a.axial*a.vol-b.axial*b.vol)/vol,
+                transverse:(a.transverse*a.vol-b.transverse*b.vol)/vol}
+            std.json.encode(rb_inertia(s,m))
+        }
+        "bounding_box" => std.json.encode(rb_bounds(s))
+        "betti" => if s.kind==1 {"[1,0,1]"} else {"[1,2,1]"}
+        "write_step" => {
+            let text=garnet.revolution.hollow(ch_skin_body(s),ch_skin_body(t)) catch {_ => fail .Failed}
+            std.json.encode(text)
+        }
+        "section_area" => {
+            if points.len()!=2 {fail .Invalid}
+            std.json.encode(rb_section(s,points[0],points[1])?-rb_section(t,points[0],points[1])?)
+        }
+        "mesh" => {
+            let m=rb_tessellate(s,tol)?
+            let n=rb_tessellate(t,tol)?
+            let offset=m.positions.len()
+            for p in n.positions {m.positions.push(p.clone())}
+            for v in n.triangles {m.triangles.push([offset+v[0],offset+v[2],offset+v[1]])}
+            std.json.encode(m)
+        }
+        "classify" => {
+            let words:Vec<str>=[]
+            let limit=if s.kind==1 {s.r} else {s.h}
+            for point in points {
+                let q=rb_local(s.frame,rx_sub(point,s.frame.origin))
+                let d=if s.kind==1 {rx_len(q)} else {std.f64.hypot(std.f64.hypot(q.x,q.y)-s.r,q.z)}
+                if std.f64.abs(d-r)<=1.01e-7 || std.f64.abs(d-limit)<=1.01e-7 {words.push("on")}
+                else if d<r || d>limit {words.push("out")}
+                else {words.push("in")}
+            }
+            std.json.encode(words)
+        }
+        _ => fail .Unsupported
+    }
+}

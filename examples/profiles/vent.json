@@ -1,0 +1,40 @@
+{
+  "pitch": 1,
+  "features": [
+    {
+      "op": "base",
+      "kind": "sphere",
+      "id": "globe",
+      "length": 74
+    },
+    {
+      "id": "port",
+      "kind": "transition",
+      "op": "cut",
+      "lower": {
+        "kind": "spline",
+        "length": 45,
+        "width": 13,
+        "amplitude": 19,
+        "radius": 2.5
+      },
+      "upper": {
+        "kind": "organic",
+        "length": 43,
+        "width": 32,
+        "lobes": 0.145,
+        "skew": -0.08,
+        "dx": -4
+      },
+      "neck": 22,
+      "height": 47,
+      "collar": 22,
+      "axis": {
+        "x": 0.32,
+        "y": -0.2,
+        "z": 1
+      },
+      "blend": 1.1
+    }
+  ]
+}

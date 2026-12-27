@@ -1,0 +1,51 @@
+namespace garnet.machining
+
+test "ball contact over level parallel cuts has circular transverse area" {
+    let row:Vec<f64>=[-2.0f64,-2.0,-2.0,-2.0]
+    let s=Raster{length:4.0,width:2.0,bottom:-5.0,radius:3.0,pitch:2.0,advance:4.0,start:-4.0,
+                 heights:[row.clone(),row.clone()]}
+    let profile=section(s,1.75,gauss(2))
+    let angle=std.f64.asin(1.0/3.0)
+    // Two half-strips of width one. The transverse profile is
+    // z = 1 - sqrt(9-y*y) relative to the original top plane.
+    assert std.f64.abs(profile.y-6.0*angle)<1e-10
+    assert std.f64.abs(profile.x-(12.0-std.f64.sqrt(8.0)-9.0*angle))<1e-10
+    assert std.f64.abs(profile.z-6.0)<1e-10
+    assert std.f64.abs(ridge(s,0,2.0)-1.0)<1e-9
+}
+
+test "ball finishing reaches the design sphere on every pass centre" {
+    let s=Globe{radius:24.0,ball:3.0,meridians:120,start:0.04,stop:1.25,rings:12,
+                seats:6,latitude:0.7,seat:2.5,level:23.0,bore:1.25,tip:17.0}
+    for i in 0..s.meridians {
+        let p=azimuth(2.0*std.f64.PI*i.to_f64()/s.meridians.to_f64(),0.83)
+        assert std.f64.abs(globe_ray(s,p).x-s.radius)<1e-10
+    }
+    for i in 0..s.rings+1 {
+        let t=along(s.stop,0.5*std.f64.PI,i.to_f64()/s.rings.to_f64())
+        assert std.f64.abs(globe_ray(s,azimuth(0.317,t)).x-s.radius)<1e-10
+    }
+    assert globe_ray(s,azimuth(std.f64.PI/s.meridians.to_f64(),0.83)).x>s.radius
+}
+
+test "turning tool contact is perpendicular to frame velocity" {
+    let s=Carriage{path:[.{},.{x:1.0},.{x:2.0,y:1.0},.{x:3.0,y:1.0}],
+                   depth:1.0,lean:0.5,radius:2.0,corner:0.5,length:4.0,low:.{x:-5.0,y:-5.0,z:-4.0},high:.{x:9.0,y:7.0}}
+    let d=Tool{r:1.5,b:std.f64.sin(s.lean),c:std.f64.cos(s.lean),stop:2.1}
+    assert std.f64.abs(frame(s,0.0).k-2.0/3.0)<1e-12
+    for part in 0..3 {
+        for u in [0.25f64,0.4,0.75] {
+            let h=sample(s,d,part,u,0.44)
+            let v=minus(sample(s,d,part,u+1e-5,0.44).p,sample(s,d,part,u-1e-5,0.44).p)
+            assert std.f64.abs(dot(unit(v),h.n))<1e-7
+        }
+    }
+}
+
+test "the nearest point changes at the centre of curvature of a parabolic section" {
+    let q=Reach{a:.{x:1.0},b:.{y:1.0},c:.{},d:2.0,e:0.0}
+    assert std.f64.abs(limit(q,0.5,2.0)-0.5)<1e-12
+    assert limit(Reach{d:-2.0,..q},0.5,2.0)==2.0
+    assert limit(q,0.5,0.125)==0.125
+}
+

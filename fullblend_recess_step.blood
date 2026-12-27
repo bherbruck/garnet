@@ -1,0 +1,49 @@
+namespace garnet.revolution
+
+priv fn db_base(mut w:Writer,outer:RollRow,inner:RollRow) -> u64 {
+    let a:Vec<u64>=[]
+    let b:Vec<u64>=[]
+    for i in 0..outer.rims.len() {w.use_edge(mut a,outer.rims[outer.rims.len()-1-i],false)}
+    for id in inner.rims {w.use_edge(mut b,id,true)}
+    let ea=w.record("EDGE_LOOP('',(${refs(a)}))")
+    let eb=w.record("EDGE_LOOP('',(${refs(b)}))")
+    let la=w.record("FACE_OUTER_BOUND('',#$ea,.T.)")
+    let lb=w.record("FACE_BOUND('',#$eb,.T.)")
+    let frame=w.frame(V{z:outer.z},V{z:-1.0},V{x:1.0})
+    let plane=w.record("PLANE('',#$frame)")
+    w.record("ADVANCED_FACE('',(#$la,#$lb),#$plane,.T.)")
+}
+
+pub fn rc_plate(frame:AxisMap,stock:[Node],path:[Node],height:f64,d:f64,round:bool) -> str fails {Error} {
+    let w=Writer {data:header(),id:15,position:.Some(frame)}
+    let faces:Vec<u64>=[]
+    let floor=roll_row(mut w,stock,0.0,0.0)?
+    let top=roll_row(mut w,stock,height,0.0)?
+    let low=roll_row(mut w,path,0.0,0.0)?
+    let mid=roll_row(mut w,path,height-d,0.0)?
+    let high=roll_row(mut w,path,height,-d)?
+    faces.push(db_base(mut w,floor,low))
+    roll_faces(mut w,mut faces,stock,floor,top,false)?
+    roll_join(mut w,mut faces,path,low,mid,false,[],0.0,0.0,0.0,false,true)?
+    roll_join(mut w,mut faces,path,mid,high,round,[],d,-d,height-d,round,true)?
+    faces.push(db_table(mut w,top,high))
+    finish_faces(move w,faces)
+}
+
+pub fn gn_waist(x:f64,y:f64,r:f64,d:f64) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let stock=[Node{r:-x,z:-y},Node{r:x,z:-y},Node{r:x,z:y},Node{r:-x,z:y}]
+    let path=[Node {r:-r,z:0.0,arc:1},Node {r:0.0,z:-r,arc:1},Node {r,z:0.0,arc:1},Node {r:0.0,z:r,arc:1}]
+    let floor=roll_row(mut w,stock,0.0,0.0)?
+    let top=roll_row(mut w,stock,2.0*d,0.0)?
+    let low=roll_row(mut w,path,0.0,-d)?
+    let mid=roll_row(mut w,path,d,0.0)?
+    let high=roll_row(mut w,path,2.0*d,-d)?
+    faces.push(db_base(mut w,floor,low))
+    roll_faces(mut w,mut faces,stock,floor,top,false)?
+    roll_join(mut w,mut faces,path,low,mid,true,[],d,-d,d,true,true)?
+    roll_join(mut w,mut faces,path,mid,high,true,[],d,-d,d,true,true)?
+    faces.push(db_table(mut w,top,high))
+    finish_faces(move w,faces)
+}

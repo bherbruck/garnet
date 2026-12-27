@@ -1,0 +1,25 @@
+{
+  "pitch": 1,
+  "features": [
+    {
+      "id": "nozzle",
+      "kind": "loft",
+      "op": "base",
+      "lower": {
+        "kind": "box",
+        "length": 45,
+        "width": 42
+      },
+      "upper": {
+        "kind": "ellipse",
+        "length": 64,
+        "width": 25,
+        "dx": -8,
+        "dy": 10
+      },
+      "neck": 10,
+      "height": 54,
+      "collar": 9
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+namespace garnet
+
+priv fn sew_xyz(a:ImH) -> XYZ {rx_scale(a.p,1.0/a.w)}
+
+// Restrict this reduction to clamped collections of Bézier arcs joined
+// at shared endpoints. We test the entire control net, not a set of
+// samples. This also excludes discontinuous or partially trimmed arcs.
+priv fn sew_basis(b:ImBasis,d:u64) fails {RectError} {
+    if b.degree!=d || (b.count-1)%d!=0 {fail .Unsupported}
+    for i in 0..d+1 {
+        if b.knots[i]!=b.knots[0] || b.knots[b.count+i]!=b.knots[b.count] {fail .Unsupported}
+    }
+    if d==2 {
+        for i in 1..(b.count-1)/2 {
+            let j=2*i+1
+            if b.knots[j]!=b.knots[j+1] || b.knots[j]<=b.knots[j-1] || b.knots[j]>=b.knots[j+2] {fail .Unsupported}
+        }
+    }
+}
+
+// For a positive rational quadratic on the unit circle the middle
+// control lies at the intersection of the two endpoint tangents.
+// Its relative weight is cos(central angle / 2). Sum signed angles to
+// reject multiple coverings, reversals and incomplete sweeps.
+priv fn sew_circle(c:[ImH],normal:XYZ,angle:f64) fails {RectError} {
+    let sweep=0.0f64
+    for j in 0..(c.len()-1)/2 {
+        let a=sew_xyz(c[2*j])
+        let b=sew_xyz(c[2*j+1])
+        let d=sew_xyz(c[2*j+2])
+        let cs=rx_dot(a,d)
+        let sn=rx_dot(normal,rx_cross(a,d))
+        let w=c[2*j+1].w/std.f64.sqrt(c[2*j].w*c[2*j+2].w)
+        if !(sn>0.0 && 1.0+cs>1e-12 && std.f64.abs(rx_len(a)-1.0)<1e-10 &&
+             std.f64.abs(rx_len(d)-1.0)<1e-10 && std.f64.abs(w-std.f64.sqrt(0.5*(1.0+cs)))<1e-10 &&
+             sr_near(b,rx_scale(rx_add(a,d),1.0/(1.0+cs)))) {fail .Unsupported}
+        sweep+=std.f64.atan2(sn,cs)
+    }
+    if !(std.f64.abs(sweep-angle)<1e-9) {fail .Unsupported}
+}
+
+priv fn sew_revolved(s:ImSurface,f:Placement,r:f64,sphere:bool) fails {RectError} {
+    sew_basis(s.u,2)?
+    if s.u.count>1025 || s.v.count>1025 {fail .Unsupported}
+    let m=s.v.count
+    let k=if sphere {1u64} else {0u64}
+    let radius=rx_dot(f.x,rx_sub(sew_xyz(s.grid[k]),f.origin))
+    if !(radius>0.0) {fail .Invalid}
+    let meridian:Vec<ImH>=[]
+    if sphere {
+        sew_basis(s.v,2)?
+        for j in 0..m {
+            let p=rx_scale(rx_sub(sew_xyz(s.grid[j]),f.origin),1.0/r)
+            meridian.push(.{p:rx_scale(p,s.grid[j].w),w:s.grid[j].w})
+        }
+        sew_circle(meridian,rx_scale(f.y,-1.0),std.f64.PI)?
+    } else {
+        sew_basis(s.v,1)?
+        if m!=2 || std.f64.abs(radius-r)>1e-8 {fail .Unsupported}
+    }
+    let parallel:Vec<ImH>=[]
+    for i in 0..s.u.count {
+        let radial=rx_scale(rx_sub(sew_xyz(s.grid[i*m+k]),f.origin),1.0/radius)
+        let dir=rx_sub(radial,rx_scale(f.z,rx_dot(radial,f.z)))
+        let weight=s.grid[i*m+k].w/s.grid[k].w
+        parallel.push(.{p:rx_scale(dir,weight),w:weight})
+        for j in 0..m {
+            let d=rx_sub(sew_xyz(s.grid[j]),f.origin)
+            let off=rx_add(rx_scale(dir,rx_dot(d,f.x)),rx_scale(f.z,rx_dot(d,f.z)))
+            let actual=s.grid[i*m+j]
+            if !sr_near(rx_add(f.origin,off),sew_xyz(actual)) ||
+               std.f64.abs(actual.w/(s.grid[j].w*weight)-1.0)>1e-10 {fail .Unsupported}
+        }
+    }
+    sew_circle(parallel,f.z,2.0*std.f64.PI)?
+}
+
+priv fn sew_sphere(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> RoundBody fails {RectError} {
+    if uses.len()!=2 || uses[0].edge!=uses[1].edge || uses[0].face!=uses[1].face {fail .Unsupported}
+    let .Some(g)=file.get_view(uses[0].surface) else {fail .Invalid}
+    let s=im_surface(file,g)?
+    let edge=require_entity(file,uses[0].edge,"EDGE_CURVE",3) ?? fail .Invalid
+    let .Some(c)=file.get_view(edge.refs[2]) else {fail .Invalid}
+    let seam=im_curve(file,c)?
+    let m=s.v.count
+    if seam.b.count!=m || seam.b.degree!=s.v.degree {fail .Unsupported}
+    for j in 0..seam.b.knots.len() {
+        if seam.b.knots[j]!=s.v.knots[j] {fail .Unsupported}
+    }
+    for j in 0..m {
+        if !sr_near(sew_xyz(seam.points[j]),sew_xyz(s.grid[j])) ||
+           std.f64.abs(seam.points[j].w/s.grid[j].w-1.0)>1e-10 {fail .Invalid}
+    }
+    let a=sew_xyz(s.grid[0])
+    let b=sew_xyz(s.grid[m-1])
+    let i=if edge.sense is .Some(true) {0u64} else {1u64}
+    if !sr_near(a,ar_xyz(file,vertex_point(file,edge.refs[i]) ?? fail .Invalid,"CARTESIAN_POINT")?) ||
+       !sr_near(b,ar_xyz(file,vertex_point(file,edge.refs[1-i]) ?? fail .Invalid,"CARTESIAN_POINT")?) {fail .Invalid}
+    let origin=rx_scale(rx_add(a,b),0.5)
+    let r=rx_len(rx_sub(b,origin))
+    let z=rb_unit(rx_sub(b,a))?
+    let d=rx_sub(sew_xyz(s.grid[1]),origin)
+    let x=rb_unit(rx_sub(d,rx_scale(z,rx_dot(z,d))))?
+    let frame=Placement{origin,x,y:rx_cross(z,x),z}
+    sew_revolved(s,frame,r,true)?
+    round_make("sphere",frame,r,0.0)?
+}
+
+priv fn sew_cone(file:Map<u64,StepEntity>,uses:[EdgeUse],tol:f64) -> RoundBody fails {RectError} {
+    if uses.len()!=4 {fail .Unsupported}
+    let cap=4u64
+    let base=4u64
+    let seam=4u64
+    for i in 0..4 {
+        let edge=uses[i]
+        let .Some(g)=file.get_view(edge.surface) else {fail .Invalid}
+        if g.kind=="PLANE" {cap=i}
+        else if edge.start==edge.end {base=i}
+        else {
+            if seam<4 && uses[seam].edge!=edge.edge {fail .Unsupported}
+            sr_line(file,edge)?
+            seam=i
+        }
+    }
+    if seam==4 || cap==4 || base==4 || uses[seam].face!=uses[base].face {fail .Unsupported}
+    let disk=sr_cap(file,uses[cap])?
+    let .Some(g)=file.get_view(uses[base].surface) else {fail .Invalid}
+    let s=im_surface(file,g)?
+    let a=sew_xyz(s.grid[0])
+    let b=sew_xyz(s.grid[1])
+    let e=require_entity(file,uses[base].edge,"EDGE_CURVE",3) ?? fail .Invalid
+    let circle=require_entity(file,e.refs[2],"CIRCLE",1) ?? fail .Unsupported
+    let rim=ar_frame(file,circle.refs[0])?
+    let r=ar_radius(circle,1)?
+    let z=rb_unit(rx_sub(b,rim.origin))?
+    let x=rb_unit(rx_sub(a,rim.origin))?
+    let delta=rx_len(rx_sub(disk.origin,rim.origin))+std.f64.abs(disk.r-r)
+    if !(delta<=tol && std.f64.abs(rx_dot(z,x))<1e-10 && std.f64.abs(rx_dot(z,disk.normal))>1.0-1e-12 &&
+         std.f64.abs(rx_dot(z,rim.z))>1.0-1e-12 && sr_near(ar_xyz(file,uses[base].start,"CARTESIAN_POINT")?,a)) {fail .Invalid}
+    let end=if uses[seam].start==uses[base].start {uses[seam].end} else {uses[seam].start}
+    if !sr_near(ar_xyz(file,end,"CARTESIAN_POINT")?,b) {fail .Invalid}
+    let frame=Placement{origin:rim.origin,x,y:rx_cross(z,x),z}
+    sew_revolved(s,frame,r,false)?
+    round_cone(frame,r,0.0,rx_len(rx_sub(b,rim.origin)))?
+}
+

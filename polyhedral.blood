@@ -1,0 +1,317 @@
+namespace garnet
+
+pub struct PolySolid {
+    pub vertices: Vec<XYZ>,
+    pub facets: Vec<Vec<u64>>,
+}
+
+pub struct PolySplit { pub positive:PolySolid, pub negative:PolySolid }
+
+pub fn poly_from_rect(s:RectBody) -> PolySolid fails { RectError } {
+    if s.quads().len()>200000 {fail .Unsupported}
+    let points:Vec<XYZ>=[]
+    let facets:Vec<Vec<u64>>=[]
+    for p in s.points() { points.push(p) }
+    for q in s.quads() { facets.push([q.a,q.b,q.c,q.d]) }
+    PolySolid {vertices:move points,facets:move facets}
+}
+
+pub fn PolySolid.transformed(s:PolySolid,map:Placement) -> PolySolid fails { RectError } {
+    let d=rx_det(map)
+    if d==0.0 || !std.f64.is_finite(d) { fail .Invalid }
+    let points:Vec<XYZ>=[]
+    let facets:Vec<Vec<u64>>=[]
+    for p in s.vertices { points.push(rx_world(map,p)) }
+    for f in s.facets {
+        let ids:Vec<u64>=[]
+        for i in 0..f.len() { ids.push(if d<0.0 { f[f.len()-1-i] } else { f[i] }) }
+        facets.push(move ids)
+    }
+    PolySolid {vertices:move points,facets:move facets}
+}
+
+
+@derive(Copy)
+priv struct PolyPlane { p:XYZ,n:XYZ }
+
+priv fn pp_prism(p:Prism) -> PolySolid fails {RectError} {
+    let out=PolySolid {vertices:[],facets:[]}
+    let n=p.path.len()
+    if n<3 {fail .Invalid}
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    for node in p.path {
+        if node.arc!=0 {fail .Unsupported}
+        out.vertices.push(rx_world(p.f,.{x:node.r,y:node.z,z:0.0}))
+    }
+    for i in 0..n {
+        let j=(i+1)%n
+        let node=p.path[i]
+        out.vertices.push(rx_world(p.f,.{x:node.r,y:node.z,z:p.h}))
+        out.facets.push([i,j,j+n,i+n])
+        bottom.push(n-1-i)
+        top.push(n+i)
+    }
+    out.facets.push(move bottom)
+    out.facets.push(move top)
+    out
+}
+
+priv fn pp_boundary(body:WireSolid) -> PolySolid fails { RectError } {
+    match body {
+        .Rect(a) => poly_from_rect(a)?
+        .Blend(.Prism(p)) => pp_prism(p)?
+        .Change(.Hull(h)) => {
+            let copy=PolySolid {vertices:[],facets:[]}
+            for p in h.vertices {copy.vertices.push(p)}
+            for f in h.facets {
+                let ids:Vec<u64>=[]
+                for i in f {ids.push(i)}
+                copy.facets.push(move ids)
+            }
+            copy
+        }
+        .Poly(a) => {
+            let copy=PolySolid {vertices:[],facets:[]}
+            pp_append(mut copy,a)
+            copy
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn pp_append(mut out:PolySolid,body:PolySolid) {
+    let first=out.vertices.len()
+    for p in body.vertices {out.vertices.push(p)}
+    for f in body.facets {
+        let loop_ids:Vec<u64>=[]
+        for id in f {loop_ids.push(first+id)}
+        out.facets.push(move loop_ids)
+    }
+}
+
+priv fn pp_plane(s:PolySolid,f:[u64]) -> PolyPlane fails { RectError } {
+    if f.len()<3 { fail .Failed }
+    let p=s.vertices[f[0]]
+    let n=rx_zero()
+    for j in 2..f.len() {
+        let a=rx_sub(s.vertices[f[j-1]],p)
+        let b=rx_sub(s.vertices[f[j]],p)
+        n=rx_add(n,rx_cross(a,b))
+    }
+    .{p,n:placed_unit(n)?}
+}
+
+priv fn pp_eps(a:PolySolid) -> f64 {
+    if a.vertices.is_empty() {return 0.0}
+    let origin=a.vertices[0]
+    let maxlen=0.0
+    for p in a.vertices { maxlen=std.num.max(maxlen,rx_len(rx_sub(p,origin))) }
+    std.num.max(2.0e-13*maxlen,3.0e-15*rx_len(origin))
+}
+
+priv fn pp_side(plane:PolyPlane,p:XYZ,eps:f64) -> f64 {
+    let v=rx_dot(plane.n,rx_sub(p,plane.p))
+    if std.f64.abs(v)<=eps {0.0} else {v}
+}
+
+// Split a convex polygon. Endpoints on the plane belong to both closed
+// halfspaces. Opposite directions on a shared edge compute the crossing
+// from the same endpoint so their results are bit-identical.
+priv fn pp_clip(poly:[XYZ],plane:PolyPlane,eps:f64,positive:bool) -> Vec<XYZ> {
+    let out:Vec<XYZ>=[]
+    for i in 0..poly.len() {
+        let p=poly[i]
+        let q=poly[(i+1)%poly.len()]
+        let x=pp_side(plane,p,eps)
+        let y=pp_side(plane,q,eps)
+        if x==0.0 || (x>0.0)==positive {out.push(p)}
+        if x<0.0 && y>0.0 {out.push(rx_add(p,rx_scale(rx_sub(q,p),x/(x-y))))}
+        if y<0.0 && x>0.0 {out.push(rx_add(q,rx_scale(rx_sub(p,q),y/(y-x))))}
+    }
+    out
+}
+
+priv fn pp_id(mut points:Vec<XYZ>,p:XYZ,eps:f64) -> u64 {
+    for i in 0..points.len() {
+        if rx_len(rx_sub(p,points[i]))<=eps { return i }
+    }
+    points.push(p)
+    points.len()-1
+}
+
+priv fn pp_face(mut out:PolySolid,poly:[XYZ],eps:f64,flip:bool) fails { RectError } {
+    let ids:Vec<u64>=[]
+    for i in 0..poly.len() {
+        let p=if flip {poly[poly.len()-1-i]} else {poly[i]}
+        let id=pp_id(mut out.vertices,p,eps)
+        if ids.is_empty() || ids[ids.len()-1]!=id {ids.push(id)}
+    }
+    if ids.len()>1 && ids[0]==ids[ids.len()-1] {let _=ids.pop() ?? fail .Failed}
+    if ids.len()<3 {fail .Unsupported}
+    out.facets.push(move ids)
+}
+
+priv fn pp_contains(s:PolySolid,f:[u64],n:XYZ,p:XYZ,eps:f64) -> bool {
+    for j in 0..f.len() {
+        let a=s.vertices[f[j]]
+        let edge=rx_sub(s.vertices[f[(j+1)%f.len()]],a)
+        let side=rx_dot(rx_cross(edge,rx_sub(p,a)),n)
+        if side< -eps*rx_len(edge) {return false}
+    }
+    true
+}
+
+// A point on a polygon is handled before evaluating the signed solid angle.
+// The complete boundary winds once around material and zero times around air.
+priv fn pp_location(s:PolySolid,p:XYZ,eps:f64,normal:XYZ) -> i64 fails { RectError } {
+    let angle=0.0
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        if pp_side(plane,p,eps)==0.0 && pp_contains(s,f,plane.n,p,eps) {
+            return if rx_dot(plane.n,normal)>=0.0 {2} else {-2}
+        }
+        let a=rx_sub(plane.p,p)
+        let u=rx_len(a)
+        for i in 2..f.len() {
+            let b=rx_sub(s.vertices[f[i-1]],p)
+            let c=rx_sub(s.vertices[f[i]],p)
+            let v=rx_len(b)
+            let w=rx_len(c)
+            let y=rx_dot(a,rx_cross(b,c))
+            let x=u*v*w+w*rx_dot(a,b)+u*rx_dot(b,c)+v*rx_dot(c,a)
+            if y!=0.0 {angle+=std.f64.atan2(y,x)}
+        }
+    }
+    if std.f64.abs(angle)>std.f64.PI {1} else {0}
+}
+
+priv fn pp_planes(mut planes:Vec<PolyPlane>,body:PolySolid,eps:f64) fails { RectError } {
+    for f in body.facets {
+        let plane=pp_plane(body,f)?
+        let known=for other in planes {
+            if rx_len(rx_cross(plane.n,other.n))<2.0e-14 && pp_side(plane,other.p,eps)==0.0 {break true}
+        } else {false}
+        if !known {planes.push(plane)}
+    }
+}
+
+// Cut all boundary polygons by the same plane arrangement. Within an
+// open fragment the membership of the other operand cannot change.
+priv fn pp_fragments(mut out:PolySolid,a:PolySolid,b:PolySolid,planes:[PolyPlane],
+                     eps:f64,cmd:str,second:bool) -> bool fails { RectError } {
+    let removed=false
+    for f in a.facets {
+        let n=pp_plane(a,f)?.n
+        let polygon:Vec<XYZ>=[]
+        for id in f {polygon.push(a.vertices[id])}
+        let parts:Vec<Vec<XYZ>>=[]
+        parts.push(move polygon)
+        for plane in planes {
+            let count=parts.len()
+            for i in 0..count {
+                let neg=false
+                let pos=false
+                for p in parts[i] {
+                    let side=pp_side(plane,p,eps)
+                    if side<0.0 {neg=true}
+                    if side>0.0 {pos=true}
+                }
+                if neg && pos {
+                    let hi=pp_clip(parts[i],plane,eps,true)
+                    let lo=pp_clip(parts[i],plane,eps,false)
+                    parts[i]=move lo
+                    parts.push(move hi)
+                    if parts.len()>4096 {fail .Unsupported}
+                }
+            }
+        }
+        for poly in parts {
+            if poly.len()<3 { fail .Unsupported }
+            let center=rx_zero()
+            for p in poly {center=rx_add(center,rx_sub(p,poly[0]))}
+            center=rx_add(poly[0],rx_scale(center,1.0/poly.len().to_f64()))
+            let where=pp_location(b,center,eps,n)?
+            let keep=if cmd=="union" {where==0 || (where==2 && !second)}
+              else if cmd=="intersection" {where==1 || (where==2 && !second)}
+              else if second {where==1}
+              else {where==0 || where== -2}
+            if keep {pp_face(mut out,poly,eps,second && cmd=="difference")?}
+            else {removed=true}
+        }
+    }
+    removed
+}
+
+priv fn pp_boolean(a:PolySolid,b:PolySolid,cmd:str) -> PolySolid fails { RectError } {
+    if cmd!="union" && cmd!="difference" && cmd!="intersection" {fail .Invalid}
+    let out=PolySolid {vertices:[],facets:[]}
+    let eps=std.num.max(pp_eps(a),pp_eps(b))
+    let planes:Vec<PolyPlane>=[]
+    pp_planes(mut planes,a,eps)?
+    pp_planes(mut planes,b,eps)?
+    if planes.len()>64 || a.facets.len()+b.facets.len()>2048 {fail .Unsupported}
+    let first=pp_fragments(mut out,a,b,planes,eps,cmd,false)?
+    let second=pp_fragments(mut out,b,a,planes,eps,cmd,true)?
+    if cmd=="union" && !first && !second {
+        // Point or edge contact retains two distinct topological shells.
+        let apart=PolySolid {vertices:[],facets:[]}
+        pp_append(mut apart,a)
+        pp_append(mut apart,b)
+        return apart
+    }
+    pp_reconcile(mut out,planes,eps)?
+    pp_unpinch(mut out)?
+    out
+}
+
+pub fn planar_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails { RectError } {
+    .Poly(pp_boolean(pp_boundary(a)?,pp_boundary(b)?,cmd)?)
+}
+
+// Reconcile intersections of nearly parallel supports by their generating
+// planes, without widening the distance tolerance to the amplified error
+// in the tangential direction. Three independent planes define one point.
+priv fn pp_reconcile(mut body:PolySolid,planes:[PolyPlane],eps:f64) fails {RectError} {
+    let canonical:Map<u64,u64>=Map.new()
+    let points:Vec<XYZ>=[]
+    let mapping:Vec<u64>=[]
+    let n=planes.len()
+    for p in body.vertices {
+        let hits:Vec<u64>=[]
+        for i in 0..n {
+            if pp_side(planes[i],p,eps)==0.0 {hits.push(i)}
+        }
+        let best=1.0e-12
+        let key:u64=0
+        for i in 0..hits.len() {
+            for j in 0..i {
+                let v=rx_cross(planes[hits[i]].n,planes[hits[j]].n)
+                for k in 0..j {
+                    let determinant=std.f64.abs(rx_dot(v,planes[hits[k]].n))
+                    if determinant>best {
+                        best=determinant
+                        key=n*(n*hits[i]+hits[j])+hits[k]
+                    }
+                }
+            }
+        }
+        if key!=0 {
+            if canonical.lookup(key) is .Some(id) {
+                mapping.push(id)
+                continue
+            }
+            canonical.insert(key,points.len())
+        }
+        mapping.push(points.len())
+        points.push(p)
+    }
+    for f in mut body.facets {
+        for i in 0..f.len() {f[i]=mapping[f[i]]}
+        for i in 0..f.len() {
+            if f[i]==f[(i+1)%f.len()] {fail .Unsupported}
+        }
+    }
+    body.vertices=move points
+}
+

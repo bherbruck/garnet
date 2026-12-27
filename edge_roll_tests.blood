@@ -1,0 +1,61 @@
+namespace garnet
+
+test "edge roll tilted post has the same contact for exchanged stock order" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:10.0,y:10.0,z:3.0},x:.{x:0.96,y:0.0,z:-0.28},y:f.y,z:.{x:0.28,y:0.0,z:0.96}}
+    let a=WireSolid.Rect(rect_box(f,.{x:20.0,y:20.0,z:6.0})?)
+    let b=WireSolid.Round(round_make("cylinder",g,2.0,14.0)?)
+    let seam=rx_add(rx_add(g.origin,rx_scale(g.z,3.0/0.96)),rx_scale(f.y,2.0))
+    let pair=crossed(a,b,"union")?
+    let first=xg_foot(pair,seam,0.8)?
+    let second=xg_foot(crossed(b,a,"union")?,seam,0.8)?
+    assert first.volume>pair.volume && first.area<pair.area
+    assert std.f64.abs(first.volume-second.volume)<1e-9
+    assert std.f64.abs(first.area-second.area)<1e-9
+    let .Foot(s)=first.shape else {assert false;return}
+    assert xg_foot_distance(s,seam)<0.0
+}
+
+test "edge roll lip contact stays normal to its rim and joins the straight wall" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:-4.0,y:7.0,z:3.0},x:f.y,y:f.z,z:f.x}
+    let rod=patch(.Round(round_make("cylinder",g,2.0,9.0)?))?
+    let wall=XgWall{mode:.Block,f,length:14.0,height:8.0,depth:8.0,tool:rod,origin:g.origin,axis:g.z,r:1.4}
+    let q=xg_jet(wall,7.4)?
+    let half=pm_width(2.0,0.4)
+    let rim=XYZ{x:0.0,y:7.4,z:3.0-half}
+    let d=rx_sub(XYZ{z:wall.r,..q.c},rim)
+    assert std.f64.abs(rx_len(d)-wall.r)<1e-12
+    assert std.f64.abs(d.y+d.z*0.4/half)<1e-12
+    assert std.f64.abs(rx_dot(q.w,q.d))<1e-12
+    let plain=xg_jet(wall,1.0)?
+    assert plain.c.x== -wall.r && plain.c.y==1.0
+    let strip=xg_strip(wall,1.0)?
+    assert std.f64.abs(strip.x-wall.r*wall.r*(1.0-0.25*std.f64.PI))<1e-11
+    assert std.f64.abs(strip.y-wall.r*(0.5*std.f64.PI-2.0))<1e-11
+}
+
+test "edge roll ellipse normal offset inverts an exterior contact" {
+    let e=DeOval{c:pr_xy(-1.0,2.0),a:6.0,b:2.0}
+    for i in 0..32 {
+        let t=std.f64.PI*i.to_f64()/16.0
+        let x=std.f64.cos(t)
+        let y=std.f64.sin(t)
+        let p=rx_add(e.c,pr_xy(e.a*x,e.b*y))
+        let outward=rb_unit(pr_xy(x/e.a,y/e.b))?
+        let q=rx_add(p,rx_scale(outward,0.7))
+        assert std.f64.abs(xg_offset(e,q)-0.7)<1e-12
+    }
+}
+
+test "edge roll wedge only swallows a bore if all of its disk is removed" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:-2.0,y:1.0,z:9.0},x:f.y,y:f.z,z:f.x}
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:10.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,0.5,25.0)?)
+    let bore=WireSolid.Pair(crossed(box,tool,"difference")?)
+    let edge=XYZ{x:7.0,y:0.0,z:10.0}
+    assert (try xg_consumed(bore,edge,2.3,false)) is .Err(.Unsupported)
+    let result=xg_consumed(bore,edge,3.0,false)?
+    assert std.f64.abs(result.volume-20.0*(100.0-4.5))<1e-10
+}

@@ -1,0 +1,366 @@
+<style>
+#hist{color:#172f36;max-width:1270px}#hist button{font:inherit;color:#064f47;background:white;padding:9px 14px;border:1px solid #a6bfbb;border-radius:5px;cursor:pointer}
+#hist button:hover{background:#e5f4f2}#hist button:disabled{opacity:.5;cursor:default}#hist #replay{color:white;background:#036254;border-color:#036254}
+#hist .shell{display:grid;grid-template-columns:minmax(215px,1fr) minmax(170px,.7fr) minmax(360px,1.65fr);gap:16px;margin:18px auto}
+#hist .paper{border:1px solid #d8dfde;border-radius:9px;background:white;overflow:hidden}#hist .head{font-size:12px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:#476365;padding:14px;border-bottom:1px solid #e5ebea}
+#hist .list{height:560px;overflow:auto;overscroll-behavior:contain}#hist .list button{width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid #e5ebea;padding:12px;overflow-wrap:anywhere;font-size:14px}
+#hist .list .active{background:#e5f4f2;box-shadow:inset 4px 0 #067062;font-weight:650}#hist small{font:12px/1.4 ui-monospace,monospace;color:#63787d}
+#hist .detail{padding:16px}#hist h2{font-size:21px;letter-spacing:-.03em;margin:4px 0 5px;overflow-wrap:anywhere}#hist h1{font-size:36px;margin:28px 0 8px}
+#hist textarea{display:block;border-radius:6px;resize:vertical;width:100%;padding:16px;background:#142e38;color:#dcf1e8;font:13px/1.55 ui-monospace,monospace;height:245px;border:0;margin:14px 0;tab-size:2}
+#hist output{display:block;white-space:pre-line;margin-top:12px;font:13px/1.6 ui-monospace,monospace;color:#175351;max-height:90px;overflow:auto}#hist #hmsg{font-size:13px;min-height:21px;margin:12px 0;overflow-wrap:anywhere}
+#hist #hmsg.err{color:#a03528}#hist .row{gap:8px}#hist code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:10px 0}
+@media(max-width:860px){#hist .shell{grid-template-columns:1fr 1fr}#hist .detail{grid-column:1/-1}#hist .list{height:210px}}
+@media(max-width:490px){#hist .shell{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}#hist .list button{padding:8px}#hist .head{letter-spacing:0;padding:9px}}
+</style>
+<main id="hist" hidden>
+<header><strong>GARNET</strong><span>Native modeling</span><nav><a href="/gallery">Model gallery</a><a id="backbench" href="#cases">Benchmark results</a><a href="springcraft.html">Springcraft report</a></nav></header>
+<h1>Feature histories</h1>
+<p id="histIntro">Opening the compressed replay catalog…</p>
+<div class="filters"><input id="hSearch" type="search" placeholder="Find a family or case ID" aria-label="Search histories"><select id="hMode" aria-label="Modeling command"><option value="">All operations</option></select><label><input type="checkbox" id="hMulti" style="min-width:auto"> Multiple operations</label></div>
+<div class="shell">
+<div class="paper"><div class="head" id="hCount">Programs</div><div id="hCases" class="list"></div></div>
+<div class="paper"><div class="head" id="hOrder">Build order</div><div class="list" id="hNodes"></div></div>
+<div class="paper detail">
+<small id="hCase"></small><h2 id="hTitle"></h2><div id="hParents" class="row"></div>
+<output id="hMetrics"></output><p hidden id="hAccuracy" style="color:#81481c;font-size:13px">Chain volumes are approximate. An independent check found differences over 0.01 mm³ in 36 of 60 input solids across these two chain families.</p>
+<canvas id="hView" width="1040" height="552" hidden aria-label="Selected solid. Drag to rotate." title="Drag to rotate" style="width:100%;border-radius:6px;touch-action:none;cursor:grab;margin-top:10px"></canvas>
+<textarea id="hCode" aria-label="Edit selected feature" spellcheck="false"></textarea>
+<div class="row"><button id="replay">Rebuild through here</button><button id="hStep">STEP ↓</button><button id="hSave">JSON ↓</button><button id="hReset">Reset</button></div>
+<div id="hmsg" role="status"></div><details><summary>Run in Linux or WSL</summary><code id="hCli"></code></details>
+</div></div>
+<footer>Each program records native operations. Some cases contain several construction branches. Select a parent to inspect its inputs. Measurements are in mm² and mm³. A feature may rebuild even when STEP export is unavailable.</footer>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),main=document.querySelector("body>main"),host=$("hist"),local=location.protocol.startsWith("http");
+let index,cache,program,report,at=0,key="",loading=false,dirty=false,pending=false;
+const [sample,sampleReport,railDoc,railReport]=__DEMO__;
+const rail="Rounded S";
+const demo="Chamfer-mounted lug";
+// Orthographic preview with a depth buffer. Rotate the display vertices
+// only. Measurements and exports always use the kernel representation.
+const view=$("hView"),ctx=view.getContext("2d");
+let fitScale=1;
+let spin=0.76,tilt=.57,shape=null,drag=null,tick=0,zoom=1,dx=0,dy=0;
+// Equal-area G2 three-edge box corner. Tabulate the same normalized field
+// and derivative as the kernel (docs/g2-convexity.md). A successful native
+// mesh is required, and all its surface samples must match before use.
+let profile=null,corner=null;
+function cornerProfile(){
+ if(profile)return profile;
+ const N=32768,w=1.525212404587047;
+ const x=new Float64Array(N+1),f=x.slice(),g=x.slice(),value=new Float64Array(N+2),slope=value.slice();
+ function alpha(t){
+  const a=1-t;return w*a**4/((a**3+t**3)*(t+w*a))
+ }
+ function deriv(t){
+  if(t===1)return 0;
+  const a=1-t;
+  return alpha(t)*(-4/a-3*(t*t-a*a)/(a**3+t**3)+(w-1)/(t+w*a))
+ }
+ let last=0;
+ for(let i=0;i<=N;i++){
+  const t=i/N,u=deriv(t),v=deriv(1-t),speed=Math.hypot(u,v);
+  x[i]=alpha(t);g[i]=v/speed;
+  const d=u*v/speed;
+  if(i)f[i]=f[i-1]+(last+d)*.5/N;
+  last=d
+ }
+ for(let i=0,j=N;i<=N;i++){
+  while(j>1&&x[j-1]<i/N)j--;
+  const t=(i/N-x[j])/(x[j-1]-x[j]);
+  value[i]=(f[j]+t*(f[j-1]-f[j]))/f[N];
+  slope[i]=(g[j]+t*(g[j-1]-g[j]))/f[N];
+ }
+ return profile={N,value,slope,m:alpha(.5)}
+}
+function cornerField(C,x,y,z){
+ const {N,value,slope}=profile;
+ const total=x+y+z;
+ x=Math.min(N,Math.max(0,x*N));y=Math.min(N,Math.max(0,y*N));z=Math.min(N,Math.max(0,z*N));
+ const i=x|0,j=y|0,k=z|0;
+ const q=Math.max(0,1-total/C.limit),cube=q*q*q;
+ // The cap depends on all three original depths, including depths above 1.
+ const d=-8*cube/C.limit;
+ C.gx=slope[i]+(x-i)*(slope[i+1]-slope[i])+d;
+ C.gy=slope[j]+(y-j)*(slope[j+1]-slope[j])+d;
+ C.gz=slope[k]+(z-k)*(slope[k+1]-slope[k])+d;
+ return value[i]+(x-i)*(value[i+1]-value[i])+value[j]+(y-j)*(value[j+1]-value[j])+value[k]+(z-k)*(value[k+1]-value[k])+2*q*cube-1
+}
+function cornerView(v,center){
+ const op=program?.nodes[at];
+ if(op?.cmd!=="fillet_setback_g2"||op.edges.length!==3)return null;
+ const box=program.nodes.find(a=>a.id===op.s);
+ if(box?.cmd!=="box")return null;
+ const F=box.frame,axes=[F.x,F.y,F.z],r=op.radius;
+ const C={axes:[],origin:[],width:box.size.map(a=>a/r),r,limit:op.setback/r+2*cornerProfile().m};
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ for(let i=0;i<3;i++){
+  const side=op.edges.filter(p=>dot(p,axes[i])-dot(F.origin,axes[i])>box.size[i]/2).length>1;
+  C.axes.push(axes[i].map(a=>side?-a:a));
+  const u=(dot(center,axes[i])-dot(F.origin,axes[i]))/r;
+  C.origin.push(side?C.width[i]-u:u);
+ }
+ for(const point of v[0]){
+  const d=point.map((x,i)=>x-center[i]);
+  const p=C.axes.map((a,i)=>dot(a,d)/r+C.origin[i]);
+  const f=cornerField(C,...p),far=p.some((x,i)=>Math.abs(x-C.width[i])<1e-7);
+  if(!(f<=1e-7&&(far||f>=-1e-7)))return null;
+ }
+ return C
+}
+function drawCorner(C,buf,W,H,a,b,c,d,scale){
+ // Coordinates in units of the blend radius, measured toward the stock.
+ const X=C.axes.map(([x,y])=>a*x-b*y),Y=C.axes.map(([x,y,z])=>d*(b*x+a*y)-c*z);
+ const E=C.axes.map(([x,y,z])=>c*(b*x+a*y)+d*z);
+ const inv=E.map(q=>1/(Math.abs(q)<1e-14?1e-14:q));
+ const [A,B,D]=C.width,step=1/(scale*C.r);
+ const L=X.map((x,i)=>-.37*x-.61*Y[i]+.69*E[i]);
+ for(let py=0;py<H;py++){
+  const v=(py-H/2-dy)*step;
+  const x0=C.origin[0]+Y[0]*v,y0=C.origin[1]+Y[1]*v,z0=C.origin[2]+Y[2]*v;
+  for(let px=0;px<W;px++){
+   const u=(px-W/2-dx)*step,x=x0+X[0]*u,y=y0+X[1]*u,z=z0+X[2]*u;
+   const x1=-x*inv[0],x2=(A-x)*inv[0],y1=-y*inv[1],y2=(B-y)*inv[1],z1=-z*inv[2],z2=(D-z)*inv[2];
+   const frontX=Math.max(x1,x2),frontY=Math.max(y1,y2),frontZ=Math.max(z1,z2);
+   let t=Math.min(frontX,frontY,frontZ);
+   const end=Math.max(Math.min(x1,x2),Math.min(y1,y2),Math.min(z1,z2));
+   if(t<end)continue;
+   let f=cornerField(C,x+t*E[0],y+t*E[1],z+t*E[2]),light;
+   if(f<1e-9){
+    const j=t===frontX?0:t===frontY?1:2;
+    light=L[j]*Math.sign(E[j]);
+   }else{
+    // From the front stock plane, Newton steps on the convex field
+    // approach the first hit monotonically. A nonpositive slope misses.
+    for(let n=0;n<22&&f>1e-9;n++){
+     const slope=C.gx*E[0]+C.gy*E[1]+C.gz*E[2];
+     if(slope<=1e-12)break;
+     t-=f/slope;if(t<end)break;
+     f=cornerField(C,x+t*E[0],y+t*E[1],z+t*E[2]);
+    }
+    if(t<end||f>1e-8)continue;
+    light=(C.gx*L[0]+C.gy*L[1]+C.gz*L[2])/Math.sqrt(C.gx**2+C.gy**2+C.gz**2);
+   }
+   const lum=.32+.67*Math.max(0,light),o=(py*W+px)*4;
+   buf[o]=15+67*lum;buf[o+1]=37+151*lum;buf[o+2]=52+137*lum
+  }
+ }
+}
+
+
+function previewShape(v){
+ corner=null;delete view.dataset.surface;
+ shape=v;view.hidden=!v;zoom=1;dx=0;dy=0;
+ if(!v)return;
+ const lo=[Infinity,Infinity,Infinity],hi=lo.map(n=>-n);
+ for(const p of v[0])for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[j]);hi[j]=Math.max(hi[j],p[j])}
+ const center=hi.map((x,i)=>(x+lo[i])/2);
+ try{corner=cornerView(v,center)}catch{corner=null}
+ if(corner)view.dataset.surface="G2";
+ shape=[v[0].map(p=>p.map((x,i)=>x-center[i])),v[1]];
+ // The view sphere is invariant under rotation.
+ let bound=1e-12;
+ for(const q of shape[0])bound=Math.max(bound,Math.hypot(q[0],q[1],q[2]));
+ fitScale=.455*Math.min(view.width,view.height)/bound;
+ draw()
+}
+function draw(){
+ tick=0;if(!shape)return;
+ const W=view.width,H=view.height,img=ctx.createImageData(W,H),buf=img.data;
+ const depth=new Float32Array(W*H).fill(-Infinity);
+ for(let i=0;i<buf.length;i+=4){buf[i]=236;buf[i+1]=244;buf[i+2]=244;buf[i+3]=255}
+ const a=Math.cos(spin),b=Math.sin(spin),c=Math.cos(tilt),d=Math.sin(tilt);
+
+ if(corner){
+  drawCorner(corner,buf,W,H,a,b,c,d,zoom*fitScale);
+  ctx.putImageData(img,0,0);ctx.fillStyle="#446162";ctx.font="21px system-ui";ctx.fillText("G2 surface · Drag to rotate",19,H-18);
+  return
+ }
+ const p=shape[0].map(([x,y,z])=>{
+  const u=a*x-b*y,r=b*x+a*y,v=d*r-c*z;
+
+  return [u,v,r*c+d*z]
+ });
+ const scale=zoom*fitScale;
+ for(const q of p){q[0]=W/2+dx+q[0]*scale;q[1]=H/2+dy+q[1]*scale;q[2]*=scale}
+ for(const [i,j,k] of shape[1]){
+  const [x,y,z]=p[i],s=p[j],t=p[k];
+  const u=s[0]-x,v=s[1]-y,w=s[2]-z,l=t[0]-x,m=t[1]-y,n=t[2]-z;
+  const det=u*m-v*l;if(Math.abs(det)<1e-9)continue;
+  const nx=v*n-w*m,ny=w*l-u*n;
+  const lum=.32+.67*Math.max(0,(-.37*nx-.61*ny+.69*det)*Math.sign(det)/Math.hypot(nx,ny,det));
+  const x0=Math.max(0,Math.ceil(Math.min(x,s[0],t[0]))),x1=Math.min(W-1,Math.floor(Math.max(x,s[0],t[0])));
+  const y0=Math.max(0,Math.ceil(Math.min(y,s[1],t[1]))),y1=Math.min(H-1,Math.floor(Math.max(y,s[1],t[1])));
+  // Clip both axes before linear indexing so pixels cannot wrap into adjacent rows.
+  if(x0>x1||y0>y1)continue;
+  for(let py=y0;py<=y1;py++)for(let px=x0;px<=x1;px++){
+   const h=((px-x)*m-(py-y)*l)/det,g=((py-y)*u-(px-x)*v)/det;
+   if(h< -1e-7||g< -1e-7||h+g>1.0000001)continue;
+   const at=py*W+px,q=z+w*h+n*g;if(q<=depth[at])continue;
+   depth[at]=q;const o=at*4;buf[o]=15+67*lum;buf[o+1]=37+151*lum;buf[o+2]=52+137*lum
+  }
+ }
+ ctx.putImageData(img,0,0);ctx.fillStyle="#446162";ctx.font="21px system-ui";ctx.fillText("Drag to rotate",19,H-18)
+}
+view.title="Drag to rotate · Scroll to zoom · Double-click to fit";
+view.addEventListener("wheel",e=>{
+ if(!shape)return;
+ e.preventDefault();
+ const box=view.getBoundingClientRect(),next=Math.min(corner?65536:50,Math.max(.6,zoom*Math.exp(-.0018*e.deltaY)));
+ const x=(e.clientX-box.left)*view.width/box.width-view.width/2;
+ const y=(e.clientY-box.top)*view.height/box.height-view.height/2;
+ dx=x+(dx-x)*next/zoom;dy=y+(dy-y)*next/zoom;zoom=next;
+ if(!tick)tick=requestAnimationFrame(draw)
+},{passive:false});
+view.ondblclick=()=>{zoom=1;dx=0;dy=0;draw()};
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,spin,tilt]};
+view.onlostpointercapture=()=>drag=null;
+view.onpointermove=e=>{if(!drag)return;spin=drag[2]-(e.clientX-drag[0])*.012;tilt=drag[3]+(e.clientY-drag[1])*.012;if(!tick)tick=requestAnimationFrame(draw)};
+function msg(s,err=false){$("hmsg").className=err?"err":"";$("hmsg").textContent=s}
+function title(s){return s.replaceAll("-"," ").replaceAll("_"," ")}
+async function read(data){
+  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+  const text=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  return text.trim().split("\n").map(l=>JSON.parse(l))
+}
+function item(id,label,small,cb,active){
+ const b=document.createElement("button");b.textContent=label;
+ if(small){const s=document.createElement("small");s.textContent=small;b.append(s)}
+ b.dataset.id=id;b.classList.toggle("active",active);b.onclick=cb;return b
+}
+function filter(){
+ const q=$("hSearch").value.trim().toLowerCase(),op=$("hMode").value,frag=document.createDocumentFragment();
+ let n=0;for(const [id,doc] of index){
+  if(!id.toLowerCase().includes(q)||($("hMulti").checked&&doc.nodes.length<2)||(op&&!doc.nodes.some(a=>a.cmd===op)))continue;
+  n++;frag.append(item(id,id===demo||id===rail?id:(doc.constructive?"Experimental · ":"")+title(doc.family),(doc.nodes.length===1?"1 step":doc.nodes.length+" steps")+(id===demo||id===rail?" · Example":" · "+id.slice(-16)),()=>select(id),id===key))
+ }
+ $("hCount").textContent=n.toLocaleString()+" programs";$("hCases").replaceChildren(frag)
+}
+let changed=false,prevButton=null;
+const recent=new Map();
+let requestNumber=0;
+async function loadShape(id,node,token){
+ if(!local||changed||!node||node.cmd==="sketch"||id===rail||id===demo)return;
+ const tag=id+"/"+node.id;
+ if(recent.has(tag)){previewShape(recent.get(tag));return}
+ try{
+  const req=await fetch("/preview/"+tag);
+  if(!req.ok||token!==requestNumber)return;
+  const v=await req.json();
+  if(token!==requestNumber||changed)return;
+  if(v){
+   if(recent.size>=18)recent.delete(recent.keys().next().value);
+   recent.set(tag,v);previewShape(v);
+  }else if(view.hidden){
+   msg("No saved preview for this step. Rebuild to request its native display.");
+  }
+ }catch{}
+}
+function mainStep(doc){
+ let last=doc.nodes.length-1;
+ const blend=doc.nodes.findLastIndex(n=>n.cmd.startsWith("fillet")||n.cmd.startsWith("chamfer")||n.cmd==="full_round");
+ if(blend>=0&&doc.nodes.slice(blend+1).every(n=>["box","cylinder","cone","sphere","torus","extrude","roundtrip","transform","affine"].includes(n.cmd)))return blend;
+ return last
+}
+function select(id){
+ if(pending)return;
+ if(dirty&&!confirm("Discard your local edits to this history?"))return;
+ program=structuredClone(index.get(id));report=cache.get(id);dirty=false;changed=false;key=id;at=mainStep(program);
+ $("hAccuracy").hidden=!["random-chains","long-chains"].includes(program.family);
+ const list=$("hCases");
+ list.querySelector(".active")?.classList.remove("active");
+ list.querySelector('[data-id="'+CSS.escape(id)+'"]')?.classList.add("active");
+ $("hCase").textContent=key+(id===rail?" · Measurements only · No STEP or preview":"");$("hOrder").textContent="Build order · "+program.nodes.length;
+ const root=$("hNodes"),primary=mainStep(program);
+ root.replaceChildren(...program.nodes.map((v,i)=>item(v.id,i>primary&&v.cmd==="box"?"Probe box · separate body":title(v.cmd),v.id,()=>{if(!pending&&storeEdit())show(i)},i===at)));show(at)
+}
+function storeEdit(){
+ if(!dirty)return true;
+ try{
+  let v=JSON.parse($("hCode").value),old=program.nodes[at];
+  if(v.id!==old.id||v.cmd!==old.cmd)throw Error("Keep the operation name and ID when editing its inputs.");
+  if(v.parameters&&program.parameters){program.parameters=v.parameters;delete v.parameters}
+  program.nodes[at]=v;return true
+ }catch(e){msg(e.message,true);return false}
+}
+function show(i){
+ at=i;const node=program.nodes[i],row=report[i],txt=$("hCode");
+ for(const b of $("hNodes").children)b.classList.toggle("active",b.dataset.id===node.id);
+ const sc=$("hNodes"),active=sc.children[i];if(active.offsetTop-sc.offsetTop<sc.scrollTop||active.offsetTop-sc.offsetTop+active.offsetHeight>sc.scrollTop+sc.clientHeight)sc.scrollTop=active.offsetTop-sc.offsetTop;
+ $("hTitle").textContent=node.id+(i>mainStep(program)&&node.cmd==="box"?" · Separate test body. The fillet is unchanged.":"");
+ if(!dirty){
+  const anchor="#history/"+encodeURIComponent(key)+"/"+encodeURIComponent(node.id);
+  try{window.history.replaceState(null,"",anchor)}catch{}
+ }
+ const pars=$("hParents");pars.replaceChildren();
+ for(const parent of (row?.parents||[])){
+  const j=program.nodes.findIndex(v=>v.id===parent.split(".")[0]);
+  if(j>=0)pars.append(item(parent,"↖ "+parent,"",()=>{if(!pending&&storeEdit())show(j)},false))
+ }
+ const primary=mainStep(program);
+ if(i>primary&&primary<program.nodes.length-1){
+   pars.append(item(program.nodes[primary].id,"Show "+title(program.nodes[primary].cmd),"",()=>{if(!pending&&storeEdit())show(primary)},false))
+ }
+ const v=program.parameters?{parameters:program.parameters,...node}:node;
+ txt.value=JSON.stringify(v,null,2);
+ $("hCli").textContent="python3 -B tools/feature_tree.py model.json --through "+node.id;
+ $("hStep").disabled=!local||node.cmd==="sketch"||key===rail;$("replay").disabled=!local;
+ display(row);
+ const req=++requestNumber;
+ if(!row?.preview && !changed)setTimeout(()=>{if(req===requestNumber)loadShape(key,node,req)},40);
+ msg(local?"Edit the JSON inputs, then rebuild. Changes stay in this tab until downloaded.":"Download JSON to rebuild locally, or open the live Garnet server.")
+}
+function display(row){
+ previewShape(row?.preview);
+ const num=x=>x.toLocaleString("en-US",{maximumSignificantDigits:11});
+ $("hMetrics").textContent=!row?"Rebuild to refresh measurements":row.solids?row.solids.map(s=>(row.solids.length>1?s.id+"  ":"")+num(s.volume)+" mm³  ·  "+num(s.area)+" mm²").join("\n"):"Sketch plane · no solid"
+}
+function save(blob,name){
+ const a=document.createElement("a");a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+async function run(step){
+ if(pending||!storeEdit())return;pending=true;$("hCode").readOnly=true;
+ try{
+  const through=program.nodes[at].id,began=performance.now();
+  msg(step?"Exporting the selected body…":"Rebuilding in Blood…");
+  const r=await fetch("/history-rebuild",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({program:{...program,preview:!step},through,step})});
+  if(!r.ok)throw Error((await r.text()).slice(0,380));
+  if(step){save(await r.blob(),through+".step");msg("Exported "+through+".step");return}
+  const newRows=await r.json();report=[...newRows,...report.slice(newRows.length)];show(at);msg("Rebuilt "+newRows.length+" operations through "+through+" in "+Math.round(performance.now()-began)+" ms.")
+ }catch(e){msg(e.message,true)}
+ finally{pending=false;$("hCode").readOnly=false}
+}
+$("hCode").oninput=()=>{dirty=true;changed=true;requestNumber++;report=[];display(null);msg("Modified locally. Rebuild to check the result.")};
+$("replay").onclick=()=>run(false);$("hStep").onclick=()=>run(true);
+$("hSave").onclick=()=>{if(storeEdit())save(new Blob([JSON.stringify(program,null,2)],{type:"application/json"}),"model.json")};
+$("hReset").onclick=()=>{if(!pending){dirty=false;select(key)}};
+async function open(){
+ const active=location.hash.startsWith("#history/")||location.hash==="#history"||(location.pathname==="/history"&&!location.hash);
+ main.hidden=active;host.hidden=!active;document.title=active?"Garnet · Feature histories":"Garnet · BRep Bench results";
+ if(!active||loading)return;loading=true;
+ try{
+  const [data,rows]=await Promise.all([read("__PROGRAMS__"),read("__MEASURES__")]);
+  index=new Map([[demo,sample],[rail,railDoc],...data.map(d=>[d.case,d])]);cache=new Map([[demo,sampleReport],[rail,railReport],...rows]);
+  const housingData="__HOUSINGS__";
+  if(housingData){
+    const views=await read(housingData),featured=new Set(views.map(([id])=>id));
+    for(const [id,previews] of views)for(const row of cache.get(id)||[])row.preview=previews[row.id];
+    index=new Map([[demo,sample],[rail,railDoc],...[...index].filter(([id])=>featured.has(id)),...index]);
+  }
+  const extra=data.filter(x=>x.constructive).length;
+  $("histIntro").textContent="Explore "+(data.length-extra).toLocaleString()+" replayed Springcraft programs"+(extra?", "+extra+" experimental histories":"")+" and two editable examples. The four housing histories include previews at every step. Drag to rotate, scroll to zoom, or double-click to fit.";
+  for(const cmd of [...new Set(data.flatMap(d=>d.nodes.map(n=>n.cmd)))].sort())$("hMode").add(new Option(title(cmd),cmd));
+  for(const id of ["hSearch","hMode","hMulti"])$(id).oninput=filter;
+  const [,name,feature]=location.hash.split("/");
+  const id=decodeURIComponent(name||"");
+  filter();select(index.has(id)?id:demo);
+  const target=program.nodes.findIndex(v=>v.id===decodeURIComponent(feature||""));
+  if(target>=0)show(target);
+  const chosen=$("hCases").querySelector(".active");
+  if(chosen)$("hCases").scrollTop=chosen.offsetTop-$("hCases").offsetTop
+ }catch(e){$("histIntro").textContent="Could not load the catalog. "+e.message}
+}
+window.addEventListener("hashchange",open);open()
+})();
+</script>

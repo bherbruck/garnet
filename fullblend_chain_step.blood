@@ -1,0 +1,75 @@
+namespace garnet
+
+priv fn gd_step(s:ChainBlend) -> str fails {RectError} {
+    let p:Vec<garnet.revolution.Node>=[]
+    let n=s.path.len()
+    for i in 0..n {
+        let j=(i+1)%n
+        let a=s.path[i]
+        let b=s.path[j]
+        let u=sk_tangent(a,a.b)?
+        let v=sk_tangent(b,b.a)?
+        if s.chosen[i] && s.chosen[j] {
+            if rx_len(rx_sub(u,v))>1e-9 {fail .Unsupported}
+        } else if s.chosen[i]!=s.chosen[j] {
+            if std.f64.abs(rx_dot(u,v))>1e-9 || (if s.chosen[i] {b.sense} else {a.sense})!=0.0 {fail .Unsupported}
+        }
+        let sign:i64=if a.sense==0.0 {0} else if a.sense>0.0 {1} else {-1}
+        p.push(.{r:a.a.x,z:a.a.y,cr:a.c.x,cz:a.c.y,arc:sign})
+    }
+    let d=if s.round {s.r} else {-s.r}
+    let low=if s.high {0.0} else {d}
+    let high=if s.high {d} else {0.0}
+    garnet.revolution.run_step(blend_frame(s.f),p,s.h,low,high,s.chosen) ?? fail .Failed
+}
+
+// Recover the support chain from the middle ring, and the moving spans
+// from the shift in the cap. Accept only a complete graph regeneration.
+priv fn gd_read(file:Map<u64,StepEntity>,uses:[EdgeUse],f:Placement,h:f64,waist:f64)
+    -> BlendBody fails {RectError} {
+    let path:Vec<SkEdge>=[]
+    let low:Vec<XYZ>=[]
+    let high:Vec<XYZ>=[]
+    let round=false
+    for e in uses {
+        if !e.forward {continue}
+        let a=pr_local(f,ar_xyz(file,e.start,"CARTESIAN_POINT")?)
+        let b=pr_local(f,ar_xyz(file,e.end,"CARTESIAN_POINT")?)
+        let curve=require_entity(file,e.edge,"EDGE_CURVE",3) ?? fail .Unsupported
+        let .Some(item)=file.get_view(curve.refs[2]) else {fail .Invalid}
+        if std.f64.abs(a.z-b.z)>1e-9 {
+            if item.kind=="CIRCLE" {round=true}
+            continue
+        }
+        let x=pr_xy(a.x,a.y)
+        let y=pr_xy(b.x,b.y)
+        if std.f64.abs(a.z)<1e-9 {low.push(x);continue}
+        if std.f64.abs(a.z-h)<1e-9 {high.push(x);continue}
+        if std.f64.abs(a.z-waist)>1e-9 {fail .Unsupported}
+        if item.kind=="LINE" {path.push(sk_line(x,y));continue}
+        if item.kind!="CIRCLE" || item.refs.len()!=1 {fail .Unsupported}
+        let axis=ar_frame(file,item.refs[0])?
+        let c=pr_local(f,axis.origin)
+        path.push(.{a:x,b:y,c:pr_xy(c.x,c.y),sense:fb_sign(rx_dot(axis.z,f.z))})
+    }
+    let n=path.len()
+    if n<2 || n>128 || low.len()!=n || high.len()!=n {fail .Unsupported}
+    for top in [true,false] {
+        let chosen:Vec<bool>=[]
+        let r=if top {h-waist} else {waist}
+        let some=false
+        for i in 0..n {
+            let p=if top {high[i]} else {low[i]}
+            let delta=rx_sub(p,path[i].a)
+            let t=sk_tangent(path[i],path[i].a)?
+            let yes=rx_dot(sk_turn(t),delta)>0.5*r
+            chosen.push(yes)
+            if yes {some=true}
+        }
+        if !some {continue}
+        let s=gd_make(f,h,path,move chosen,top,r,round) ?? continue
+        let generated=gd_step(s) ?? continue
+        if ar_matches(file,generated) {return .Extended(.Chain(move s))}
+    }
+    fail .Unsupported
+}

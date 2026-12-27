@@ -1,0 +1,106 @@
+namespace garnet.field
+
+@derive(std.Json)
+pub struct Contact {
+    pub first: str, pub second: str, pub samples: u64,
+    pub low: V, pub high: V, pub witness: V
+}
+
+@derive(std.Json)
+pub struct Contacts { pub pitch: f64, pub band: f64, pub candidates: Vec<Contact> }
+
+// Look only on the surviving mesh. A seam is close when BOTH defining
+// fields are in the selected radius band. Report simultaneous bands with
+// a witness, not a claim that two exact blend surfaces intersect.
+pub fn contact_bands(plan:Plan, m:Mesh) -> Contacts fails { DesignError } {
+    let paths = corner_paths(plan)?
+    contacts_with_paths(plan,m,paths)?
+}
+
+priv fn contacts_with_paths(plan:Plan, m:Mesh, paths:[CornerPath]) -> Contacts fails { DesignError } {
+    let n = plan.features.len()
+    if n > 128 || n*m.points.len() > 60000000 { fail invalid("contacts","work limit") }
+    let eps = 0.5*plan.pitch
+    let active: Vec<u64> = []
+    let ids = Vec.filled(n*n,0u64)
+    let pairs: Vec<Contact> = []
+    for p in m.points {
+        active.clear()
+        let a = 1e12
+        for i in 0..n {
+            let t = plan.features[i]
+            let q = local(t,p)
+            let b = prism(t,q,1e9,paths[i])
+            let radius = t.blend + eps
+            let near_seam = t.blend>0.0 && std.f64.abs(a)<=radius && std.f64.abs(b)<=radius
+            let selected = t.edge=="both" || (t.edge=="top" && q.z>=0.0) || (t.edge=="bottom" && q.z<0.0)
+            let cap = std.f64.abs(q.z)-t.height*0.5
+            let near_rim = t.rim>0.0 && selected && std.f64.abs(cap)<=t.rim+eps &&
+                           std.f64.abs(b)<=eps && cap < -0.02*t.rim
+            if near_seam || near_rim {
+                for j in active {
+                    let key = j*n+i
+                    if ids[key] == 0 {
+                        pairs.push(.{ first:plan.features[j].id.clone(), second:t.id.clone(),
+                                      samples:0, low:p, high:p, witness:p })
+                        ids[key] = pairs.len()
+                    }
+                    let k = ids[key]-1
+                    let lo = pairs[k].low
+                    let hi = pairs[k].high
+                    pairs[k].low = .{x:std.num.min(lo.x,p.x),y:std.num.min(lo.y,p.y),z:std.num.min(lo.z,p.z)}
+                    pairs[k].high = .{x:std.num.max(hi.x,p.x),y:std.num.max(hi.y,p.y),z:std.num.max(hi.z,p.z)}
+                    pairs[k].samples += 1
+                }
+                active.push(i)
+            }
+            a = if t.op=="cut" { rounded(a,-b,t.blend) } else { -rounded(-a,-b,t.blend) }
+        }
+    }
+    Contacts { pitch:plan.pitch, band:eps, candidates:move pairs }
+}
+
+priv fn preview_mesh(plan:Plan, mode:str) -> Mesh fails {MeshError,DesignError} {
+    if mode=="--refine" { return mesh_relaxed(plan)? }
+    mesh_plan(plan)?
+}
+
+pub fn execute(mode:str, text:str, path:str) -> u8 needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let .Ok(h) = try std.json.decode<History>(text) else {
+        std.sys.Stdio.eprintln("Invalid history JSON or missing required field")
+        return 1
+    }
+    if !h.features.is_empty() && h.features[0].kind=="loft" { return garnet.loft.execute_loft(h,mode,path)? }
+    let plan = resolve(h) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+    if mode=="--resolve" {
+        std.sys.Fs.write_atomic(path,std.json.encode(plan))?
+        return 0
+    }
+    let mesh = preview_mesh(plan,mode) catch {
+        DesignError { id,reason } => { std.sys.Stdio.eprintln("$id - $reason"); return 1 }
+        e => { std.sys.Stdio.eprintln("$e"); return 1 }
+    }
+    let metrics = audit_iso(mesh) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+    if mesh.triangles.is_empty() {
+        std.sys.Stdio.eprintln("Empty isosurface at requested pitch")
+        return 1
+    }
+    let result = if mode == "--contacts" {
+        let contacts = contact_bands(plan,mesh) catch { err => { std.sys.Stdio.eprintln("$err"); return 1 } }
+        std.json.encode(contacts)
+    } else { triangle_obj(mesh) }
+    std.sys.Fs.write_atomic(path,result)?
+    std.sys.Stdio.write_out("pitch ${plan.pitch} mm | ${mesh.triangles.len()} triangles | $metrics\n")?
+    0
+}
+
+test "history JSON defaults give an oriented centered prism" {
+    let h = std.json.decode<History>(r#"{"features":[{"op":"base","id":"blank","length":20,"height":10,"width":12}]}"#)?
+    let p = resolve(h)?
+    assert p.features[0].x.x == 1.0
+    let mesh = mesh_plan(p)?
+    let a = audit_iso(mesh)?
+    assert a.shells == 1 && a.euler == 2
+    assert a.volume > 2300.0 && a.volume <= 2401.0
+}

@@ -1,0 +1,143 @@
+namespace garnet
+
+priv fn ss_at_normal(s:PrimitivePatch,p:XYZ) -> Option<XYZ> {
+    let f=s.f
+    let q=rb_local(f,rx_sub(p,f.origin))
+    if s.kind==0 {
+        let found:Option<XYZ>=.None
+        for k in 0..3 {
+            let x=rx_at(q,k)
+            let a=rx_at(s.lo,k)
+            let b=rx_at(s.hi,k)
+            if x<a-1e-7 || x>b+1e-7 {return .None}
+            if std.f64.abs(x-a)>1e-7 && std.f64.abs(x-b)>1e-7 {continue}
+            if found is .Some(_) {return .None}
+            found=.Some(rx_scale(bx_axis(f,k),if std.f64.abs(x-a)<std.f64.abs(x-b) {-1.0} else {1.0}))
+        }
+        return found
+    }
+    let r=std.f64.hypot(q.x,q.y)
+    let foot=rb_foot(xr_round(s),r,q.z)
+    if foot.crease || std.f64.hypot(foot.rho-r,foot.z-q.z)>1.01e-7 {return .None}
+    let radial=if r==0.0 {f.x} else {rx_add(rx_scale(f.x,q.x/r),rx_scale(f.y,q.y/r))}
+    .Some(rx_add(rx_scale(radial,foot.nr),rx_scale(f.z,foot.nz)))
+}
+
+priv fn ss_pair_normal(s:PairBody,p:XYZ) -> Option<Vec<f64>> {
+    let a=patch_distance(s.a,p)
+    let b=patch_distance(s.b,p)
+    let left=std.f64.abs(a)<=1.01e-7
+    let right=std.f64.abs(b)<=1.01e-7
+    if !left && !right {return .None}
+    if left && !right && ((s.op==.Common)!=(b<0.0)) {return .None}
+    if right && !left && ((s.op!=.Union)!=(a<0.0)) {return .None}
+    let n=rx_zero()
+    if left {n=ss_at_normal(s.a,p) ?? return .None}
+    if right {
+        let m=ss_at_normal(s.b,p) ?? return .None
+        if s.op==.Cut {m=rx_scale(m,-1.0)}
+        if left && rx_dot(m,n)<1.0-1e-12 {return .None}
+        n=m
+    }
+    .Some(rx_array(n))
+}
+
+priv fn ss_pair_normals(s:PairBody,points:[XYZ]) -> str {
+    let out:Vec<Option<Vec<f64>>>=[]
+    for p in points {out.push(ss_pair_normal(s,p))}
+    std.json.encode(out)
+}
+
+// A subtraction exposes the cutter with reversed normal. Negate and
+// reorder its signed principal curvatures. A crease or a seam with two
+// possible second fundamental forms has no unique curvature here.
+priv fn ss_pair_curvature(s:PairBody,p:XYZ) -> Option<Vec<f64>> {
+    if ss_pair_normal(s,p) is .None {return .None}
+    let right=std.f64.abs(patch_distance(s.b,p))<=1.01e-7
+    if right && std.f64.abs(patch_distance(s.a,p))<=1.01e-7 {return .None}
+    let surface=if right {s.b} else {s.a}
+    if surface.kind==0 {return .Some([0.0,0.0])}
+    let q=pr_local(surface.f,p)
+    let f=rb_foot(xr_round(surface),std.f64.hypot(q.x,q.y),q.z)
+    if right && s.op==.Cut {return .Some([-f.k2,-f.k1])}
+    .Some([f.k1,f.k2])
+}
+
+priv fn ss_pair_curvatures(s:PairBody,points:[XYZ]) -> str fails {RectError} {
+    if s.blend>0.0 || s.bevel>0.0 {fail .Unsupported}
+    let out:Vec<Option<Vec<f64>>>=[]
+    // A query may be displaced along the normal. Project onto the
+    // remaining material, including the circular trims of a through bore.
+    if s.op==.Cut && s.a.kind==0 && s.b.kind==2 {
+        let b=bx_slice(s.a,s.b)?
+        if b.start<=b.lo.z && b.stop>=b.hi.z {
+            for p in points {
+                let foot=ss_bore_foot(b,p)
+                if foot.ambiguous {out.push(.None)}
+                else {out.push(ss_pair_curvature(s,foot.point))}
+            }
+            return std.json.encode(out)
+        }
+    }
+    for p in points {out.push(ss_pair_curvature(s,p))}
+    std.json.encode(out)
+}
+
+// On a rectangular stock the point identifying an edge must meet at least
+// two supports. A quarter-round or equal setback beyond either incident
+// face cannot fit. Restrict this check to rigid placements.
+priv fn ss_box_selections(a:RectBody,edges:[XYZ],values:[f64]) fails {RectError} {
+    if a.cells.len()!=1 {return}
+    if std.f64.abs(rx_len(a.frame.x)-1.0)+std.f64.abs(rx_len(a.frame.y)-1.0)+
+       std.f64.abs(rx_len(a.frame.z)-1.0)+std.f64.abs(std.f64.abs(rx_det(a.frame))-1.0)>1e-11 {return}
+    let box=a.cells[0]
+    for i in 0..edges.len() {
+        let p=rb_local(a.frame,rx_sub(edges[i],a.frame.origin))
+        let count:u64=0
+        let limit=1e300
+        for k in 0..3 {
+            let x=rx_at(p,k)
+            let lo=rx_at(box.lo,k)
+            let hi=rx_at(box.hi,k)
+            if x<lo-1e-7 || x>hi+1e-7 {fail .Invalid}
+            if std.f64.abs(x-lo)<=1e-7 || std.f64.abs(x-hi)<=1e-7 {
+                count+=1
+                limit=std.num.min(limit,hi-lo)
+            }
+        }
+        if count<2 || (count==2 && values[i]>limit+1e-7) {fail .Invalid}
+    }
+}
+
+priv fn ss_layer_normals(body:LayerBody,points:[XYZ]) -> str fails {RectError} {
+    let s=ly_to_local(body.solid,body.frame)?
+    let eps=std.num.max(pp_eps(s)*4.0,body.radius*1e-12)
+    let labels:Vec<Option<Vec<f64>>>=[]
+    for world in points {
+        let p=pr_local(body.frame,world)
+        let previous:Option<XYZ>=.None
+        let conflict=false
+        for f in s.facets {
+            let n=rx_zero()
+            if lg_skin_face(s,f,body.radius,eps) {
+                if std.f64.abs(rx_len(p)-body.radius)>1.0e-7 {continue}
+                if !lg_hit(s,f,p,lg_out(s,f),2.0e-7*body.radius) {continue}
+                n=rx_scale(rb_unit(p)?,lg_sense(s,f))
+            } else {
+                let plane=pp_plane(s,f)?
+                if pp_side(plane,p,1e-7)!=0.0 {continue}
+                if !lg_hit(s,f,p,plane.n,2.0e-7*rx_len(p)) {continue}
+                n=plane.n
+            }
+            if previous is .Some(q) {
+                if rx_dot(n,q)<1.0-1e-12 {conflict=true;break}
+            }
+            previous=.Some(n)
+        }
+        if !conflict {
+            if previous is .Some(v) {labels.push(.Some(rx_array(rx_vector(body.frame,v))));continue}
+        }
+        labels.push(.None)
+    }
+    std.json.encode(labels)
+}

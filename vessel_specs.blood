@@ -1,0 +1,40 @@
+namespace garnet.vessel
+
+test "quadratic section recovered at a nonstation parameter" {
+    // y = 2u(1-u) measured at the Greville stations 0, 1/2, 1.
+    let row=survey("2 3 0 0 0 0.5 0.5 0 1 0 0")?
+    let curve=fit_curve(mut row)?
+    let p=eval_curve(curve,0.25)
+    assert len(sub(p,V{x:0.25,y:0.375}))<1e-12
+}
+
+test "tangent cylinders are distinguished by off-contact gauges" {
+    let a=Sheet{kind:1,o:V{},a:1.0,z:V{z:1.0}}
+    let b=Sheet{kind:1,o:V{x:0.5},a:0.5,z:V{z:1.0}}
+    let sheets:Vec<Sheet>=[a,b]
+    let g=Probe{tag:1,p:V{x:0.8,y:0.4},n:V{x:-0.6,y:-0.8}}
+    let f=associate(mut sheets,g)?
+    assert f.sheet==1 && !f.positive
+}
+
+test "one-sided survey edge is rejected before export" {
+    let profile="0 0 0 0 1 0 0 0.5 0 0 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1"
+    let net=reconstruct("",profile)?
+    assert (try stitch(net)) is .Err(_)
+}
+
+test "sweep minimum includes contact strictly between the sampled poses" {
+    // f(t) = (t-0.4)^2 - 0.01 on [-1,1].
+    assert std.f64.abs(minimum(1.95,0.15,0.35)+0.01)<1e-12
+    assert minimum(3.0,2.0,1.0)==1.0
+}
+
+test "simultaneous fixed-axis rotations have an orthonormal inverse" {
+    let v=garnet.field.V{x:0.0,y:0.0,z:0.0}
+    let m=Tumble{pivot:v,a:v,b:v,c:v,d:.{x:8.0,y:4.0,z:16.0},turn:.{x:2.0,y:3.0,z:1.0}}
+    let f=pose(m,0.5)
+    let point=V{x:1.0,y:3.0,z:7.0}
+    assert f.o.x==1.0 && f.o.y==0.5 && f.o.z==2.0
+    assert len(sub(inv(f,sub(forward(f,point),f.o)),point))<1e-12
+}
+

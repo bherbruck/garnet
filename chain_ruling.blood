@@ -1,0 +1,178 @@
+namespace garnet
+
+// Trim straight generators of a plane or cylinder against all the other
+// primitives. Between successive events the exposed sign is constant.
+// Use the divergence theorem with exactly integrated polynomial moments
+// on each such interval. Only one outer quadrature dimension remains.
+@derive(Copy)
+priv struct CqChart {
+    index:u64, kind:u64, origin:XYZ, u:XYZ, v:XYZ, normal:XYZ,
+    radius:f64, length:f64
+}
+
+priv fn cq_orient(nodes:[ChainTerm],k:u64,p:XYZ,n:XYZ) -> f64 {
+    let close=false
+    for i in 0..nodes.len() {
+        if i==k {continue}
+        if std.f64.abs(cq_gap(nodes[i].p,p))<=5e-12 {
+            // An area common to two faces belongs to its first support
+            // only. Check the two incident cells to remove internal caps.
+            if i<k {return 0.0}
+            close=true
+        }
+    }
+    if !close {return cq_sign(nodes,k,p)}
+    let e=rx_scale(n,2e-10)
+    let inward=cq_field(nodes,rx_sub(p,e))<0.0
+    let outward=cq_field(nodes,rx_add(p,e))<0.0
+    if inward==outward {0.0} else if inward {1.0} else {-1.0}
+}
+
+priv fn cq_ruling(mut out:CqSum,nodes:[ChainTerm],c:CqChart,x:f64,weight:f64) {
+    let v=c.v
+    let n=c.normal
+    let o=rx_add(c.origin,rx_scale(c.u,x))
+    let w=weight
+    let length=c.length
+    if c.kind==1 {
+        n=rx_add(rx_scale(c.u,std.f64.cos(x)),rx_scale(c.v,std.f64.sin(x)))
+        o=rx_add(c.origin,rx_scale(n,c.radius))
+        v=c.normal
+        w*=c.radius
+    } else if c.kind==2 {
+        let b=c.radius*std.f64.cos(x)
+        length=2.0*b
+        w*=b
+        o=rx_sub(rx_add(c.origin,rx_scale(c.u,c.radius*std.f64.sin(x))),rx_scale(c.v,b))
+    }
+    let events:Vec<f64>=[0.0,length]
+    for i in 0..nodes.len() {
+        if i==c.index {continue}
+        let hit=pair_line(nodes[i].p,o,v)
+        if hit.lo>=hit.hi {continue}
+        if hit.lo>0.0 && hit.lo<length {events.push(hit.lo)}
+        if hit.hi>0.0 && hit.hi<length {events.push(hit.hi)}
+    }
+    events.sort_by{(a:f64,b:f64)->Ordering => if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    for i in 1..events.len() {
+        let h=0.5*(events[i]-events[i-1])
+        if h<1e-13 {continue}
+        let mid=rx_add(o,rx_scale(v,events[i-1]+h))
+        let sign=cq_orient(nodes,c.index,mid,n)
+        if sign==0.0 {continue}
+        let d=rx_sub(mid,out.mass.refpoint)
+        let scale=2.0*w*h
+        let flux=scale*sign*rx_dot(d,n)
+        out.area+=scale
+        out.mass.v+=flux/3.0
+        out.mass.first=rx_add(out.mass.first,rx_scale(d,flux*0.25))
+        dyad(mut out.mass,d,flux*0.2)
+        dyad(mut out.mass,v,flux*h*h/15.0)
+    }
+}
+priv fn cq_accum(mut out:CqSum,b:CqSum) {
+    out.area+=b.area
+    out.mass.v+=b.mass.v
+    out.mass.first=rx_add(out.mass.first,b.mass.first)
+    for j in 0..9 {out.mass.second[j]+=b.mass.second[j]}
+}
+priv fn cq_panel(nodes:[ChainTerm],c:CqChart,a:f64,b:f64,refpoint:XYZ) -> CqSum {
+    let y=CqSum{mass:moments(refpoint)}
+    let x=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let w=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    let m=(a+b)*0.5
+    let h=(b-a)*0.5
+    for i in 0..4 {
+        cq_ruling(mut y,nodes,c,m-h*x[i],h*w[i])
+        cq_ruling(mut y,nodes,c,m+h*x[i],h*w[i])
+    }
+    y
+}
+
+priv fn cq_refine(mut out:CqSum,nodes:[ChainTerm],c:CqChart,a:f64,b:f64,coarse:CqSum,depth:u64) {
+    let m=0.5*(a+b)
+    let p=cq_panel(nodes,c,a,m,out.mass.refpoint)
+    let q=cq_panel(nodes,c,m,b,out.mass.refpoint)
+    let da=std.f64.abs(p.area+q.area-coarse.area)
+    let dv=std.f64.abs(p.mass.v+q.mass.v-coarse.mass.v)
+    let df=rx_len(rx_sub(rx_add(p.mass.first,q.mass.first),coarse.mass.first))
+    if depth>=28 || (da<2e-10*(1.0+coarse.area) && dv<2e-10*(1.0+std.f64.abs(coarse.mass.v)) && df<2e-8*(1.0+rx_len(coarse.mass.first))) {
+        cq_accum(mut out,p)
+        cq_accum(mut out,q)
+        return
+    }
+    cq_refine(mut out,nodes,c,a,m,p,depth+1)
+    cq_refine(mut out,nodes,c,m,b,q,depth+1)
+}
+
+// Project each planar trim onto the two bounding rails of a face.
+// A trim parallel to the rulings causes a jump in their active length.
+// Without this split a narrow visible strip can be missed by both
+// quadrature rules, even when their estimated error is zero.
+priv fn cq_box_events(mut cuts:Vec<f64>,p:PrimitivePatch,c:CqChart,width:f64) {
+    let q=pr_local(p.f,c.origin)
+    let u=rb_local(p.f,c.u)
+    let v=rb_local(p.f,c.v)
+    for k in 0..3 {
+        let d=rx_at(u,k)
+        if std.f64.abs(d)<1e-14 {continue}
+        for h in [rx_at(p.lo,k),rx_at(p.hi,k)] {
+            for end in [0.0f64,c.length] {
+                let x=(h-rx_at(q,k)-end*rx_at(v,k))/d
+                if x>0.0 && x<width {cuts.push(x)}
+            }
+        }
+    }
+}
+
+priv fn cq_chart(mut out:CqSum,nodes:[ChainTerm],c:CqChart,width:f64) {
+    let pi=std.f64.PI
+    let lo=if c.kind==2 {-0.5*pi} else {0.0}
+    let hi=if c.kind==1 {2.0*pi} else if c.kind==2 {0.5*pi} else {width}
+    let cuts:Vec<f64>=[lo,hi]
+    if c.kind==1 {
+        for j in 1..16 {cuts.push(j.to_f64()*pi*0.125)}
+    } else {
+        let d=rx_dot(c.origin,c.u)
+        for i in 0..nodes.len() {
+            if i==c.index {continue}
+            let p=nodes[i].p
+            if c.kind==0 && p.kind==0 {cq_box_events(mut cuts,p,c,width)}
+            for u in [-ss_support(p,rx_scale(c.u,-1.0))-d,ss_support(p,c.u)-d] {
+                let x=if c.kind==2 {std.f64.asin(std.num.clamp(u/c.radius,-1.0,1.0))} else {u}
+                if x>lo && x<hi {cuts.push(x)}
+            }
+        }
+    }
+    cuts.sort_by{(a:f64,b:f64)->Ordering => if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    for i in 1..cuts.len() {
+        let a=cuts[i-1]
+        let b=cuts[i]
+        if b-a<=1e-13 {continue}
+        let p=cq_panel(nodes,c,a,b,out.mass.refpoint)
+        cq_refine(mut out,nodes,c,a,b,p,0)
+    }
+}
+
+priv fn cq_ruled(mut out:CqSum,nodes:[ChainTerm],i:u64) {
+    let p=nodes[i].p
+    let f=p.f
+    if p.kind==0 {
+        let size=rx_sub(p.hi,p.lo)
+        for k in 0..3 {
+            let u=(k+1)%3
+            let v=(k+2)%3
+            for sign in [-1.0f64,1.0] {
+                let q=if sign<0.0 {p.lo} else {direct_set(p.lo,k,rx_at(p.hi,k))}
+                let c=CqChart{index:i,kind:0,origin:rx_world(f,q),u:bx_axis(f,u),v:bx_axis(f,v),
+                    normal:rx_scale(bx_axis(f,k),sign),radius:0.0,length:rx_at(size,v)}
+                cq_chart(mut out,nodes,c,rx_at(size,u))
+            }
+        }
+    } else {
+        let c=CqChart{index:i,kind:1,origin:f.origin,u:f.x,v:f.y,normal:f.z,radius:p.r,length:p.h}
+        cq_chart(mut out,nodes,c,0.0)
+        cq_chart(mut out,nodes,CqChart{kind:2,normal:rx_scale(f.z,-1.0),..c},0.0)
+        cq_chart(mut out,nodes,CqChart{kind:2,origin:rx_add(f.origin,rx_scale(f.z,p.h)),..c},0.0)
+    }
+}

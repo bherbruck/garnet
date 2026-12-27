@@ -1,0 +1,202 @@
+namespace garnet
+
+/// A convex polyhedron described by an oriented polygon for each support plane.
+/// Construction is for small profiles (up to 64 points), in Cartesian millimetres.
+pub struct ConvexBody {
+    priv vertices: Vec<XYZ>,
+    priv facets: Vec<Vec<u64>>
+}
+
+pub fn ConvexBody.points(body: ConvexBody) -> [XYZ] { body.vertices.view_of() }
+
+pub fn ConvexBody.step(body: ConvexBody) -> str fails { RectError } {
+    placed_facets(body.vertices,body.facets)?
+}
+
+priv fn hull_normal(a: XYZ, b: XYZ, c: XYZ) -> XYZ {
+    rx_cross(rx_sub(b,a),rx_sub(c,a))
+}
+
+// Gift-wrap one planar support set. A farthest pair always consists of
+// extreme points. Start at one of those, never in the middle of an edge.
+priv fn wrap_support(points: [XYZ], ids: [u64], normal: XYZ, tol: f64) -> Vec<u64> fails { RectError } {
+    let start = ids[0]
+    let diameter = 0.0
+    for a in ids {
+        for b in ids {
+            let length = rx_len(rx_sub(points[a],points[b]))
+            if length > diameter { start = a; diameter = length }
+        }
+    }
+    let path: Vec<u64> = []
+    let a = start
+    while path.len() < ids.len() {
+        path.push(a)
+        let b = if ids[0] == a { ids[1] } else { ids[0] }
+        for c in ids {
+            if c == a || c == b { continue }
+            let side = rx_dot(normal,hull_normal(points[a],points[b],points[c]))
+            let length = rx_len(rx_sub(points[b],points[a]))
+            if side < -tol*length || (std.f64.abs(side) <= tol*length &&
+                rx_len(rx_sub(points[c],points[a])) > length) {
+                b = c
+            }
+        }
+        if b == start && path.len() >= 3 { return path }
+        a = b
+    }
+    fail .Failed
+}
+
+/// Form the convex hull, merging coplanar supporting triangles into polygons.
+/// Distances within one part in 10^11 of the input span are unresolved.
+/// Refuse if the resulting polygons are not an oriented closed sphere.
+pub fn convex_hull(input: [XYZ]) -> ConvexBody fails { RectError } {
+    if input.len() < 4 || input.len() > 64 { fail .Unsupported }
+    let span = 0.0
+    for p in input {
+        let d = rx_len(rx_sub(p,input[0]))
+        if !std.f64.is_finite(d) { fail .Invalid }
+        span = std.num.max(span,d)
+    }
+    if span == 0.0 { fail .Invalid }
+    let tol = 1.0e-11 * span
+    let points: Vec<XYZ> = []
+    for p in input {
+        let duplicate = for q in points {
+            if rx_len(rx_sub(p,q)) <= tol { break true }
+        } else { false }
+        if !duplicate { points.push(p) }
+    }
+    let facets: Vec<Vec<u64>> = []
+    let support: Set<u64> = Set.new()
+    let n = points.len()
+    for i in 0..n {
+        for j in (i+1)..n {
+            for k in (j+1)..n {
+                let cross = hull_normal(points[i],points[j],points[k])
+                if rx_len(cross) <= tol*span { continue }
+                let normal = placed_unit(cross)?
+                let pos = false
+                let neg = false
+                let mask: u64 = 0
+                let ids: Vec<u64> = []
+                for h in 0..n {
+                    let delta = rx_dot(normal,rx_sub(points[h],points[i]))
+                    if delta > tol { pos = true }
+                    else if delta < -tol { neg = true }
+                    else {
+                        mask |= 1u64 << h
+                        ids.push(h)
+                    }
+                    if pos && neg { break }
+                }
+                if pos == neg || ids.len() < 3 || !support.insert(mask) { continue }
+                let out = if pos { rx_scale(normal,-1.0) } else { normal }
+                facets.push(wrap_support(points,ids,out,tol)?)
+            }
+        }
+    }
+    let mapped = Vec.filled<u64>(n,n)
+    let vertices: Vec<XYZ> = []
+    let edges: Set<u64> = Set.new()
+    for face in mut facets {
+        for j in 0..face.len() {
+            let i = face[j]
+            if mapped[i] == n {
+                mapped[i] = vertices.len()
+                vertices.push(points[i])
+            }
+            face[j] = mapped[i]
+        }
+        for j in 0..face.len() {
+            let a = face[j]
+            let b = face[(j+1)%face.len()]
+            if !edges.insert(a*n+b) { fail .Failed }
+        }
+    }
+    if vertices.len() < 4 || vertices.len()+facets.len() != edges.len()/2+2 { fail .Failed }
+    for edge in edges.items_view() {
+        if !edges.contains((edge%n)*n+edge/n) { fail .Failed }
+    }
+    ConvexBody { vertices:move vertices, facets:move facets }
+}
+
+/// The sweep of a convex solid along a segment is the convex hull of its
+/// endpoints. Convexity writes every such combination as p + t * delta.
+pub fn convex_slide(points: [XYZ], delta: XYZ) -> ConvexBody fails { RectError } {
+    if points.len() > 32 { fail .Unsupported }
+    let samples: Vec<XYZ> = []
+    for v in points {
+        samples.push(v)
+        samples.push(rx_add(v,delta))
+    }
+    convex_hull(samples)?
+}
+
+/// Intersection with the closed half-space n.p <= limit. Clip the original
+/// edges at their plane crossings and take the hull of the retained points.
+pub fn ConvexBody.clip(s: ConvexBody, normal: XYZ, limit: f64) -> ConvexBody fails { RectError } {
+    let scale = rx_len(normal)
+    if scale <= 0.0 || !std.f64.is_finite(limit) { fail .Invalid }
+    let vertices = s.points()
+    let points: Vec<XYZ> = []
+    let dist: Vec<f64> = []
+    for p in vertices {
+        let d = (rx_dot(p, normal)-limit)/scale
+        dist.push(d)
+        if d <= 0.0 { points.push(p) }
+    }
+    for f in s.facets {
+        for j in 0..f.len() {
+            let a = f[j]
+            let b = f[(j+1)%f.len()]
+            // Traverse only the outgoing copy of a crossing edge.
+            if dist[a] < 0.0 && dist[b] > 0.0 {
+                let t = dist[a]/(dist[a]-dist[b])
+                points.push(rx_add(vertices[a],rx_scale(rx_sub(vertices[b],vertices[a]),t)))
+            }
+        }
+    }
+    convex_hull(points)?
+}
+
+/// Equal-distance bevel where two unit support planes intersect. Moving
+/// distance d along either face changes the other plane's distance by d sin θ.
+pub fn ConvexBody.chamfer(s: ConvexBody, a: XYZ, b: XYZ, distance: f64) -> ConvexBody fails { RectError } {
+    let u = placed_unit(a)?
+    let v = placed_unit(b)?
+    let sine = rx_len(rx_cross(u,v))
+    if distance <= 0.0 || sine < 1.0e-10 { fail .Invalid }
+    let points = s.points()
+    let hi = rx_dot(points[0],u)
+    let far = rx_dot(points[0],v)
+    for p in points {
+        hi = std.num.max(hi,rx_dot(p,u))
+        far = std.num.max(far,rx_dot(p,v))
+    }
+    let shared: u64 = 0
+    for p in points {
+        if hi-rx_dot(p,u) < 1.0e-10 && far-rx_dot(p,v) < 1.0e-10 { shared += 1 }
+    }
+    if shared != 2 { fail .Unsupported }
+    s.clip(rx_add(u,v),hi+far-distance*sine)?
+}
+
+test "convex hull drops interior points and recognizes coplanar face samples" {
+    let points: Vec<XYZ> = []
+    for i in 0..3 {
+        for j in 0..3 {
+            for k in 0..3 {
+                points.push(XYZ { x:i.to_f64(), y:j.to_f64(), z:k.to_f64() })
+            }
+        }
+    }
+    let cube = convex_hull(points)?
+    assert cube.vertices.len() == 8
+    assert cube.facets.len() == 6
+    let wedge = cube.clip(.{x:1.0,y:1.0,z:0.0},2.0)?
+    assert wedge.vertices.len() == 6
+    assert wedge.facets.len() == 5
+}
+

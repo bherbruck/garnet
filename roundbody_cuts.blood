@@ -1,0 +1,126 @@
+namespace garnet
+
+// Signed angular area of the disk cut by a half plane. Express small
+// circular caps via a series to avoid cancellation near tangency.
+priv fn rb_cap2(r:f64,d:f64) -> f64 {
+    if d>=r {return 0.0}
+    if d<= -r {return std.f64.PI*r*r}
+    let u=std.f64.abs(d)
+    let v=std.f64.sqrt((r-u)*(r+u))
+    let theta=std.f64.atan2(v,u)
+    let t2=theta*theta
+    let cap=if theta<0.01 {
+        r*r*theta*t2*(2.0/3.0-t2*(2.0/15.0-t2*(4.0/315.0)))
+    } else {r*r*theta-u*v}
+    if d<0.0 {std.f64.PI*r*r-cap} else {cap}
+}
+
+priv fn rb_cyl_section(r:f64,h:f64,d:f64,q:f64,z:f64) -> f64 {
+    if r==0.0 {return 0.0}
+    let a=d/q
+    let b=(d-h*z)/q
+    if std.f64.abs(z)<1e-12 && std.f64.abs(a-b)<1e-10*r {
+        let x=std.f64.abs(a+b)*0.5
+        return if x>=r {0.0} else {2.0*h*std.f64.sqrt((r-x)*(r+x))/q}
+    }
+    let lo=std.num.min(a,b)
+    let hi=std.num.max(a,b)
+    if hi<= -r || lo>=r {return 0.0}
+    let strip=if hi<0.0 { rb_cap2(r,-hi)-rb_cap2(r,-lo) } else { rb_cap2(r,lo)-rb_cap2(r,hi) }
+    std.num.max(strip,0.0)/std.f64.abs(z)
+}
+
+priv fn rb_section(s:RoundBody,origin:XYZ,normal:XYZ) -> f64 fails { RectError } {
+    let n=rb_unit(normal)?
+    let d=rx_dot(n,rx_sub(origin,s.frame.origin))
+    let z=rx_dot(n,s.frame.z)
+    let q=rx_len(rx_cross(n,s.frame.z))
+    let r=s.r
+    let h=s.h
+    let pi=std.f64.PI
+    if s.kind==1 {
+        let a=std.f64.abs(d)
+        return if a>=r {0.0} else {pi*(r-a)*(r+a)}
+    }
+    if s.kind==3 {
+        if q<1e-14 {return if std.f64.abs(d)>=h {0.0} else {4.0*pi*r*std.f64.sqrt((h-d)*(h+d))}}
+        if std.f64.abs(z)<1e-14 && std.f64.abs(d)<1e-12 {return 2.0*pi*h*h}
+        if std.f64.abs(d)>=r*q+h {return 0.0}
+        return xt_section(patch(WireSolid.Round(s))?,origin,n,-h,h,r+h,rx_zero())
+    }
+    if q<1e-14 {
+        let w=d/z
+        if w< -1e-10 || w>h+1e-10 {return 0.0}
+        let a=r+(s.top-r)*std.num.clamp(w/h,0.0,1.0)
+        return pi*(a-s.inner)*(a+s.inner)
+    }
+    if s.kind==2 {
+        return rb_cyl_section(r,h,d,q,z)-rb_cyl_section(s.inner,h,d,q,z)
+    }
+    if std.f64.abs(z)<1e-14 && std.f64.abs(d)<1e-12 {return (r+s.top)*h}
+    rb_frustum_section(r,s.top,h,d,q,z)?
+}
+
+// Solve the ray in distance units. Move its origin to the closest point
+// of the full line to the frame center before forming the quadratic.
+priv fn rb_hit(mut hits:Vec<f64>,t:f64) {
+    if t>=0.0 && std.f64.is_finite(t) { hits.push(t) }
+}
+
+priv fn rb_ray(s:RoundBody,origin:XYZ,direction:XYZ) -> Vec<f64> fails { RectError } {
+    let f=s.frame
+    let d=rb_local(f,rb_unit(direction)?)
+    let p=rb_local(f,rx_sub(origin,f.origin))
+    let shift= -rx_dot(p,d)/rx_dot(d,d)
+    let q=rx_add(p,rx_scale(d,shift))
+    let r=s.r
+    let h=s.h
+    let hits:Vec<f64>=[]
+    if s.kind==1 {
+        let v=(r*r-rx_dot(q,q))/rx_dot(d,d)
+        if v>=0.0 {
+            let a=std.f64.sqrt(v)
+            rb_hit(mut hits,shift-a)
+            if a>0.0 {rb_hit(mut hits,shift+a)}
+        }
+        return hits
+    }
+    if s.kind==3 {
+        for t in rim_torus_hits(p,d,r,h) {rb_hit(mut hits,t)}
+        return hits
+    }
+    if d.z!=0.0 {
+        for i in 0..2 {
+            let w=if i==0 {0.0} else {h}
+            let a=if i==0 {r} else {s.top}
+            let t=(w-q.z)/d.z
+            let rho=std.f64.hypot(q.x+t*d.x,q.y+t*d.y)
+            if rho<=a+1e-10 && rho>=s.inner-1e-10 {rb_hit(mut hits,t+shift)}
+        }
+    }
+    for i in 0..2 {
+        if i==1 && s.inner==0.0 {break}
+        let slope=if i==0 {(s.top-r)/h} else {0.0}
+        let radius=if i==0 {r+slope*q.z} else {s.inner}
+        let dr=slope*d.z
+        let a=d.x*d.x+d.y*d.y-dr*dr
+        let b=d.x*q.x+d.y*q.y-radius*dr
+        let c=q.x*q.x+q.y*q.y-radius*radius
+        let roots:Vec<f64>=[]
+        if a==0.0 {
+            if b!=0.0 {roots.push(-0.5*c/b)}
+        } else {
+            let disc=b*b-a*c
+            if disc<0.0 {continue}
+            let w=std.f64.sqrt(disc)
+            let num=if b>=0.0 {-b-w} else {-b+w}
+            roots.push(num/a)
+            if num!=0.0 && disc>0.0 {roots.push(c/num)}
+        }
+        for t in roots {
+            let z=q.z+t*d.z
+            if z>= -1e-10 && z<=h+1e-10 {rb_hit(mut hits,t+shift)}
+        }
+    }
+    hits
+}

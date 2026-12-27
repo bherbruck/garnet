@@ -1,0 +1,97 @@
+namespace garnet
+test "placed box" {
+    let session = WireSession {}
+    assert wire_reply(mut session, r#"{"cmd":"box","frame":{"origin":[0,0,0],"x":[1,0,0],"y":[0,1,0],"z":[0,0,1]},"size":[10,20,30]}"#) == "{\"ok\":1}\n"
+    let v = wire_reply(mut session, r#"{"cmd":"volume","s":1}"#)
+    assert v.contains("6000")
+    assert wire_reply(mut session,r#"{"cmd":"difference","a":1,"b":1}"#) == "{\"ok\":2}\n"
+    assert wire_reply(mut session,r#"{"cmd":"classify","s":1,"points":[[1,2,3],[20,1,1],[0,0,0]]}"#) == "{\"ok\":[\"in\",\"out\",\"on\"]}\n"
+    assert wire_reply(mut session,r#"{"cmd":"reset"}"#) == "{\"ok\":null}\n"
+    assert wire_reply(mut session,r#"{"cmd":"check","s":1}"#).contains("failed")
+}
+test "placed box sweep and section" {
+    let session=WireSession {}
+    assert wire_reply(mut session,r#"{"cmd":"box","frame":{"origin":[0,0,0],"x":[1,0,0],"y":[0,1,0],"z":[0,0,1]},"size":[10,20,30]}"#).contains("ok")
+    assert wire_reply(mut session,r#"{"cmd":"betti","s":1}"#).contains("[1,0,0]")
+    assert wire_reply(mut session,r#"{"cmd":"section_area","s":1,"origin":[0,0,15],"normal":[0,0,1]}"#).contains("200")
+    assert wire_reply(mut session,r#"{"cmd":"split","s":1,"origin":[0,0,1],"normal":[0,0,1]}"#).contains("[2,3]")
+    assert wire_reply(mut session,r#"{"cmd":"union_all","solids":[2,3]}"#).contains("ok")
+    assert wire_reply(mut session,r#"{"cmd":"difference_all","target":4,"tools":[2]}"#).contains("ok")
+    assert wire_reply(mut session,r#"{"cmd":"volume","s":5}"#).contains("200")
+}
+test "placed box with circular section" {
+    let f=Placement {origin:rx_zero(),x:XYZ {x:1.0,y:0.0,z:0.0},y:XYZ {x:0.0,y:1.0,z:0.0},z:XYZ {x:0.0,y:0.0,z:1.0}}
+    let full=std.f64.PI
+    let ball=WireSolid.Round(round_make("sphere",f,1.0,0.0)?)
+    let shifted=Placement {origin:XYZ {x:0.0,y:-2.0,z:-2.0},x:f.x,y:f.y,z:f.z}
+    let block=WireSolid.Rect(rect_box(shifted,XYZ {x:3.0,y:4.0,z:4.0})?)
+    let half=crossed(ball,block,"intersection")?
+    assert std.f64.abs(pair_section_area(half,rx_zero(),f.z)?-0.5*full)<1e-10
+    assert std.f64.abs(pair_section_area(half,rx_zero(),f.x)?-full)<1e-10
+    assert std.f64.abs(pair_section_area(half,rx_zero(),rx_add(f.x,f.z))?-0.5*full)<1e-10
+    let bar=WireSolid.Round(round_make("cylinder",f,1.0,2.0)?)
+    let part=crossed(bar,block,"intersection")?
+    assert std.f64.abs(pair_section_area(part,f.z,f.z)?-0.5*full)<1e-10
+    assert std.f64.abs(pair_section_area(part,f.z,f.y)?-2.0)<1e-10
+    let other=WireSolid.Round(round_make("sphere",Placement {origin:f.x,x:f.x,y:f.y,z:f.z},1.0,0.0)?)
+    let lens=crossed(ball,other,"intersection")?
+    assert std.f64.abs(pair_section_area(lens,rx_zero(),f.z)?-(2.0*full/3.0-std.f64.sqrt(3.0)/2.0))<1e-10
+}
+test "placed box frame with oblique cylinder sections" {
+    let x=XYZ {x:1.0,y:0.0,z:0.0}
+    let y=XYZ {x:0.0,y:1.0,z:0.0}
+    let z=XYZ {x:0.0,y:0.0,z:1.0}
+    let o=rx_zero()
+    let base=rx_scale(z,-2.0)
+    let first=Placement {origin:base,x,y,z}
+    let parallel=Placement {origin:rx_add(base,x),x,y,z}
+    let skew=Placement {origin:rx_scale(x,-2.0),x:y,y:z,z:x}
+    let a=WireSolid.Round(round_make("cylinder",first,1.0,4.0)?)
+    let b=WireSolid.Round(round_make("cylinder",parallel,1.0,4.0)?)
+    let c=WireSolid.Round(round_make("cylinder",skew,1.0,4.0)?)
+    let ab=crossed(a,b,"intersection")?
+    let ac=crossed(a,c,"intersection")?
+    let pi=std.f64.PI
+    let root=std.f64.sqrt(2.0)
+    let diagonal=rx_add(x,z)
+    let lens=2.0*pi/3.0-std.f64.sqrt(3.0)/2.0
+    assert std.f64.abs(pair_section_area(ab,o,diagonal)?-root*lens)<1e-9
+    assert std.f64.abs(pair_section_area(ac,o,y)?-4.0)<1e-9
+    assert std.f64.abs(pair_section_area(ac,o,x)?-pi)<1e-9
+    assert std.f64.abs(pair_section_area(ac,o,diagonal)?-pi*root)<1e-9
+    let yz=rx_add(y,z)
+    assert std.f64.abs(pair_section_area(ac,o,yz)?-std.f64.sqrt(2.0)*(1.0+0.5*pi))<1e-9
+}
+test "placed box distinguishes an enclosed void from a through hole" {
+    let x=XYZ {x:1.0,y:0.0,z:0.0}
+    let y=XYZ {x:0.0,y:1.0,z:0.0}
+    let z=XYZ {x:0.0,y:0.0,z:1.0}
+    let f=Placement {origin:rx_zero(),x,y,z}
+    let block=rect_box(f,XYZ {x:6.0,y:6.0,z:6.0})?
+    let bore=rect_box(Placement {origin:XYZ {x:2.0,y:2.0,z:-1.0},x,y,z},XYZ {x:2.0,y:2.0,z:8.0})?
+    let core=rect_box(Placement {origin:XYZ {x:2.0,y:2.0,z:2.0},x,y,z},XYZ {x:2.0,y:2.0,z:2.0})?
+    let drilled=rect_boolean(block,.Cut,bore)?
+    let hollow=rect_boolean(block,.Cut,core)?
+    let tunnel=drilled.betti()?
+    let cavity=hollow.betti()?
+    assert tunnel[0]==1 && tunnel[1]==1 && tunnel[2]==0
+    assert cavity[0]==1 && cavity[1]==0 && cavity[2]==1
+    assert drilled.volume()==192.0 && drilled.area()==256.0
+    assert hollow.volume()==208.0 && hollow.area()==240.0
+    assert drilled.section_area(z,z)?==32.0
+    assert hollow.section_area(rx_scale(z,2.0),z)?==36.0
+    assert hollow.section_area(rx_scale(z,3.0),z)?==32.0
+    assert hollow.section(rx_scale(z,2.0),z)?.len()==12
+    assert hollow.section(rx_scale(z,3.0),z)?.len()==16
+    assert drilled.section(rx_zero(),z)?.len()==16
+}
+test "placed box and sphere cross the same exchange interface" {
+    let f=bench_frame()
+    let sphere=round_make("sphere",f,5.0,0.0)?
+    let block=rect_box(f,XYZ {x:1.25,y:2.5,z:4.0})?
+    let .Round(round)=read_exchange(round_step(sphere)?)? else {assert false; return}
+    let .Rect(plane)=read_exchange(block.step()?)? else {assert false; return}
+    assert round.kind==1 && round.r==5.0
+    assert plane.volume()==12.5
+    assert (try read_exchange("not a STEP file")) is .Err(.Invalid)
+}

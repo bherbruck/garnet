@@ -1,0 +1,172 @@
+namespace garnet
+
+// The axial clips are described by a piecewise-linear radial interval.
+// Given the height and radius inside this interval, each of the two
+// thread flanks has a unique unwrapped azimuth. This makes the retained
+// thread segment a curvilinear brick with two spiral-bounded end caps.
+@derive(Copy)
+priv struct HxFlanks {ri:f64,ro:f64,slope1:f64,slope2:f64,h1:f64,h2:f64,phi:f64,rise:f64,total:f64}
+priv fn hx_flanks(n:HxNode) -> HxFlanks fails {RectError} {
+    let a:Vec<HxSpan>=[]
+    for e in n.path {if e.a.x!=e.b.x {a.push(e)}}
+    if a.len()!=2 {fail .Unsupported}
+    let x=std.num.min(a[0].a.x,a[0].b.x)
+    let y=std.num.max(a[0].a.x,a[0].b.x)
+    let v:Vec<XYZ>=[]
+    for e in a {
+        if std.num.min(e.a.x,e.b.x)!=x || std.num.max(e.a.x,e.b.x)!=y {fail .Unsupported}
+        let d=(e.b.y-e.a.y)/(e.b.x-e.a.x)
+        v.push(pr_xy(d,n.z+e.a.y+(x-e.a.x)*d))
+    }
+    let lo=if v[0].y<v[1].y {v[0]} else {v[1]}
+    let hi=if v[0].y<v[1].y {v[1]} else {v[0]}
+    .{ri:x,ro:y,slope1:lo.x,slope2:hi.x,h1:lo.y,h2:hi.y,phi:n.phi,rise:n.rise,total:n.angle}
+}
+priv fn hx_range(h:HxFlanks,nodes:[HxNode],z:f64) -> XYZ fails {RectError} {
+    let a=h.ri
+    let b=h.ro
+    for n in nodes {
+        if n.kind!=0 {continue}
+        let hits:Vec<f64>=[]
+        for e in n.path {
+            let t=z-n.z
+            if (e.a.y>t)!=(e.b.y>t) {hits.push(e.a.x+(e.b.x-e.a.x)*(t-e.a.y)/(e.b.y-e.a.y))}
+        }
+        if hits.is_empty() {return rx_zero()}
+        if hits.len()!=2 {fail .Unsupported}
+        a=std.num.max(a,std.num.min(hits[0],hits[1]))
+        b=std.num.min(b,std.num.max(hits[0],hits[1]))
+    }
+    .{x:a,y:b,z}
+}
+priv fn hx_levels(h:HxFlanks,nodes:[HxNode]) -> Vec<XYZ> fails {RectError} {
+    let tmp:Vec<f64>=[]
+    let radii=hx_breaks(nodes,mut tmp)?
+    let breaks:Vec<f64>=[]
+    for n in nodes {
+        if n.kind==3 && n.op!=.Common {fail .Unsupported}
+        if n.kind==2 {fail .Unsupported}
+        if n.kind!=0 {continue}
+        for e in n.path {
+            if e.r>0.0 {fail .Unsupported}
+            breaks.push(e.a.y+n.z)
+            if e.a.x==e.b.x {continue}
+            for r in radii {
+                let t=(r-e.a.x)/(e.b.x-e.a.x)
+                if t>0.0 && t<1.0 {breaks.push(e.a.y+(e.b.y-e.a.y)*t+n.z)}
+            }
+        }
+    }
+    let levels=hx_sorted(mut breaks)
+    let out:Vec<XYZ>=[]
+    for j in 1..levels.len() {
+        let low=levels[j-1]
+        let high=levels[j]
+        let a=hx_range(h,nodes,low*0.75+high*0.25)?
+        let b=hx_range(h,nodes,low*0.25+high*0.75)?
+        if a.x>=a.y && b.x>=b.y {continue}
+        let p=sw_mix(a,b,-0.5)
+        let q=sw_mix(a,b,1.5)
+        if p.x>=p.y || q.x>=q.y {fail .Unsupported}
+        if out.is_empty() {out.push(p)}
+        else if rx_len(rx_sub(out[out.len()-1],p))>1e-8 {fail .Unsupported}
+        out.push(q)
+    }
+    if out.len()<2 {fail .Unsupported}
+    out
+}
+priv fn hx_limits(h:HxFlanks,r:f64,z:f64) -> XYZ {
+    let u=(z-h.h2-h.slope2*(r-h.ri))/h.rise
+    let v=(z-h.h1-h.slope1*(r-h.ri))/h.rise
+    .{x:u,y:v,z:0.0}
+}
+priv fn hx_position(h:HxFlanks,p:XYZ,u:f64,v:f64) -> XYZ {
+    let r=p.x+(p.y-p.x)*u
+    let q=hx_limits(h,r,p.z)
+    let t=h.phi+q.x+(q.y-q.x)*v
+    .{x:r*std.f64.cos(t),y:r*std.f64.sin(t),z:p.z}
+}
+// Choose the diagonal with less angular change. This prevents one
+// diagonal from spanning two full sampling steps on sloping flanks.
+priv fn hx_quad(mut mesh:RbMesh,a:u64,b:u64,c:u64,d:u64) fails {RectError} {
+    let ac=rx_len(rx_sub(wire_vector(mesh.positions[a])?,wire_vector(mesh.positions[c])?))
+    let bd=rx_len(rx_sub(wire_vector(mesh.positions[b])?,wire_vector(mesh.positions[d])?))
+    if ac<bd {
+        mesh.triangles.push([a,b,c])
+        mesh.triangles.push([c,d,a])
+    } else {
+        mesh.triangles.push([a,b,d])
+        mesh.triangles.push([b,c,d])
+    }
+}
+priv fn hx_grid(mut mesh:RbMesh,f:Placement,h:HxFlanks,p:XYZ,n:u64,m:u64,cap:u64) -> Vec<u64> fails {RectError} {
+    let ring:Vec<u64>=[]
+    for k in 0..2*(n+m) {
+        let i=if k<n {k} else if k<n+m {n} else if k<n+n+m {n+n+m-k} else {0u64}
+        let j=if k<n {0u64} else if k<n+m {k-n} else if k<n+n+m {m} else {2*(n+m)-k}
+        let q=hx_position(h,p,i.to_f64()/n.to_f64(),j.to_f64()/m.to_f64())
+        ring.push(mesh.positions.len())
+        mesh.positions.push(rx_array(rx_world(f,q)))
+    }
+    if cap==0 {return ring}
+    let row:Vec<u64>=[]
+    for j in 0..m+1 {
+        let next:Vec<u64>=[]
+        for i in 0..n+1 {
+            if j==0 {next.push(ring[i])}
+            else if i==n {next.push(ring[n+j])}
+            else if j==m {next.push(ring[n+n+m-i])}
+            else if i==0 {next.push(ring[2*(n+m)-j])}
+            else {
+                let q=hx_position(h,p,i.to_f64()/n.to_f64(),j.to_f64()/m.to_f64())
+                next.push(mesh.positions.len())
+                mesh.positions.push(rx_array(rx_world(f,q)))
+            }
+            if j>0 && i>0 {
+                if cap==1 {hx_quad(mut mesh,row[i-1],next[i-1],next[i],row[i])?}
+                else {hx_quad(mut mesh,row[i-1],row[i],next[i],next[i-1])?}
+            }
+        }
+        row=move next
+    }
+    ring
+}
+priv fn hx_mesh(f:Placement,nodes:[HxNode],tol:f64) -> RbMesh fails {RectError} {
+    let found:Vec<HxFlanks>=[]
+    for n in nodes {if n.kind==1 {found.push(hx_flanks(n)?)}}
+    if found.len()!=1 || !(tol>0.0) {fail .Unsupported}
+    let h=found[0]
+    let levels=hx_levels(h,nodes)?
+    let step=std.num.min(0.1,std.f64.sqrt(4.0*tol/h.ro))
+    let slope=std.num.max(std.f64.abs(h.slope1),std.f64.abs(h.slope2))/h.rise
+    let nr=std.num.max(2.0,std.f64.ceil((slope+1.0/h.ri)*(h.ro-h.ri)/step))
+    let nt=std.f64.ceil(hx_tau()/step)
+    if nr*nt>100000.0 {fail .Unsupported}
+    let n=nr.to_u64()
+    let m=nt.to_u64()
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let prev=hx_grid(mut mesh,f,h,levels[0],n,m,1)?
+    for i in 1..levels.len() {
+        let p=levels[i-1]
+        let q=levels[i]
+        for s in [p,q] {for r in [s.x,s.y] {
+            let span=hx_limits(h,r,s.z)
+            if span.x< -1e-9 || span.y>h.total+1e-9 {fail .Unsupported}
+        }}
+        let dr=std.num.max(std.f64.abs(p.x-q.x),std.f64.abs(p.y-q.y))
+        let span=(q.z-p.z)/h.rise+(slope+1.0/h.ri)*dr
+        let count=std.f64.ceil(span/step)
+        if mesh.positions.len().to_f64()+2.0*(nr+nt)*count>550000.0 {fail .Unsupported}
+        for j in 1..count.to_u64()+1 {
+            let cap=if i+1==levels.len() && j==count.to_u64() {2u64} else {0u64}
+            let next=hx_grid(mut mesh,f,h,sw_mix(p,q,j.to_f64()/count),n,m,cap)?
+            for k in 0..prev.len() {
+                let l=(k+1)%prev.len()
+                hx_quad(mut mesh,prev[k],prev[l],next[l],next[k])?
+            }
+            prev=move next
+        }
+    }
+    mesh
+}
+

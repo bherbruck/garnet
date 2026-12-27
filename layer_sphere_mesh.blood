@@ -1,0 +1,98 @@
+namespace garnet
+
+// Use squared, normalized barycentric weights before inverting the signed
+// squares. This avoids a square-root singularity at an octant boundary.
+// On the reference simplex normalization is sqrt(3)-Lipschitz. Component
+// norms of the weighted vertices are R-Lipschitz in combination. Thus the
+// maximum chord squared on an n-grid is 6R²/n², so the variance identity
+// bounds every interpolated point's radial loss by R*(1-sqrt(1-2/n²)).
+priv fn lg_root(d:f64) -> f64 {
+    if d<0.0 {-std.f64.sqrt(-d)} else {std.f64.sqrt(d)}
+}
+
+priv fn lg_interp(a:XYZ,b:XYZ,c:XYZ,u:u64,v:u64,w:u64) -> XYZ {
+    let i=(u*u).to_f64()
+    let j=(v*v).to_f64()
+    let k=(w*w).to_f64()
+    let q=rx_scale(rx_add(rx_add(rx_scale(lg_square(a),i),rx_scale(lg_square(b),j)),
+                          rx_scale(lg_square(c),k)),1.0/(i+j+k))
+    .{x:lg_root(q.x),y:lg_root(q.y),z:lg_root(q.z)}
+}
+
+priv fn lg_sample(mut out:PolySolid,mut samples:Map<HalfEdge,u64>,a:u64,b:u64,i:u64,n:u64) -> u64 {
+    if i==0 {return a}
+    if i==n {return b}
+    let x=std.num.min(a,b)
+    let y=std.num.max(a,b)
+    let key=HalfEdge {source:x,target:y}
+    let base=if samples.lookup(key) is .Some(found) {found} else {
+        let at=out.vertices.len()
+        let p=out.vertices[x]
+        let q=out.vertices[y]
+        for k in 1..n {out.vertices.push(lg_interp(p,q,rx_zero(),n-k,k,0))}
+        samples.insert(key,at)
+        at
+    }
+    base+(if a<b {i-1} else {n-i-1})
+}
+
+priv fn lg_subdivide(mut out:PolySolid,mut samples:Map<HalfEdge,u64>,a:u64,b:u64,c:u64,n:u64) {
+    let previous:Vec<u64>=[]
+    let x=out.vertices[a]
+    let y=out.vertices[b]
+    let z=out.vertices[c]
+    for row in 0..=n {
+        let ids:Vec<u64>=[]
+        for j in 0..=(n-row) {
+            let k=n-row-j
+            let id=if row==0 {lg_sample(mut out,mut samples,a,b,j,n)}
+                   else if j==0 {lg_sample(mut out,mut samples,a,c,row,n)}
+                   else if k==0 {lg_sample(mut out,mut samples,b,c,row,n)}
+                   else {
+                       let next=out.vertices.len()
+                       out.vertices.push(lg_interp(x,y,z,k,j,row))
+                       next
+                   }
+            ids.push(id)
+            if row>0 {
+                out.facets.push([previous[j],previous[j+1],id])
+                if j>0 {out.facets.push([previous[j],id,ids[j-1]])}
+            }
+        }
+        previous=move ids
+    }
+}
+
+priv fn lg_mesh(s:PolySolid,frame:Placement,r:f64,tol:f64) -> PolySolid fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let eps=std.num.max(pp_eps(s)*4.0,r*1e-12)
+    let ratio=std.num.min(0.5,tol/r)
+    let count=std.f64.ceil(std.f64.sqrt(1.0/(ratio*(1.0-0.5*ratio))))
+    if !(count<=1000.0) {fail .Unsupported}
+    let n=count.to_u64()
+    let samples:Map<HalfEdge,u64>=Map.new()
+    let out=PolySolid {vertices:[],facets:[]}
+    for p in s.vertices {out.vertices.push(p)}
+    for f in s.facets {
+        if lg_skin_face(s,f,r,eps) {
+            for j in 2..f.len() {
+                if out.facets.len()+n*n>1500000 {fail .Unsupported}
+                lg_subdivide(mut out,mut samples,f[0],f[j-1],f[j],n)
+            }
+        } else {
+            let ids:Vec<u64>=[]
+            for j in 0..f.len() {
+                let a=f[j]
+                let b=f[(j+1)%f.len()]
+                ids.push(a)
+                if lg_circ(s.vertices[a],s.vertices[b],r,eps) {
+                    for k in 1..n {ids.push(lg_sample(mut out,mut samples,a,b,k,n))}
+                }
+            }
+            if ids.len()>f.len() {ly_ears(mut out,mut ids,pp_plane(s,f)?.n)?}
+            else {out.facets.push(move ids)}
+        }
+    }
+    out.transformed(frame)?
+}
+

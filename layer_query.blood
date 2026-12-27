@@ -1,0 +1,114 @@
+namespace garnet
+
+priv fn ly_hit(mut hits:Vec<f64>,o:XYZ,d:XYZ,a:XYZ,b:XYZ,hi:f64,t:f64) {
+    if t<0.0 {return}
+    let p=rx_add(o,rx_scale(d,t))
+    if p.z<a.z-1e-9 || p.z>hi+1e-9 {return}
+    if std.f64.abs(ly_theta(a,p))+std.f64.abs(ly_theta(p,b))<=std.f64.abs(ly_theta(a,b))+1e-10 {
+        hits.push(t)
+    }
+}
+
+priv fn ly_ray(s:PolySolid,r:f64,o:XYZ,dir:XYZ) -> Vec<f64> fails {RectError} {
+    if rx_len(dir)==0.0 {fail .Invalid}
+    let d=placed_unit(dir)?
+    let eps=pp_eps(s)*4.0
+    let hits:Vec<f64>=[]
+    let aa=d.x*d.x+d.y*d.y
+    let bb=o.x*d.x+o.y*d.y
+    let disc=r*r*aa-(o.x*d.y-o.y*d.x)*(o.x*d.y-o.y*d.x)
+    for f in s.facets {
+        let a=s.vertices[f[0]]
+        let b=s.vertices[f[1]]
+        let last=s.vertices[f[f.len()-1]]
+        if std.f64.abs(last.z-a.z)<=eps {
+            if d.z==0.0 {continue}
+            let t=(a.z-o.z)/d.z
+            if t>=0.0 && ly_on_tile(s,f,rx_add(o,rx_scale(d,t)),r,pp_plane(s,f)?.n.z,eps) {hits.push(t)}
+        } else if ly_arc(a,b,r,eps) {
+            if aa==0.0 || disc<0.0 {continue}
+            let h=std.f64.sqrt(disc)
+            ly_hit(mut hits,o,d,a,b,last.z,(-bb-h)/aa)
+            ly_hit(mut hits,o,d,a,b,last.z,(-bb+h)/aa)
+        } else {
+            let plane=pp_plane(s,f)?
+            let q=rx_dot(plane.n,d)
+            if q==0.0 {continue}
+            let t=rx_dot(rx_sub(a,o),plane.n)/q
+            if t>=0.0 && pp_contains(s,f,plane.n,rx_add(o,rx_scale(d,t)),eps) {hits.push(t)}
+        }
+    }
+    ly_levels(mut hits,eps)
+}
+
+priv fn ly_ab(p:XYZ,x:XYZ) -> XYZ {
+    ly_xy(x.x*p.x+x.y*p.y,x.x*p.y-x.y*p.x)
+}
+
+// Green's theorem on the part of one tile with x >= cut. Integrating
+// (x-cut)dy gives area, dy gives the length of its chord at x=cut.
+// The missing segment in the cutting plane contributes zero to area.
+priv fn ly_partial(a:XYZ,b:XYZ,r:f64,cut:f64,chord:bool,arc:bool) -> f64 {
+    if !arc {
+        if a.x<=cut && b.x<=cut {return 0.0}
+        let dx=b.x-a.x
+        let t=if a.x<cut {(cut-a.x)/dx} else {0.0}
+        let u=if b.x<cut {(cut-a.x)/dx} else {1.0}
+        let dy=(b.y-a.y)*(u-t)
+        return if chord {dy} else {dy*(a.x-cut+0.5*dx*(u+t))}
+    }
+    if cut>=r {return 0.0}
+    let theta=ly_theta(a,b)
+    if theta==0.0 {return 0.0}
+    let ts:Vec<f64>=[0.0,1.0]
+    if cut> -r {
+        let h=std.f64.sqrt((r-cut)*(r+cut))
+        for y in [h,-h] {
+            let t=ly_theta(a,ly_xy(cut,y))/theta
+            if t>0.0 && t<1.0 {ts.push(t)}
+        }
+    }
+    let arc_ts=ly_levels(mut ts,1.0e-15)
+    let start=std.f64.atan2(a.y,a.x)
+    let sum=0.0
+    for i in 1..arc_ts.len() {
+        let lo=start+theta*arc_ts[i-1]
+        let hi=start+theta*arc_ts[i]
+        if r*std.f64.cos(0.5*(lo+hi))<=cut {continue}
+        let p=rx_scale(ly_direction(lo),r)
+        let q=rx_scale(ly_direction(hi),r)
+        if chord {sum+=q.y-p.y}
+        else {sum+=0.5*(r*r*(hi-lo)+q.x*q.y-p.x*p.y)-cut*(q.y-p.y)}
+    }
+    sum
+}
+
+priv fn ly_section_area(s:PolySolid,r:f64,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    if !(rx_len(normal)>0.0) {fail .Invalid}
+    let n=placed_unit(normal)?
+    if n.z<0.0 {n=rx_scale(n,-1.0)}
+    let h=std.f64.hypot(n.x,n.y)
+    let x=if h<1.0e-14 {ly_xy(1.0,0.0)} else {ly_xy(n.x/h,n.y/h)}
+    let chord=n.z<1.0e-14
+    let eps=pp_eps(s)*4.0
+    let sum=0.0
+    for f in s.facets {
+        let z=s.vertices[f[0]].z
+        if std.f64.abs(s.vertices[f[f.len()-1]].z-z)>eps {continue}
+        if h<1e-14 && z<o.z-eps {continue}
+        let cut=if h<1e-14 {0.0} else {(rx_dot(o,n)-n.z*z)/h}
+        let m=LyMom {}
+        let amount=0.0
+        for i in 0..f.len() {
+            let a=s.vertices[f[i]]
+            let b=s.vertices[f[(i+1)%f.len()]]
+            if h<1e-14 {ly_add(mut m,a,b,r,eps)}
+            else {amount+=ly_partial(ly_ab(a,x),ly_ab(b,x),r,cut,chord,ly_arc(a,b,r,eps))}
+        }
+        if h<1e-14 {sum+=m.a}
+        else if chord {sum+=z*amount}
+        else {sum+=amount/n.z}
+    }
+    std.num.max(sum,0.0)
+}
+

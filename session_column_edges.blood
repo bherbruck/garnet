@@ -1,0 +1,216 @@
+namespace garnet
+
+// The arrangement is constant in every open height interval. Split all
+// contours at transverse crossings, once for the entire solid, so that
+// walls and caps on either side of an event share the same edge trims.
+@derive(Copy)
+priv struct AzEdge {a:XYZ,b:XYZ,c:XYZ,r:f64,theta:f64,span:f64}
+@derive(Copy)
+priv struct AzCut {lo:f64,hi:f64,cap:bool=false}
+@derive(Copy)
+priv struct AzUse {edge:u64,forward:bool}
+
+priv fn az_circle_split(mut angles:Vec<f64>,a:AzLeaf,b:AzLeaf) {
+    let o=az_center(a)
+    if b.r>0.0 {
+        let u=rx_sub(az_center(b),o)
+        let d=rx_len(u)
+        if d+std.f64.abs(a.r-b.r)<1e-11 || d<=std.f64.abs(a.r-b.r) || d>=a.r+b.r {return}
+        let x=0.5*(d+(a.r-b.r)*(a.r+b.r)/d)
+        let y=pm_width(a.r,x)
+        let v=ly_xy(-u.y,u.x)
+        for t in [y,-y] {ly_event(mut angles,rx_add(rx_scale(u,x),rx_scale(v,t)))}
+        return
+    }
+    for x in [b.lo.x,b.hi.x] {
+        let h=pm_width(a.r,x-o.x)
+        for y in [h,-h] {
+            if h>0.0 && y+o.y>=b.lo.y && y+o.y<=b.hi.y {ly_event(mut angles,ly_xy(x-o.x,y))}
+        }
+    }
+    for y in [b.lo.y,b.hi.y] {
+        let h=pm_width(a.r,y-o.y)
+        for x in [h,-h] {
+            if h>0.0 && x+o.x>=b.lo.x && x+o.x<=b.hi.x {ly_event(mut angles,ly_xy(x,y-o.y))}
+        }
+    }
+}
+
+priv fn az_circular(mut out:Vec<AzEdge>,a:AzLeaf,leaves:[AzLeaf]) {
+    let angles:Vec<f64>=[0.0,2.0*std.f64.PI]
+    for b in leaves {az_circle_split(mut angles,a,b)}
+    let t=ly_levels(mut angles,1e-12)
+    let c=az_center(a)
+    for i in 1..t.len() {
+        let length=t[i]-t[i-1]
+        let count=std.num.max(1u64,std.f64.ceil(length/std.f64.HALF_PI).to_u64())
+        let span=length/count.to_f64()
+        for k in 0..count {
+            let theta=t[i-1]+span*k.to_f64()
+            let p=rx_add(c,rx_scale(ly_direction(theta),a.r))
+            let q=rx_add(c,rx_scale(ly_direction(theta+span),a.r))
+            out.push(.{a:p,b:q,c,r:a.r,theta,span})
+        }
+    }
+}
+
+priv fn az_segment(mut out:Vec<AzEdge>,a:XYZ,b:XYZ,leaves:[AzLeaf]) {
+    let v=rx_sub(b,a)
+    let len=rx_len(v)
+    let u=rx_scale(v,1.0/len)
+    let cuts:Vec<f64>=[0.0,len]
+    for c in leaves {
+        if c.r>0.0 {
+            let d=rx_sub(az_center(c),a)
+            let h=pm_width(c.r,rx_len(rx_cross(d,u)))
+            let center=rx_dot(d,u)
+            for x in [center-h,center+h] {if h>0.0 && x>0.0 && x<len {cuts.push(x)}}
+        } else {
+            for p in [c.lo,c.hi] {
+                let t=rx_dot(rx_sub(p,a),u)
+                if t>0.0 && t<len {cuts.push(t)}
+            }
+        }
+    }
+    let t=ly_levels(mut cuts,1e-11)
+    for i in 1..t.len() {
+        let p=rx_add(a,rx_scale(u,t[i-1]))
+        let q=rx_add(a,rx_scale(u,t[i]))
+        out.push(.{a:p,b:q,c:rx_zero(),r:0.0,theta:0.0,span:0.0})
+    }
+}
+
+priv fn az_profile(leaves:[AzLeaf]) -> Vec<AzEdge> {
+    let out:Vec<AzEdge>=[]
+    if leaves[0].corner>0.0 {return az_pocket_edges(leaves)}
+    for i in 0..leaves.len() {
+        let a=leaves[i]
+        if a.r>0.0 {
+            let duplicate=false
+            for j in 0..i {
+                let b=leaves[j]
+                if b.r>0.0 && std.f64.abs(a.r-b.r)+rx_len(rx_sub(az_center(a),az_center(b)))<1e-11 {duplicate=true}
+            }
+            if !duplicate {az_circular(mut out,a,leaves)}
+        } else {
+            let v=[ly_xy(a.lo.x,a.lo.y),ly_xy(a.hi.x,a.lo.y),ly_xy(a.hi.x,a.hi.y),ly_xy(a.lo.x,a.hi.y)]
+            for k in 0..4 {az_segment(mut out,v[k],v[(k+1)%4],leaves)}
+        }
+    }
+    out
+}
+
+priv fn az_at(e:AzEdge,t:f64) -> XYZ {
+    if e.r==0.0 {return rx_add(e.a,rx_scale(rx_sub(e.b,e.a),t))}
+    rx_add(e.c,rx_scale(ly_direction(e.theta+t*e.span),e.r))
+}
+
+// Evaluate the two one-sided limits symbolically. Every input primitive
+// is oriented counterclockwise. A point infinitesimally left of its own
+// edge is inside, even if a second primitive has the very same support.
+// At most one box occurs in this model. Strict containment at the arc
+// midpoint settles all remaining primitives between transverse events.
+priv fn az_side(a:AzLeaf,e:AzEdge,p:XYZ,z:f64,left:bool) -> bool {
+    if z<=a.lo.z || z>=a.hi.z {return false}
+    if a.corner>0.0 {
+        let d=az_xy(a,p)
+        if std.f64.abs(d)<1e-10 {return left}
+        return d<0.0
+    }
+    if a.r==0.0 && e.r==0.0 {return left}
+    if a.r>0.0 && e.r>0.0 && std.f64.abs(a.r-e.r)+rx_len(rx_sub(az_center(a),e.c))<1e-11 {
+        return left
+    }
+    az_xy(a,p)<0.0
+}
+
+priv fn az_inside(s:AzStock,e:AzEdge,p:XYZ,z:f64,left:bool) -> bool {
+    let on=az_side(s.outer,e,p,z,left) && !az_side(s.hole,e,p,z,left)
+    if s.boss is .Some(b) {on=on || az_side(b,e,p,z,left)}
+    if s.tool is .Some(t) {return dp_use(s.op,s.flip,on,az_side(t,e,p,z,left))}
+    on
+}
+
+priv fn az_active(s:AzStock,cut:AzCut,e:AzEdge,p:XYZ,left:bool) -> bool {
+    az_inside(s,e,p,cut.lo,left) && (!cut.cap || !az_inside(s,e,p,cut.hi,left))
+}
+
+priv fn az_boundary(s:AzStock,edges:[AzEdge],cut:AzCut) -> Vec<AzUse> {
+    let uses:Vec<AzUse>=[]
+    for i in 0..edges.len() {
+        let e=edges[i]
+        let p=az_at(e,0.5)
+        let left=az_active(s,cut,e,p,true)
+        let right=az_active(s,cut,e,p,false)
+        if left!=right {uses.push(.{edge:i,forward:left})}
+    }
+    uses
+}
+
+priv fn az_value(e:AzEdge) -> f64 {
+    let extra=if e.r==0.0 {0.0} else {e.r*e.r*(e.span-std.f64.sin(e.span))}
+    0.5*(rx_cross(e.a,e.b).z+extra)
+}
+
+priv fn az_plan_area(edges:[AzEdge],uses:[AzUse]) -> f64 {
+    let area=0.0
+    for u in uses {area+=(if u.forward {1.0} else {-1.0})*az_value(edges[u.edge])}
+    area
+}
+
+priv fn az_section(s:AzStock,z:f64) -> f64 fails {RectError} {
+    let leaves=az_leaves(s)
+    for a in leaves {if std.f64.abs(a.lo.z-z)<1e-10 || std.f64.abs(a.hi.z-z)<1e-10 {fail .Unsupported}}
+    let edges=az_profile(leaves)
+    az_plan_area(edges,az_boundary(s,edges,AzCut{lo:z,hi:z}))
+}
+
+// Oriented fans (u,t) -> u*edge(t) have signed Jacobian u*(edge x edge').
+// The two-point Gauss rule is exact for all radial moments up to order two.
+// Arc moments use composite Gaussian quadrature in the remaining angle.
+priv fn az_moments(mut m:Moments,f:Placement,e:AzEdge,sign:f64,z:f64,h:f64) {
+    let n=if e.r==0.0 {1u64} else {2u64}
+    for i in 0..n {
+        for j in 0..8 {
+            let t=(i.to_f64()+0.5+0.5*slab_nodes(j))/n.to_f64()
+            let p=az_at(e,t)
+            let v=if e.r==0.0 {rx_sub(e.b,e.a)} else {rx_scale(ly_xy(e.c.y-p.y,p.x-e.c.x),e.span)}
+            let w=rx_cross(p,v).z*sign*h*slab_weight(j)*0.25/n.to_f64()
+            for u in [0.21132486540518712f64,0.7886751345948129] {
+                let dv=u*w
+                lump(mut m,rx_world(f,XYZ{x:u*p.x,y:u*p.y,z}),dv)
+                dyad(mut m,f.z,dv*h*h/12.0)
+            }
+        }
+    }
+}
+
+priv fn az_between(z:[f64],i:u64) -> f64 {
+    if i==0 {z[0]-1.0} else if i>=z.len() {z[z.len()-1]+1.0} else {0.5*(z[i]+z[i-1])}
+}
+
+priv fn az_build(s:AzStock) -> AzColumn fails {RectError} {
+    let leaves=az_leaves(s)
+    let z=az_levels(leaves)
+    let edges=az_profile(leaves)
+    let m=moments(s.f.origin)
+    let area=0.0
+    for k in 0..z.len() {
+        let a=az_between(z,k)
+        let b=az_between(z,k+1)
+        for cap in [AzCut{lo:a,hi:b,cap:true},AzCut{lo:b,hi:a,cap:true}] {
+            area+=az_plan_area(edges,az_boundary(s,edges,cap))
+        }
+        if k==0 {continue}
+        let h=z[k]-z[k-1]
+        for u in az_boundary(s,edges,AzCut{lo:a,hi:a}) {
+            let e=edges[u.edge]
+            area+=h*(if e.r>0.0 {e.r*e.span} else {rx_len(rx_sub(e.b,e.a))})
+            az_moments(mut m,s.f,e,if u.forward {1.0} else {-1.0},a,h)
+        }
+    }
+    if !(m.v>=0.0 && area>=0.0 && std.f64.is_finite(m.v+area)) {fail .Failed}
+    AzColumn{src:s,mass:move m,area}
+}
+
+

@@ -1,0 +1,98 @@
+{
+  "lower": "00859615",
+  "upper": "00856987",
+  "lower_ranges": [
+    [
+      5,
+      0.0,
+      1.0
+    ],
+    [
+      6,
+      0.0,
+      1.0
+    ],
+    [
+      0,
+      0.0,
+      1.0
+    ],
+    [
+      1,
+      0.0,
+      1.0
+    ],
+    [
+      2,
+      0.0,
+      1.0
+    ],
+    [
+      3,
+      0.0,
+      1.0
+    ],
+    [
+      4,
+      0.0,
+      1.0
+    ]
+  ],
+  "upper_ranges": [
+    [
+      0,
+      0.0,
+      1.0
+    ],
+    [
+      1,
+      0.0,
+      1.0
+    ],
+    [
+      2,
+      0.0,
+      1.0
+    ],
+    [
+      3,
+      0.0,
+      1.0
+    ],
+    [
+      4,
+      0.0,
+      1.0
+    ],
+    [
+      5,
+      0.0,
+      0.4999999999999998
+    ],
+    [
+      5,
+      0.4999999999999998,
+      1.0
+    ]
+  ],
+  "attempts": 1,
+  "params": [
+    1.0,
+    5,
+    0,
+    "matched corners"
+  ],
+  "max_end_error_mm": 4.322062729257126e-14,
+  "mesh": "pitch 1.0 mm | 29398 triangles | MeshReport { volume: 342973.4999412843, area: 47215.846433505634, shells: 1, euler: 2 }",
+  "sweep": {
+    "passed": true,
+    "chords": 224,
+    "nonadjacent_pairs": 24752,
+    "nonadjacent_pairs_tested_after_filter": 556,
+    "chords_per_span": 32,
+    "spans": 7,
+    "max_angular_endpoint_adjustment_mm": 0.0,
+    "max_axial_seam_gap_mm": 0.0,
+    "scope": "angular chord polygon at all blend fractions"
+  }
+}

@@ -1,0 +1,202 @@
+namespace garnet.revolution
+
+// The two cast end pads are circular. Each side bearing has a 240 x
+// 180 elliptical base profile. All pads open out with a three-degree
+// normal draft and roll onto the drafted wall with a 10 mm blend.
+priv struct DieBearing {
+    center:V,axis:V,across:V,wall:V,
+    gap:f64,rx:f64,ry:f64,
+    side:bool,
+}
+
+priv struct DiePorts {outer:Vec<u64>=[],inner:Vec<u64>=[]}
+
+priv fn die_face(mut s:PatchShell,mut w:Writer,pts:[V],n:V,holes:[u64]) fails {Error} {
+    let x=if std.f64.abs(n.z)>0.8 {V{x:1.0}} else {unit(cross(n,V{z:1.0}))?}
+    let outer=patch_loop(mut s,mut w,pts,n)?
+    let loops:Vec<u64>=[bound_loop(mut w,outer,true)]
+    for h in holes {loops.push(h)}
+    close_rectangle(mut s,mut w,loops,pts[0],x,n)?
+}
+
+priv fn die_ring(mut s:PatchShell,mut w:Writer,p:V,x:V,y:V,r:f64) -> Vec<V> fails {Error} {
+    let pts:Vec<V>=[]
+    for dir in [x,y,mul(x,-1.0),mul(y,-1.0)] {pts.push(addv(p,mul(dir,r)))}
+    for i in 0..4 {ensure_minor(mut s,mut w,p,pts[i],pts[(i+1)%4])?}
+    pts
+}
+
+priv fn die_bound(mut s:PatchShell,mut w:Writer,pts:[V],n:V) -> u64 fails {Error} {
+    let ids=patch_loop(mut s,mut w,pts,n)?
+    bound_loop(mut w,ids,false)
+}
+
+priv fn bearing_drill(mut s:PatchShell,mut w:Writer,pad:DieBearing,mut holes:Vec<u64>) fails {Error} {
+    let u=pad.across
+    let axis=pad.axis
+    let z=V{z:1.0}
+    let o=pad.center
+    let bore=if pad.side {50.0} else {60.0}
+    let dims:Vec<V>=[V{x:bore,y:8.0}]
+    if pad.side {dims.push(V{x:26.0,y:40.0})}
+    else {dims.push(V{x:20.0,y:57.0});dims.push(V{x:37.5,y:65.0})}
+    let depth=0.0
+    let ring:Vec<V>=[]
+    for i in 0..dims.len() {
+        let p=addv(o,mul(axis,-depth))
+        let q=addv(o,mul(axis,-dims[i].y))
+        let r=dims[i].x
+        let start=die_ring(mut s,mut w,p,u,z,r)?
+        let end=die_ring(mut s,mut w,q,u,z,r)?
+        if i>0 && dims[i-1].x<r {
+            let inner=die_bound(mut s,mut w,ring,axis)?
+            die_face(mut s,mut w,start,mul(axis,-1.0),[inner])?
+        } else {
+            let hole=die_bound(mut s,mut w,start,mul(axis,-1.0))?
+            if i==0 {holes.push(hole)}
+            else {die_face(mut s,mut w,ring,axis,[hole])?}
+        }
+        let tube=round_tube_face(mut w,p,axis,u,r)
+        for k in 0..4 {
+            let j=(k+1)%4
+            let toward=vminus(mul(p,2.0),addv(start[k],start[j]))
+            patch_face(mut s,mut w,[start[k],start[j],end[j],end[k]],toward,tube,false)?
+        }
+        depth=dims[i].y
+        ring=end
+    }
+    let mouth=addv(o,mul(axis,-depth))
+    let shoulder=die_ring(mut s,mut w,mouth,u,z,57.5)?
+    let inner_hole=die_bound(mut s,mut w,ring,axis)?
+    die_face(mut s,mut w,shoulder,mul(axis,-1.0),[inner_hole])?
+    if pad.side {
+        for pos in [V{x:88.0},V{x:73.17,y:40.0},V{x:28.9,y:68.0},V{x:-28.9,y:68.0},V{x:-73.17,y:40.0},
+                    V{x:-88.0},V{x:-73.17,y:-40.0},V{x:-28.9,y:-68.0},V{x:28.9,y:-68.0},V{x:73.17,y:-40.0}] {
+            let start=addv(o,addv(mul(u,pos.x),mul(z,pos.y)))
+            holes.push(ctc_blind(mut s,mut w,start,mul(axis,-1.0),z,4.19,25.0,1.0297442586766545)?)
+        }
+    }
+}
+
+priv fn bearing_inside(mut s:PatchShell,mut w:Writer,pad:DieBearing) -> u64 fails {Error} {
+    let n=pad.wall
+    let o=pad.center
+    let x=pad.across
+    let z=V{z:1.0}
+    let axis=pad.axis
+    let mouth=addv(o,mul(axis,if pad.side {-40.0} else {-65.0}))
+    let shoulder=die_ring(mut s,mut w,mouth,x,z,57.5)?
+    let tube=round_tube_face(mut w,mouth,axis,x,57.5)
+    let inner:Vec<V>=[]
+    let dirs:[V;4]=[x,z,mul(x,-1.0),mul(z,-1.0)]
+    for dir in dirs {
+        let radial=mul(dir,57.5)
+        let d=(pad.gap+40.0+inner3(n,radial))/inner3(n,axis)
+        inner.push(addv(o,vminus(radial,mul(axis,d))))
+    }
+    for k in 0..4 {
+        let j=(k+1)%4
+        let radial=mul(addv(dirs[k],dirs[j]),57.5)
+        let d=(pad.gap+40.0+inner3(n,radial))/inner3(n,axis)
+        let ctrl=addv(o,vminus(radial,mul(axis,d)))
+        ctc_diagonal(mut s,mut w,inner[k],ctrl,inner[j])
+        patch_face(mut s,mut w,[shoulder[k],shoulder[j],inner[j],inner[k]],mul(radial,-1.0),tube,false)?
+    }
+    die_bound(mut s,mut w,inner,n)?
+}
+
+priv struct BearingJet {p:V,q:V,r:V,c:V,n:V,m:V}
+
+priv fn bearing_jet(b:DieBearing,t:f64) -> BearingJet fails {Error} {
+    let z=V{z:1.0}
+    let u=std.f64.cos(t)
+    let v=std.f64.sin(t)
+    let radial=addv(mul(b.across,u*b.rx),mul(z,v*b.ry))
+    let m=unit(addv(mul(b.across,u/b.rx),mul(z,v/b.ry)))?
+    let a=0.05235987755982989
+    let n=addv(mul(b.axis,std.f64.sin(a)),mul(m,std.f64.cos(a)))
+    let inward=vminus(mul(m,std.f64.tan(a)),b.axis)
+    let depth=(10.0*(1.0-inner3(n,b.wall))-b.gap-inner3(b.wall,radial))/inner3(inward,b.wall)
+    let p=addv(b.center,radial)
+    let q=addv(p,mul(inward,depth))
+    let c=addv(q,mul(n,10.0))
+    let r=vminus(c,mul(b.wall,10.0))
+    BearingJet{p,q,r,c,n,m}
+}
+
+priv fn bearing_outside(mut s:PatchShell,mut w:Writer,b:DieBearing) -> u64 fails {Error} {
+    let cap:Vec<V>=[]
+    let edge:Vec<V>=[]
+    let corners:Vec<BearingJet>=[]
+    let step=1.5707963267948966
+    let cone=if b.side {0u64} else {conic_generator(mut w,b.center,mul(b.axis,-1.0),b.across,b.rx,0.05235987755982989)}
+    for i in 0..4 {
+        let jet=bearing_jet(b,step*i.to_f64())?
+        cap.push(jet.p)
+        edge.push(jet.r)
+        ensure_minor(mut s,mut w,jet.c,jet.q,jet.r)?
+        corners.push(jet)
+    }
+    for k in 0..4 {
+        let j=(k+1)%4
+        let a=corners[k]
+        let c=corners[j]
+        let grid:Vec<V>=[]
+        let skin:Vec<V>=[]
+        let nu:u64=if b.side {8} else {3}
+        let nv:u64=3
+        for i in 0..=nu*8 {
+            let t=step*(k.to_f64()+i.to_f64()/(nu*8).to_f64())
+            let jet=bearing_jet(b,t)?
+            for l in 0..=nv*8 {
+                let dir=die_blend(jet.n,b.wall,l.to_f64()/(nv*8).to_f64())
+                grid.push(vminus(jet.c,mul(dir,10.0)))
+            }
+            if b.side {
+                for l in 0..=8 {
+                    let f=l.to_f64()/8.0
+                    skin.push(addv(mul(jet.p,1.0-f),mul(jet.q,f)))
+                }
+            }
+        }
+        let toward=addv(a.m,c.m)
+        die_panel(mut s,mut w,grid,nu,nv,[a.q,c.q,c.r,a.r],b.wall,[true,false,true,false])?
+        if b.side {
+            die_panel(mut s,mut w,skin,nu,1,[a.p,c.p,c.q,a.q],toward,[true,false,false,false])?
+        } else {
+            ensure_minor(mut s,mut w,b.center,a.p,c.p)?
+            patch_face(mut s,mut w,[a.p,c.p,c.q,a.q],toward,cone,true)?
+        }
+    }
+    let holes:Vec<u64>=[]
+    bearing_drill(mut s,mut w,b,mut holes)?
+    die_face(mut s,mut w,cap,b.axis,holes)?
+    die_bound(mut s,mut w,edge,mul(b.wall,-1.0))?
+}
+
+priv fn die_ports(mut s:PatchShell,mut w:Writer) -> DiePorts fails {Error} {
+    let ports=DiePorts{}
+    let a=0.03490658503988659
+    let cs=std.f64.cos(a)
+    let sn=std.f64.sin(a)
+    for i in 0..8 {
+        if i!=0 && i!=1 && i!=4 && i!=7 {
+            ports.outer.push(0)
+            ports.inner.push(0)
+            continue
+        }
+        let side=i==1 || i==7
+        let sign=if i==0 || i==7 {-1.0} else {1.0}
+        let axis=if side {V{x:sign}} else {V{y:sign}}
+        let transverse=if side {V{y:1.0}} else {V{x:1.0}}
+        let p=if side {V{x:265.0*sign,y:200.0,z:-185.0}}
+              else {V{y:390.0+430.0*sign,z:-140.0}}
+        let n=z_at(mul(axis,cs),-sn)
+        let gap=(if side {15.0} else {40.0})*cs-sn*p.z
+        let b=DieBearing{center:p,axis,across:transverse,wall:n,gap,
+              rx:if side {120.0} else {100.0},ry:if side {90.0} else {100.0},side}
+        ports.outer.push(bearing_outside(mut s,mut w,b)?)
+        ports.inner.push(bearing_inside(mut s,mut w,b)?)
+    }
+    ports
+}

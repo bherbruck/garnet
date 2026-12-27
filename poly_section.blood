@@ -1,0 +1,143 @@
+namespace garnet
+
+priv fn pp_ray(s:PolySolid,o:XYZ,d:XYZ) -> Vec<f64> fails {RectError} {
+    if !(rx_len(d)>0.0) {fail .Invalid}
+    let unit=placed_unit(d)?
+    let hits:Vec<f64>=[]
+    let eps=pp_eps(s)
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        let q=rx_dot(unit,plane.n)
+        if std.f64.abs(q)<1e-15 {continue}
+        let t=rx_dot(rx_sub(plane.p,o),plane.n)/q
+        if t<0.0 {continue}
+        let p=rx_add(o,rx_scale(unit,t))
+        if pp_contains(s,f,plane.n,p,eps) {hits.push(t)}
+    }
+    hits.sort_by { (x:f64,y:f64) -> Ordering => if x<y {.Less} else if x>y {.Greater} else {.Equal} }
+    let out:Vec<f64>=[]
+    for t in hits {
+        if out.is_empty() || t-out[out.len()-1]>eps {out.push(t)}
+    }
+    out
+}
+
+priv fn pp_section(s:PolySolid,o:XYZ,normal:XYZ,area:bool) -> str fails {RectError} {
+    if !(rx_len(normal)>0.0) {fail .Invalid}
+    let unit=placed_unit(normal)?
+    let cut=PolyPlane {p:o,n:unit}
+    let eps=pp_eps(s)
+    let points:Vec<XYZ>=[]
+    let seen:Set<HalfEdge>=Set.new()
+    let edges:Vec<HalfEdge>=[]
+    for f in s.facets {
+        let n=pp_plane(s,f)?.n
+        let tangent=rx_cross(unit,n)
+        if rx_len(tangent)<1.0e-14 {continue}
+        let hits:Vec<XYZ>=[]
+        for j in 0..f.len() {
+            let a=s.vertices[f[j]]
+            let b=s.vertices[f[(j+1)%f.len()]]
+            let u=pp_side(cut,a,eps)
+            let v=pp_side(cut,b,eps)
+            if u==0.0 {hits.push(a)}
+            if u*v<0.0 {hits.push(rx_add(a,rx_scale(rx_sub(b,a),u/(u-v))))}
+        }
+        if hits.len()<2 {continue}
+        let low=hits[0]
+        let high=low
+        for p in hits {
+            if rx_dot(rx_sub(p,low),tangent)<0.0 {low=p}
+            if rx_dot(rx_sub(p,high),tangent)>0.0 {high=p}
+        }
+        let edge=HalfEdge {source:pp_id(mut points,low,eps),target:pp_id(mut points,high,eps)}
+        if edge.source!=edge.target && seen.insert(edge) {edges.push(edge)}
+    }
+    let sum=0.0
+    let paths:Vec<Vec<Vec<f64>>>=[]
+    for edge in edges {
+        if seen.contains(HalfEdge {source:edge.target,target:edge.source}) {continue}
+        let a=points[edge.source]
+        let b=points[edge.target]
+        sum+=rx_dot(rx_cross(rx_sub(a,o),rx_sub(b,o)),unit)
+        if !area {paths.push([rx_array(a),rx_array(b)])}
+    }
+    if area {std.json.encode(sum*0.5)} else {std.json.encode(paths)}
+}
+
+// Distinct manifold shells may nevertheless intersect as closed sets.
+// Identify point and edge contacts by testing vertices against bounded
+// faces of the other component, including an end landing mid-edge.
+priv fn pp_meets(s:PolySolid,left:[u64],right:[u64],eps:f64) -> bool fails {RectError} {
+    for i in left {
+        for v in s.facets[i] {
+            let p=s.vertices[v]
+            for j in right {
+                let f=s.facets[j]
+                let plane=pp_plane(s,f)?
+                if pp_side(plane,p,eps)==0.0 && pp_contains(s,f,plane.n,p,eps) {return true}
+            }
+        }
+    }
+    false
+}
+
+priv fn pp_betti(s:PolySolid) -> Vec<i64> fails {RectError} {
+    let groups=pp_shells(s)?
+    let components:i64=0
+    let halfedges:i64=0
+    for g in groups {
+        let o=s.vertices[s.facets[g[0]][0]]
+        let sum=0.0
+        for index in g {
+            let f=s.facets[index]
+            halfedges+=f.len().to_i64()
+            let a=rx_sub(s.vertices[f[0]],o)
+            for j in 2..f.len() {
+                let b=rx_sub(s.vertices[f[j-1]],o)
+                let c=rx_sub(s.vertices[f[j]],o)
+                sum+=rx_dot(a,rx_cross(b,c))
+            }
+        }
+        if sum>0.0 {components+=1}
+    }
+    let euler=s.vertices.len().to_i64()+s.facets.len().to_i64()-halfedges/2
+    let count=groups.len().to_i64()
+    let labels:Vec<u64>=[]
+    let eps=pp_eps(s)
+    let pieces=components
+    for i in 0..groups.len() {
+        labels.push(i)
+        for j in 0..i {
+            if labels[i]==labels[j] {continue}
+            if pp_meets(s,groups[i],groups[j],eps)? || pp_meets(s,groups[j],groups[i],eps)? {
+                let old=labels[i]
+                let other=labels[j]
+                for k in 0..labels.len() {if labels[k]==old {labels[k]=other}}
+                pieces-=1
+            }
+        }
+    }
+    [pieces,count-euler/2,count-components]
+}
+
+priv fn pp_normals(s:PolySolid,points:[XYZ],curvature:bool) -> str fails { RectError } {
+    let out:Vec<Option<Vec<f64>>>=[]
+    for p in points {
+        let refpoint=if curvature {pp_nearest(s,p)?} else {p}
+        let n:Option<XYZ>=.None
+        for f in s.facets {
+            let plane=pp_plane(s,f)?
+            if pp_side(plane,refpoint,1e-7)!=0.0 || !pp_contains(s,f,plane.n,refpoint,1e-7) {continue}
+            if n is .Some(previous) {
+                if rx_dot(previous,plane.n)<0.9999999999 {n=.None;break}
+            }
+            n=.Some(plane.n)
+        }
+        if n is .Some(value) {
+            if curvature {out.push(.Some([0.0,0.0]))} else {out.push(.Some(rx_array(value)))}
+        } else {out.push(.None)}
+    }
+    std.json.encode(out)
+}
+

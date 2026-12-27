@@ -1,0 +1,84 @@
+namespace garnet
+
+@derive(Copy)
+priv struct DeOval {c:XYZ,a:f64,b:f64}
+
+// If P,T,Q are conic controls, T is the intersection of the endpoint
+// tangents. M=(P+Q)/2 and T are conjugate radial multiples w and 1/w.
+// Recover the centre and both columns of the ellipse map up to rotation.
+priv fn de_elliptic(c:SwConic) -> DeOval fails {RectError} {
+    let w=c.w
+    if w<1e-8 || w>=1.0-1e-8 {fail .Unsupported}
+    let p=sw_xy(c.a)?
+    let t=sw_xy(c.apex)?
+    let q=sw_xy(c.b)?
+    let u=1.0-w*w
+    let m=rx_scale(rx_add(p,q),0.5)
+    let center=rx_scale(rx_sub(m,rx_scale(t,w*w)),1.0/u)
+    let x=rx_scale(rx_sub(t,center),w)
+    let y=rx_scale(rx_sub(q,p),0.5/std.f64.sqrt(u))
+    let a=std.f64.hypot(x.x,y.x)
+    let b=std.f64.hypot(x.y,y.y)
+    if !(a>1e-8 && b>1e-8) || std.f64.abs(x.x*x.y+y.x*y.y)>1e-10*a*b || rx_cross(x,y).z<=0.0 {fail .Unsupported}
+    .{c:center,a,b}
+}
+
+priv fn de_common_oval(ring:[SwEdge]) -> DeOval fails {RectError} {
+    let first:Option<DeOval> = .None
+    for e in ring {
+        if e.conic is .Some(q) {
+            let v=de_elliptic(q)?
+            if first is .Some(o) {
+                if rx_len(rx_sub(v.c,o.c))>1e-8 || !direct_near(o.a,v.a) || !direct_near(o.b,v.b) {fail .Unsupported}
+            } else {first=.Some(v)}
+        }
+    }
+    first ?? fail .Unsupported
+}
+
+priv fn de_close_oval(s:SweptBody,faces:[XYZ]) -> WireSolid fails {RectError} {
+    if s.profile.len()!=1 || s.zone is .Some(_) || s.clip is .Some(_) || s.patches is .Some(_) {fail .Unsupported}
+    let turned=s.mode=="revolve"
+    let v=de_common_oval(s.profile[0])?
+    if turned && std.f64.abs(v.c.x)>1e-9 {fail .Unsupported}
+    let used=Vec.filled(faces.len(),false)
+    for e in s.profile[0] {
+        if e.conic is .Some(_) {continue}
+        let edge=de_span(e)?
+        if edge.radius!=0.0 {fail .Unsupported}
+        if turned && direct_near(edge.a.x,0.0) && direct_near(edge.b.x,0.0) {continue}
+        let found=false
+        for i in 0..faces.len() {
+            let q=rx_inverse(s.frame,rx_sub(faces[i],s.frame.origin))
+            if !turned && (q.z<=0.0 || q.z>=s.height) {continue}
+            let p=if turned {de_xy(std.f64.hypot(q.x,q.y),q.z)} else {de_xy(q.x,q.y)}
+            if !de_on(edge,p) {continue}
+            used[i]=true
+            found=true
+        }
+        if !found {fail .Unsupported}
+    }
+    for ok in used {if !ok {fail .Invalid}}
+    let pts=[de_xy(0.0,-v.b),de_xy(v.a,0.0),de_xy(0.0,v.b),de_xy(-v.a,0.0)]
+    let ring:Vec<SwEdge>=[]
+    let n=if turned {2u64} else {4u64}
+    for i in 0..n {
+        let l=pts[i]
+        let r=pts[(i+1)%4]
+        let p=rx_add(l,v.c)
+        let t=rx_add(rx_add(l,r),v.c)
+        let q=rx_add(r,v.c)
+        ring.push(.{conic:.Some(.{a:[p.x,p.y],b:[q.x,q.y],apex:[t.x,t.y],w:std.f64.sqrt(0.5)})})
+    }
+    if turned {ring.push(ed_line(rx_add(pts[2],v.c),rx_add(pts[0],v.c)))}
+    de_rebuild(s,[move ring])?
+}
+
+priv fn de_oval_export(s:SweptBody) -> str fails {RectError} {
+    if s.profile.len()!=1 {fail .Unsupported}
+    for e in s.profile[0] {if e.conic is .None {fail .Unsupported}}
+    let v=de_common_oval(s.profile[0])?
+    let f=s.frame
+    let g=garnet.revolution.AxisMap{o:pair_origin(rx_world(f,v.c)),x:pair_origin(f.x),y:pair_origin(f.y),z:pair_origin(f.z)}
+    garnet.revolution.de_oval_file(g,v.a,v.b,s.height) catch {_=>fail .Failed}
+}

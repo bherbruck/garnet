@@ -1,0 +1,206 @@
+namespace garnet
+
+priv struct SpinBand {f:Placement,curve:Vec<SpinArc>,mass:Moments,area:f64}
+pub struct SpinShape {
+    bands:Vec<SpinBand>,stock:Option<Brick> = .None,
+    port:i64=0,inward:bool=false
+}
+
+priv fn spin_is(s:WireSolid) -> bool {
+    let .Swept(p)=s else {return false}
+    p.zone is .None && p.mode=="revolve" && direct_near(p.angle,2.0*std.f64.PI)
+}
+
+pub fn spin_candidate(a:WireSolid,b:WireSolid) -> bool {
+    (spin_is(a) && (b is .Rect(_) || spin_is(b))) || (a is .Rect(_) && spin_is(b))
+}
+
+priv fn spin_band(f:Placement,move curve:Vec<SpinArc>) -> SpinBand fails {RectError} {
+    let data=ed_input(f,0.0,[spin_meridian(curve)])?
+    .{f,curve:move curve,mass:de_mass(data)?,area:data.area}
+}
+
+priv fn spin_make(s:SweptBody,move shape:SpinShape) -> WireSolid {
+    let out=s.clone()
+    out.zone=.Some(move shape)
+    .Swept(move out)
+}
+
+priv fn spin_same(a:[SpinArc],b:[SpinArc]) -> bool {
+    if a.len()!=b.len() {return false}
+    for i in 0..a.len() {
+        for t in [0.0f64,0.5,1.0] {
+            if rx_len(rx_sub(spin_bezier(a[i],t),spin_bezier(b[i],t)))>1e-8 {return false}
+        }
+    }
+    true
+}
+priv fn spin_pair(a:SweptBody,b:SweptBody,cmd:str) -> WireSolid fails {RectError} {
+    let x=spin_profile(a)?
+    let y=spin_profile(b)?
+    let d=rx_inverse(a.frame,rx_sub(b.frame.origin,a.frame.origin))
+    if rx_dot(a.frame.z,b.frame.z)<1.0-1e-11 {fail .Unsupported}
+    if rx_len(d)<1e-8 && spin_same(x,y) {
+        if cmd=="difference" {return .Rect(from_bricks(a.frame,[])?)}
+        return spin_make(a,.{bands:[spin_band(a.frame,move x)?]})
+    }
+    let dz=std.num.max(d.z+b.section.low.y-a.section.high.y,a.section.low.y-(d.z+b.section.high.y))
+    let dr=std.f64.hypot(d.x,d.y)-a.section.high.x-b.section.high.x
+    if std.num.max(dz,dr)< -1e-8 {fail .Unsupported}
+    if cmd=="intersection" {return .Rect(from_bricks(a.frame,[])?)}
+    let pieces:Vec<SpinBand>=[spin_band(a.frame,move x)?]
+    if cmd=="union" {pieces.push(spin_band(b.frame,move y)?)}
+    spin_make(a,.{bands:move pieces})
+}
+
+priv fn spin_box(s:SweptBody,stock:RectBody,cmd:str,reverse:bool) -> WireSolid fails {RectError} {
+    let x=spin_profile(s)?
+    let mapped=rx_map(s.frame,stock)?
+    if mapped.len()!=1 {fail .Unsupported}
+    let b=mapped[0]
+    let reach=s.section.high.x
+    if b.lo.x>= -reach || b.lo.y>= -reach || b.hi.x<=reach || b.hi.y<=reach {fail .Unsupported}
+    let low=s.section.low.y
+    let high=s.section.high.y
+    if b.hi.z<=low || b.lo.z>=high || (b.lo.z>low && b.hi.z<high) {fail .Unsupported}
+    if b.lo.z<=low && b.hi.z>=high {
+        if cmd=="union" {return .Rect(stock.clone())}
+        if cmd=="intersection" {return spin_make(s,.{bands:[spin_band(s.frame,move x)?]})}
+        if !reverse {return .Rect(from_bricks(s.frame,[])?)}
+        return spin_make(s,.{bands:[spin_band(s.frame,move x)?],stock:.Some(b),inward:true})
+    }
+    let top=b.hi.z<high
+    let z=if top {b.hi.z} else {b.lo.z}
+    let intersection=cmd=="intersection" || (cmd=="difference" && reverse)
+    let curve=spin_clipped(x,z,top!=intersection)?
+    let band=spin_band(s.frame,move curve)?
+    if cmd=="union" || (cmd=="difference" && reverse) {
+        return spin_make(s,.{bands:[move band],stock:.Some(b),port:if top {1} else {-1},inward:cmd=="difference"})
+    }
+    spin_make(s,.{bands:[move band]})
+}
+
+pub fn spin_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if a is .Swept(x) {
+        if b is .Swept(y) {return spin_pair(x,y,cmd)?}
+        if b is .Rect(y) {return spin_box(x,y,cmd,false)?}
+    }
+    if b is .Swept(y) && a is .Rect(x) {return spin_box(y,x,cmd,true)?}
+    fail .Unsupported
+}
+
+priv fn spin_moments(s:SpinShape) -> Moments {
+    let f=s.bands[0].f
+    let m=moments(f.origin)
+    if s.stock is .Some(b) {
+        let d=rx_sub(b.hi,b.lo)
+        let v=d.x*d.y*d.z
+        lump(mut m,rx_world(f,rx_scale(rx_add(b.lo,b.hi),0.5)),v)
+        dyad(mut m,f.x,v*d.x*d.x/12.0)
+        dyad(mut m,f.y,v*d.y*d.y/12.0)
+        dyad(mut m,f.z,v*d.z*d.z/12.0)
+    }
+    for piece in s.bands {sw_accumulate(mut m,piece.mass,if s.inward {-1.0} else {1.0})}
+    m
+}
+
+priv fn spin_area(s:SpinShape) -> f64 {
+    let area=0.0
+    if s.stock is .Some(b) {
+        let d=rx_sub(b.hi,b.lo)
+        area=2.0*(d.x*d.y+d.x*d.z+d.y*d.z)
+    }
+    for band in s.bands {
+        area+=band.area
+        if s.port!=0 {
+            let p=if (s.port>0)!=s.inward {band.curve[0].p} else {band.curve[band.curve.len()-1].r}
+            area-=2.0*std.f64.PI*p.x*p.x
+        }
+    }
+    area
+}
+pub fn spin_separation(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let r=spin_boolean(a,b,"intersection")?
+    let volume=0.0
+    if r is .Swept(q) {
+        let .Some(shape)=q.zone else {fail .Unsupported}
+        volume=spin_moments(shape).v
+    } else if a is .Swept(x) && b is .Swept(y) {
+        let d=rx_inverse(x.frame,rx_sub(y.frame.origin,x.frame.origin))
+        let r1=x.section.high.x
+        let r2=y.section.high.x
+        let dz=std.num.max(d.z+y.section.low.y-x.section.high.y,x.section.low.y-(d.z+y.section.high.y))
+        let dr=std.f64.hypot(d.x,d.y)-r1-r2
+        if !((std.f64.abs(dz)<1e-8 && std.f64.hypot(d.x,d.y)<1e-8) ||
+             (std.f64.abs(dr)<1e-8 && std.f64.abs(d.z)<1e-8 && spin_same(spin_profile(x)?,spin_profile(y)?))) {fail .Unsupported}
+    } else {fail .Unsupported}
+    if cmd=="distance" {return "0.0"}
+    "{\"gap\":0.0,\"volume\":$volume}"
+}
+
+priv fn spin_export(s:SpinShape) -> str fails {RectError} {
+    let patches:Vec<garnet.revolution.LathePatch>=[]
+    for band in s.bands {
+        let f=band.f
+        let g=garnet.revolution.AxisMap{o:pair_origin(f.origin),x:pair_origin(f.x),y:pair_origin(f.y),z:pair_origin(f.z)}
+        let controls:Vec<garnet.revolution.Oval>=[]
+        let p=band.curve[0].p
+        controls.push(garnet.revolution.parallel(p.x,p.y))
+        for e in band.curve {
+            controls.push(.{a:e.q.x,b:e.q.x,z:e.q.y,weight:e.w})
+            controls.push(garnet.revolution.parallel(e.r.x,e.r.y))
+        }
+        patches.push(.{frame:g,controls:move controls,inverted:s.inward && s.port!=0})
+    }
+    let b=s.stock ?? Brick{lo:rx_zero(),hi:rx_zero()}
+    garnet.revolution.lathe_transfer(patches,pair_origin(b.lo),pair_origin(b.hi),s.stock is .Some(_),s.port) catch {_=>fail .Failed}
+}
+
+priv fn spin_classify(s:SpinShape,p:XYZ) -> str fails {RectError} {
+    let hit=false
+    let on=false
+    for piece in s.bands {
+        let q=rx_inverse(piece.f,rx_sub(p,piece.f.origin))
+        let v=de_xy(std.f64.hypot(q.x,q.y),q.z)
+        let inside=false
+        for e in spin_meridian(piece.curve) {
+            if e.conic is .Some(c) {
+                if sw_conic_hit(e,c,v,mut inside)? {on=true}
+            } else {
+                let a=sw_xy(e.line[0])?
+                let b=sw_xy(e.line[1])?
+                if a.x==0.0 && b.x==0.0 {continue}
+                if rx_len(rx_sub(rx_clamp_segment(a,b,v),v))<1e-7 {on=true}
+            }
+        }
+        if inside {hit=true}
+    }
+    if s.stock is .Some(b) {
+        let q=rx_inverse(s.bands[0].f,rx_sub(p,s.bands[0].f.origin))
+        let gap= -1e300
+        for i in 0..3 {gap=std.num.max(gap,std.num.max(rx_at(b.lo,i)-rx_at(q,i),rx_at(q,i)-rx_at(b.hi,i)))}
+        if on && std.f64.abs(gap)<1e-7 && hit {return if s.inward {"out"} else {"in"}}
+        if on || std.f64.abs(gap)<1e-7 {return "on"}
+        hit=if s.inward {gap<0.0 && !hit} else {gap<0.0 || hit}
+    }
+    if on {"on"} else if hit {"in"} else {"out"}
+}
+
+pub fn spin_query(s:SpinShape,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "section_area"=>std.json.encode(spin_plane(s,points[0],points[1])?)
+        "mesh"=>std.json.encode(spin_mesh(s,tol)?)
+        "raycast"=>std.json.encode(spin_cast(s,points[0],points[1])?)
+        "volume"=>std.json.encode(spin_moments(s).v)
+        "area"=>std.json.encode(spin_area(s))
+        "centroid" | "inertia"=>sw_mass_query(spin_moments(s),cmd)
+        "check"=>if !(spin_moments(s).v>0.0 && spin_area(s)>0.0) {r#"["nonpositive lathe measure"]"#} else {"[]"}
+        "write_step"=>std.json.encode(spin_export(s)?)
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {out.push(spin_classify(s,p)?)}
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}

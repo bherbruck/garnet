@@ -1,0 +1,114 @@
+namespace garnet
+
+// Signed travel from a circular segment's start to an angle, reduced
+// to [0,2pi). Endpoint hits belong to the upward start or downward end.
+priv fn sw_travel(c:SwArc,a:f64) -> f64 {
+    let d=if c.sweep>0.0 {a-c.start} else {c.start-a}
+    let turn=2.0*std.f64.PI
+    let t=d-turn*std.f64.floor(d/turn)
+    if t>turn-1e-13 {0.0} else {t}
+}
+priv fn sw_endpoint(t:f64,end:f64,up:bool) -> bool {
+    if std.f64.abs(t)<1e-13 {return up}
+    if std.f64.abs(t-end)<1e-13 {return !up}
+    t>0.0 && t<end
+}
+priv fn sw_arc_hit(c:SwArc,x:f64,y:f64,mut inside:bool) -> bool {
+    let u=x-c.center[0]
+    let v=y-c.center[1]
+    let r=c.radius
+    let h=std.f64.hypot(u,v)
+    let limit=std.f64.abs(c.sweep)
+    if limit>=2.0*std.f64.PI-1e-13 {
+        if h<r {inside= !inside}
+        return std.f64.abs(h-r)<=1e-7
+    }
+    if std.f64.abs(h-r)<=1e-7 && sw_travel(c,std.f64.atan2(v,u))<=limit+1e-13 {return true}
+    if std.f64.abs(v)>=r {return false}
+    let d=std.f64.sqrt((r-v)*(r+v))
+    for root in [d,-d] {
+        if root<=u {continue}
+        let t=sw_travel(c,std.f64.atan2(v,root))
+        if sw_endpoint(t,limit,root*c.sweep>0.0) {inside= !inside}
+    }
+    false
+}
+priv fn sw_conic_hit(e:SwEdge,c:SwConic,p:XYZ,mut inside:bool) -> bool fails {RectError} {
+    let k=c.a[1]-p.y
+    let m=c.w*(c.apex[1]-p.y)
+    let a=k-2.0*m+c.b[1]-p.y
+    let b=m-k
+    let d=b*b-a*k
+    if d<0.0 {return false}
+    let v=std.f64.sqrt(d)
+    let q=if b>0.0 {-b-v} else {-b+v}
+    let roots:Vec<f64>=[]
+    if a!=0.0 {roots.push(q/a)}
+    if q!=0.0 && d>0.0 {roots.push(k/q)}
+    for t in roots {
+        if t< -1e-13 || t>1.0+1e-13 {continue}
+        let jet=sw_jet(e,0,t)?
+        if std.f64.abs(jet.p.x-p.x)<=1e-7 {return true}
+        if jet.p.x>p.x && d>0.0 && sw_endpoint(t,1.0,jet.t.y>0.0) {inside= !inside}
+    }
+    false
+}
+priv fn sw_spline_hit(s:SwSpline,ring:[XYZ],p:XYZ,mut inside:bool) -> bool {
+    let cursor=0u64
+    let n:u64=if s.degree==1 {1} else {12}
+    for i in s.degree..s.ctrl.len() {
+        let left=s.knots[i]
+        let right=s.knots[i+1]
+        if right<=left {continue}
+        let dt=(right-left)/n.to_f64()
+        for j in 0..n {
+            let a=ring[cursor]
+            cursor+=1
+            let b=ring[cursor%ring.len()]
+            if (a.y>p.y)==(b.y>p.y) {continue}
+            if p.x<std.num.min(a.x,b.x)-rx_len(rx_sub(a,b)) {inside= !inside; continue}
+            if p.x>std.num.max(a.x,b.x)+rx_len(rx_sub(a,b)) {continue}
+            let lo=left+j.to_f64()*dt
+            let hi=lo+dt
+            for k in 0..34 {
+                let mid=0.5*(lo+hi)
+                if (sw_curve(s,i,mid).p.y>p.y)==(a.y>p.y) {lo=mid} else {hi=mid}
+            }
+            let hit=sw_curve(s,i,0.5*(lo+hi)).p
+            if std.f64.abs(hit.x-p.x)<=1e-7 {return true}
+            if hit.x>p.x {inside= !inside}
+        }
+    }
+    false
+}
+priv fn sw_region(body:SweptBody,p:XYZ) -> str fails {RectError} {
+    sw_hit_profile(body.profile,body.section,p)?
+}
+priv fn sw_hit_profile(profile:[Vec<SwEdge>],section:SwProfile,p:XYZ) -> str fails {RectError} {
+    let inside=false
+    for i in 0..profile.len() {
+        for e in profile[i] {
+            if e.arc is .Some(c) {
+                if sw_arc_hit(c,p.x,p.y,mut inside) {return "on"}
+            } else if e.gn is .Some(g) {
+                if sw_gn_hit(g,p,mut inside)? {return "on"}
+            } else if e.conic is .Some(c) {
+                if sw_conic_hit(e,c,p,mut inside)? {return "on"}
+            } else if e.spline is .Some(s) {
+                if profile[i].len()!=1 {fail .Unsupported}
+                if sw_spline_hit(s,section.loops[i],p,mut inside) {return "on"}
+            } else {
+                let a=sw_xy(e.line[0])?
+                let b=sw_xy(e.line[1])?
+                let d=rx_sub(b,a)
+                let dx=p.x-a.x
+                let dy=p.y-a.y
+                let t=std.num.clamp((dx*d.x+dy*d.y)/rx_dot(d,d),0.0,1.0)
+                if std.f64.hypot(dx-t*d.x,dy-t*d.y)<=1e-7 {return "on"}
+                if (a.y>p.y)!=(b.y>p.y) && dx<d.x*dy/d.y {inside= !inside}
+            }
+        }
+    }
+    if inside {"in"} else {"out"}
+}
+

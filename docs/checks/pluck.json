@@ -1,0 +1,1003 @@
+{
+  "exe_sha256": "e63a01f45682ad139d01ab3e09bfa1f01e502471d42522a381d40197e541e730",
+  "height_mm": 10.0,
+  "pitch_mm": 0.85,
+  "passed": 13,
+  "results": [
+    {
+      "name": "s-curve",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "55478126b8411304fe9b8cf2d8b1bd89a6f9f762f7639e6ec398ed6aeca5bf93",
+      "face": {
+        "plane": 4,
+        "center": {
+          "x": -2.0393970252964876e-12,
+          "y": 2.0181393654858536e-12,
+          "z": 7.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 934.6260181798144,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": -2.0393970252964876e-12,
+        "y": 2.0181393654858536e-12,
+        "z": 7.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 934.6260181798144,
+      "edge_count": 4,
+      "degrees": [
+        13,
+        13,
+        13,
+        13,
+        1,
+        13,
+        13,
+        13,
+        13,
+        1
+      ],
+      "max_plane_projection_mm": 8.100009551981202e-11,
+      "max_endpoint_adjustment_mm": 6.3912640231252584e-12,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "d91be5c9ed5f8fcbd886c97c07b0dfba99d1770d82cf1b41a3c308c1d89ff0ac",
+      "mesh": {
+        "sha256": "0076400e816bcc84cfe846ced7903ea91254579fbf083286c1a3bcfaef8df3e0",
+        "log": "pitch 0.85 mm | 45432 triangles | MeshReport { volume: 9286.74556437355, area: 3776.3403191027155, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "a0f5029848da3197c331d1c9c82d2844d2ce66de76c129cf46b9dd3c3467f6de",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 12,
+        "built": {
+          "area_mm2": 3881.291726604516,
+          "volume_mm3": 9346.261191741443
+        },
+        "step": {
+          "area_mm2": 3881.2917266041054,
+          "volume_mm3": 9346.261191739914
+        }
+      },
+      "reference_mm3": 9346.260181798145,
+      "ordinary_relative_error": 1.0805838357441644e-07,
+      "gk_mm3": 9346.260181796144,
+      "gk_estimated_relative_error": 2.5747571291082076e-13,
+      "gk_relative_error": 2.1405099914773018e-13,
+      "passed": true
+    },
+    {
+      "name": "trefoil",
+      "selector": "bottom",
+      "loop": 0,
+      "source_sha256": "33bb65ec848d138acc61646c6bc6217aa7531186c0ff6f7d8f87546499183c3d",
+      "face": {
+        "plane": 1,
+        "center": {
+          "x": -0.0001228385997519288,
+          "y": 0.000163290176680669,
+          "z": -5.5
+        },
+        "normal": {
+          "x": -0.0,
+          "y": -0.0,
+          "z": -1.0
+        },
+        "area_mm2": 3797.085830172059,
+        "loops": 5
+      },
+      "omitted_loops": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "origin": {
+        "x": -0.00010600861993026456,
+        "y": 0.00014091653622407788,
+        "z": -5.5
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "loop_area_mm2": 4399.575034704376,
+      "edge_count": 4,
+      "degrees": [
+        14,
+        14,
+        12,
+        12,
+        14,
+        14,
+        11,
+        11
+      ],
+      "max_plane_projection_mm": 8.999911926821369e-12,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "6180f05eff50ed6bd838592de51b1522f35ed00f12d652b99b064b603fec81cf",
+      "mesh": {
+        "sha256": "b8fdc779cbc4b964a40c68048e765c67a44368905e9d261af882f40fed9f22f5",
+        "log": "pitch 0.85 mm | 126996 triangles | MeshReport { volume: 43922.72486298835, area: 11213.635207466015, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "94a93218e22cef45d2c778c0bc8455d19a8e0b9ffe2dd06a84ce841e349bf74f",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 11326.283042354959,
+          "volume_mm3": 43995.79708724192
+        },
+        "step": {
+          "area_mm2": 11326.283042354939,
+          "volume_mm3": 43995.79708724186
+        }
+      },
+      "reference_mm3": 43995.75034704376,
+      "ordinary_relative_error": 1.062379837435401e-06,
+      "gk_mm3": 43995.75034703995,
+      "gk_estimated_relative_error": 4.28411547740061e-12,
+      "gk_relative_error": 8.64863736182997e-14,
+      "passed": true
+    },
+    {
+      "name": "trefoil",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "33bb65ec848d138acc61646c6bc6217aa7531186c0ff6f7d8f87546499183c3d",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": 1.0733458566392073e-10,
+          "y": 6.635355269337233e-11,
+          "z": 25.5
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 508.7483447096075,
+        "loops": 2
+      },
+      "omitted_loops": [
+        1
+      ],
+      "origin": {
+        "x": 0.0,
+        "y": -4.892867005917076e-16,
+        "z": 25.5
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 929.408770638004,
+      "edge_count": 1,
+      "degrees": [
+        2,
+        2,
+        2
+      ],
+      "max_plane_projection_mm": 0.0,
+      "max_endpoint_adjustment_mm": 4.212784989066895e-15,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "input_sha256": "bf9649137c43a9566f4c15d1541e794f68709ab901cd5e18964bab20cb6b34b8",
+      "mesh": {
+        "sha256": "3c2d1545612cfb0b4f37862ebd1266c6a150950d7c748b5b33dba7db97be82e8",
+        "log": "pitch 0.85 mm | 33236 triangles | MeshReport { volume: 9259.580800172878, area: 2890.5567661133337, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "c1d6f3ab5446a671482ebcc4899d3d9c4fa2b9bf8815358d3d704834603f772a",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 5,
+        "built": {
+          "area_mm2": 2939.5251838954173,
+          "volume_mm3": 9294.086386477953
+        },
+        "step": {
+          "area_mm2": 2939.5251838952167,
+          "volume_mm3": 9294.086386477176
+        }
+      },
+      "reference_mm3": 9294.08770638004,
+      "ordinary_relative_error": 1.4201532261282068e-07,
+      "gk_mm3": 9294.087706379256,
+      "gk_estimated_relative_error": 6.187463533574141e-11,
+      "gk_relative_error": 8.43769498715119e-14,
+      "passed": true
+    },
+    {
+      "name": "trefoil",
+      "selector": "bottom",
+      "loop": 1,
+      "source_sha256": "33bb65ec848d138acc61646c6bc6217aa7531186c0ff6f7d8f87546499183c3d",
+      "face": {
+        "plane": 1,
+        "center": {
+          "x": -0.0001228385997519288,
+          "y": 0.000163290176680669,
+          "z": -5.5
+        },
+        "normal": {
+          "x": -0.0,
+          "y": -0.0,
+          "z": -1.0
+        },
+        "area_mm2": 3797.085830172059,
+        "loops": 5
+      },
+      "omitted_loops": [
+        0,
+        2,
+        3,
+        4
+      ],
+      "origin": {
+        "x": -16.50000001697641,
+        "y": -28.57883826084823,
+        "z": -5.5
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "loop_area_mm2": 60.60959347727562,
+      "edge_count": 4,
+      "degrees": [
+        11,
+        11,
+        14,
+        14,
+        11,
+        11,
+        12,
+        12
+      ],
+      "max_plane_projection_mm": 3.000266701747023e-12,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": true,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "8d97fb33f99f7070e0fdd6924ee2caf99a8429fce671bba200df957c0b1c1c14",
+      "mesh": {
+        "sha256": "c6618447bc2b431becbbe5fb96ff577fd518d1fd286e2686b317d4e79dc3ac2d",
+        "log": "pitch 0.85 mm | 4436 triangles | MeshReport { volume: 595.8014298221708, area: 389.1547635433871, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "bb8b8e310617b3a1925a59ef82fc282d8120ee67db500bbca64516c5ccd09956",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 403.1829875283626,
+          "volume_mm3": 606.0957528643173
+        },
+        "step": {
+          "area_mm2": 403.1829875283687,
+          "volume_mm3": 606.0957528643185
+        }
+      },
+      "reference_mm3": 606.0959347727562,
+      "ordinary_relative_error": 3.0013142693352535e-07,
+      "gk_mm3": 606.0959347727746,
+      "gk_estimated_relative_error": 4.7487193692584824e-12,
+      "gk_relative_error": 3.042011087472929e-14,
+      "passed": true
+    },
+    {
+      "name": "bloom",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "a656ef412ee12179d0a5544d17a1bd776af3ba1d592c674f40667471a7331ad8",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": 7.897897853443759,
+          "y": 2.784692820135489,
+          "z": 73.0
+        },
+        "normal": {
+          "x": -3.210254315662e-16,
+          "y": 7.553904011765e-16,
+          "z": 1.0
+        },
+        "area_mm2": 2521.1092549494338,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": 7.897897853443759,
+        "y": 2.784692820135489,
+        "z": 73.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 2.4249952953865085e-31,
+        "z": 3.210254315662e-16
+      },
+      "loop_area_mm2": 2521.1092549494338,
+      "edge_count": 4,
+      "degrees": [
+        12,
+        12,
+        12,
+        12
+      ],
+      "max_plane_projection_mm": 2.4401529159064447e-14,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "7f04b3c7411f90bf7ce8744acc7c6c37187e744c7e8ebd2428e0cc8553ccbc2c",
+      "mesh": {
+        "sha256": "8e26d299262dba83dcb1b6aed15ba8c55f77e485b2e3d3c7ee1ed3063368a06a",
+        "log": "pitch 0.85 mm | 77748 triangles | MeshReport { volume: 25153.619852759814, area: 6856.287546072791, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "8b63c6eb03329817aa3012458ac2db24269e2af96069f047952caa6f96c864ff",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 6,
+        "built": {
+          "area_mm2": 6942.090873771154,
+          "volume_mm3": 25211.08406946739
+        },
+        "step": {
+          "area_mm2": 6942.090873771165,
+          "volume_mm3": 25211.084069467426
+        }
+      },
+      "reference_mm3": 25211.092549494337,
+      "ordinary_relative_error": 3.3636094487476953e-07,
+      "gk_mm3": 25211.09254949435,
+      "gk_estimated_relative_error": 2.407828741927899e-12,
+      "gk_relative_error": 6.661338147750939e-16,
+      "passed": true
+    },
+    {
+      "name": "rounded-s",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "3fd0d55a72563ed1768600b6b6ade0de9cf48388d1961041ad2478ac6260cc9e",
+      "face": {
+        "plane": 3,
+        "center": {
+          "x": 6.24333851507284e-06,
+          "y": -5.486380025805307e-07,
+          "z": 7.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 1139.0465129817833,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": 6.24333851507284e-06,
+        "y": -5.486380025805307e-07,
+        "z": 7.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 1139.0465129817833,
+      "edge_count": 8,
+      "degrees": [
+        1,
+        14,
+        14,
+        12,
+        12,
+        12,
+        12,
+        12,
+        14,
+        1,
+        14,
+        14,
+        12,
+        12,
+        12,
+        12,
+        12,
+        14
+      ],
+      "max_plane_projection_mm": 3.000266701747023e-12,
+      "max_endpoint_adjustment_mm": 4.3021142204224816e-16,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "69d8359df5f1533a679fb9bdc2a580573e456a72fd1c95dc1e5552b894e55550",
+      "mesh": {
+        "sha256": "895265ae930c0f2442309ace08f1bd9861b2c8ad77849ac445c504b5fcf337a3",
+        "log": "pitch 0.85 mm | 50724 triangles | MeshReport { volume: 11330.727875843164, area: 4261.959569196348, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "985dd251f6f4498cc88c75c34e82127b1434413138df09afd99b68d92e490095",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 20,
+        "built": {
+          "area_mm2": 4352.964268143956,
+          "volume_mm3": 11390.439704599234
+        },
+        "step": {
+          "area_mm2": 4352.964268143836,
+          "volume_mm3": 11390.439704599044
+        }
+      },
+      "reference_mm3": 11390.465129817832,
+      "ordinary_relative_error": 2.2321493019505922e-06,
+      "gk_mm3": 11390.465129817552,
+      "gk_estimated_relative_error": 1.8747769259430595e-11,
+      "gk_relative_error": 2.4646951146678475e-14,
+      "passed": true
+    },
+    {
+      "name": "chain",
+      "selector": "1",
+      "loop": 0,
+      "source_sha256": "cb08d171270ca4f52dc05fd340dcdf293627e4ab9e5433887c22eb52ecf198f9",
+      "face": {
+        "plane": 1,
+        "center": {
+          "x": 51.52081528017099,
+          "y": -2.6645352591003757e-15,
+          "z": 17.520815280171
+        },
+        "normal": {
+          "x": 0.7071067811865476,
+          "y": 0.0,
+          "z": 0.7071067811865476
+        },
+        "area_mm2": 26.412940235056183,
+        "loops": 2
+      },
+      "omitted_loops": [
+        1
+      ],
+      "origin": {
+        "x": 51.520815280171,
+        "y": -8.881784197001252e-16,
+        "z": 17.520815280171
+      },
+      "ref": {
+        "x": 0.7071067811865476,
+        "y": 0.0,
+        "z": -0.7071067811865476
+      },
+      "loop_area_mm2": 75.42963961269096,
+      "edge_count": 1,
+      "degrees": [
+        2,
+        2,
+        2
+      ],
+      "max_plane_projection_mm": 2.6645352591003757e-15,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "input_sha256": "a47471171935666d92943a7b7e4afac684d7264fbd8e31dcd07344f2d8c820b2",
+      "mesh": {
+        "sha256": "e7e718c9b137b473ecef703309c0e1489afc7f4375e5cabe283e83d41d4f7661",
+        "log": "pitch 0.85 mm | 5352 triangles | MeshReport { volume: 742.8008446569346, area: 442.87500103711454, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "420a83b44cef21db3b4a72b3f653e11282dfb35f689b8a286191d732b57ecb97",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 5,
+        "built": {
+          "area_mm2": 458.73529369253896,
+          "volume_mm3": 754.2962890053265
+        },
+        "step": {
+          "area_mm2": 458.73529369251787,
+          "volume_mm3": 754.2962890052581
+        }
+      },
+      "reference_mm3": 754.2963961269096,
+      "ordinary_relative_error": 1.4201532982927034e-07,
+      "gk_mm3": 754.2963961268405,
+      "gk_estimated_relative_error": 4.641507680859987e-11,
+      "gk_relative_error": 9.159339953157541e-14,
+      "passed": true
+    },
+    {
+      "name": "flower",
+      "selector": "7",
+      "loop": 0,
+      "source_sha256": "425faf3b025db633001f4f0339ced961dd1e542a62d1e100d0aeba476a86c2a7",
+      "face": {
+        "plane": 7,
+        "center": {
+          "x": -9.487164778800402e-05,
+          "y": 1.98655116529964e-12,
+          "z": 4.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 412.6261024015218,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": -9.487164778800402e-05,
+        "y": 1.98655116529964e-12,
+        "z": 4.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 412.6261024015218,
+      "edge_count": 8,
+      "degrees": [
+        14,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        14
+      ],
+      "max_plane_projection_mm": 6.000089314284196e-12,
+      "max_endpoint_adjustment_mm": 1.000088900582341e-12,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "20da1889c318960c7156bb60586ecfac629a67851ca85a1324e0075fc076c59c",
+      "mesh": {
+        "sha256": "b4e524f4297c46e2bf8e4644568675c650610f6825d8b7ad7981c5bd5533d577",
+        "log": "pitch 0.85 mm | 18504 triangles | MeshReport { volume: 4102.047498165412, area: 1586.4979958835413, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "57f200760eb00a6b78fed28acb01594481e8fe4c0b4dc0e586ea04bb3f5f48c7",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 1621.9948220183478,
+          "volume_mm3": 4126.26621439721
+        },
+        "step": {
+          "area_mm2": 1621.9948220183478,
+          "volume_mm3": 4126.26621439721
+        }
+      },
+      "reference_mm3": 4126.261024015218,
+      "ordinary_relative_error": 1.2578898818116357e-06,
+      "gk_mm3": 4126.261024014192,
+      "gk_estimated_relative_error": 1.8407226425365554e-11,
+      "gk_relative_error": 2.4857893521357255e-13,
+      "passed": true
+    },
+    {
+      "name": "flare",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "64b864adcfb7b76e3af950e186248b7a20ae13e4d831b9353591709e6df6c181",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": -7.005731796469346e-13,
+          "y": 9.673327184797408e-13,
+          "z": 73.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 1566.5122491323,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": -7.005731796469346e-13,
+        "y": 9.673327184797408e-13,
+        "z": 73.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 1566.5122491323,
+      "edge_count": 8,
+      "degrees": [
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "max_plane_projection_mm": 0.0,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "input_sha256": "250a78209c52415df18c32d13e692aeaec1d129626f07d1d3a36a3254c2ae111",
+      "mesh": {
+        "sha256": "cef5e7dadf95d90a54d588d21757632fa1c025d7f4aa2dfb283ca7ffe5037628",
+        "log": "pitch 0.85 mm | 61560 triangles | MeshReport { volume: 15598.669618023487, area: 5235.726735898222, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "8a7d9db2bfc6882d42e5b5df11145eb9ef3a609bc2da547b7e15258f4dcab5c4",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 5332.738626194986,
+          "volume_mm3": 15665.112450297685
+        },
+        "step": {
+          "area_mm2": 5332.738626194986,
+          "volume_mm3": 15665.112450297685
+        }
+      },
+      "reference_mm3": 15665.122491323,
+      "ordinary_relative_error": 6.409796872164364e-07,
+      "gk_mm3": 15665.122491322953,
+      "gk_estimated_relative_error": 2.0129296135477157e-12,
+      "gk_relative_error": 2.9976021664879227e-15,
+      "passed": true
+    },
+    {
+      "name": "ribbon",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "657f27de50bec7b39b73b4f0ea5c54c71bf0f4efb385a33879fb00dad083f387",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": -1.168661375482042e-12,
+          "y": 1.9774566852645594e-12,
+          "z": 73.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 1566.5122491322286,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": -1.168661375482042e-12,
+        "y": 1.9774566852645594e-12,
+        "z": 73.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 1566.5122491322286,
+      "edge_count": 8,
+      "degrees": [
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "max_plane_projection_mm": 0.0,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "input_sha256": "e676b6cc7cc8297f53f73248fd2664020df342659851f1e1d21693651d1342f6",
+      "mesh": {
+        "sha256": "a5607ff57cbb3c8594222544058da524bec6fa13bba21ad8754c143ad91ebc82",
+        "log": "pitch 0.85 mm | 61576 triangles | MeshReport { volume: 15598.900466430983, area: 5235.686136718053, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "c10efa425b1c1a81740bed5fd8f98a50d12d00f42e68876885e094a16d14a9e8",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 5332.738626194842,
+          "volume_mm3": 15665.112450297005
+        },
+        "step": {
+          "area_mm2": 5332.738626194842,
+          "volume_mm3": 15665.112450297005
+        }
+      },
+      "reference_mm3": 15665.122491322287,
+      "ordinary_relative_error": 6.409796851070126e-07,
+      "gk_mm3": 15665.122491322263,
+      "gk_estimated_relative_error": 2.013018037704698e-12,
+      "gk_relative_error": 1.5543122344752192e-15,
+      "passed": true
+    },
+    {
+      "name": "chain",
+      "selector": "4",
+      "loop": 0,
+      "source_sha256": "cb08d171270ca4f52dc05fd340dcdf293627e4ab9e5433887c22eb52ecf198f9",
+      "face": {
+        "plane": 4,
+        "center": {
+          "x": -2.026592322539136,
+          "y": -30.0,
+          "z": -0.38601758524554997
+        },
+        "normal": {
+          "x": 0.0,
+          "y": -1.0,
+          "z": -0.0
+        },
+        "area_mm2": 2331.5,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": -2.026592322539136,
+        "y": -30.0,
+        "z": -0.38601758524555035
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "loop_area_mm2": 2331.5,
+      "edge_count": 5,
+      "degrees": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "max_plane_projection_mm": 0.0,
+      "max_endpoint_adjustment_mm": 3.552713678800501e-15,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "input_sha256": "a4d12d47e1b743d3a63b66ac8145171b1eb0ed6ddd8cf5d75558fd24d3346fd2",
+      "mesh": {
+        "sha256": "60475863a83dcfd1570421103570aa04cd93d00ae8b0e90dcbcb469f9f220fbc",
+        "log": "pitch 0.85 mm | 76016 triangles | MeshReport { volume: 23239.948720229248, area: 6838.54526057928, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "bda6c5bd002482b175ec2ccce5f9dfd95d6deef863e4b39c81574c5a729781a8",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 7,
+        "built": {
+          "area_mm2": 6975.132034355964,
+          "volume_mm3": 23315.0
+        },
+        "step": {
+          "area_mm2": 6975.132034355964,
+          "volume_mm3": 23315.0
+        }
+      },
+      "reference_mm3": 23315.0,
+      "ordinary_relative_error": 0.0,
+      "gk_mm3": 23314.999999999993,
+      "gk_estimated_relative_error": 5.721398698311287e-16,
+      "gk_relative_error": 3.3306690738754696e-16,
+      "passed": true
+    },
+    {
+      "name": "crown",
+      "selector": "top",
+      "loop": 0,
+      "source_sha256": "5f53bf27fe71a75ea5c2a32edc60c66f7e74522f19f5a4fe199d0fe3194ba0bb",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": 7.897897853444437,
+          "y": 2.726380458921829,
+          "z": 73.0
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 3203.9096781649423,
+        "loops": 1
+      },
+      "omitted_loops": [],
+      "origin": {
+        "x": 7.897897853444437,
+        "y": 2.726380458921829,
+        "z": 73.0
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 3203.9096781649423,
+      "edge_count": 8,
+      "degrees": [
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13,
+        13
+      ],
+      "max_plane_projection_mm": 0.0,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": false,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "584641e911313fe7281d7622a872e648c89ca8a4b240f1f954d27ee31310d1eb",
+      "mesh": {
+        "sha256": "bd8b905c123d78c8c7d9be307a26d035f5b4bddfd830b267f364a9f133f31cfc",
+        "log": "pitch 0.85 mm | 94948 triangles | MeshReport { volume: 31979.53585653502, area: 8417.529281562112, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "c78f59b2518ab366dd724837993748bac10c91eeb700f004b736a6410c373fdb",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 10,
+        "built": {
+          "area_mm2": 8511.036787611152,
+          "volume_mm3": 32039.09677264086
+        },
+        "step": {
+          "area_mm2": 8511.036787611156,
+          "volume_mm3": 32039.096772640856
+        }
+      },
+      "reference_mm3": 32039.096781649423,
+      "ordinary_relative_error": 2.8117419503814745e-10,
+      "gk_mm3": 32039.096781649427,
+      "gk_estimated_relative_error": 2.424107310833922e-12,
+      "gk_relative_error": 2.220446049250313e-16,
+      "passed": true
+    },
+    {
+      "name": "trefoil",
+      "selector": "top",
+      "loop": 1,
+      "source_sha256": "33bb65ec848d138acc61646c6bc6217aa7531186c0ff6f7d8f87546499183c3d",
+      "face": {
+        "plane": 2,
+        "center": {
+          "x": 1.0733458566392073e-10,
+          "y": 6.635355269337233e-11,
+          "z": 25.5
+        },
+        "normal": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 1.0
+        },
+        "area_mm2": 508.7483447096075,
+        "loops": 2
+      },
+      "omitted_loops": [
+        0
+      ],
+      "origin": {
+        "x": -1.2978909855185407e-10,
+        "y": -8.024094607720956e-11,
+        "z": 25.5
+      },
+      "ref": {
+        "x": 1.0,
+        "y": 0.0,
+        "z": -0.0
+      },
+      "loop_area_mm2": 420.66042592839574,
+      "edge_count": 4,
+      "degrees": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "max_plane_projection_mm": 9.983125437429408e-13,
+      "max_endpoint_adjustment_mm": 0.0,
+      "tolerance_mm": 1e-07,
+      "reversed_to_ccw": true,
+      "loft_note": "A loft needs each pair of corresponding degrees to sum to at most 20.",
+      "input_sha256": "b4585d37a15f33e793cf142ccc155fc727aebe674d7e42cd4bceff964332fe57",
+      "mesh": {
+        "sha256": "c736cd4236550ad958ddee5823498a5a47ff5ceff621a5889bccc8a061a29aa5",
+        "log": "pitch 0.85 mm | 18048 triangles | MeshReport { volume: 4183.172915940233, area: 1561.5671561724641, shells: 1, euler: 2 }"
+      },
+      "resolve": {
+        "sha256": "4d1dc701dc9dad04abcefac41408749fe997ce6ff5b3b541fb28833cb9518be4",
+        "log": ""
+      },
+      "export": {
+        "ocp": "8.0.1.1",
+        "faces": 11,
+        "built": {
+          "area_mm2": 1594.8240185956402,
+          "volume_mm3": 4206.602705831857
+        },
+        "step": {
+          "area_mm2": 1594.8240185955813,
+          "volume_mm3": 4206.602705831699
+        }
+      },
+      "reference_mm3": 4206.604259283958,
+      "ordinary_relative_error": 3.6928889990406333e-07,
+      "gk_mm3": 4206.60425928381,
+      "gk_estimated_relative_error": 5.189120462469981e-12,
+      "gk_relative_error": 3.497202527569243e-14,
+      "passed": true
+    }
+  ]
+}

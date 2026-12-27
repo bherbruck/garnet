@@ -1,0 +1,129 @@
+namespace garnet
+
+// This branch accepts a smooth, tangent loop of lines and circular arcs.
+// Offsetting along its normals preserves the order and centers of the
+// arcs until curvature is exhausted or non-adjacent spans make contact.
+priv fn ch_smooth_path(p:[garnet.revolution.Node],d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let out:Vec<garnet.revolution.Node>=[]
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        let prev=p[(k+p.len()-1)%p.len()]
+        let q=ch_eval(a,b,0.0)
+        let x=ch_eval(prev,a,1.0)
+        if std.f64.hypot(x.nr-q.nr,x.nz-q.nz)>1e-7 {fail .Unsupported}
+        if a.arc>0 && std.f64.hypot(a.r-a.cr,a.z-a.cz)<d-1e-10 {fail .Unsupported}
+        out.push(.{r:a.r-q.nr*d,z:a.z-q.nz*d,..a})
+    }
+    if ch_loop_area(out)<=0.0 {fail .Invalid}
+    out
+}
+
+pub fn ch_roll_rim(s:SweptBody,cmd:str,edges:[XYZ],values:[f64]) -> ChangeShape fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=1 || edges.is_empty() || edges.len()!=values.len() ||
+       (cmd!="fillet" && cmd!="fillet_radii") {fail .Unsupported}
+    let d=values[0]
+    if !(d>0.0 && d<s.height) {fail .Unsupported}
+    let path:Vec<garnet.revolution.Node>=[]
+    for e in s.profile[0] {
+        let a=de_span(e)?
+        if std.f64.abs(a.sweep)>std.f64.PI {fail .Unsupported}
+        let sign:i64=if a.radius==0.0 {0} else if a.sweep<0.0 {-1} else {1}
+        path.push(.{r:a.a.x,z:a.a.y,cr:a.center.x,cz:a.center.y,arc:sign})
+    }
+    if path.len()<3 {fail .Unsupported}
+    for k in 0..edges.len() {
+        let p=rb_local(s.frame,rx_sub(edges[k],s.frame.origin))
+        if std.f64.abs(p.z)>1e-7 || std.f64.abs(ch_loop_gap(path,p.x,p.y))>1e-7 || values[k]!=d {
+            fail .Unsupported
+        }
+    }
+    let _=ch_smooth_path(path,d)?
+    .Tray(.{f:s.frame,h:s.height,outer:move path,rim:d})
+}
+
+priv fn ch_hollow_rolled(a:ChTray,points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    if points.is_empty() || a.rim<=0.0 || !a.inner.is_empty() {fail .Unsupported}
+    for point in points {
+        let q=rb_local(a.f,rx_sub(point,a.f.origin))
+        if std.f64.abs(q.z-a.h)>1e-7 || ch_loop_gap(a.outer,q.x,q.y)>1e-7 {fail .Unsupported}
+    }
+    if d>=a.h {fail .Invalid}
+    let offset=ch_smooth_path(a.outer,d)?
+    let p:Vec<garnet.revolution.Node>=[]
+    for k in 0..offset.len() {
+        let start=offset[k]
+        let end=offset[(k+1)%offset.len()]
+        if std.f64.hypot(start.r-end.r,start.z-end.z)>1e-10 {p.push(start)}
+    }
+    if p.len()<2 {fail .Invalid}
+    let t=ChTray {f:a.f,h:a.h,outer:a.outer.clone(),inner:move p,lo:d,hi:a.h,rim:a.rim,inside_rim:std.num.max(0.0,a.rim-d)}
+    .Change(.Tray(move t))
+}
+
+// Smooth planar sections with inward setback t have A(t)=A-Pt+pi*t².
+// Integrate t=r-sqrt(r²-(r-z)²) over the rounded lower strip, retaining
+// the area of its smaller end plate in the surface correction.
+priv fn ch_cap_correction(p:[garnet.revolution.Node],r:f64) -> ChArea {
+    if r<=0.0 {return .{vol:0.0,area:0.0}}
+    let perimeter=ch_loop_length(p)
+    let pi=std.f64.PI
+    let vol= -perimeter*r*r*(1.0-pi/4.0)+pi*r*r*r*(5.0/3.0-pi/2.0)
+    let area=perimeter*r*(pi/2.0-2.0)+pi*r*r*(3.0-pi)
+    .{vol,area}
+}
+
+priv fn ch_floor_mom(mut m:Moments,p:[garnet.revolution.Node],f:Placement,z:f64,r:f64,sign:f64) fails {RectError} {
+    if r<=0.0 {return}
+    ch_add_layer(mut m,ch_section_mom(p),f,z+r*0.5,-r*sign,r*r/12.0)
+    for i in 0..16 {
+        let g=ch_gauss(i)
+        let angle=g.x*std.f64.HALF_PI
+        let t=r*std.f64.cos(angle)
+        let curve=ch_smooth_path(p,r-t)?
+        let layer=z+r*(1.0-std.f64.sin(angle))
+        ch_add_layer(mut m,ch_section_mom(curve),f,layer,sign*t*g.y*std.f64.HALF_PI,0.0)
+    }
+}
+
+priv fn ch_rolled_side(p:[garnet.revolution.Node],z:f64,h:f64,r:f64) -> garnet.revolution.RolledWall fails {RectError} {
+    let floor=if r>0.0 {ch_smooth_path(p,r)?} else {[]}
+    .{side:ch_straight(p,z+r,h),floor:move floor,r}
+}
+
+priv fn ch_rolled_step(s:ChTray) -> str fails {RectError} {
+    let axis=garnet.revolution.AxisMap {o:rs_vec(s.f.origin),x:rs_vec(s.f.x),y:rs_vec(s.f.y),z:rs_vec(s.f.z)}
+    let outer=ch_rolled_side(s.outer,0.0,s.h,s.rim)?
+    let inner:Option<garnet.revolution.RolledWall>=.None
+    if !s.inner.is_empty() {inner=.Some(ch_rolled_side(s.inner,s.lo,s.h,s.inside_rim)?)}
+    garnet.revolution.rolled_tray(axis,outer,inner) ?? fail .Failed
+}
+
+priv fn ch_read_rolled(file:Map<u64,StepEntity>,faces:[u64]) -> ChangeShape fails {RectError} {
+    let n=faces.len()
+    if n<8 {fail .Unsupported}
+    let f=ch_wall_frame(file,faces[n-2])?
+    let end=ch_wall_frame(file,faces[n-1])?
+    let h=rx_dot(f.z,rx_sub(end.origin,f.origin))
+    if !(h>0.0) {fail .Unsupported}
+    let .Some(lid)=file.get_view(faces[n-1]) else {fail .Unsupported}
+    let p=ch_wall_loop(file,lid.refs[0],f,true)?
+    if p.len()*2+2>n {fail .Unsupported}
+    let skin=require_entity(file,faces[p.len()],"ADVANCED_FACE",2) ?? fail .Unsupported
+    let .Some(surface)=file.get_view(skin.refs[1]) else {fail .Unsupported}
+    if surface.kind!="CYLINDRICAL_SURFACE" && surface.kind!="TOROIDAL_SURFACE" && surface.kind!="SPHERICAL_SURFACE" {fail .Unsupported}
+    let radius=ar_radius(surface,1)?
+    if !(radius>0.0 && radius<h) {fail .Unsupported}
+    let t=ChTray {f,h,outer:move p,rim:radius}
+    if lid.refs.len()==3 {
+        t.inner=ch_wall_loop(file,lid.refs[1],f,false)?
+        let floor=ch_wall_frame(file,faces[n-3])?
+        t.lo=rx_dot(f.z,rx_sub(floor.origin,f.origin))
+        if !(t.lo>0.0 && t.lo<h) {fail .Unsupported}
+        t.hi=h
+        t.inside_rim=std.num.max(0.0,radius-t.lo)
+    }
+    let text=ch_rolled_step(t) ?? fail .Unsupported
+    if !ar_matches(file,text) {fail .Unsupported}
+    .Tray(move t)
+}

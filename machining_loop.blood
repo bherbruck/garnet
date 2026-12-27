@@ -1,0 +1,227 @@
+namespace garnet.machining
+
+// For an upright cutter the machined height depends only on planar
+// distance to the tool path. Integrate along the normal rays of the
+// cubic, stopping each ray at its first equidistant competitor.
+priv struct Reach {
+    a:P,b:P,c:P,d:f64,e:f64
+}
+
+priv fn support(q:Reach,w:f64) -> f64 {
+    let den=q.d+w*q.e
+    if den<=0.0 {return 1e100}
+    let v=plus(q.a,times(plus(q.b,times(q.c,w)),w))
+    dot(v,v)/den
+}
+priv fn station(q:Reach,w:f64) -> f64 {
+    let v=plus(q.a,times(plus(q.b,times(q.c,w)),w))
+    let d=plus(q.b,times(q.c,2.0*w))
+    2.0*dot(v,d)*(q.d+w*q.e)-q.e*dot(v,v)
+}
+
+// For a normal N at t, write C(t+w)-C(t)=w(A+B w+C w²).
+// Cancelling w² in the equidistance equation gives the quotient
+// Q(w)/D(w) of a quartic and a linear function of w. Where D>0,
+// (Q'D-QD')'=Q''D. Splitting at roots of Q'' isolates minima.
+priv fn limit(q:Reach,t:f64,r:f64) -> f64 {
+    let lo= -t
+    let hi=1.0-t
+    if q.e>0.0 {lo=std.num.max(lo,-q.d/q.e)}
+    else if q.e<0.0 {hi=std.num.min(hi,-q.d/q.e)}
+    else if q.d<=0.0 {return r}
+    if lo>=hi {return r}
+    let a=12.0*dot(q.c,q.c)
+    let b=6.0*dot(q.c,q.b)
+    let c=2.0*dot(q.b,q.b)+4.0*dot(q.a,q.c)
+    let det=b*b-a*c
+    let cuts:Vec<f64>=[lo]
+    if a>0.0 && det>0.0 {
+        let root=std.f64.sqrt(det)
+        for v in [(-b-root)/a,(-b+root)/a] {
+            if v>lo && v<hi {cuts.push(v)}
+        }
+    }
+    cuts.push(hi)
+    let ceiling=r
+    for i in 0..cuts.len()-1 {
+        let u=cuts[i]
+        let v=cuts[i+1]
+        ceiling=std.num.min(ceiling,std.num.min(support(q,u),support(q,v)))
+        if station(q,u)>=0.0 || station(q,v)<=0.0 {continue}
+        for j in 0..48 {
+            let w=0.5*(u+v)
+            if station(q,w)<0.0 {u=w} else {v=w}
+        }
+        ceiling=std.num.min(ceiling,support(q,(u+v)*0.5))
+    }
+    ceiling
+}
+
+// Integrals of depth and excess wall area under the signed linear
+// planar Jacobian a+b*rho. For the two end caps the density is 2*pi*rho.
+priv fn radial(s:Carriage,a:f64,b:f64,d:f64) -> P {
+    let f=s.corner
+    let r=s.radius-f
+    let u=std.num.min(d,r)
+    let depth=s.depth-f
+    let x=std.num.min(f,std.num.max(0.0,d-r))
+    let angle=std.f64.asin(x/f)
+    let root=std.f64.sqrt(std.num.max(0.0,f*f-x*x))
+    let j=a+b*r
+    let vol=s.depth*(a*u+0.5*b*u*u)+depth*(j*x+0.5*b*x*x)+j*(x*root+f*f*angle)*0.5+
+            b*(f*f*f-root*root*root)/3.0
+    let wall=if d>=s.radius {depth*(a+b*s.radius)} else {0.0}
+    let area=j*(f*angle-x)+b*(f*(f-root)-0.5*x*x)+wall
+    .{x:vol,y:area}
+}
+
+priv fn coefficients(s:Carriage,t:f64) -> Reach {
+    let d0=minus(s.path[1],s.path[0])
+    let d1=minus(s.path[2],s.path[1])
+    let d2=minus(s.path[3],s.path[2])
+    let a=times(mix(mix(d0,d1,t),mix(d1,d2,t),t),3.0)
+    let b=times(mix(minus(d1,d0),minus(d2,d1),t),3.0)
+    let c=minus(minus(d2,d1),minus(d1,d0))
+    let n=unit(P{x:-a.y,y:a.x})
+    .{a,b,c,d:2.0*dot(n,b),e:2.0*dot(n,c)}
+}
+priv fn span_mass(s:Carriage,nodes:[Node],start:f64,end:f64) -> P {
+    let sum=P{}
+    for node in nodes {
+        let t=along(start,end,node.u)
+        let q=coefficients(s,t)
+        let speed=norm(q.a)
+        let k=q.d/(speed*speed)
+        for sign in [-1.0f64,1.0f64] {
+            let d=limit(Reach{d:q.d*sign,e:q.e*sign,..q},t,s.radius)
+            sum=plus(sum,times(radial(s,1.0,-k*sign,d),speed*node.w))
+        }
+    }
+    times(sum,end-start)
+}
+priv fn resolve_span(s:Carriage,nodes:[Node],start:f64,end:f64,full:P,depth:u64) -> P {
+    let mid=(start+end)*0.5
+    let left=span_mass(s,nodes,start,mid)
+    let right=span_mass(s,nodes,mid,end)
+    let next=plus(left,right)
+    if depth==0 || norm(minus(full,next))<1e-9 {return next}
+    plus(resolve_span(s,nodes,start,mid,left,depth-1),resolve_span(s,nodes,mid,end,right,depth-1))
+}
+
+priv fn clear_ends(s:Carriage) fails {Error} {
+    for t in [0.0f64,1.0f64] {
+        let f=frame(s,t)
+        let q=coefficients(s,t)
+        let inward=if t==0.0 {f.t} else {times(f.t,-1.0)}
+        for p in s.path {
+            if dot(inward,minus(p,f.o))< -1e-9 {fail Error{reason:"Path doubles back across an endpoint"}}
+        }
+        if limit(q,t,s.radius)<s.radius || limit(Reach{d:-q.d,e:-q.e,..q},t,s.radius)<s.radius {
+            fail Error{reason:"A pass obstructs a terminal cap"}
+        }
+    }
+}
+
+// The mesh has its own distance computation. It uses a chordal guide
+// and the piecewise-linear level set at the radius to split triangles
+// across the vertical wall. It never supplies the mass integral.
+priv fn closest_chord(path:[P],p:P) -> f64 {
+    let best=1e100f64
+    for j in 0..path.len()-1 {
+        let a=path[j]
+        let d=minus(p,a)
+        let v=minus(path[j+1],a)
+        let t=std.num.max(0.0,std.num.min(1.0,dot(d,v)/dot(v,v)))
+        let q=minus(d,times(v,t))
+        best=std.num.min(best,dot(q,q))
+    }
+    std.f64.sqrt(best)
+}
+priv fn floor_point(s:Carriage,p:P) -> P {
+    if p.z>s.radius {return P{z:0.0,..p}}
+    let v=std.num.max(0.0,p.z-s.radius+s.corner)
+    P{z:s.corner-s.depth-std.f64.sqrt(std.num.max(0.0,s.corner*s.corner-v*v)),..p}
+}
+priv fn slice_edge(s:Carriage,a:P,b:P) -> P {
+    let p=if a.z<b.z {a} else {b}
+    let q=if a.z<b.z {b} else {a}
+    let v=mix(p,q,(s.radius-p.z)/(q.z-p.z))
+    .{z:0.0,..v}
+}
+priv fn split_wall(s:Carriage,mut body:ChartBody,a:P,b:P,c:P) fails {Error} {
+    let floor=s.corner-s.depth
+    let p=slice_edge(s,a,b)
+    let q=slice_edge(s,a,c)
+    let below=a.z<s.radius
+    let z=if below {floor} else {0.0}
+    let w=if below {0.0} else {floor}
+    let u=P{z,..p}
+    let v=P{z,..q}
+    let m=P{z:w,..p}
+    let n=P{z:w,..q}
+    triangle(mut body,floor_point(s,a),u,v)?
+    quad(mut body,m,floor_point(s,b),floor_point(s,c),n)?
+    quad(mut body,v,u,m,n)?
+}
+priv fn patch(s:Carriage,mut body:ChartBody,a:P,b:P,c:P) fails {Error} {
+    let x=a.z<s.radius
+    let y=b.z<s.radius
+    let z=c.z<s.radius
+    if x==y && y==z {triangle(mut body,floor_point(s,a),floor_point(s,b),floor_point(s,c))?}
+    else if y==z {split_wall(s,mut body,a,b,c)?}
+    else if x==z {split_wall(s,mut body,b,c,a)?}
+    else {split_wall(s,mut body,c,a,b)?}
+}
+priv fn loop_skin(s:Carriage,mut body:ChartBody) fails {Error} {
+    let path:Vec<P>=[]
+    for i in 0..321 {path.push(frame(s,i.to_f64()/320.0).o)}
+    let base=P{z:s.low.z,..mix(s.low,s.high,0.5)}
+    let width=minus(s.high,s.low)
+    let nx=std.f64.ceil(width.x*2.0/s.corner).to_u64()
+    let ny=std.f64.ceil(width.y*2.0/s.corner).to_u64()
+    if nx*ny>100000 {fail Error{reason:"Meshing budget exceeded"}}
+    let prev:Vec<P>=[]
+    for i in 0..nx+1 {
+        let row:Vec<P>=[]
+        for j in 0..ny+1 {
+            let p=P{x:along(s.low.x,s.high.x,i.to_f64()/nx.to_f64()),y:along(s.low.y,s.high.y,j.to_f64()/ny.to_f64())}
+            let d=closest_chord(path,p)
+            if std.f64.abs(d-s.radius)<1e-6 {d=s.radius+1e-6}
+            if (i==0 || i==nx || j==0 || j==ny) && d<s.radius {fail Error{reason:"Untrimmed perimeter"}}
+            row.push(.{z:d,..p})
+            if i>0 && j>0 {
+                patch(s,mut body,prev[j-1],row[j-1],row[j])?
+                patch(s,mut body,prev[j-1],row[j],prev[j])?
+            }
+            if i==0 && j>0 {skirt(mut body,p,floor_point(s,row[j-1]),base)?}
+            if i==nx && j>0 {skirt(mut body,floor_point(s,row[j-1]),p,base)?}
+        }
+        if i>0 {
+            skirt(mut body,floor_point(s,prev[0]),floor_point(s,row[0]),base)?
+            skirt(mut body,floor_point(s,row[ny]),floor_point(s,prev[ny]),base)?
+        }
+        prev=move row
+    }
+}
+
+pub fn upright_cut(s:Carriage) -> ChartBody fails {Error} {
+    if !(s.path.len()==4 && s.lean==0.0 && s.corner>0.0 && s.radius>s.corner &&
+         s.depth>s.corner && s.length>s.depth && s.low.z< -s.depth && s.high.z==0.0 &&
+         s.high.x>s.low.x && s.high.y>s.low.y) {fail Error{reason:"Invalid stock or upright tool"}}
+    for p in s.path {if p.z!=0.0 {fail Error{reason:"Expected a horizontal spline"}}}
+    clear_ends(s)?
+    let l=minus(s.high,s.low)
+    let body=ChartBody{volume:l.x*l.y*l.z,area:2.0*(l.x*l.y+l.y*l.z+l.z*l.x)}
+    let q=gauss(1)
+    let delta=radial(s,0.0,2.0*std.f64.PI,s.radius)
+    for i in 0..64 {
+        let a=i.to_f64()/64.0
+        let b=(i+1).to_f64()/64.0
+        delta=plus(delta,resolve_span(s,q,a,b,span_mass(s,q,a,b),16))
+    }
+    body.area+=delta.y
+    body.volume-=delta.x
+    loop_skin(s,mut body)?
+    body
+}
+

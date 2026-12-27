@@ -1,0 +1,229 @@
+namespace garnet.revolution
+
+/// A top feature starts at the deck and terminates at either its axis
+/// or the underside of the plate. The meridian points with material on
+/// the left, so the same operation accepts a drilled hole and a post.
+pub struct DeckPort {pub x:f64=0.0,pub y:f64=0.0,pub p:Vec<Node>}
+priv struct ChEnds {low:Vec<u64>=[],high:Vec<u64>=[]}
+
+priv fn deck_feature(mut w:Writer,mut faces:Vec<u64>,port:DeckPort,lo:f64,hi:f64) -> ChEnds fails {Error} {
+    let n=port.p.len()
+    if n<2 || std.f64.abs(port.p[0].z-hi)>1e-9 {fail Error {reason:"missing deck opening"}}
+    let f=Plane {o:V{x:port.x,y:port.y},x:V{x:1.0},z:V{z:1.0}}
+    let rings:Vec<RollRow>=[]
+    for a in port.p {
+        if a.r<0.0 {fail Error {reason:"meridian crosses its axis"}}
+        rings.push(grow_ring(mut w,V{x:port.x,y:port.y,z:a.z},a.r)?)
+    }
+    for i in 0..n-1 {
+        let a=port.p[i]
+        let b=port.p[i+1]
+        let skin=w.skin(f,a,b,f)
+        let ids:Vec<u64>=[]
+        for k in 0..4 {
+            let rays=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+            let plane=Plane {o:f.o,x:rays[k],z:f.z}
+            let curve=w.generator(plane,a,b)?
+            ids.push(w.edge(rings[i].ids[k],rings[i+1].ids[k],curve))
+        }
+        for k in 0..4 {
+            let edges:Vec<u64>=[]
+            w.use_edge(mut edges,rings[i].rims[k],true)
+            w.use_edge(mut edges,ids[(k+1)%4],true)
+            w.use_edge(mut edges,rings[i+1].rims[k],false)
+            w.use_edge(mut edges,ids[k],false)
+            faces.push(w.face(edges,skin.id,skin.same))
+        }
+    }
+    let result=ChEnds {high:rings[0].rims.clone()}
+    if port.p[n-1].r!=0.0 {
+        if std.f64.abs(port.p[n-1].z-lo)>1e-9 {fail Error {reason:"unclosed turn"}}
+        result.low=rings[n-1].rims.clone()
+    }
+    move result
+}
+
+priv fn deck_outline(mut w:Writer,mut faces:Vec<u64>,outline:[Node],z:f64,h:f64,d:f64,through:bool)
+    -> ChEnds fails {Error} {
+    let low=roll_row(mut w,outline,z+(if through {d} else {0.0}),0.0)?
+    let high=roll_row(mut w,outline,h-d,0.0)?
+    roll_faces(mut w,mut faces,outline,low,high,false)?
+    let ends=ChEnds {}
+    if d==0.0 {return .{low:low.rims.clone(),high:high.rims.clone()}}
+    let top=grow_end(mut w,outline,high,d,true)?
+    grow_band(mut w,mut faces,outline,high,top,true)?
+    ends.high=top.rims.clone()
+    if through {
+        let base=grow_end(mut w,outline,low,d,false)?
+        grow_band(mut w,mut faces,outline,low,base,false)?
+        ends.low=base.rims.clone()
+    } else {
+        let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+        let axis=w.frame(V{z},f.z,f.x)
+        let surface=w.record("PLANE('',#$axis)")
+        let ring=wall_bound(mut w,low.rims,false,true)
+        faces.push(w.record("ADVANCED_FACE('',(#$ring),#$surface,.T.)"))
+    }
+    move ends
+}
+
+priv fn deck_end(mut w:Writer,z:f64,up:bool,perimeter:[u64],cuts:[u64]) -> u64 {
+    let axis=w.frame(V{z},V{z:1.0},V{x:1.0})
+    let plane=w.record("PLANE('',#$axis)")
+    let ids:Vec<u64>=[wall_bound(mut w,perimeter,up,true)]
+    for cut in cuts {ids.push(cut)}
+    w.record("ADVANCED_FACE('',(${refs(ids)}),#$plane,${flag(up)})")
+}
+
+priv fn deck_finish(mut w:Writer,faces:[u64]) -> str {
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data.clone()
+}
+
+pub struct PlateDeck {
+    pub outer:Vec<Node>, pub low:f64,pub high:f64,pub radius:f64=0.0
+    pub ports:Vec<DeckPort>=[]
+    pub window:Vec<Node>=[],pub floor:f64=0.0
+}
+
+pub fn turned_deck(deck:PlateDeck) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let outside=deck_outline(mut w,mut faces,deck.outer,deck.low,deck.high,deck.radius,true)?
+    let base:Vec<u64>=[]
+    let cap:Vec<u64>=[]
+    for hole in deck.ports {
+        let inside=deck_feature(mut w,mut faces,hole,deck.low,deck.high)?
+        if !inside.low.is_empty() {base.push(wall_bound(mut w,inside.low,true,false))}
+        cap.push(wall_bound(mut w,inside.high,false,false))
+    }
+    if !deck.window.is_empty() {
+        let port=deck_outline(mut w,mut faces,deck.window,deck.floor,deck.high,deck.radius,deck.floor==deck.low)?
+        if !port.low.is_empty() {base.push(wall_bound(mut w,port.low,false,false))}
+        cap.push(wall_bound(mut w,port.high,true,false))
+    }
+    faces.push(deck_end(mut w,deck.low,false,outside.low,base))
+    faces.push(deck_end(mut w,deck.high,true,outside.high,cap))
+    deck_finish(mut w,faces)
+}
+
+
+pub fn multi_wall(stock:StraightWall,tools:[StraightWall],split:bool) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+    let faces:Vec<u64>=[]
+    let base:Vec<u64>=[]
+    let cap:Vec<u64>=[]
+    let solids:Vec<u64>=[]
+    for cut in tools {
+        let sides=wall_build(mut w,mut faces,f,cut,split)?
+        if split {
+            faces.push(wall_cap(mut w,f,cut.z0,false,sides.low.edges,[]))
+            faces.push(wall_cap(mut w,f,cut.z1,true,sides.high.edges,[]))
+            let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+            solids.push(w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)"))
+            faces=[]
+        } else {
+            if cut.z0==stock.z0 {base.push(wall_bound(mut w,sides.low.edges,true,false))}
+            else {faces.push(wall_cap(mut w,f,cut.z0,true,sides.low.edges,[]))}
+            if cut.z1==stock.z1 {cap.push(wall_bound(mut w,sides.high.edges,false,false))}
+            else {faces.push(wall_cap(mut w,f,cut.z1,false,sides.high.edges,[]))}
+        }
+    }
+    if !split {
+        let body=wall_build(mut w,mut faces,f,stock,true)?
+        faces.push(deck_end(mut w,stock.z0,false,body.low.edges,base))
+        faces.push(deck_end(mut w,stock.z1,true,body.high.edges,cap))
+        return deck_finish(mut w,faces)
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+
+priv fn conduit_band(mut w:Writer,mut faces:Vec<u64>,r:f64,t:f64,sweep:f64,out:bool)
+    -> ChEnds fails {Error} {
+    let ends=ChEnds {}
+    let p=[node(r+t,0.0),node(r,t),node(r-t,0.0),node(r,-t)]
+    let axis=w.frame(V{},V{z:1.0},V{x:1.0})
+    let torus=w.record("TOROIDAL_SURFACE('',#$axis,${number(r)},${number(t)})")
+    let n=std.f64.ceil(sweep/std.f64.HALF_PI).to_u64()
+    let previous=WallRings {}
+    for k in 0..n+1 {
+        let u=sweep*k.to_f64()/n.to_f64()
+        let ray=V{x:std.f64.cos(u),y:std.f64.sin(u)}
+        let plane=Plane {o:V{},x:ray,z:V{z:1.0}}
+        let ring=WallRings {}
+        let circle=w.circle(mul(ray,r),cross(ray,V{z:1.0}),ray,t)
+        for a in p {ring.v.push(w.vertex(addv(mul(plane.x,a.r),V{z:a.z})))}
+        for i in 0..4 {ring.edges.push(w.edge(ring.v[i],ring.v[(i+1)%4],circle))}
+        if k==0 {ends.low=ring.edges.clone()}
+        else {
+            let rims:Vec<u64>=[]
+            for i in 0..4 {
+                let orbit=w.circle(V{z:p[i].z},V{z:1.0},V{x:1.0},p[i].r)
+                rims.push(w.edge(previous.v[i],ring.v[i],orbit))
+            }
+            for i in 0..4 {
+                let ids:Vec<u64>=[]
+                let loop_edges=[rims[i],ring.edges[i],rims[(i+1)%4],previous.edges[i]]
+                for j in 0..4 {w.use_edge(mut ids,loop_edges[if out {j} else {3-j}],j<2)}
+                faces.push(w.face(ids,torus,out))
+            }
+        }
+        previous=move ring
+    }
+    ends.high=previous.edges.clone()
+    move ends
+}
+
+pub fn curved_conduit(r:f64,t:f64,d:f64,sweep:f64) -> str fails {Error} {
+    if !(t>d && d>0.0 && r>t && sweep>0.0 && sweep<2.0*std.f64.PI) {fail Error {reason:"invalid swept annulus"}}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let outer=conduit_band(mut w,mut faces,r,t,sweep,true)?
+    let inner=conduit_band(mut w,mut faces,r,t-d,sweep,false)?
+    let a=Plane {o:V{},x:V{x:1.0},z:V{y:-1.0}}
+    let ray=V{x:std.f64.cos(sweep),y:std.f64.sin(sweep)}
+    let b=Plane {o:V{},x:ray,z:cross(ray,V{z:1.0})}
+    faces.push(wall_cap(mut w,a,0.0,true,outer.low,inner.low))
+    faces.push(wall_cap(mut w,b,0.0,false,outer.high,inner.high))
+    deck_finish(mut w,faces)
+}
+
+
+pub fn drafted_cross(stock:StraightWall,r:f64,y:f64,z:f64) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+    let holes=Vec.filled<u64>(4,0)
+    let ends:Vec<u64>=[]
+    if stock.low.len()!=4 || stock.high.len()!=4 || z-r<=stock.z0 || z+r>=stock.z1 {
+        fail Error {reason:"invalid cross drill"}
+    }
+    for i in [1u64,3] {
+        let sign=if i==1 {1.0f64} else {-1.0}
+        let slope=(stock.high[i].r-stock.low[i].r)/(stock.z1-stock.z0)
+        let x=stock.low[i].r+slope*(z-stock.z0)
+        let n=unit(V{x:sign,z:-slope*sign})?
+        let major=unit(V{x:slope,z:1.0})?
+        let c=V{x,y,z}
+        let a=r*hypot(1.0,slope)
+        let ellipse=w.frame(c,n,major)
+        let curve=w.record("ELLIPSE('',#$ellipse,${number(a)},${number(r)})")
+        let v=w.vertex(addv(c,mul(major,a)))
+        let e=w.edge(v,v,curve)
+        holes[i]=wall_bound(mut w,[e],false,false)
+        ends.push(wall_bound(mut w,[e],true,false))
+    }
+    let axis=w.frame(V{y,z},V{x:1.0},V{z:1.0})
+    let skin=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r)})")
+    faces.push(w.record("ADVANCED_FACE('',(${refs(ends)}),#$skin,.F.)"))
+    let body=wall_with_cuts(mut w,mut faces,f,stock,true,holes)?
+    faces.push(wall_cap(mut w,f,stock.z0,false,body.low.edges,[]))
+    faces.push(wall_cap(mut w,f,stock.z1,true,body.high.edges,[]))
+    deck_finish(mut w,faces)
+}
+

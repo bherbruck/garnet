@@ -1,0 +1,192 @@
+namespace garnet
+
+// A displaced planar face has reliable in-plane coordinates. Reconcile
+// each corner by minimizing the sum of squared in-plane errors. Relative
+// coordinates keep this solve well conditioned far from the origin.
+@derive(Copy)
+priv struct SewPoint {p:XYZ,n:XYZ}
+
+priv fn sew_corner(samples:[SewPoint],tol:f64) -> XYZ fails {RectError} {
+    if samples.len()<3 {fail .Invalid}
+    let o=samples[0].p
+    let x=rx_zero()
+    let y=rx_zero()
+    let z=rx_zero()
+    let rhs=rx_zero()
+    for s in samples {
+        let v=rx_sub(s.p,o)
+        let n=s.n
+        x.x+=1.0
+        y.y+=1.0
+        z.z+=1.0
+        x=rx_sub(x,rx_scale(n,n.x))
+        y=rx_sub(y,rx_scale(n,n.y))
+        z=rx_sub(z,rx_scale(n,n.z))
+        rhs=rx_add(rhs,rx_sub(v,rx_scale(n,rx_dot(n,v))))
+    }
+    let m=Placement{origin:o,x,y,z}
+    if rx_det(m)<1e-12 {fail .Unsupported}
+    let p=rx_add(o,rx_inverse(m,rhs))
+    for s in samples {
+        if !(rx_len(rx_sub(p,s.p))<=tol) {fail .Invalid}
+    }
+    p
+}
+
+priv fn sew_reverse(mut ring:Vec<u64>) {
+    for i in 0..(ring.len()/2) {
+        let j=ring.len()-1-i
+        let k=ring[i]
+        ring[i]=ring[j]
+        ring[j]=k
+    }
+}
+
+// Require exactly two uses per edge and solve orientation constraints
+// before using the sign of the enclosed volume to select the exterior.
+@derive(Copy)
+priv struct SewSide {index:u64,flip:bool}
+
+priv fn sew_orient(mut body:PolySolid) fails {RectError} {
+    let first:Map<HalfEdge,SewSide>=Map.new()
+    let links:Vec<Vec<SewSide>>=[]
+    let count=0u64
+    for i in 0..body.facets.len() {
+        links.push([])
+        let ring=body.facets[i].view_of()
+        for j in 0..ring.len() {
+            let a=ring[j]
+            let b=ring[(j+1)%ring.len()]
+            let key=HalfEdge{source:std.num.min(a,b),target:std.num.max(a,b)}
+            if first.lookup(key) is .Some(other) {
+                let flip=other.flip==(a<b)
+                links[i].push(.{index:other.index,flip})
+                links[other.index].push(.{index:i,flip})
+            } else {
+                first.insert(key,.{index:i,flip:a<b})
+            }
+            count+=1
+        }
+    }
+    if count!=first.len()*2 {fail .Invalid}
+    for i in 0..links.len() {
+        if links[i].len()!=body.facets[i].len() {fail .Invalid}
+    }
+    let seen: Set<u64>=Set.new()
+    let _=seen.insert(0)
+    let flip=Vec.filled(links.len(),false)
+    let queue:Vec<u64>=[0]
+    let j=0u64
+    while j<queue.len() {
+        let i=queue[j]
+        for adj in links[i] {
+            let sign=flip[i]!=adj.flip
+            if seen.insert(adj.index) {
+                flip[adj.index]=sign
+                queue.push(adj.index)
+            } else if flip[adj.index]!=sign {fail .Invalid}
+        }
+        j+=1
+    }
+    if seen.len()!=links.len() {fail .Invalid}
+    for i in 0..links.len() {
+        if flip[i] {sew_reverse(mut body.facets[i])}
+    }
+    let vol=pp_mass(body).v
+    if vol==0.0 || !std.f64.is_finite(vol) {fail .Invalid}
+    if vol<0.0 {
+        for i in 0..links.len() {sew_reverse(mut body.facets[i])}
+    }
+    let _=pp_shells(body)?
+}
+
+priv fn sew_flat(faces:[SrFace],tol:f64) -> WireSolid fails {RectError} {
+    if faces.len()<4 {fail .Invalid}
+    let groups:Vec<Vec<SewPoint>>=[]
+    let body=PolySolid{vertices:[],facets:[]}
+    for face in faces {
+        let ring:Vec<u64>=[]
+        let ids:Set<u64>=Set.new()
+        for p in face.vertices {
+            let found=groups.len()
+            for k in 0..groups.len() {
+                if rx_len(rx_sub(p,groups[k][0].p))>tol {continue}
+                if found!=groups.len() {fail .Invalid}
+                for s in groups[k] {
+                    if rx_len(rx_sub(p,s.p))>tol {fail .Invalid}
+                }
+                found=k
+            }
+            if !ids.insert(found) {fail .Invalid}
+            if found==groups.len() {groups.push([])}
+            groups[found].push(.{p,n:face.normal})
+            ring.push(found)
+        }
+        if ring.len()<3 {fail .Invalid}
+        body.facets.push(move ring)
+    }
+    for samples in groups {body.vertices.push(sew_corner(samples,tol)?)}
+    sew_orient(mut body)?
+    let fixed:Vec<SrFace>=[]
+    let convex=true
+    for ring in body.facets {
+        let plane=pp_plane(body,ring)?
+        let vertices:Vec<XYZ>=[]
+        for k in ring {
+            let p=body.vertices[k]
+            if std.f64.abs(rx_dot(plane.n,rx_sub(p,plane.p)))>1e-8 {fail .Unsupported}
+            vertices.push(p)
+        }
+        for p in body.vertices {
+            if rx_dot(plane.n,rx_sub(p,plane.p))>1e-8 {convex=false}
+        }
+        fixed.push(.{normal:plane.n,vertices:move vertices})
+    }
+    if (try sr_prism(fixed)) is .Ok(s) {return move s}
+    if !convex {fail .Unsupported}
+    .Poly(move body)
+}
+
+pub fn sew_exchange(text:str,tolerance:f64) -> WireSolid fails {RectError} {
+    if !(tolerance>0.0 && std.f64.is_finite(tolerance)) {fail .Invalid}
+    let file=parse_step(text) ?? fail .Invalid
+    let scale=length_scale(file) ?? fail .Unsupported
+    if scale!=1000.0 {fail .Unsupported}
+    let found=false
+    let flat=true
+    let graph=StepShell {uses:[],origins:[],next:[],first:Map.new(),twins:[],faces:Set.new(),poles:Set.new(),loops:0}
+    for id in file.keys_view() {
+        let .Some(s)=file.get_view(id) else {fail .Invalid}
+        if s.kind!="SHELL_BASED_SURFACE_MODEL" {continue}
+        if found {fail .Unsupported}
+        found=true
+        for shell in s.refs {
+            let .Some(g)=file.get_view(shell) else {fail .Invalid}
+            if g.kind!="OPEN_SHELL" || g.refs.is_empty() {fail .Unsupported}
+            for face in g.refs {
+                if !graph.faces.insert(face) {fail .Invalid}
+                let f=require_entity(file,face,"ADVANCED_FACE",2) ?? fail .Unsupported
+                let .Some(surface)=file.get_view(f.refs[1]) else {fail .Invalid}
+                if surface.kind!="PLANE" {flat=false}
+                read_ring(file,mut graph,shell,face,f.refs[1],f.refs[0]) ?? fail .Invalid
+            }
+        }
+    }
+    if !found || graph.uses.len()>4096 || !graph.poles.is_empty() {fail .Unsupported}
+    if !flat {
+        if graph.faces.len()==1 {return .Round(sew_sphere(file,graph.uses)?)}
+        if graph.faces.len()==2 {return .Round(sew_cone(file,graph.uses,tolerance)?)}
+        if graph.faces.len()!=4 {fail .Unsupported}
+        let lens=sew_lens(file,graph.uses)?
+        let m=moments(lens.f.origin)
+        let area=sew_lens_mass(lens,mut m)
+        let volume=m.v
+        let report=Inspection{solids:1,shells:1,faces:4,loops:4,edges:6,vertices:4,euler:2}
+        return .Imported(.{file:move file,uses:move graph.uses,report,volume,area,scale:1.0,
+                           mom:.Some(move m),lens:.Some(move lens)})
+    }
+    let faces=sr_faces(file,graph.uses)?
+    if faces.len()!=graph.faces.len() {fail .Invalid}
+    sew_flat(faces,tolerance)?
+}
+

@@ -1,0 +1,221 @@
+namespace garnet
+
+// Raw moments relative to a nearby origin. Each entry is additive, so material
+// removed by a cut subtracts the same tensor as it contributes to a union.
+priv struct Moments {
+    refpoint:XYZ, v:f64=0.0, first:XYZ, second:Vec<f64>
+}
+priv fn moments(p:XYZ) -> Moments { .{refpoint:p,first:rx_zero(),second:Vec.filled<f64>(9,0.0)} }
+priv fn dyad(mut m:Moments,x:XYZ,v:f64) {
+    for i in 0..3 {
+        for j in 0..3 {
+            m.second[3*i+j] += v*rx_at(x,i)*rx_at(x,j)
+        }
+    }
+}
+priv fn lump(mut m:Moments,p:XYZ,v:f64) {
+    let d = rx_sub(p,m.refpoint)
+    m.first=rx_add(m.first,rx_scale(d,v))
+    m.v+=v
+    dyad(mut m,d,v)
+}
+priv fn add_disk(mut m:Moments,p:XYZ,z:XYZ,r2:f64,v:f64) {
+    lump(mut m,p,v)
+    let f = v*r2*0.25
+    for i in 0..3 { m.second[i*4] += f }
+    dyad(mut m,z,-f)
+}
+priv fn full_moments(mut m:Moments,a:PrimitivePatch,k:f64) {
+    let v=a.volume*k
+    if a.kind==1 {
+        lump(mut m,a.f.origin,v)
+        for i in 0..3 { m.second[i*4] += v*a.r*a.r/5.0 }
+    } else if a.kind==2 {
+        add_disk(mut m,rx_add(a.f.origin,rx_scale(a.f.z,0.5*a.h)),a.f.z,a.r*a.r,v)
+        dyad(mut m,a.f.z,v*a.h*a.h/12.0)
+    } else if a.kind>=3 {
+        let q=rb_mass(xr_round(a))
+        lump(mut m,rx_add(a.f.origin,rx_scale(a.f.z,q.z)),v)
+        for i in 0..3 {m.second[i*4]+=0.5*v*q.axial}
+        dyad(mut m,a.f.z,v*(q.transverse-q.axial))
+    } else {
+        let e=rx_sub(a.hi,a.lo)
+        lump(mut m,rx_world(a.f,rx_scale(rx_add(a.hi,a.lo),0.5)),v)
+        dyad(mut m,a.f.x,v*e.x*e.x/12.0)
+        dyad(mut m,a.f.y,v*e.y*e.y/12.0)
+        dyad(mut m,a.f.z,v*e.z*e.z/12.0)
+    }
+}
+
+// Three Gauss points integrate every slice moment through degree five.
+// The area density is quadratic and the second moment density quartic.
+priv fn ball_slice(mut m:Moments,a:PrimitivePatch,n:XYZ,lo:f64,hi:f64,k:f64) {
+    if hi<=lo {return}
+    let h=(hi-lo)*0.5
+    let mid=lo+h
+    for i in 0..3 {
+        let t=if i==0 {-0.7745966692414834} else if i==1 {0.0} else {0.7745966692414834}
+        let z=mid+h*t
+        let r2=(a.r-z)*(a.r+z)
+        let w=if i==1 {8.0} else {5.0}
+        add_disk(mut m,rx_add(a.f.origin,rx_scale(n,z)),n,r2,k*h*w*std.f64.PI*r2/9.0)
+    }
+}
+priv fn lens_moments(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
+    let delta=rx_sub(b.f.origin,a.f.origin)
+    let d=rx_len(delta)
+    if d>=a.r+b.r {return}
+    if d+a.r<=b.r {full_moments(mut m,a,k);return}
+    if d+b.r<=a.r {full_moments(mut m,b,k);return}
+    let n=rx_scale(delta,1.0/d)
+    let x=0.5*(d+(a.r-b.r)*(a.r+b.r)/d)
+    ball_slice(mut m,a,n,x,a.r,k)
+    ball_slice(mut m,b,n,-b.r,x-d,k)
+}
+priv fn box_slices(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
+    let c=rb_local(b.f,rx_sub(a.f.origin,b.f.origin))
+    let axes=[b.f.x,b.f.y,b.f.z]
+    let active=false
+    for i in 0..3 {
+        let lo=std.num.max(-a.r,rx_at(b.lo,i)-rx_at(c,i))
+        let hi=std.num.min(a.r,rx_at(b.hi,i)-rx_at(c,i))
+        if lo>=hi {return}
+        if lo<= -a.r && hi>=a.r {continue}
+        if active {
+            ball_slice(mut m,a,axes[i],-a.r,lo,-k)
+            ball_slice(mut m,a,axes[i],hi,a.r,-k)
+        } else {
+            ball_slice(mut m,a,axes[i],lo,hi,k)
+            active=true
+        }
+    }
+    if !active {full_moments(mut m,a,k)}
+}
+
+// Circular segment extruded over a centered interval. Integrate from x=t
+// to x=r with y between +/-sqrt(r²-x²), including the first moment and
+// both diagonal moments in the circular section.
+priv fn bar_segment(mut m:Moments,p:XYZ,z:XYZ,n:XYZ,r:f64,t:f64,h:f64,k:f64) {
+    if t>=r || h<=0.0 {return}
+    if t<= -r {
+        let v=k*h*std.f64.PI*r*r
+        add_disk(mut m,p,z,r*r,v)
+        dyad(mut m,z,v*h*h/12.0)
+        return
+    }
+    let d=std.f64.sqrt((r-t)*(r+t))
+    let area=rb_cap2(r,t)
+    if !(area>0.0) {return}
+    let first=2.0*d*d*d/3.0
+    let shift=first/area
+    let ax=(r*r*area+2.0*t*d*d*d)*0.25
+    let ay=(r*r*area-2.0*t*d*d*d/3.0)*0.25
+    let v=k*h*area
+    lump(mut m,rx_add(p,rx_scale(n,shift)),v)
+    dyad(mut m,n,k*h*(ax-first*shift))
+    dyad(mut m,rx_cross(z,n),k*h*ay)
+    dyad(mut m,z,v*h*h/12.0)
+}
+priv fn bar_box_mass(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
+    let c=rb_local(b.f,rx_sub(a.f.origin,b.f.origin))
+    let axes=[b.f.x,b.f.y,b.f.z]
+    let z=a.f.z
+    let low=0.0
+    let high=a.h
+    let axial:u64=0
+    for i in 0..3 {
+        let d=rx_dot(axes[i],z)
+        if std.f64.abs(d)>0.5 {
+            let u=rx_at(b.lo,i)-rx_at(c,i)
+            let w=rx_at(b.hi,i)-rx_at(c,i)
+            low=std.num.max(0.0,if d>0.0 {u} else {-w})
+            high=std.num.min(a.h,if d>0.0 {w} else {-u})
+            axial=i
+        }
+    }
+    let p=rx_add(a.f.origin,rx_scale(z,(low+high)*0.5))
+    let h=high-low
+    bar_segment(mut m,p,z,a.f.x,a.r,-a.r,h,k)
+    for i in 0..3 {
+        if i==axial {continue}
+        bar_segment(mut m,p,z,axes[i],a.r,rx_at(b.hi,i)-rx_at(c,i),h,-k)
+        bar_segment(mut m,p,z,rx_scale(axes[i],-1.0),a.r,rx_at(c,i)-rx_at(b.lo,i),h,-k)
+    }
+}
+priv fn bar_mass(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) {
+    let z=a.f.z
+    let u=b.f.z
+    let w=rx_cross(z,u)
+    let sine=rx_len(w)
+    let delta=rx_sub(b.f.origin,a.f.origin)
+    let d=rx_dot(delta,z)
+    let co=rx_dot(z,u)
+    if sine>1e-12 {
+        x_bar_mass(mut m,a,b,k)
+        return
+    }
+    let end=d+co*b.h
+    let lo=std.num.max(0.0,std.num.min(d,end))
+    let hi=std.num.min(a.h,std.num.max(d,end))
+    let p=rx_add(a.f.origin,rx_scale(z,(lo+hi)*0.5))
+    let off=rx_sub(delta,rx_scale(z,d))
+    let q=rx_add(p,off)
+    let gap=rx_len(off)
+    if gap>=a.r+b.r {return}
+    if gap<=std.f64.abs(a.r-b.r) {
+        if a.r<=b.r {bar_segment(mut m,p,z,a.f.x,a.r,-a.r,hi-lo,k)}
+        else {bar_segment(mut m,q,z,a.f.x,b.r,-b.r,hi-lo,k)}
+        return
+    }
+    let t=0.5*(gap+(a.r-b.r)*(a.r+b.r)/gap)
+    let n=rx_scale(off,1.0/gap)
+    bar_segment(mut m,p,z,n,a.r,t,hi-lo,k)
+    bar_segment(mut m,q,z,rx_scale(n,-1.0),b.r,gap-t,hi-lo,k)
+}
+priv fn pair_moments(s:PairBody,cmd:str) -> str fails {RectError} {
+    if s.volume==0.0 {return if cmd=="centroid" {"null"} else {"[[0,0,0],[0,0,0],[0,0,0]]"}}
+    let a=s.a
+    let b=s.b
+    let m=moments(a.f.origin)
+    if s.op!=.Common {full_moments(mut m,a,1.0)}
+    if s.op==.Union {full_moments(mut m,b,1.0)}
+    let k=if s.op==.Common {1.0} else {-1.0}
+    if s.overlap==0.0 {}
+    else if s.relation>=2 {full_moments(mut m,if s.relation==2 {a} else {b},k)}
+    else if xp_post(a,b) is .Some(post) {
+        x_store(mut m,post.f.origin,post.f.x,post.f.y,post.f.z,xp_integral(post),k)
+    }
+    else if xc_valid(a,b) {
+        let f=xc_setup(a,b)
+        x_store(mut m,f.f.origin,f.f.x,f.f.y,f.f.z,xc_integral(f)?,k)
+    }
+    else if xd_valid(a,b) {
+        let f=xd_setup(a,b)?
+        x_store(mut m,f.f.origin,f.f.x,f.f.y,f.f.z,xd_integral(f),k)
+    }
+    else if xtb_valid(a,b) {xtb_mass(mut m,xtb_half(a,b)?,k)}
+    else if xtc_valid(a,b) {xtc_integrate(mut m,xtc_setup(a,b)?,k)}
+    else if xb_valid(a,b) {
+        let f=xb_setup(a,b)?
+        x_store(mut m,f.f.origin,f.f.x,f.f.y,f.f.z,xb_integral(f),k)
+    }
+    else if xs_valid(a,b) {xs_mass(mut m,a,b,k)?}
+    else if a.kind==1 && b.kind==1 {lens_moments(mut m,a,b,k)}
+    else if a.kind==2 && b.kind==2 {bar_mass(mut m,a,b,k)}
+    else {
+        let x=if a.kind>0 {a} else {b}
+        let y=if a.kind>0 {b} else {a}
+        if y.kind!=0 {fail .Unsupported}
+        if x.kind==1 {box_slices(mut m,x,y,k)}
+        else {bar_box_mass(mut m,x,y,k)}
+    }
+    if !(m.v>0.0) || std.f64.abs(m.v-s.volume)>1e-10*(a.volume+b.volume) {fail .Failed}
+    let d=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_add(m.refpoint,d)))}
+    dyad(mut m,d,-m.v)
+    let q=m.second.view_of()
+    let rows:Vec<Vec<f64>>=[
+        [q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]
+    ]
+    std.json.encode(rows)
+}

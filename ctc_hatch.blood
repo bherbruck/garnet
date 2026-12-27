@@ -1,0 +1,193 @@
+namespace garnet.revolution
+
+priv fn die_top_drills(mut s:PatchShell,mut w:Writer,mut top:CtcCap) fails {Error} {
+    let z=V{z:-1.0}
+    let x=V{x:1.0}
+    let point=1.0297442586766545
+    let stations:[V;15]=[V{x:35.0,y:20.0},V{x:110.0,y:20.0},V{x:185.0,y:20.0},
+        V{x:230.0,y:60.0},V{x:230.0,y:135.0},V{x:230.0,y:210.0},V{x:230.0,y:285.0},V{x:230.0,y:360.0},
+        V{x:207.0,y:435.0},V{x:169.0,y:500.0},V{x:155.0,y:560.0},V{x:155.0,y:635.0},V{x:155.0,y:710.0},
+        V{x:35.0,y:760.0},V{x:110.0,y:760.0}]
+    for sign in [-1.0f64,1.0] {
+        for c in stations {
+            let center=x_at(c,sign*c.x)
+            top.holes.push(ctc_blind(mut s,mut w,center,z,x,5.05,30.0,point)?)
+        }
+    }
+    for c in [V{x:216.0,y:25.0},V{x:-150.0,y:755.0}] {
+        top.holes.push(ctc_blind(mut s,mut w,c,z,x,6.0,25.0,point)?)
+    }
+}
+
+// The central port is the union of a rounded rectangle and a
+// concentric circular opening. All trims on the port are analytical.
+priv fn die_port(mut s:PatchShell,mut w:Writer,mut ceiling:CtcCap,mut floor:CtcCap) fails {Error} {
+    let path:Vec<V>=[]
+    let lo=floor.z
+    let hi=ceiling.z
+    let f=std.f64.sqrt(60.0*60.0-35.0*35.0)
+    for sign in [1.0f64,-1.0] {
+        let a=V{x:35.0*sign,y:286.0-f*sign}
+        let b=V{x:35.0*sign,y:286.0+f*sign}
+        let c=V{x:35.0*sign,y:286.0+75.0*sign}
+        let d=V{x:20.0*sign,y:286.0+90.0*sign}
+        let e=x_at(d,-d.x)
+        let g=x_at(c,-c.x)
+        let h=x_at(b,-b.x)
+        for p in [a,b,c,d,e,g] {path.push(p)}
+        z_strip(mut s,mut w,V{y:286.0},a,b,lo,hi,false)?
+        z_flat(mut s,mut w,b,c,lo,hi,V{x:-sign})?
+        z_strip(mut s,mut w,V{x:d.x,y:c.y},c,d,lo,hi,false)?
+        z_flat(mut s,mut w,d,e,lo,hi,V{y:-sign})?
+        z_strip(mut s,mut w,V{x:e.x,y:c.y},e,g,lo,hi,false)?
+        z_flat(mut s,mut w,g,h,lo,hi,V{x:sign})?
+    }
+    ctc_hole(mut s,mut w,mut floor,path)?
+    ctc_hole(mut s,mut w,mut ceiling,path)?
+}
+
+priv fn die_bead_path(mut s:PatchShell,mut w:Writer,mut face:CtcCap,mut ceiling:CtcCap) fails {Error} {
+    let lo=CtcCap{z:-352.0,up:false}
+    let layout:[V;6]=[V{x:91.0,y:159.0},V{x:91.0,y:354.152056},V{x:55.904829,y:421.0},
+        V{x:-55.904829,y:421.0},V{x:-91.0,y:354.152056},V{x:-91.0,y:159.0}]
+    let wall:Vec<V>=[]
+    for r in [10.0f64,18.0] {
+        let path:Vec<V>=[]
+        for i in 0..6 {
+            let p=layout[i]
+            let q=layout[(i+1)%6]
+            let a=tangent_wall(layout[(i+5)%6],p)?
+            let b=tangent_wall(p,q)?
+            let u=addv(p,mul(a,r))
+            let v=addv(p,mul(b,r))
+            let t=addv(q,mul(b,r))
+            path.push(u);path.push(v)
+            z_strip(mut s,mut w,p,u,v,face.z,lo.z,r==10.0)?
+            z_flat(mut s,mut w,v,t,face.z,lo.z,if r==10.0 {b} else {mul(b,-1.0)})?
+        }
+        if r==10.0 {
+            ctc_hole(mut s,mut w,mut lo,path)?
+            wall=path
+        } else {
+            ctc_close(mut s,mut w,lo,path)?
+            ctc_hole(mut s,mut w,mut face,path)?
+        }
+    }
+    let center=CtcCap{z:face.z,up:false}
+    die_cutout(mut s,mut w,mut center,mut ceiling)?
+    ctc_close(mut s,mut w,center,wall)?
+}
+
+priv fn die_hatch(mut s:PatchShell,mut w:Writer,mut base:CtcCap,mut ceiling:CtcCap) fails {Error} {
+    let shelf=CtcCap{z:-360.0,up:false}
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let layout:[V;6]=[V{x:135.0,y:115.0},V{x:135.0,y:365.0},V{x:82.5,y:465.0},
+        V{x:-82.5,y:465.0},V{x:-135.0,y:365.0},V{x:-135.0,y:115.0}]
+    let root:Vec<V>=[]
+    let land:Vec<V>=[]
+    let lim:Vec<V>=[]
+    let theta=0.05235987755982989
+    let cs=std.f64.cos(theta)
+    let sn=std.f64.sin(theta)
+    let level= -340.0+10.0*sn
+    let over=(level+360.0)*sn/cs
+    for i in 0..6 {
+        let p=layout[i]
+        let a=tangent_wall(layout[(i+5)%6],p)?
+        let b=tangent_wall(p,layout[(i+1)%6])?
+        let v=mul(addv(a,b),1.0/(1.0+inner3(a,b)))
+        let lower_pt=z_at(addv(p,mul(v,over)),level)
+        let upper_pt=z_at(addv(p,mul(v,over+10.0*cs)),-330.0)
+        let ctrl=z_at(addv(p,mul(v,30.0*sn/cs)),-330.0)
+        die_quadratic(mut s,mut w,lower_pt,upper_pt,ctrl,std.f64.sqrt(0.5+0.5*sn))
+        root.push(upper_pt);land.push(z_at(p,-360.0));lim.push(lower_pt)
+    }
+    for i in 0..6 {
+        let j=(i+1)%6
+        let v=tangent_wall(layout[i],layout[j])?
+        flat_face(mut s,mut w,[land[i],land[j],lim[j],lim[i]],z_at(mul(v,cs),-sn))?
+        let axis=unit(vminus(root[j],root[i]))?
+        let fillet=round_tube_face(mut w,z_at(root[i],-340.0),axis,z,10.0)
+        patch_face(mut s,mut w,[lim[i],lim[j],root[j],root[i]],V{z:-1.0},fillet,false)?
+    }
+    ctc_hole(mut s,mut w,mut base,root)?
+    let bolts:[V;11]=[V{x:25.0,y:128.0},V{x:74.0,y:128.0},V{x:122.0,y:128.0},
+        V{x:122.0,y:176.0},V{x:122.0,y:224.0},V{x:122.0,y:272.0},V{x:122.0,y:320.0},
+        V{x:122.0,y:361.795},V{x:97.952336,y:407.6},V{x:74.642336,y:452.0},V{x:25.0,y:452.0}]
+    for v in bolts {
+        for sign in [-1.0f64,1.0] {
+            let o=V{x:sign*v.x,y:v.y,z:shelf.z}
+            shelf.holes.push(ctc_blind(mut s,mut w,o,z,x,4.19,25.0,1.0297442586766545)?)
+        }
+    }
+    die_bead_path(mut s,mut w,mut shelf,mut ceiling)?
+    ctc_close(mut s,mut w,shelf,land)?
+}
+
+// An eight-radius cutter runs out onto a conically drafted corner.
+// The cap's tangent segment shrinks to a single point. Translate
+// the arc center along the bisector with zero initial velocity,
+// keeping both straight runs on the cutter's exact cylinder.
+priv fn die_cutout(mut s:PatchShell,mut w:Writer,mut lip:CtcCap,mut ceiling:CtcCap) fails {Error} {
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let layout:[V;6]=[V{x:82.0,y:168.0},V{x:82.0,y:351.933158},V{x:50.464908,y:412.0},
+        V{x:-50.464908,y:412.0},V{x:-82.0,y:351.933158},V{x:-82.0,y:168.0}]
+    let theta=0.05235987755982989
+    let cs=std.f64.cos(theta)
+    let sn=std.f64.sin(theta)
+    let r=8.0
+    let h= -338.0+r*sn
+    let rad=r-(360.0+h)*sn/cs
+    let change=rad-r*cs
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    let cap:Vec<V>=[]
+    for i in 0..6 {
+        let p=layout[i]
+        let a=tangent_wall(layout[(i+5)%6],p)?
+        let b=tangent_wall(p,layout[(i+1)%6])?
+        let offset=mul(addv(a,b),change/(1.0+inner3(a,b)))
+        let u=z_at(addv(p,mul(a,r)),lip.z)
+        let v=z_at(addv(p,mul(b,r)),lip.z)
+        let g=z_at(addv(p,mul(a,rad)),h)
+        let k=z_at(addv(p,mul(b,rad)),h)
+        let tip=z_at(addv(p,offset),-330.0)
+        low.push(u);low.push(v)
+        high.push(g);high.push(k)
+        cap.push(tip)
+        let cone=conic_generator(mut w,z_at(p,lip.z),V{z:-1.0},x,r,theta)
+        ensure_minor(mut s,mut w,z_at(p,lip.z),u,v)?
+        ensure_minor(mut s,mut w,z_at(p,h),g,k)?
+        patch_face(mut s,mut w,[u,v,k,g],mul(addv(a,b),-1.0),cone,false)?
+        let grid:Vec<V>=[]
+        for j in 0..=24 {
+            let side=die_blend(a,b,j.to_f64()/24.0)
+            for l in 0..=24 {
+                let angle=theta+(1.5707963267948966-theta)*l.to_f64()/24.0
+                let ca=std.f64.cos(angle)
+                let s0=1.0-ca/cs
+                let origin=addv(p,mul(offset,s0*s0))
+                let radius=change*(1.0-s0*s0)+r*ca
+                let pt=z_at(addv(origin,mul(side,radius)),-338.0+r*std.f64.sin(angle))
+                grid.push(if l==24 {tip} else {pt})
+            }
+        }
+        die_panel(mut s,mut w,grid,3,3,[g,k,tip,tip],V{z:-1.0},[false,true,false,true])?
+    }
+    for i in 0..6 {
+        let j=(i+1)%6
+        let a=2*i+1
+        let b=2*j
+        let n=tangent_wall(layout[i],layout[j])?
+        flat_face(mut s,mut w,[low[a],low[b],high[b],high[a]],z_at(mul(n,-cs),-sn))?
+        let axis=unit(vminus(cap[j],cap[i]))?
+        let tube=round_tube_face(mut w,z_at(cap[i],-338.0),axis,z,r)
+        patch_face(mut s,mut w,[high[a],high[b],cap[j],cap[i]],V{z:-1.0},tube,false)?
+    }
+    ctc_hole(mut s,mut w,mut lip,low)?
+    let floor=CtcCap{z:-330.0,up:false}
+    die_port(mut s,mut w,mut ceiling,mut floor)?
+    ctc_close(mut s,mut w,floor,cap)?
+}

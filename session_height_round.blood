@@ -1,0 +1,156 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SjOrbit { patch:PrimitivePatch,c:XYZ,r:f64,ball:bool }
+
+priv fn sj_round(a:HeightBlock,t:PrimitivePatch,op:Op,flip:bool) -> HeightJoin fails {RectError} {
+    if t.kind!=1 && t.kind!=2 {fail .Unsupported}
+    let frame=Placement {origin:a.f.origin,x:rb_unit(a.f.x)?,y:rb_unit(a.f.y)?,z:rb_unit(a.f.z)?}
+    let c=pr_local(frame,t.f.origin)
+    if t.kind==2 {
+        if rx_len(rx_cross(t.f.z,frame.z))>1e-11 {fail .Unsupported}
+        if rx_dot(t.f.z,frame.z)<0.0 {c.z-=t.h}
+    }
+    let ball=t.kind==1
+    let r=t.r
+    let lo=XYZ{x:c.x-r,y:c.y-r,z:if ball {c.z-r} else {c.z}}
+    let hi=XYZ{x:c.x+r,y:c.y+r,z:if ball {c.z+r} else {c.z+t.h}}
+    let left=sj_extents(a,frame)?
+    if !sj_active(left,c.x,c.y) {fail .Unsupported}
+    // The block stores the bounding prism for clipping. All boundary
+    // evaluations use the original sphere or circular cylinder.
+    let prism=from_bricks(frame,[Brick{lo,hi}])?
+    let q=sj_meta(a,sj_rect(prism,frame.z)?,op,flip)?
+    q.orbit=.Some(SjOrbit {patch:t,c,r,ball})
+    sj_evaluate(move q)?
+}
+
+priv fn sj_radius(s:Brick,t:SjOrbit,u:f64,v:f64) -> f64 {
+    let h=t.r
+    if u<0.0 {h=std.num.min(h,(s.lo.x-t.c.x)/u)}
+    if u>0.0 {h=std.num.min(h,(s.hi.x-t.c.x)/u)}
+    if v<0.0 {h=std.num.min(h,(s.lo.y-t.c.y)/v)}
+    if v>0.0 {h=std.num.min(h,(s.hi.y-t.c.y)/v)}
+    h
+}
+
+priv fn sj_orbit_sides(q:HeightJoin,t:SjOrbit) -> f64 {
+    let sum=0.0
+    for k in 0..4 {
+        let s=q.left
+        let edge=if k==0 {s.lo.x} else if k==1 {s.hi.x} else if k==2 {s.lo.y} else {s.hi.y}
+        let h=edge-(if k<2 {t.c.x} else {t.c.y})
+        if std.f64.abs(h)>=t.r {continue}
+        let w=std.f64.sqrt((t.r-h)*(t.r+h))
+        let center=if k<2 {t.c.y} else {t.c.x}
+        let a=std.num.max(center-w,if k<2 {s.lo.y} else {s.lo.x})
+        let b=std.num.min(center+w,if k<2 {s.hi.y} else {s.hi.x})
+        let half=(b-a)/32.0
+        for j in 0..128 {
+            let z=a+half*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let height=if k<2 {sj_top(q.a,q.frame,edge,z)} else {sj_top(q.a,q.frame,z,edge)}
+            let dz=if t.ball {std.f64.sqrt(std.num.max(0.0,w*w-(z-center)*(z-center)))} else {0.0}
+            let high=if t.ball {t.c.z+dz} else {t.c.z+t.patch.h}
+            let gap=std.num.min(high,height)-std.num.max(s.lo.z,t.c.z-dz)
+            sum+=std.num.max(0.0,gap)*half*slab_weight(j%8)
+        }
+    }
+    sum
+}
+
+// Integrate spherical fibres with rho = R sin(phi). This absorbs the
+// apparent singularity in the area Jacobian at the projected equator.
+priv fn sj_orbit_area(q:HeightJoin,t:SjOrbit,mut m:Moments) -> SjArea {
+    let result=SjArea {left:sj_orbit_sides(q,t)}
+    let jac=rx_len(rx_cross(q.a.f.x,q.a.f.y))
+    let da=std.f64.PI/32.0
+    for i in 0..256 {
+        let angle=da*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+        let u=std.f64.cos(angle)
+        let v=std.f64.sin(angle)
+        let r=sj_radius(q.left,t,u,v)
+        let theta=if t.ball {std.f64.asin(std.num.clamp(r/t.r,0.0,1.0))} else {r}
+        let dt=theta/16.0
+        let w=da*slab_weight(i%8)
+        if !t.ball && r==t.r {
+            let roof=sj_top(q.a,q.frame,t.c.x+u*r,t.c.y+v*r)
+            let z=std.num.min(roof,t.c.z+t.patch.h)-std.num.max(q.left.lo.z,t.c.z)
+            result.right+=w*t.r*std.num.max(0.0,z)
+        }
+        for j in 0..64 {
+            let p=dt*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let rho=if t.ball {t.r*std.f64.sin(p)} else {p}
+            let h=if t.ball {t.r*std.f64.cos(p)} else {0.0}
+            let x=t.c.x+u*rho
+            let y=t.c.y+v*rho
+            let jet=sj_view(q.a,q.frame,x,y)
+            let bottom=t.c.z-h
+            let top=if t.ball {t.c.z+h} else {t.c.z+t.patch.h}
+            let lo=std.num.max(q.left.lo.z,bottom)
+            let hi=std.num.min(jet.z,top)
+            if hi<=lo {continue}
+            let weight=w*dt*slab_weight(j%8)*rho
+            let projected=if t.ball {weight*h} else {weight}
+            let skin=if t.ball {weight*t.r} else {weight}
+            if !t.ball && std.f64.abs(q.left.lo.z-bottom)<1e-11 {result.shared+=projected}
+            else if q.left.lo.z>bottom {result.left+=projected} else {result.right+=skin}
+            if jet.z<top {result.left+=projected*slab_metric(q.a.f,jet)/jac}
+            else {result.right+=skin}
+            let dv=(hi-lo)*projected
+            lump(mut m,rx_world(q.frame,XYZ{x,y,z:(lo+hi)*0.5}),dv)
+            dyad(mut m,q.frame.z,dv*(hi-lo)*(hi-lo)/12.0)
+        }
+    }
+    result
+}
+
+priv fn sj_radial(q:HeightJoin,t:SjOrbit,theta:f64,rho:f64,h:f64,rim:bool) -> SjNode {
+    let x=t.c.x+rho*std.f64.cos(theta)
+    let y=t.c.y+rho*std.f64.sin(theta)
+    let a=sj_top(q.a,q.frame,x,y)
+    let b=t.c.z+(if t.ball {h} else {t.patch.h})
+    .{p:ly_xy(x,y),a,b,below:t.c.z-h,rim}
+}
+
+priv fn sj_round_mesh(q:HeightJoin,t:SjOrbit,tol:f64,step:f64) -> PolySolid fails {RectError} {
+    let dx=std.num.max(t.c.x-q.left.lo.x,q.left.hi.x-t.c.x)
+    let dy=std.num.max(t.c.y-q.left.lo.y,q.left.hi.y-t.c.y)
+    let extent=std.f64.hypot(dx,dy)*1.01
+    let end=if q.op==.Common {t.r} else {std.num.max(extent,t.r)}
+    let delta=std.num.min(0.3,std.f64.sqrt(2.0*tol/t.r))
+    let desired=std.num.min(delta,step/end)
+    if !(desired>0.004 && step>0.0) {fail .Unsupported}
+    let n=std.f64.ceil(2.0*std.f64.PI/desired).to_u64()
+    let in_step=if t.ball {std.num.min(delta,step/t.r)} else {step/t.r}
+    let count=std.num.max(2u64,std.f64.ceil((if t.ball {std.f64.HALF_PI} else {1.0})/in_step).to_u64())
+    let extra=if end>t.r {std.f64.ceil((end-t.r)/step).to_u64()} else {0}
+    if n*(count+extra)>150000 {fail .Unsupported}
+    let out=SjMaker {mesh:PolySolid{vertices:[],facets:[]},pool:Map.new()}
+    let prior:Vec<SjNode>=[]
+    for level in 0..(count+extra+1) {
+        let rho=t.r
+        let h=0.0
+        if level<count {
+            let p=level.to_f64()/count.to_f64()
+            rho*=if t.ball {std.f64.sin(p*std.f64.HALF_PI)} else {p}
+            if t.ball {h=t.r*std.f64.cos(p*std.f64.HALF_PI)}
+        } else if level>count {rho+=(end-t.r)*(level-count).to_f64()/extra.to_f64()}
+        let row:Vec<SjNode>=[]
+        for i in 0..n {
+            row.push(sj_radial(q,t,(2.0*std.f64.PI)*i.to_f64()/n.to_f64(),rho,h,level==count))
+        }
+        if level>0 {
+            for i in 0..n {
+                let j=(i+1)%n
+                let p=prior[i]
+                let r=row[i]
+                let u=row[j]
+                let v=prior[j]
+                sj_split(mut out,q,[p,r,u],true,level<=count,0)
+                if level>1 {sj_split(mut out,q,[p,u,v],true,level<=count,0)}
+            }
+        }
+        prior=move row
+    }
+    move out.mesh
+}

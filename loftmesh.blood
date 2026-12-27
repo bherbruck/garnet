@@ -1,0 +1,248 @@
+namespace garnet.loft
+
+priv fn ring_det(a: P, b: P, c: P) -> f64 {
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+@derive(Copy)
+priv struct RingBox {
+    priv edge: u64,
+    priv min_x: f64,
+    priv max_x: f64,
+    priv min_y: f64,
+    priv max_y: f64,
+}
+
+priv fn ring_box(i: u64, a: P, b: P) -> RingBox {
+    RingBox {
+        edge: i,
+        min_x: if a.x < b.x { a.x } else { b.x },
+        max_x: if a.x > b.x { a.x } else { b.x },
+        min_y: if a.y < b.y { a.y } else { b.y },
+        max_y: if a.y > b.y { a.y } else { b.y },
+    }
+}
+
+priv fn separated(a: P, b: P, c: P, d: P, eps: f64) -> bool {
+    let u = ring_det(a, b, c)
+    let v = ring_det(a, b, d)
+    (u > eps && v > eps) || (u < -eps && v < -eps)
+}
+
+// Sweep the projected edge boxes. Non-adjacent contacts are rejected,
+// including collinear overlaps. Adjacent edges may continue along a line.
+priv fn inspect_ring(p: [P]) -> f64 fails { LoftError } {
+    let n = p.len()
+    let boxes: Vec<RingBox> = Vec.with_capacity(n)
+    let scale = 0.0
+    let area = 0.0
+    for i in 0..n {
+        let a = p[i]
+        let b = p[(i + 1) % n]
+        if !std.f64.is_finite(a.x) || !std.f64.is_finite(a.y) {
+            fail LoftError { reason: "Non-finite loft contour" }
+        }
+        let dx = std.f64.abs(a.x - p[0].x)
+        let dy = std.f64.abs(a.y - p[0].y)
+        if dx > scale { scale = dx }
+        if dy > scale { scale = dy }
+        area += ring_det(p[0], a, b)
+        boxes.push(ring_box(i, a, b))
+    }
+    let eps = scale * scale * 1e-14
+    if !std.f64.is_finite(area) || area <= eps {
+        fail LoftError { reason: "Loft slice is collapsed or clockwise" }
+    }
+    for i in 0..n {
+        let a = p[(i + n - 1) % n]
+        let b = p[i]
+        let c = p[(i + 1) % n]
+        let dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)
+        if std.f64.abs(ring_det(a, b, c)) <= eps && dot <= 0.0 {
+            fail LoftError { reason: "Loft slice has a repeated point or folded edge" }
+        }
+    }
+    boxes.sort_by { (a: RingBox, b: RingBox) -> Ordering =>
+        if a.min_x < b.min_x { .Less } else if a.min_x > b.min_x { .Greater } else { .Equal }
+    }
+    for i in 0..n {
+        let a = boxes[i]
+        let u = a.edge
+        let v = (u + 1) % n
+        for j in (i + 1)..n {
+            let b = boxes[j]
+            if a.max_x < b.min_x { break }
+            if a.max_y < b.min_y || b.max_y < a.min_y { continue }
+            let s = b.edge
+            let t = (s + 1) % n
+            if v == s || t == u { continue }
+            if !separated(p[u], p[v], p[s], p[t], eps) && !separated(p[s], p[t], p[u], p[v], eps) {
+                fail LoftError { reason: "Loft slice self-intersects at edges $u and $s" }
+            }
+        }
+    }
+    eps
+}
+
+pub fn validate_section(points:[P]) fails { LoftError } {
+    if points.len()<3 { fail LoftError {reason:"section has fewer than three points"} }
+    let _ = inspect_ring(points)?
+}
+
+priv fn blend_ring(mut ring: Vec<P>, a: [P], b: [P], s: f64) {
+    ring.clear()
+    for i in 0..a.len() {
+        ring.push(P {
+            x: (1.0 - s) * a[i].x + s * b[i].x,
+            y: (1.0 - s) * a[i].y + s * b[i].y,
+        })
+    }
+}
+
+/// Check 33 slices and solve for possible contacts of their moving chords.
+/// Floating-point guards apply to the sampled polygon, excluding the curved
+/// intervals between samples.
+pub fn validate_rings(a: [P], b: [P]) fails { LoftError } {
+    if a.len() != b.len() || a.len() < 3 || a.len() > 2048 {
+        fail LoftError { reason: "Need matching loft rings of 3 to 2048 samples" }
+    }
+    let ring: Vec<P> = Vec.with_capacity(a.len())
+    for i in 0..33 {
+        blend_ring(mut ring, a, b, i.to_f64() / 32.0)
+        let _ = inspect_ring(ring)?
+    }
+    check_motion(a, b)?
+}
+
+// The closed triangle test protects every active boundary sample, even
+// when a prospective diagonal would pass through a collinear vertex.
+priv fn clear_ear(p: [P], next: [u64], a: u64, b: u64, c: u64, eps: f64) -> bool {
+    if ring_det(p[a], p[b], p[c]) <= eps { return false }
+    let j = next[c]
+    while j != a {
+        if ring_det(p[a], p[b], p[j]) >= -eps &&
+            ring_det(p[b], p[c], p[j]) >= -eps &&
+            ring_det(p[c], p[a], p[j]) >= -eps { return false }
+        j = next[j]
+    }
+    true
+}
+
+priv fn close_cap(mut mesh: garnet.field.Mesh, p: [P], base: u64, top: bool) fails { LoftError } {
+    let eps = inspect_ring(p)?
+    let n = p.len()
+    let next: Vec<u64> = Vec.with_capacity(n)
+    for j in 0..n { next.push((j + 1) % n) }
+    let left = n
+    let i: u64 = 0
+    let skips: u64 = 0
+    while left >= 3 {
+        let j = next[i]
+        let k = next[j]
+        if clear_ear(p, next, i, j, k, eps) {
+            if top {
+                mesh.triangles.push(.{ a: base + i, b: base + j, c: base + k })
+            } else {
+                mesh.triangles.push(.{ a: base + i, b: base + k, c: base + j })
+            }
+            next[i] = k
+            left -= 1
+            skips = 0
+            i = k
+        } else {
+            skips += 1
+            if skips == left { fail LoftError { reason: "Cannot resolve a nondegenerate loft cap" } }
+            i = j
+        }
+    }
+}
+
+priv fn xy_gap(a: garnet.field.V, b: garnet.field.V) -> f64 {
+    let x = a.x - b.x
+    let y = a.y - b.y
+    x * x + y * y
+}
+
+// One common row of samples per seam. The shorter diagonal reduces skew.
+priv fn add_row(mut mesh: garnet.field.Mesh, p: [P], z: f64) fails { LoftError } {
+    let n = p.len()
+    let base = mesh.points.len()
+    if base > 0 && z <= mesh.points[base - 1].z {
+        fail LoftError { reason: "Loft heights are unresolved at this scale" }
+    }
+    for v in p { mesh.points.push(.{ x: v.x, y: v.y, z }) }
+    if base == 0 { return }
+    for i in 0..n {
+        let d = base + i
+        let c = base + (i + 1) % n
+        let a = d - n
+        let b = c - n
+        if xy_gap(mesh.points[a], mesh.points[c]) <= xy_gap(mesh.points[b], mesh.points[d]) {
+            mesh.triangles.push(.{ a, b, c })
+            mesh.triangles.push(.{ a, b: c, c: d })
+        } else {
+            mesh.triangles.push(.{ a, b, c: d })
+            mesh.triangles.push(.{ a: b, b: c, c: d })
+        }
+    }
+}
+
+/// Indexed mesh of a quintic loft. Pitch limits the axial step through
+/// the transition. Each straight extension uses one exact ruled strip.
+pub fn loft_mesh(a: [P], b: [P], neck: f64, height: f64,
+                 collar: f64, pitch: f64) -> garnet.field.Mesh fails { LoftError } {
+    if !std.f64.is_finite(neck + height + collar) || !std.f64.is_finite(pitch) ||
+        height <= 0.0 || neck < 0.0 || collar < 0.0 || pitch <= 0.0 {
+        fail LoftError { reason: "Need positive height and pitch, and nonnegative extensions" }
+    }
+    validate_rings(a, b)?
+    let n = a.len()
+    let axial = std.f64.ceil(height / pitch)
+    if axial > (1000000 / n - 3).to_f64() {
+        fail LoftError { reason: "Loft mesh exceeds one million vertices. Increase the pitch." }
+    }
+    let steps: u64 = if axial < 8.0 { 8 } else { axial.to_u64() }
+    let mesh = garnet.field.Mesh {
+        points: Vec.with_capacity((steps + 3) * n),
+        triangles: Vec.with_capacity(2 * (steps + 3) * n),
+    }
+    add_row(mut mesh, a, 0.0)?
+    close_cap(mut mesh, a, 0, false)?
+    if neck > 0.0 { add_row(mut mesh, a, neck)? }
+    let ring: Vec<P> = Vec.with_capacity(n)
+    for j in 1..steps {
+        let t = j.to_f64() / steps.to_f64()
+        let s = t * t * t * (10.0 + t * (-15.0 + t * 6.0))
+        blend_ring(mut ring, a, b, s)
+        let _ = inspect_ring(ring)?
+        add_row(mut mesh, ring, neck + t * height)?
+    }
+    add_row(mut mesh, b, neck + height)?
+    if collar > 0.0 { add_row(mut mesh, b, neck + height + collar)? }
+    let top = mesh.points.len() - n
+    close_cap(mut mesh, b, top, true)?
+    mesh
+}
+
+test "loft caps retain collinear boundary samples on a concave prism" {
+    let ring: Vec<P> = [
+        P { x: 0.0, y: 0.0 }, P { x: 1.0, y: 0.0 }, P { x: 2.0, y: 0.0 },
+        P { x: 2.0, y: 1.0 }, P { x: 1.0, y: 1.0 }, P { x: 1.0, y: 2.0 },
+        P { x: 0.0, y: 2.0 }, P { x: 0.0, y: 1.0 },
+    ]
+    let mesh = loft_mesh(ring, ring, 1.0, 3.0, 2.0, 0.25)?
+    let report = garnet.field.audit_iso(mesh)?
+    assert report.shells == 1 && report.euler == 2
+    assert std.f64.abs(report.volume - 18.0) < 1e-10
+    assert std.f64.abs(report.area - 54.0) < 1e-10
+    assert mesh.points.len() == 15 * ring.len()
+}
+
+test "loft rejects a correspondence collapsing through the center" {
+    let ring: Vec<P> = [
+        P { x: 0.0, y: 0.0 }, P { x: 2.0, y: 0.0 },
+        P { x: 2.0, y: 1.0 }, P { x: 0.0, y: 1.0 },
+    ]
+    let rotated: Vec<P> = [ring[2], ring[3], ring[0], ring[1]]
+    assert (try validate_rings(ring, rotated)) is .Err
+}

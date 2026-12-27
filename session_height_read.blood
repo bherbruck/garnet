@@ -1,0 +1,113 @@
+namespace garnet
+
+// Decode the exact CSG representation only when the entire canonical
+// expression graph is reproducible, down to the directed trim curves,
+// surface knot vectors, incidences, control points and rigid placement.
+// No numerical measures are stored in or read from the exchange file.
+priv fn sj_unpack_knots(counts:str,values:str) -> Vec<f64> fails {RectError} {
+    let a=counts.split(",")
+    let b=values.split(",")
+    if a.len()!=b.len() || a.len()>132 {fail .Invalid}
+    let result:Vec<f64>=[]
+    for i in 0..a.len() {
+        let count=step_number(a[i],0) ?? fail .Invalid
+        let knot=step_number(b[i],0) ?? fail .Invalid
+        if count<1.0 || count>4.0 || count!=std.f64.floor(count) {fail .Invalid}
+        for _ in 0..count.to_u64() {result.push(knot)}
+    }
+    slab_verify(result)?
+    move result
+}
+
+priv fn sj_read_surface(file:Map<u64,StepEntity>,base:u64,id:u64) -> HeightBlock fails {RectError} {
+    let e=file.get_view(id) ?? fail .Invalid
+    if e.kind!="B_SPLINE_SURFACE_WITH_KNOTS" {fail .Unsupported}
+    let tag=".UNSPECIFIED.,.F.,.F.,.F.,("
+    let end="),.UNSPECIFIED.)"
+    let start=(e.args.find(tag) ?? fail .Unsupported)+tag.len()
+    if !e.args.ends_with(end) || start+end.len()>e.args.len() {fail .Invalid}
+    let v=e.args[start..e.args.len()-end.len()].clone().split("),(")
+    if v.len()!=4 {fail .Invalid}
+    let ku=sj_unpack_knots(v[0],v[2])?
+    let kv=sj_unpack_knots(v[1],v[3])?
+    let nx=ku.len()-4
+    let ny=kv.len()-4
+    if e.refs.len()!=nx*ny {fail .Invalid}
+    let origin=ar_xyz(file,base,"CARTESIAN_POINT")?
+    let x=rx_sub(ar_xyz(file,base+2,"CARTESIAN_POINT")?,origin)
+    let y=rx_sub(ar_xyz(file,base+6,"CARTESIAN_POINT")?,origin)
+    let z=rb_unit(rx_cross(x,y))?
+    let frame=Placement {origin,x,y,z}
+    let net:Vec<Vec<f64>>=[]
+    for i in 0..nx {
+        let row:Vec<f64>=[]
+        for j in 0..ny {
+            let point=ar_xyz(file,e.refs[i*ny+j],"CARTESIAN_POINT")?
+            row.push(rx_dot(z,rx_sub(point,origin)))
+        }
+        net.push(move row)
+    }
+    slab_new(frame,move ku,move kv,move net)?
+}
+
+priv fn sj_expression_file(expr:str) -> Map<u64,StepEntity> fails {RectError} {
+    let s=step_preamble()
+    s.push(expr)
+    s.push("ENDSEC;\nEND-ISO-10303-21;\n")
+    parse_step(s) ?? fail .Invalid
+}
+
+priv fn sj_read(source:str) -> WireSolid fails {RectError} {
+    let text=source.replace("\r\n","\n")
+    let pre=step_preamble().replace("Orthogonal solid","Bicubic solids and faceted approximation")
+    if !text.starts_with(pre) || (!text.contains("#24=FACETED_BREP_SHAPE_REPRESENTATION(") && !text.contains("#24=SHAPE_REPRESENTATION(")) {fail .Unsupported}
+    let at=text.find("#10000001=") ?? fail .Unsupported
+    let tail="ENDSEC;\nEND-ISO-10303-21;\n"
+    if !text.ends_with(tail) || at+tail.len()>=text.len() {fail .Invalid}
+    let file=sj_expression_file(text[at..text.len()-tail.len()].clone())?
+    let surfaces:Vec<u64>=[]
+    let solids:Vec<u64>=[]
+    let tree:u64=0
+    for id in 10000001..(10000001+file.len()) {
+        let .Some(e)=file.get_view(id) else {break}
+        if e.kind=="B_SPLINE_SURFACE_WITH_KNOTS" {surfaces.push(id)}
+        if e.kind=="MANIFOLD_SOLID_BREP" || e.kind=="RIGHT_CIRCULAR_CYLINDER" || e.kind=="SPHERE" {solids.push(id)}
+        if e.kind=="BOOLEAN_RESULT" {tree=id}
+    }
+    if surfaces.is_empty() || surfaces.len()>2 || solids.len()!=2 || tree==0 {fail .Unsupported}
+    let root=file.get_view(tree) ?? fail .Invalid
+    if root.refs.len()!=2 {fail .Invalid}
+    let op:Op=if root.args.contains(".UNION.") {.Union} else if root.args.contains(".INTERSECTION.") {.Common}
+              else if root.args.contains(".DIFFERENCE.") {.Cut} else {fail .Unsupported}
+    let a=sj_read_surface(file,10000001,surfaces[0])?
+    let q=if surfaces.len()==2 {
+        let b=sj_read_surface(file,solids[0]+1,surfaces[1])?
+        sj_create(a,b,op,root.refs[0]==solids[1])?
+    } else {
+        let e=file.get_view(solids[1]) ?? fail .Invalid
+        if e.refs.len()!=1 {fail .Invalid}
+        let tool=if e.kind=="SPHERE" {
+            let p=ar_xyz(file,e.refs[0],"CARTESIAN_POINT")?
+            let f=rb_origin_frame()
+            f.origin=p
+            let fields=e.args.split(",")
+            if fields.len()!=3 {fail .Invalid}
+            round_make("sphere",f,step_number(fields[1],0) ?? fail .Invalid,0.0)?
+        } else if e.kind=="RIGHT_CIRCULAR_CYLINDER" {
+            let axis=require_entity(file,e.refs[0],"AXIS1_PLACEMENT",2) ?? fail .Invalid
+            let p=ar_xyz(file,axis.refs[0],"CARTESIAN_POINT")?
+            let z=ar_xyz(file,axis.refs[1],"DIRECTION")?
+            round_make("cylinder",pm_frame(p,z)?,ar_radius(e,1)?,ar_radius(e,2)?)?
+        } else {fail .Unsupported}
+        sj_round(a,patch(.Round(tool))?,op,root.refs[0]==solids[1])?
+    }
+    let expected=sj_expression_file(sj_expression(q)?)?
+    if expected.len()!=file.len() {fail .Invalid}
+    for id in expected.keys_view() {
+        let x=expected.get_view(id) ?? fail .Failed
+        let y=file.get_view(id) ?? fail .Invalid
+        if x.kind!=y.kind || x.refs.len()!=y.refs.len() || !ar_parameters(x.args,y.args) {fail .Invalid}
+        for j in 0..x.refs.len() {if x.refs[j]!=y.refs[j] {fail .Invalid}}
+    }
+    .Height(move q)
+}

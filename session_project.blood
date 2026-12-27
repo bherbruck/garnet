@@ -1,0 +1,203 @@
+namespace garnet
+
+@derive(std.Json)
+pub struct Projection {
+    pub visible:Vec<Vec<Vec<f64>>> = [],
+    pub hidden:Vec<Vec<Vec<f64>>> = [],
+}
+@derive(Copy)
+priv struct ViewPlane { u:XYZ, v:XYZ, toward:XYZ, tol:f64 }
+
+priv fn vp_point(f:ViewPlane,p:XYZ) -> Vec<f64> { [rx_dot(p,f.u),rx_dot(p,f.v)] }
+
+priv fn vp_add(mut out:Projection,hidden:bool,move path:Vec<Vec<f64>>) {
+    if hidden {out.hidden.push(move path)} else {out.visible.push(move path)}
+}
+
+priv fn vp_line(mut out:Projection,f:ViewPlane,p:XYZ,q:XYZ,lo:f64,hi:f64,hidden:bool) {
+    if hi<=lo {return}
+    let d=rx_sub(q,p)
+    let path:Vec<Vec<f64>>=[
+        vp_point(f,rx_add(p,rx_scale(d,lo))),
+        vp_point(f,rx_add(p,rx_scale(d,hi))),
+    ]
+    vp_add(mut out,hidden,move path)
+}
+
+// Intersect the open halfspace c+t*d > 0 with the remaining interval.
+priv fn vp_clip(mut interval:BoreSpan,c:f64,d:f64) {
+    if d==0.0 {
+        if c<=0.0 {interval.hi=interval.lo}
+    } else if d>0.0 {
+        interval.lo=std.num.max(interval.lo,-c/d)
+    } else {interval.hi=std.num.min(interval.hi,-c/d)}
+}
+
+// A ray from p+t*v reaches material iff every affine lower bound on
+// ray distance precedes every upper bound. Eliminate ray distance, leaving
+// a one-dimensional interval of hidden line parameters for this brick.
+priv fn vp_shadow(p:XYZ,v:XYZ,ray:XYZ,box:Brick) -> BoreSpan {
+    let range=BoreSpan {lo:0.0,hi:1.0}
+    let lower=[0.0f64,0.0,0.0]
+    let upper=[0.0f64,0.0,0.0]
+    let slope=[0.0f64,0.0,0.0]
+    let count:u64=0
+    for i in 0..3 {
+        let dir=rx_at(ray,i)
+        let a=rx_at(box.lo,i)-rx_at(p,i)
+        let b=rx_at(box.hi,i)-rx_at(p,i)
+        let step=rx_at(v,i)
+        if std.f64.abs(dir)<1e-14 {
+            vp_clip(mut range,-a,step)
+            vp_clip(mut range,b,-step)
+            continue
+        }
+        lower[count]=std.num.min(a/dir,b/dir)
+        upper[count]=std.num.max(a/dir,b/dir)
+        slope[count]= -step/dir
+        count+=1
+    }
+    for i in 0..count {
+        vp_clip(mut range,upper[i]-1e-11,slope[i])
+        for j in 0..count {
+            vp_clip(mut range,upper[i]-lower[j]-1e-11,slope[i]-slope[j])
+        }
+    }
+    range
+}
+
+priv fn vp_box_edge(mut out:Projection,f:ViewPlane,frame:Placement,bricks:[Brick],p:XYZ,q:XYZ) {
+    let a=rx_inverse(frame,rx_sub(p,frame.origin))
+    let v=rx_inverse(frame,rx_sub(q,p))
+    let toward=rx_inverse(frame,f.toward)
+    let spans:Vec<BoreSpan>=[]
+    for cell in bricks {
+        let part=vp_shadow(a,v,toward,cell)
+        if part.hi>part.lo {spans.push(part)}
+    }
+    spans.sort_by { (x:BoreSpan,y:BoreSpan) -> Ordering =>
+        if x.lo<y.lo {.Less} else if x.lo>y.lo {.Greater} else {.Equal}
+    }
+    let t=0.0
+    for part in spans {
+        vp_line(mut out,f,p,q,t,part.lo,false)
+        vp_line(mut out,f,p,q,std.num.max(t,part.lo),part.hi,true)
+        t=std.num.max(t,part.hi)
+    }
+    vp_line(mut out,f,p,q,t,1.0,false)
+}
+
+priv fn vp_rect(mut out:Projection,f:ViewPlane,s:RectBody) fails {RectError} {
+    let p=s.points()
+    let faces=s.quads()
+    let twins=pair_edges(p.len(),faces) ?? fail .Failed
+    if twins.len()*s.cells.len()>30000000 {fail .Unsupported}
+    let normals:Vec<XYZ>=[]
+    for q in faces {normals.push(rb_unit(rx_cross(rx_sub(p[q.b],p[q.a]),rx_sub(p[q.d],p[q.a])))?)}
+    for h in 0..twins.len() {
+        let j=twins[h]
+        if j<h || rx_len(rx_sub(normals[h/4],normals[j/4]))<1e-11 {continue}
+        let q=faces[h/4]
+        let ids=[q.a,q.b,q.c,q.d]
+        vp_box_edge(mut out,f,s.frame,s.cells,p[ids[h%4]],p[ids[(h+1)%4]])
+    }
+}
+
+priv fn vp_arc(mut out:Projection,f:ViewPlane,c:XYZ,x:XYZ,y:XYZ,r:f64,lo:f64,hi:f64,hide:bool) fails {RectError} {
+    if hi<=lo || r<=0.0 {return}
+    let count:u64=4
+    // r(1-cos(dt/2)) <= r*dt^2/8. Orthographic projection is non-expanding.
+    while r*(hi-lo)*(hi-lo)>8.0*f.tol*count.to_f64()*count.to_f64() {
+        if count>=65536 {fail .Unsupported}
+        count*=2
+    }
+    let path:Vec<Vec<f64>>=[]
+    for i in 0..(count+1) {
+        let t=lo+(hi-lo)*i.to_f64()/count.to_f64()
+        let p=rx_add(c,rx_add(rx_scale(x,r*std.f64.cos(t)),rx_scale(y,r*std.f64.sin(t))))
+        path.push(vp_point(f,p))
+    }
+    vp_add(mut out,hide,move path)
+}
+
+// x aims toward the viewer in the cross-sectional plane. A point of
+// the far rim of a through bore is visible exactly while its ray exits
+// through the near aperture. Solve that second circle inequality directly.
+priv fn vp_bar(mut out:Projection,f:ViewPlane,frame:Placement,r:f64,h:f64,bore:bool) fails {RectError} {
+    let z=frame.z
+    let d=rx_dot(z,f.toward)
+    let radial=rx_sub(f.toward,rx_scale(z,d))
+    let q=rx_len(radial)
+    let x=if q<1e-12 {frame.x} else {rx_scale(radial,1.0/q)}
+    let y=rx_cross(z,x)
+    let lo=frame.origin
+    let hi=rx_add(lo,rx_scale(z,h))
+    let near=if d>0.0 {hi} else {lo}
+    let far=if d>0.0 {lo} else {hi}
+    let pi=std.f64.PI
+    vp_arc(mut out,f,near,x,y,r,0.0,2.0*pi,false)?
+    if q<1e-12 {
+        vp_arc(mut out,f,far,x,y,r,0.0,2.0*pi,false)?
+        return
+    }
+    if bore {
+        let split=if std.f64.abs(d)<1e-12 {pi}
+            else {std.f64.acos(std.num.clamp(-h*q/(2.0*r*std.f64.abs(d)),-1.0,1.0))}
+        vp_arc(mut out,f,far,x,y,r,split,2.0*pi-split,false)?
+        vp_arc(mut out,f,far,x,y,r,-split,split,true)?
+    } else if std.f64.abs(d)<1e-12 {
+        vp_arc(mut out,f,far,x,y,r,0.0,2.0*pi,false)?
+    } else {
+        vp_arc(mut out,f,far,x,y,r,-pi/2.0,pi/2.0,false)?
+        vp_arc(mut out,f,far,x,y,r,pi/2.0,1.5*pi,true)?
+    }
+    for sign in [-1.0f64,1.0] {
+        let offset=rx_scale(y,r*sign)
+        vp_line(mut out,f,rx_add(lo,offset),rx_add(hi,offset),0.0,1.0,bore)
+    }
+}
+
+priv fn vp_drilled(mut out:Projection,f:ViewPlane,stock:PrimitivePatch,tools:[PrimitivePatch]) fails {RectError} {
+    if tools.is_empty() {fail .Unsupported}
+    let b=bore_basis(stock,tools[0],true)?
+    let block=rect_box(b.f,XYZ {x:b.w,y:b.d,z:b.h})?
+    vp_rect(mut out,f,block)?
+    let holes:Vec<BoreDisk>=[]
+    for t in tools {
+        let c=bore_disk(b,t,true)?
+        if c.x<=c.r || c.y<=c.r || b.w-c.x<=c.r || b.d-c.y<=c.r {fail .Unsupported}
+        for other in holes {
+            if std.f64.hypot(c.x-other.x,c.y-other.y)<=c.r+other.r {fail .Unsupported}
+        }
+        holes.push(c)
+        let center=rx_world(b.f,XYZ {x:c.x,y:c.y,z:0.0})
+        let axis=Placement {origin:center,x:b.f.x,y:b.f.y,z:b.f.z}
+        vp_bar(mut out,f,axis,c.r,b.h,true)?
+    }
+}
+
+pub fn project_solid(s:WireSolid,direction:XYZ,tolerance:f64) -> Projection fails {RectError} {
+    if !(tolerance>0.0) {fail .Invalid}
+    let d=rb_unit(direction)?
+    let side=rx_cross(d,XYZ {x:0.0,y:0.0,z:1.0})
+    if rx_len(side)==0.0 {side=rx_cross(d,XYZ {x:1.0,y:0.0,z:0.0})}
+    let u=rb_unit(side)?
+    let toward=rx_scale(d,-1.0)
+    let f=ViewPlane {u,v:rx_cross(toward,u),toward,tol:tolerance}
+    let out=Projection {}
+    if s is .Rect(a) {
+        vp_rect(mut out,f,a)?
+    } else if s is .Round(a) {
+        if a.kind==1 {vp_arc(mut out,f,a.frame.origin,u,f.v,a.r,0.0,2.0*std.f64.PI,false)?}
+        else if a.kind==2 && a.inner==0.0 {vp_bar(mut out,f,a.frame,a.r,a.h,false)?}
+        else {fail .Unsupported}
+    } else if s is .Pair(a) {
+        if a.op!=.Cut {fail .Unsupported}
+        vp_drilled(mut out,f,a.a,[a.b])?
+    } else if s is .Bores(a) {
+        if !a.cut {fail .Unsupported}
+        vp_drilled(mut out,f,a.stock,a.tools)?
+    } else {fail .Unsupported}
+    out
+}
+

@@ -1,0 +1,51 @@
+namespace garnet.revolution
+
+/// An eccentric countersink terminating at the floor of an existing
+/// counterbore. Split both rims at the two intersections. The difference
+/// of the projected disks has two parts with opposite exposed normals.
+pub fn undercut_bore(stock:f64,bore:f64,dx:f64,hole:f64,mouth:f64,h:f64,depth:f64) -> str fails {Error} {
+    if !(stock>dx+mouth && bore>mouth && hole>0.0 && mouth>hole && depth>mouth-hole && h>depth &&
+        dx>0.0 && dx+mouth>bore && dx-mouth<bore) {fail Error{reason:"counterbore disks must cross"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let z=V{z:1.0}
+    let c=V{x:dx}
+    let x=(bore*bore+dx*dx-mouth*mouth)/(2.0*dx)
+    let y=std.f64.sqrt(bore*bore-x*x)
+    let p=V{x,y}
+    let q=V{x,y:-y}
+    let large:[V;6]=[p,V{y:bore},V{x:-bore},V{y:-bore},q,V{x:bore}]
+    let small:[V;4]=[p,V{x:dx-mouth},q,V{x:dx+mouth}]
+    let bottom:Vec<V>=[]
+    for i in 0..6 {
+        let a=large[i]
+        let b=large[(i+1)%6]
+        let u=mul(a,stock/bore)
+        let v=mul(b,stock/bore)
+        bottom.push(z_at(u,-h))
+        z_strip(mut s,mut w,V{},a,b,0.0,h,false)?
+        z_strip(mut s,mut w,V{},u,v,-h,h,true)?
+        flat_face(mut s,mut w,[z_at(a,h),z_at(b,h),z_at(v,h),z_at(u,h)],z)?
+    }
+    flat_face(mut s,mut w,bottom,V{z:-1.0})?
+    let drill:Vec<V>=[]
+    let level=hole-mouth
+    let ax=w.frame(z_at(c,level),z,V{x:1.0})
+    let cone=w.record("CONICAL_SURFACE('',#$ax,${number(hole)},0.7853981633974483)")
+    for i in 0..4 {
+        let a=small[i]
+        let b=small[(i+1)%4]
+        let u=addv(c,mul(vminus(a,c),hole/mouth))
+        let v=addv(c,mul(vminus(b,c),hole/mouth))
+        z_strip(mut s,mut w,c,u,v,-depth,level,false)?
+        ensure_minor(mut s,mut w,c,a,b)?
+        let inward=vminus(mul(c,2.0),addv(a,b))
+        patch_face(mut s,mut w,[a,b,z_at(v,level),z_at(u,level)],inward,cone,false)?
+        drill.push(z_at(u,-depth))
+    }
+    flat_face(mut s,mut w,drill,z)?
+    flat_face(mut s,mut w,[p,large[1],large[2],large[3],q,small[1]],z)?
+    flat_face(mut s,mut w,[p,large[5],q,small[3]],V{z:-1.0})?
+    seal_shell(move w,s)?
+}
+

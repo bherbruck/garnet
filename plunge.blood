@@ -1,0 +1,148 @@
+namespace garnet.revolution
+
+/// Plunge a tilted annular or flat-ended bull-nose tool along -z. The
+/// horizontal normals on the tool trace the two offsets of its projected
+/// spine. The visible lower part of the torus closes these vertical walls.
+@derive(Copy)
+priv struct PlungeHead {p:V,axis:V,u:V,big:f64,r:f64,top:f64}
+
+priv fn head_u(h:PlungeHead,q:V) -> V {
+    addv(mul(h.u,q.x),V{y:q.y})
+}
+priv fn head_center(h:PlungeHead,q:V) -> V {
+    addv(h.p,mul(head_u(h,q),h.big))
+}
+priv fn horizon(h:PlungeHead,q:V,f:f64) -> V fails {Error} {
+    let n=unit(V{x:q.x,y:h.axis.z*q.y})?
+    addv(head_center(h,q),mul(n,h.r*f))
+}
+priv fn head_surface(mut w:Writer,h:PlungeHead) -> u64 {
+    let ax=w.frame(h.p,h.axis,h.u)
+    w.record("TOROIDAL_SURFACE('',#$ax,${number(h.big)},${number(h.r)})")
+}
+
+
+/// At an inner horizon the torus equation along a vertical line has
+/// a double root m. Divide out (z-m)^2. The smaller of the two residual
+/// roots gives the visible back sheet clipped by that vertical line.
+priv fn visible_back(h:PlungeHead,p:V) -> V fails {Error} {
+    let q=vminus(p,h.p)
+    let sn=h.axis.x
+    let delta=4.0*h.big*h.big*sn*sn-2.0*(inner3(q,q)+h.big*h.big-h.r*h.r)
+    if delta< -1e-11*h.big*h.big {fail Error{reason:"lost occluding torus root"}}
+    z_at(p,h.p.z-q.z-std.f64.sqrt(if delta>0.0 {delta} else {0.0}))
+}
+
+priv fn signed_skin(mut s:PatchShell,mut w:Writer,pts:[V],surf:u64,same:bool,sign:f64) fails {Error} {
+    let n=V{}
+    for i in 0..pts.len() {n=addv(n,cross(pts[i],pts[(i+1)%pts.len()]))}
+    patch_face(mut s,mut w,pts,mul(n,sign),surf,same)?
+}
+
+/// Generate the moving horizon, the other boundary and their vertical
+/// rulings. A quadratic change of parameter removes the square-root
+/// singularity at the intersection of the two horizons.
+priv fn silhouette_strip(mut s:PatchShell,mut w:Writer,h:PlungeHead,sign:f64,t0:f64,t1:f64,
+                           p:V,q:V,outer:bool,occluded:bool,split:Option<V>) fails {Error} {
+    let lo:Vec<V>=[]
+    let high:Vec<V>=[]
+    let basis=cardinal(8)
+    let spans:u64=12
+    for i in 0..spans {
+        let a:Vec<V>=[]
+        let b:Vec<V>=[]
+        for j in 0..=8 {
+            let j0=8*i+j
+            let frac=j0.to_f64()/(8*spans).to_f64()
+            let t=t0+(t1-t0)*(if occluded {frac*frac} else {frac})
+            let u=V{x:std.f64.cos(t),y:sign*std.f64.sin(t)}
+            let m=if j0==0 {p} else if j0==8*spans {q} else {horizon(h,u,if outer {1.0} else {-1.0})?}
+            let far=if !occluded {z_at(m,h.top)} else if j0==0 {z_at(m,2.0*h.p.z-m.z)} else if j0==8*spans {q} else {visible_back(h,m)?}
+            a.push(m)
+            b.push(far)
+        }
+        let aa=interpolating_control(a,basis)
+        let bb=interpolating_control(b,basis)
+        for j in 0..8 {lo.push(aa[j]);high.push(bb[j])}
+    }
+    let end=if occluded {q} else {z_at(q,h.top)}
+    lo.push(q)
+    high.push(end)
+    let u=equal_spans(8,spans)
+    quadrant_trim(mut s,mut w,lo,u)
+    quadrant_trim(mut s,mut w,high,u)
+    let support=ruled_guide(mut w,lo,high,u)
+    let path:Vec<V>=[p,q]
+    if split is .Some(mid) {path.push(mid)}
+    if !occluded {path.push(end)}
+    path.push(high[0])
+    signed_skin(mut s,mut w,path,support,!outer && sign>0.0 || outer && sign<0.0,if outer {-sign} else {sign})?
+}
+
+/// Folded annular tool plunge. For a projected spine with semiaxes Bc
+/// and B, the inward normal offset self-crosses at D=r/(Bc) and folds
+/// where the curvature radius equals r, D³=rc/B. Here D is normalized
+/// speed. The intervening vertical curtain stops on the back sheet.
+pub fn plunge_folded_ring(lo:V,hi:V,p:V,big:f64,r:f64,angle:f64) -> str fails {Error} {
+    let c=std.f64.cos(angle)
+    let a=std.f64.sin(angle)
+    if !(big*c*c<r && big*c>r && r>0.0 && a>0.0 && p.z-big*a-r>lo.z && p.z+big*a+r<hi.z) {
+        fail Error{reason:"requires folded projection with surviving core"}
+    }
+    let h=PlungeHead{p,axis:V{x:a,z:c},u:V{x:c,z:-a},big,r,top:hi.z}
+    let d=r/(big*c)
+    let e=std.f64.pow(r*c/big,1.0/3.0)
+    let tip=std.f64.acos(std.f64.sqrt((d*d-c*c)/(a*a)))
+    let fold=std.f64.acos(std.f64.sqrt((e*e-c*c)/(a*a)))
+    let pi=3.141592653589793
+    let times:[f64;5]=[0.0,tip,fold,pi-tip,pi]
+    let w=raised(false)
+    let s=PatchShell{}
+    let support=head_surface(mut w,h)
+    let opening:Vec<V>=[]
+    let core:Vec<V>=[]
+    let belly=vminus(p,mul(h.axis,r))
+    for sign in [1.0f64,-1.0] {
+        let out:Vec<V>=[]
+        let inn:Vec<V>=[]
+        let mid:Vec<V>=[]
+        for i in 0..5 {
+            let t=times[i]
+            let v=if i==0 {V{x:1.0}} else if i==4 {V{x:-1.0}} else {V{x:std.f64.cos(t),y:sign*std.f64.sin(t)}}
+            let center=head_center(h,v)
+            let m=vminus(center,mul(h.axis,r))
+            let x=horizon(h,v,1.0)?
+            let y=horizon(h,v,-1.0)?
+            if i==1 {y=V{x:p.x,y:y.y,z:y.z}}
+            if i==3 {y=z_at(inn[1],2.0*p.z-inn[1].z)}
+            ensure_minor(mut s,mut w,center,x,m)?
+            ensure_minor(mut s,mut w,center,m,y)?
+            out.push(x)
+            inn.push(y)
+            mid.push(m)
+        }
+        for i in 0..4 {
+            let j=i+1
+            ensure_minor(mut s,mut w,belly,mid[i],mid[j])?
+            silhouette_strip(mut s,mut w,h,sign,times[i],times[j],out[i],out[j],true,false,.None)?
+            signed_skin(mut s,mut w,[out[i],out[j],mid[j],mid[i]],support,false,sign)?
+            if i!=2 {
+                let split:Option<V>=if i==0 {.Some(inn[3])} else {.None}
+                silhouette_strip(mut s,mut w,h,sign,times[i],times[j],inn[i],inn[j],false,i==1,split)?
+            }
+            signed_skin(mut s,mut w,[mid[i],mid[j],inn[j],inn[i]],support,false,sign)?
+        }
+        if sign>0.0 {
+            for i in 0..4 {opening.push(z_at(out[i],hi.z))}
+            core.push(z_at(inn[0],hi.z))
+        } else {
+            for i in 0..4 {opening.push(z_at(out[4-i],hi.z))}
+            core.push(z_at(inn[4],hi.z))
+        }
+        core.push(z_at(inn[1],hi.z))
+    }
+    flat_face(mut s,mut w,core,V{z:1.0})?
+    stock_caps(mut s,mut w,lo,hi,[],opening)?
+    seal_shell(move w,s)?
+}
+

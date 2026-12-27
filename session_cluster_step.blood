@@ -1,0 +1,136 @@
+namespace garnet
+
+// Each octant's local X direction is its centre. Its angular seam and
+// spherical coordinate singularities therefore stay outside the face.
+priv fn sc_surface(mut w:BxWriter,g:BallRegion,id:u64) -> u64 fails {RectError} {
+    let s=g.pieces[id/8]
+    if s.kind==0 {return bxw_plane(mut w,g.plane.origin,g.plane.z,g.plane.x)}
+    let k=sc_pole(g,id)
+    let z=rb_unit(rx_cross(k,g.axes.x))?
+    let axis=bxw_ax(mut w,s.f.origin,z,k)
+    bxw_add(mut w,"SPHERICAL_SURFACE('',#$axis,${placed_real(s.r)})")
+}
+
+priv fn sc_frame_stock(g:BallRegion) -> BxSlice fails {RectError} {
+    let stock=g.pieces[sc_count(g)]
+    let f=g.plane
+    for i in 0..3 {
+        let x=bx_axis(stock.f,i)
+        if std.f64.abs(rx_dot(x,f.z))>1e-12 {continue}
+        f.x=x
+        f.y=rx_cross(f.z,x)
+        let a=rb_local(f,rx_sub(rx_world(stock.f,stock.lo),f.origin))
+        let b=rb_local(f,rx_sub(rx_world(stock.f,stock.hi),f.origin))
+        let lo=rx_min(a,b)
+        let hi=rx_max(a,b)
+        if std.f64.abs(hi.z)>1e-8 {fail .Failed}
+        hi.z=0.0
+        return .{f,lo,hi,r:0.0,ball:false,start:lo.z,stop:0.0}
+    }
+    fail .Unsupported
+}
+
+// Integral of (p - origin) cross dp projected onto n. Only its sign is
+// needed to distinguish an outer ring from a hole, regardless of winding
+// across the STEP parameter seam.
+priv fn sc_integral(c:ScCircle,a:f64,b:f64,origin:XYZ,n:XYZ) -> f64 {
+    let d=rx_sub(sc_location(c,b),sc_location(c,a))
+    let h=rx_cross(rx_sub(c.f.origin,origin),d)
+    rx_dot(n,h)+c.r*c.r*(b-a)*rx_dot(n,c.f.z)
+}
+
+priv fn sc_faces(mut w:BxWriter,g:BallRegion,id:u64,edges:[u64],mut faces:Vec<u64>)
+    fails {RectError} {
+    let outer:Vec<u64>=[]
+    let holes:Vec<u64>=[]
+    let plane=id/8==sc_count(g)
+    let same=sc_is_outer(g,id/8)
+    let normal=if plane {g.plane.z} else {sc_pole(g,id)}
+    let origin=if plane {g.plane.origin} else {g.pieces[id/8].f.origin}
+    if plane && (g.op==.Union || (g.op==.Cut && g.reverse)) {
+        let box=sc_frame_stock(g)?
+        let ports:Vec<u64>=[0,0]
+        bxw_band(mut w,box,box.lo.z,box.hi.z,true,true,false,true,mut faces,mut ports)
+        outer.push(ports[0])
+    }
+    let used=Vec.filled<bool>(edges.len(),false)
+    for first in 0..edges.len() {
+        let a=g.arcs[first]
+        if used[first] || (a.positive!=id && a.negative!=id) {continue}
+        let start=if a.positive==id {a.start} else {a.end}
+        let node=start
+        let ring:Vec<u64>=[]
+        let projected=0.0
+        loop {
+            let pick=edges.len()
+            for j in 0..edges.len() {
+                if used[j] {continue}
+                let b=g.arcs[j]
+                if (b.positive==id && b.start==node) || (b.negative==id && b.end==node) {
+                    if pick!=edges.len() {fail .Unsupported}
+                    pick=j
+                }
+            }
+            if pick==edges.len() {fail .Failed}
+            used[pick]=true
+            let b=g.arcs[pick]
+            let forward=b.positive==id
+            bxw_use_edge(mut w,mut ring,edges[pick],forward)
+            projected+=sc_integral(b.c,b.a,b.b,origin,normal)*(if forward {1.0} else {-1.0})
+            node=if forward {b.end} else {b.start}
+            if node==start {break}
+        }
+        if (projected>0.0)==same {outer.push(bxw_bound(mut w,ring,true))}
+        else {holes.push(bxw_bound(mut w,ring,false))}
+    }
+    if !holes.is_empty() && outer.len()!=1 {fail .Unsupported}
+    if outer.is_empty() {return}
+    let surface=sc_surface(mut w,g,id)?
+    for ring in outer {
+        let bounds:Vec<u64>=[ring]
+        for hole in holes {bounds.push(hole)}
+        faces.push(bxw_add(mut w,"ADVANCED_FACE('',(${bx_refs(bounds)}),#$surface,${bx_flag(same)})"))
+    }
+}
+
+priv fn sc_step(g:BallRegion) -> str fails {RectError} {
+    if g.mass.v<=0.0 {fail .Unsupported}
+    let w=BxWriter {text:step_preamble().replace("Orthogonal solid","Spherical trimmed boundary")}
+    let v:Vec<u64>=[]
+    let edges:Vec<u64>=[]
+    let groups:Vec<u64>=[]
+    for i in 0..g.pieces.len() {groups.push(i)}
+    for p in g.vertices {v.push(bxw_vertex(mut w,p))}
+    for arc in g.arcs {
+        let c=arc.c
+        let line=bxw_circle(mut w,c.f.origin,c.f.z,c.f.x,c.r)
+        edges.push(bxw_edge(mut w,v[arc.start],v[arc.end],line))
+        let old=groups[arc.negative/8]
+        let new=groups[arc.positive/8]
+        if old!=new {
+            for i in 0..groups.len() {if groups[i]==old {groups[i]=new}}
+        }
+    }
+    let solids:Vec<u64>=[]
+    for i in 0..groups.len() {
+        if groups[i]!=i {continue}
+        let faces:Vec<u64>=[]
+        for j in 0..groups.len() {
+            if groups[j]!=i {continue}
+            let count:u64=if j==sc_count(g) {1} else {8}
+            for octant in 0..count {sc_faces(mut w,g,j*8+octant,edges,mut faces)?}
+        }
+        if faces.is_empty() {continue}
+        // An inward-only closed shell is a void. It requires a separate
+        // containment tree to attach it to a containing material shell.
+        if !sc_is_outer(g,i) {
+            let visible=false
+            for j in 0..groups.len() {if groups[j]==i && sc_is_outer(g,j) {visible=true}}
+            if !visible {fail .Unsupported}
+        }
+        solids.push(bxw_solid(mut w,faces,0))
+    }
+    if solids.is_empty() {fail .Failed}
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${bx_refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}

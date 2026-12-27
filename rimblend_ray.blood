@@ -1,0 +1,111 @@
+namespace garnet
+
+// Intersect the unsquared torus equation, avoiding the spurious inner
+// sheet of a spindle torus. For a local ray p=q+t*d, rho=hypot(p.x,p.y),
+// G=(rho-R)^2+p.z^2-r^2, G''/2 = |d|^2-R*(qx*dy-qy*dx)^2/rho^3.
+// Thus G'' changes sign only at one known cylindrical radius. Its hits
+// split G' into monotone pieces, whose roots split G in turn.
+@derive(Copy)
+priv struct RimRay { q:XYZ,d:XYZ,major:f64,minor:f64 }
+
+priv fn rim_g(s:RimRay,t:f64,derivative:bool,side:f64) -> f64 {
+    let p=rx_add(s.q,rx_scale(s.d,t))
+    let r=std.f64.hypot(p.x,p.y)
+    if derivative {
+        let u=if r==0.0 {side*std.f64.hypot(s.d.x,s.d.y)} else {(p.x*s.d.x+p.y*s.d.y)/r}
+        return (r-s.major)*u+p.z*s.d.z
+    }
+    std.f64.hypot(r-s.major,p.z)-s.minor
+}
+
+priv fn rim_isolate(s:RimRay,breaks:[f64],derivative:bool) -> Vec<f64> {
+    let out:Vec<f64>=[]
+    for i in 1..breaks.len() {
+        let a=breaks[i-1]
+        let b=breaks[i]
+        if b<=a {continue}
+        let x=rim_g(s,a,derivative,1.0)
+        let y=rim_g(s,b,derivative,-1.0)
+        if derivative || std.f64.abs(x)<1e-12 {out.push(a)}
+        if (x>0.0 && y<0.0) || (x<0.0 && y>0.0) {
+            for _ in 0..72 {
+                let t=0.5*(a+b)
+                if t==a || t==b {break}
+                let v=rim_g(s,t,derivative,0.0)
+                if v==0.0 {a=t;b=t;break}
+                if (v<0.0)==(x<0.0) {a=t} else {b=t}
+            }
+            out.push(0.5*(a+b))
+        }
+    }
+    let last=breaks[breaks.len()-1]
+    if derivative || std.f64.abs(rim_g(s,last,false,0.0))<1e-12 {out.push(last)}
+    out
+}
+
+priv fn rim_torus_hits(origin:XYZ,d:XYZ,major:f64,minor:f64) -> Vec<f64> {
+    let speed2=rx_dot(d,d)
+    let shift= -rx_dot(origin,d)/speed2
+    let q=rx_add(origin,rx_scale(d,shift))
+    let s=RimRay {q,d,major,minor}
+    let limit=2.0*(major+minor)/std.f64.sqrt(speed2)
+    let breaks:Vec<f64>=[-limit]
+    let h2=d.x*d.x+d.y*d.y
+    if h2>0.0 {
+        let center= -(q.x*d.x+q.y*d.y)/h2
+        let cross=q.x*d.y-q.y*d.x
+        let k=std.f64.pow(major*cross*cross/speed2,2.0/3.0)
+        let dt=std.f64.sqrt(std.num.max(0.0,k-cross*cross/h2)/h2)
+        for t in [center-dt,center,center+dt] {
+            if t>breaks[breaks.len()-1] && t<limit {breaks.push(t)}
+        }
+    }
+    breaks.push(limit)
+    let critical=rim_isolate(s,breaks,true)
+    let roots=rim_isolate(s,critical,false)
+    for i in 0..roots.len() {roots[i]+=shift}
+    roots
+}
+
+priv fn rim_ray(s:RimBlend,p:[garnet.revolution.Node],points:[XYZ]) -> str fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let f=s.stock.frame
+    let origin=rb_local(f,rx_sub(points[0],f.origin))
+    let d=rb_local(f,rb_unit(points[1])?)
+    let hits:Vec<f64>=[]
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.r==0.0 && b.r==0.0 {continue}
+        if a.arc!=0 {
+            let q=origin
+            q.z-=a.cz
+            let r=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+            for t in rim_torus_hits(q,d,a.cr,r) {
+                let m=rx_add(origin,rx_scale(d,t))
+                let x=std.f64.hypot(m.x,m.y)
+                let foot=rim_near(a,b,x,m.z)
+                if std.f64.hypot(x-foot.r,m.z-foot.z)<1e-7 {rb_hit(mut hits,t)}
+            }
+        } else if a.z==b.z {
+            if d.z==0.0 {continue}
+            let t=(a.z-origin.z)/d.z
+            let m=rx_add(origin,rx_scale(d,t))
+            let r=std.f64.hypot(m.x,m.y)
+            if r>=std.num.min(a.r,b.r)-1e-9 && r<=std.num.max(a.r,b.r)+1e-9 {rb_hit(mut hits,t)}
+        } else {
+            let lo=if a.z<b.z {a} else {b}
+            let hi=if a.z<b.z {b} else {a}
+            let g=f
+            g.origin=rx_add(f.origin,rx_scale(f.z,lo.z))
+            let cone=round_cone(g,lo.r,hi.r,hi.z-lo.z)?
+            for t in rb_ray(cone,points[0],points[1])? {
+                let m=rx_add(origin,rx_scale(d,t))
+                let x=std.f64.hypot(m.x,m.y)
+                let foot=rim_near(a,b,x,m.z)
+                if std.f64.hypot(x-foot.r,m.z-foot.z)<1e-7 {rb_hit(mut hits,t)}
+            }
+        }
+    }
+    std.json.encode(hits)
+}

@@ -1,0 +1,94 @@
+namespace garnet
+
+// An isolated eave stops flush at the side cuts of the smaller box.
+// The outer toroidal section degenerates to a cylinder along a straight
+// edge. Continue it to the ends of the slab, trimmed by its underside.
+priv struct ChLone {e:ChEave,width:f64,left:f64,right:f64,extra:f64,end:Vec<garnet.revolution.Node>=[]}
+
+priv fn ch_lone_make(s:RectBody,edge:XYZ) -> ChLone fails {RectError} {
+    if s.cells.len()<2 || s.cells.len()>18 {fail .Unsupported}
+    let f=rb_frame(s.frame) ?? fail .Unsupported
+    let empty:Vec<Brick>=[]
+    let x=rx_levels(s.cells,empty,0)
+    let y=rx_levels(s.cells,empty,1)
+    let z=rx_levels(s.cells,empty,2)
+    if x.len()!=4 || y.len()!=4 || z.len()!=3 {fail .Unsupported}
+    let marks=rx_marks(s.cells,x,y,z,18)?
+    for i in 0..18 {if marks[i]!=(i==4 || i>=9) {fail .Unsupported}}
+    let p=pr_local(f,edge)
+    if std.f64.abs(p.z-z[1])>1e-7 {fail .Unsupported}
+    let xx=[x[1],x[2],x[2],x[1]]
+    let yy=[y[1],y[1],y[2],y[2]]
+    let over=[y[1]-y[0],x[3]-x[2],y[3]-y[2],x[1]-x[0]]
+    let side=[f.x,f.y,rx_scale(f.x,-1.0),rx_scale(f.y,-1.0)]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let k=(i+2)%4
+        let g=Placement {origin:rx_world(f,.{x:xx[i],y:yy[i],z:z[1]}),x:side[i],y:side[j],z:f.z}
+        let q=pr_local(g,edge)
+        let width=std.f64.hypot(xx[i]-xx[j],yy[i]-yy[j])
+        let depth=std.f64.hypot(xx[j]-xx[k],yy[j]-yy[k])
+        let left=over[(i+3)%4]
+        let right=over[j]
+        let inner=std.f64.abs(q.y)<=1e-7 && q.x>0.0 && q.x<width
+        let outer=std.f64.abs(q.y+over[i])<=1e-7 && q.x> -left && q.x<width+right
+        if inner || outer {
+            let e=ChEave {f:g,lo:rx_zero(),hi:rx_zero(),a:depth,b:depth+over[i],tall:z[1]-z[0],thick:z[2]-z[1]}
+            return .{e:move e,width,left,right,extra:over[k]}
+        }
+    }
+    fail .Unsupported
+}
+
+priv fn ch_lone_round(s:ChLone,edge:XYZ,r:f64) -> WireSolid fails {RectError} {
+    let v=s.clone()
+    let e=s.e.clone()
+    let p=pr_local(e.f,edge)
+    if std.f64.abs(p.z)>1e-7 {fail .Unsupported}
+    if std.f64.abs(p.y)<1e-7 && p.x>0.0 && p.x<s.width && e.inner==0.0 {e.inner=r}
+    else if std.f64.abs(p.y+e.b-e.a)<1e-7 && p.x> -s.left && p.x<s.width+s.right && e.outer==0.0 {e.outer=r}
+    else {fail .Unsupported}
+    ch_eave_draw(mut e)?
+    let last=e.path.len()-1
+    e.path[last].r= -s.extra
+    e.path.push(garnet.revolution.node(-s.extra,0.0))
+    e.path.push(garnet.revolution.node(0.0,0.0))
+    let end:Vec<garnet.revolution.Node>=[]
+    end.push(garnet.revolution.node(-s.extra,0.0))
+    let w=e.path[last-2].z
+    if e.outer>0.0 {
+        if w<=0.0 || w>e.outer+1e-10 {fail .Unsupported}
+        let a=e.b-e.outer
+        let x=a+std.f64.sqrt(std.num.max(0.0,(e.outer-w)*(e.outer+w)))
+        end.push(garnet.revolution.arc(x,0.0,a,w,1))
+    }
+    end.push(garnet.revolution.node(e.b,w))
+    end.push(garnet.revolution.node(e.b,e.thick))
+    end.push(garnet.revolution.node(-s.extra,e.thick))
+    v.e=move e
+    v.end=move end
+    .Change(.Lone(move v))
+}
+
+priv fn ch_lone_query(s:ChLone,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let ends=s.left+s.right
+    let a=ch_loop_area(s.e.path)
+    match cmd {
+        "volume"=>std.json.encode(s.width*a+ends*ch_loop_area(s.end))
+        "area"=>std.json.encode(s.width*ch_loop_length(s.e.path)+ends*ch_loop_length(s.end)+2.0*a)
+        "check"=>if a>0.0 && ch_loop_area(s.end)>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let v:Vec<str>=[]
+            for p in points {
+                let q=pr_local(s.e.f,p)
+                let y=s.e.a-q.y
+                let middle=std.num.max(ch_loop_gap(s.e.path,y,q.z),std.num.max(-q.x,q.x-s.width))
+                let slab=std.num.max(ch_loop_gap(s.end,y,q.z),std.num.max(-s.left-q.x,q.x-s.width-s.right))
+                let gap=std.num.min(middle,slab)
+                v.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(v)
+        }
+        _=>fail .Unsupported
+    }
+}

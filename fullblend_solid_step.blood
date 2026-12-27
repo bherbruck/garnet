@@ -1,0 +1,38 @@
+namespace garnet
+
+pub fn full_step(s:FullBlend) -> str fails {RectError} {
+    if !s.round {fail .Unsupported}
+    let f=s.f
+    let d=s.core
+    if d.x==0.0 {
+        f=.{origin:f.origin,x:f.y,y:f.z,z:f.x}
+        d=.{x:d.y,y:d.z,z:d.x}
+    } else if d.y==0.0 {
+        f=.{origin:f.origin,x:f.z,y:f.x,z:f.y}
+        d=.{x:d.z,y:d.x,z:d.y}
+    }
+    if d.x<=0.0 || d.y<=0.0 {fail .Unsupported}
+    let r=s.r
+    let a=d.x+r
+    let b=d.y+r
+    let c=d.z+r
+    f.origin=rx_add(f.origin,rx_scale(f.z,-c))
+    let profile=[pr_xy(-a,-b),pr_xy(a,-b),pr_xy(a,b),pr_xy(-a,b)]
+    let prism=pr_body(f,c*2.0,profile,[r,r,r,r])?
+    garnet.revolution.cap_step(blend_frame(f),prism.path,prism.h,r,r) ?? fail .Failed
+}
+
+priv fn cap_transfer(c:CapBlend) -> str fails {RectError} {
+    if std.f64.abs(c.bottom.area-c.shaft.area)>1e-11 ||
+       std.f64.abs(c.top.area-c.shaft.area)>1e-11 {fail .Unsupported}
+    let frame=blend_frame(c.shaft.f)
+    garnet.revolution.cap_step(frame,c.shaft.path,c.shaft.h,c.low,c.high) ?? fail .Failed
+}
+
+test "STEP transfer of a rolling box shares meridians with octant faces" {
+    let s=FullBlend {f:rb_origin_frame(),core:fb_ones(4.0),r:1.0,round:true}
+    let file=full_step(s)?
+    assert file.contains("SPHERICAL_SURFACE") && file.contains("CYLINDRICAL_SURFACE")
+    let _=inspect_advanced(file)?
+}
+

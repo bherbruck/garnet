@@ -1,0 +1,132 @@
+namespace garnet.loft
+
+priv struct RailContact {
+    priv t: f64,
+    priv slope: f64,
+    priv rail: P,
+    priv corner: P,
+    priv wall: P,
+}
+
+// Evaluate 1 - m/sqrt(1+m²) without subtracting nearly equal numbers.
+priv fn offset_factor(m: f64, norm: f64) -> f64 {
+    if m > 0.0 { 1.0 / (norm * (norm + m)) } else { 1.0 - m / norm }
+}
+
+priv fn rail_slope(t: f64, gradient: f64) -> f64 {
+    gradient * (1.0 - 6.0 * t * (1.0 - t))
+}
+
+// t is measured inward from the selected wall (side = -1 left, +1 right).
+// The lower rail's inward normal is (-m,1) / norm. Requiring the center
+// to be radius away from the wall gives L*t = r*(1 - side*m/norm).
+priv fn rail_contact(length: f64, width: f64, amplitude: f64,
+                     radius: f64, side: f64) -> RailContact fails { LoftError } {
+    let gradient = 3.0 * (amplitude / length)
+    let lo = 0.0
+    let hi = 2.0 * (radius / length)
+    for _ in 0..64 {
+        let t = 0.5 * (lo + hi)
+        if t == lo || t == hi { break }
+        let m = rail_slope(t, gradient)
+        let norm = std.f64.sqrt(1.0 + m * m)
+        if length * t < radius * offset_factor(side * m, norm) { lo = t } else { hi = t }
+    }
+    let t = 0.5 * (lo + hi)
+    let slope = rail_slope(t, gradient)
+    let norm = std.f64.sqrt(1.0 + slope * slope)
+    let wall_x = side * (0.5 * length)
+    let x = wall_x - side * (length * t)
+    let y = -0.5 * width - side * (amplitude * (3.0 * t * (1.0 - t) * (1.0 - 2.0 * t)))
+    let center_y = y + radius / norm
+    let control_y = y + slope * (wall_x - x)
+    // Tangent intersection in Cartesian coordinates, weighted by cos(turn/2).
+    let w = std.f64.sqrt(0.5 * offset_factor(-side * slope, norm))
+    if !std.f64.is_finite(y) || !std.f64.is_finite(center_y) ||
+        !std.f64.is_finite(control_y) || x == wall_x || center_y <= control_y || w <= 0.0 {
+        fail LoftError { reason: "Corner is unresolved at this coordinate scale" }
+    }
+    RailContact {
+        t, slope,
+        rail: P { x, y },
+        corner: P { x: wall_x, y: control_y, w },
+        wall: P { x: wall_x, y: center_y },
+    }
+}
+
+priv fn opposite(p: P) -> P { P { x: -p.x, y: -p.y, w: p.w } }
+
+/// A centered, counterclockwise profile with two translated S cubics, two
+/// vertical walls and four tangent circular fillets. The first span runs
+/// along the lower cubic from left to right. Each arc is a rational conic.
+pub fn rounded_s(length: f64, width: f64, amplitude: f64, radius: f64) -> Vec<Span> fails { LoftError } {
+    if !std.f64.is_finite(length) || !std.f64.is_finite(width) || !std.f64.is_finite(amplitude) ||
+        !std.f64.is_finite(radius) || length <= 0.0 || width <= 0.0 || radius <= 0.0 {
+        fail LoftError { reason: "Expected finite S dimensions and positive length, width and radius" }
+    }
+    // Sufficient bounds. The first leaves a gap between opposite walls.
+    // The second keeps the normal offset strictly monotone since |y''(x)|
+    // is bounded by 18|A|/L². The last separates the rails' radius tubes
+    // using their common Lipschitz constant 3|A|/L.
+    let max_slope = 3.0 * std.f64.abs(amplitude / length)
+    let scale = radius / length
+    if scale >= 0.5 || scale <= 0.0 || !std.f64.is_finite(max_slope) ||
+        6.0 * scale * max_slope >= 1.0 ||
+        2.0 * (radius / width) * std.f64.sqrt(1.0 + max_slope * max_slope) >= 1.0 {
+        fail LoftError { reason: "Radius exceeds the supported S curvature or clearance bounds" }
+    }
+    let left = rail_contact(length, width, amplitude, radius, -1.0)?
+    let right = rail_contact(length, width, amplitude, radius, 1.0)?
+    if left.rail.x >= right.rail.x || right.wall.y >= -left.wall.y {
+        fail LoftError { reason: "S fillets overlap" }
+    }
+    // Restriction of a cubic to [t_left, 1-t_right] by its endpoint
+    // positions and derivatives. No approximation of the rail is needed.
+    let dx = length * ((1.0 - left.t - right.t) / 3.0)
+    let a = P { x: left.rail.x + dx, y: left.rail.y + dx * left.slope }
+    let b = P { x: right.rail.x - dx, y: right.rail.y - dx * right.slope }
+    if !std.f64.is_finite(a.y) || !std.f64.is_finite(b.y) || dx <= 0.0 {
+        fail LoftError { reason: "Trimmed rail exceeds coordinate range" }
+    }
+    let result: Vec<Span> = []
+    result.push(Span { points: [left.rail, a, b, right.rail] })
+    result.push(Span { points: [right.rail, right.corner, right.wall] })
+    result.push(Span { points: [right.wall, opposite(left.wall)] })
+    result.push(Span { points: [opposite(left.wall), opposite(left.corner), opposite(left.rail)] })
+    result.push(Span { points: [opposite(left.rail), opposite(a), opposite(b), opposite(right.rail)] })
+    result.push(Span { points: [opposite(right.rail), opposite(right.corner), opposite(right.wall)] })
+    result.push(Span { points: [opposite(right.wall), left.wall] })
+    result.push(Span { points: [left.wall, left.corner, left.rail] })
+    result
+}
+
+test "rounded S has matching oriented unit tangents and exact radius conics" {
+    for r in 2..4 {
+        let radius = r.to_f64()
+        let profile = rounded_s(80.0, 20.0, 50.0, radius)?
+        assert profile.len() == 8
+        for i in 0..8 {
+            let prev = profile[i].points
+            let next = profile[(i + 1) % 8].points
+            let u = prev[prev.len() - 2]
+            let p = prev[prev.len() - 1]
+            let v = next[1]
+            assert p.x == next[0].x && p.y == next[0].y
+            let ax = p.x - u.x
+            let ay = p.y - u.y
+            let bx = v.x - p.x
+            let by = v.y - p.y
+            let dot = ax * bx + ay * by
+            assert dot > 0.0 && std.f64.abs(ax * by - ay * bx) < 1e-11 * dot
+            if prev.len() != 3 { continue }
+            let wall = if i == 1 || i == 5 { p } else { prev[0] }
+            let cx = if wall.x > 0.0 { wall.x - radius } else { wall.x + radius }
+            let d = 2.0 * (1.0 + u.w)
+            let mx = (prev[0].x + 2.0 * u.w * u.x + p.x) / d - cx
+            let my = (prev[0].y + 2.0 * u.w * u.y + p.y) / d - wall.y
+            assert std.f64.abs(mx * mx + my * my - radius * radius) < 1e-11
+        }
+    }
+    assert (try rounded_s(80.0, 20.0, 50.0, 0.0)) is .Err
+    assert (try rounded_s(80.0, 20.0, 50.0, 10.0)) is .Err
+}

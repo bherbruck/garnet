@@ -1,0 +1,159 @@
+namespace garnet
+
+// Open pocket with additive bosses on the floor, blind holes and side
+// ports. Retain the original curved wall trims for subsequent selections.
+pub struct HrTray {
+    tray:ChTray,posts:Vec<PrimitivePatch>=[],holes:Vec<PrimitivePatch>=[],
+    ports:Vec<PrimitivePatch>=[],mass:Moments,area:f64
+}
+
+priv fn hr_tray(a:WireSolid) -> HrTray fails {RectError} {
+    if a is .Housing(t) {return t.clone()}
+    let .Change(.Tray(t))=a else {fail .Unsupported}
+    if t.lo<=0.0 || t.hi!=t.h || t.inner.is_empty() || !t.post.is_empty() || !t.hole.is_empty() || t.rim!=0.0 || t.inside_rim!=0.0 {fail .Unsupported}
+    let h=t.h-t.lo
+    let mass=moments(t.f.origin)
+    ch_add_layer(mut mass,ch_section_mom(t.outer),t.f,t.h*0.5,t.h,t.h*t.h/12.0)
+    ch_add_layer(mut mass,ch_section_mom(t.inner),t.f,t.lo+h*0.5,-h,h*h/12.0)
+    let area=2.0*ch_loop_area(t.outer)+t.h*ch_loop_length(t.outer)+h*ch_loop_length(t.inner)
+    .{tray:t.clone(),mass:move mass,area}
+}
+
+priv fn hr_center(a:PrimitivePatch,b:XYZ) -> f64 {
+    let v=pr_local(a.f,b)
+    std.f64.hypot(v.x,v.y)
+}
+
+priv fn hr_post(mut t:HrTray,d:AdDrill,cut:bool) fails {RectError} {
+    let q=pr_local(t.tray.f,d.a)
+    if rx_len(rx_sub(d.n,t.tray.f.z))>1e-11 || rx_len(rx_sub(d.b,d.a))>1e-10 || !t.ports.is_empty() {fail .Unsupported}
+    let h=d.h
+    if cut {
+        if q.z<=t.tray.lo {fail .Unsupported}
+        h=0.0
+        for post in t.posts {
+            if hr_center(post,d.a)+d.r>=post.r {continue}
+            h=post.h+t.tray.lo-q.z
+        }
+        if h<=0.0 || h>d.h {fail .Unsupported}
+        for old in t.holes {if hr_center(old,d.a)<=old.r+d.r {fail .Unsupported}}
+    } else {
+        if std.f64.abs(q.z-t.tray.lo)>1e-9 || ch_loop_gap(t.tray.inner,q.x,q.y)>= -d.r {fail .Unsupported}
+        for old in t.posts {if hr_center(old,d.a)<=old.r+d.r {fail .Unsupported}}
+    }
+    let disk=std.f64.PI*d.r*d.r
+    let side=2.0*std.f64.PI*d.r*h
+    let p=PrimitivePatch{f:.{origin:d.a,..t.tray.f},kind:2,r:d.r,h,lo:rx_zero(),hi:rx_zero(),volume:disk*h,area:2.0*disk+side}
+    full_moments(mut t.mass,p,if cut {-1.0} else {1.0})
+    // Each lost circular face is replaced by the opposing cap.
+    t.area+=side
+    if cut {t.holes.push(p)} else {t.posts.push(p)}
+}
+
+// In the rectangular footprint, the only crossing must be one straight
+// wall spanning the tool. Reject partial corners and interrupted trims.
+priv fn hr_wall(path:[garnet.revolution.Node],b:Brick,axis:u64) -> f64 fails {RectError} {
+    let j=1-axis
+    let found=false
+    let depth=0.0f64
+    for i in 0..path.len() {
+        let a=path[i]
+        let c=path[(i+1)%path.len()]
+        let p=de_xy(a.r,a.z)
+        let q=de_xy(c.r,c.z)
+        let low=rx_min(p,q)
+        let high=rx_max(p,q)
+        if a.arc!=0 {
+            let r=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+            let e=DirectSpan{a:p,b:q,center:de_xy(a.cr,a.cz),radius:r,sweep:ch_angle(a,c)}
+            let x=ad_range(e,de_xy(1.0,0.0))
+            let y=ad_range(e,de_xy(0.0,1.0))
+            low=de_xy(x.lo,y.lo)
+            high=de_xy(x.hi,y.hi)
+        }
+        if low.x>b.hi.x || high.x<b.lo.x || low.y>b.hi.y || high.y<b.lo.y {continue}
+        if a.arc!=0 || found || rx_at(high,axis)!=rx_at(low,axis) || rx_at(low,j)>=rx_at(b.lo,j) || rx_at(high,j)<=rx_at(b.hi,j) {fail .Unsupported}
+        found=true
+        depth=rx_at(low,axis)
+    }
+    if !found {fail .Unsupported}
+    depth
+}
+priv fn hr_port(mut t:HrTray,b:Brick,axis:u64) fails {RectError} {
+    if b.lo.z<=t.tray.lo || b.hi.z>=t.tray.h {fail .Unsupported}
+    let outer=hr_wall(t.tray.outer,b,axis)?
+    let inner=hr_wall(t.tray.inner,b,axis)?
+    let a=std.num.min(outer,inner)
+    let c=std.num.max(outer,inner)
+    if a<=rx_at(b.lo,axis) || c>=rx_at(b.hi,axis) || a==c {fail .Unsupported}
+    for post in t.posts {
+        let q=pr_local(t.tray.f,post.f.origin)
+        if q.x+post.r>=b.lo.x && q.x-post.r<=b.hi.x && q.y+post.r>=b.lo.y && q.y-post.r<=b.hi.y {fail .Unsupported}
+    }
+    for old in t.ports {
+        let v=rx_sub(rx_max(old.lo,b.lo),rx_min(old.hi,b.hi))
+        if vc_max(v)<=0.0 {fail .Unsupported}
+    }
+    let lo=b.lo
+    let hi=b.hi
+    if axis==0 {lo.x=a;hi.x=c} else {lo.y=a;hi.y=c}
+    let w=rx_at(rx_sub(hi,lo),1-axis)
+    let h=hi.z-lo.z
+    let side=2.0*(c-a)*(w+h)
+    let box=PrimitivePatch{kind:0,f:t.tray.f,lo,hi,r:0.0,h:0.0,area:side+2.0*w*h,volume:w*h*(c-a)}
+    full_moments(mut t.mass,box,-1.0)
+    t.area+=side-2.0*w*h
+    // Classify with the over-travel cutter, so the open ends stay open.
+    t.ports.push(.{lo:b.lo,hi:b.hi,..box})
+}
+
+priv fn hr_boolean(a:WireSolid,b:WireSolid,cmd:str) -> HrTray fails {RectError} {
+    let t=hr_tray(a)?
+    if cmd=="difference" && b is .Rect(r) {
+        for box in rx_map(t.tray.f,r)? {
+            if (try hr_port(mut t,box,0)) is .Err(_) {hr_port(mut t,box,1)?}
+        }
+    } else {
+        if cmd!="difference" && cmd!="union" {fail .Unsupported}
+        for tool in ad_tools(b)? {hr_post(mut t,tool,cmd=="difference")?}
+    }
+    move t
+}
+
+priv fn hr_label(t:HrTray,p:XYZ) -> str {
+    let label=ch_tray_label(t.tray,p)
+    for post in t.posts {
+        let q=pr_local(post.f,p)
+        let d=std.num.max(std.f64.hypot(q.x,q.y)-post.r,q.z-post.h)
+        if q.z>= -1e-7 {
+            if d< -1e-7 {label="in"} else if d<=1e-7 {label="on"}
+        }
+    }
+    if label=="out" {return label}
+    for hole in t.holes {
+        let q=pr_local(hole.f,p)
+        let d=std.num.max(std.f64.hypot(q.x,q.y)-hole.r,-q.z)
+        if d< -1e-7 {return "out"}
+        if d<=1e-7 {label="on"}
+    }
+    for port in t.ports {
+        let d=cq_gap(port,p)
+        if d< -1e-7 {return "out"}
+        if d<=1e-7 {label="on"}
+    }
+    label
+}
+priv fn hr_query(t:HrTray,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {labels.push(hr_label(t,p))}
+        return std.json.encode(labels)
+    }
+    if cmd=="check" {
+        if !(t.mass.v>0.0 && t.area>0.0 && std.f64.is_finite(t.area+t.mass.v)) {return r#"["invalid pocket measures"]"#}
+        return "[]"
+    }
+    if cmd=="area" {return std.json.encode(t.area)}
+    ss_moment_result(t.mass,cmd)?
+}
+

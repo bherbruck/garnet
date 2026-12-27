@@ -1,0 +1,166 @@
+namespace garnet
+
+priv struct ChRing {body:PairBody,mass:Moments}
+@derive(Copy)
+priv struct ChOperands {t:PrimitivePatch,c:PrimitivePatch,reverse:bool}
+
+priv fn ch_as_ring(s:WireSolid) -> PrimitivePatch fails {RectError} {
+    if s is .Round(a) && a.kind==3 {return patch(s)?}
+    if s is .Swept(a) {
+        if a.mode!="revolve" || a.zone is .Some(_) || std.f64.abs(a.angle-2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+        let .Some(q)=sw_circle(a.profile) else {fail .Unsupported}
+        if q.x<q.z {fail .Unsupported}
+        let f=a.frame
+        f.origin=rx_add(f.origin,rx_scale(f.z,q.y))
+        return patch(.Round(round_make("torus",f,q.x,q.z)?))?
+    }
+    fail .Unsupported
+}
+
+priv fn ch_ring_operands(a:WireSolid,b:WireSolid) -> ChOperands fails {RectError} {
+    let args=if (try ch_as_ring(a)) is .Ok(t) {
+        ChOperands {t,c:patch(b)?,reverse:false}
+    } else {
+        ChOperands {t:ch_as_ring(b)?,c:patch(a)?,reverse:true}
+    }
+    if args.c.kind!=0 && args.c.kind!=2 {fail .Unsupported}
+    // A strictly enclosed ring has no clipping curve. Preserve the
+    // exact primitive and cavity handling of the analytic pair branch.
+    if args.c.kind==0 && (a is .Round(_) || b is .Round(_)) && xr_box(args.t,args.c)==2 {fail .Unsupported}
+    if args.t.r>args.t.h {
+        if args.c.kind==0 && (try xtb_half(args.t,args.c)) is .Ok(_) {fail .Unsupported}
+        if args.c.kind==2 && (try xtc_setup(args.t,args.c)) is .Ok(_) {fail .Unsupported}
+    }
+    args
+}
+
+priv fn ch_ring_axes(t:PrimitivePatch,c:PrimitivePatch) -> PrimitivePatch {
+    let f=t.f
+    let x=rx_cross(t.f.z,c.f.z)
+    if rx_len(x)<1e-12 {
+        let p=rx_sub(c.f.origin,t.f.origin)
+        x=rx_cross(f.z,p)
+        if rx_len(x)<1e-11 {x=rx_cross(f.z,c.f.x)}
+    }
+    if rx_len(x)>1e-12 {
+        f.x=rx_scale(x,1.0/rx_len(x))
+        f.y=rx_cross(f.z,f.x)
+    }
+    .{f,..t}
+}
+
+priv fn ch_make_ring(src:ChOperands,cmd:str) -> ChRing fails {RectError} {
+    let c=src.c
+    let t=ch_ring_axes(src.t,c)
+    let common=if ch_ring_half(t,c) is .Some(half) {
+        ch_ring_half_mass(t,half)
+    } else {ch_ring_cells(t,c,std.num.min(0.005,t.h/256.0),false)?}
+    let reverse=src.reverse
+    let op:Op=match cmd {"union"=>.Union,"intersection"=>.Common,"difference"=>.Cut,_=>fail .Unsupported}
+    let keep_t=op==.Union || (op==.Cut && !reverse)
+    let keep_c=op==.Union || (op==.Cut && reverse)
+    let m=moments(t.f.origin)
+    sw_accumulate(mut m,common.m,if op==.Common {1.0} else {-1.0})
+    if keep_t {full_moments(mut m,t,1.0)}
+    if keep_c {full_moments(mut m,c,1.0)}
+    let area=(if keep_t {t.area-common.a} else {common.a})+(if keep_c {c.area-common.b} else {common.b})
+    if !(m.v>= -1e-11 && area>= -1e-10 && std.f64.is_finite(m.v+area)) {fail .Unsupported}
+    let body=PairBody {a:if reverse {c} else {t},b:if reverse {t} else {c},op,volume:std.num.max(0.0,m.v),
+                       area:std.num.max(0.0,area),overlap:common.m.v,relation:0}
+    .{body,mass:move m}
+}
+
+pub fn ch_ring_boolean(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    .Change(.Ring(ch_make_ring(ch_ring_operands(a,b)?,cmd)?))
+}
+
+priv fn ch_ring_points(s:ChRing) -> ChOperands {
+    let a=s.body.a
+    let b=s.body.b
+    if a.kind==3 {.{t:a,c:b,reverse:false}} else {.{t:b,c:a,reverse:true}}
+}
+
+priv fn ch_ring_point_gap(t:PrimitivePatch,c:PrimitivePatch,u:f64) -> f64 {
+    let v=rx_add(rx_scale(t.f.x,std.f64.cos(u)),rx_scale(t.f.y,std.f64.sin(u)))
+    let p=rx_add(t.f.origin,rx_scale(v,t.r))
+    let q=rb_local(c.f,rx_sub(p,c.f.origin))
+    if c.kind==2 {
+        return std.f64.hypot(std.num.max(0.0,std.f64.hypot(q.x,q.y)-c.r),
+                             std.num.max(0.0,std.num.max(-q.z,q.z-c.h)))
+    }
+    rx_len(rx_sub(q,rx_max(c.lo,rx_min(c.hi,q))))
+}
+
+// Distance from the moving tube to the cutter is the minimum centre
+// circle distance to the convex cutter, less the tube radius.
+priv fn ch_ring_gap(t:PrimitivePatch,c:PrimitivePatch) -> f64 {
+    if ch_ring_half(t,c) is .Some(half) {return std.num.max(0.0,half.d-xr_support(t,half.n))}
+    let delta=2.0*std.f64.PI/96.0
+    let best=ch_ring_point_gap(t,c,0.0)
+    let prev=ch_ring_point_gap(t,c,-delta)
+    let current=best
+    for i in 0..96 {
+        let x=i.to_f64()*delta
+        let next=ch_ring_point_gap(t,c,x+delta)
+        if current<=t.h {return 0.0}
+        if current<=prev && current<=next {
+            let lo=x-delta
+            let hi=x+delta
+            for _ in 0..64 {
+                let d=(hi-lo)/3.0
+                let left=ch_ring_point_gap(t,c,lo+d)
+                let right=ch_ring_point_gap(t,c,hi-d)
+                if left<right {hi-=d} else {lo+=d}
+            }
+            best=std.num.min(best,ch_ring_point_gap(t,c,0.5*(lo+hi)))
+        }
+        prev=current
+        current=next
+    }
+    std.num.max(0.0,best-t.h)
+}
+
+pub fn ch_ring_distance(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let src=ch_ring_operands(a,b)?
+    let gap=ch_ring_gap(src.t,src.c)
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd!="interference" {fail .Unsupported}
+    let volume=if gap>0.0 {0.0} else {ch_make_ring(src,"intersection")?.mass.v}
+    std.json.encode(RbContact {gap,volume})
+}
+
+priv fn ch_ring_query(s:ChRing,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if cmd=="bounding_box" && s.body.op==.Union {return ss_bounds(s.body.a,s.body.b)}
+    let src=ch_ring_points(s)
+    let t=src.t
+    let c=src.c
+    if cmd=="write_step" {return std.json.encode(ch_ring_step(s)?)}
+    if cmd=="centroid" || cmd=="inertia" {return sw_mass_query(s.mass,cmd)}
+    if cmd=="mesh" || cmd=="section_area" {
+        if s.body.op!=.Common {fail .Unsupported}
+        let precision=if cmd=="section_area" {0.002} else {tol}
+        let mesh=ch_ring_cells(t,c,std.num.min(precision,t.h/256.0),true)?.mesh
+        if cmd=="mesh" {return std.json.encode(mesh)}
+        return std.json.encode(pt_section(mesh,points[0],points[1])?)
+    }
+    if cmd=="betti" {
+        let .Some(f)=ch_ring_half(t,c) else {fail .Unsupported}
+        if s.body.op!=.Cut || src.reverse || std.f64.abs(rx_dot(t.f.z,f.n))>1e-10 || f.d<0.0 {fail .Unsupported}
+        return if f.d>t.r-t.h {"[1,1,0]"} else {"[1,0,0]"}
+    }
+    pair_query(s.body,cmd,points)?
+}
+
+priv fn ch_ring_transform(s:ChRing,matrix:[Vec<f64>]) -> ChangeShape fails {RectError} {
+    let src=ch_ring_points(s)
+    let t=round_transform(xr_round(src.t),matrix)?
+    let c=if src.c.kind==2 {patch(.Round(round_transform(xr_round(src.c),matrix)?))?}
+        else {
+            let x=round_transform(round_make("sphere",src.c.f,1.0,0.0)?,matrix)?
+            let box=Brick {lo:rx_scale(src.c.lo,x.r),hi:rx_scale(src.c.hi,x.r)}
+            patch(.Rect(from_bricks(x.frame,[box])?))?
+        }
+    let op=if s.body.op==.Union {"union"} else if s.body.op==.Cut {"difference"} else {"intersection"}
+    .Ring(ch_make_ring(.{t:patch(.Round(t))?,c,reverse:src.reverse},op)?)
+}
+

@@ -1,0 +1,133 @@
+namespace garnet.revolution
+
+// An inside corner of radius c grown by d > c is sharp in the
+// central strip. At depth sqrt(d²-c²) from the original end face,
+// the trim on the two sweeping cylinders reaches a pole. The two
+// trim arcs past that point bound a patch of a spindle torus.
+@derive(Copy)
+priv struct EndBranch {
+    a:V,b:V,lo:u64,hi:u64,seam:u64,left:u64=0,right:u64=0,rim:u64=0
+}
+
+priv fn groove_tip(mut w:Writer,mut faces:Vec<u64>,a:V,id:u64,m:V,n:V,d:f64,c:f64,sign:f64)
+    -> EndBranch fails {Error} {
+    let z=V{z:sign}
+    let bisector=mul(addv(m,n),1.0/(1.0+inner3(m,n)))
+    let sharp=addv(a,mul(bisector,-d))
+    let center=addv(sharp,mul(bisector,c))
+    let junction=addv(center,mul(z,std.f64.sqrt((d-c)*(d+c))))
+    let ridge=unit(bisector)?
+    let axis=w.frame(sharp,cross(ridge,z),ridge)
+    let ellipse=w.record("ELLIPSE('',#$axis,${number(d*norm(bisector))},${number(d)})")
+    let pole=w.vertex(junction)
+    let seam=w.edge(id,pole,ellipse)
+    let start=addv(center,mul(m,-c))
+    let end=addv(center,mul(n,-c))
+    let p=addv(start,mul(z,d))
+    let q=addv(end,mul(z,d))
+    let lo=w.vertex(p)
+    let hi=w.vertex(q)
+    let first=w.circle(start,cross(m,z),m,d)
+    let second=w.circle(end,cross(n,z),n,d)
+    let left=w.edge(pole,lo,first)
+    let right=w.edge(pole,hi,second)
+    let rim=circular_arc(mut w,addv(center,mul(z,d)),p,q,lo,hi)?
+    let axis_t=w.frame(center,V{z:1.0},ridge)
+    let torus=w.record("TOROIDAL_SURFACE('',#$axis_t,${number(c)},${number(d)})")
+    let ids:Vec<u64>=[]
+    if sign>0.0 {
+        w.use_edge(mut ids,right,true)
+        w.use_edge(mut ids,rim,false)
+        w.use_edge(mut ids,left,false)
+    } else {
+        w.use_edge(mut ids,left,true)
+        w.use_edge(mut ids,rim,true)
+        w.use_edge(mut ids,right,false)
+    }
+    faces.push(w.face(ids,torus,true))
+    .{a:p,b:q,lo,hi,seam,left,right,rim}
+}
+
+priv fn groove_side(mut w:Writer,mut faces:Vec<u64>,p:[Node],row:RollRow,d:f64,c:f64,up:bool)
+    -> Vec<u64> fails {Error} {
+    if !(0.0<c && c<d) {fail Error {reason:"round must be consumed"}}
+    let n=p.len()
+    let corners:Vec<EndBranch>=[]
+    let sign=if up {1.0f64} else {-1.0}
+    let z=V{z:sign}
+    for i in 0..n {
+        let k=(i+n-1)%n
+        let m=if p[k].arc==0 {roll_normal(p[k],p[i])?}
+            else {unit(V{x:p[i].r-p[k].cr,y:p[i].z-p[k].cz})?}
+        let v=roll_normal(p[i],p[(i+1)%n])?
+        if cross(m,v).z< -1e-10 {
+            corners.push(groove_tip(mut w,mut faces,row.pts[i],row.ids[i],m,v,d,c,sign)?)
+        } else {
+            let o=vminus(row.pts[i],mul(v,d))
+            let q=addv(o,mul(z,d))
+            let vertex=for b in corners {if norm(vminus(q,b.b))<1e-10 {break b.hi}} else {w.vertex(q)}
+            let circle=w.circle(o,cross(v,z),v,d)
+            let seam=w.edge(row.ids[i],vertex,circle)
+            corners.push(.{a:q,b:q,lo:vertex,hi:vertex,seam})
+        }
+    }
+    let contour:Vec<u64>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        let a=corners[i]
+        let b=corners[j]
+        let normal=roll_normal(p[i],p[j])?
+        let center=vminus(row.pts[i],mul(normal,d))
+        let rim=0u64
+        if a.rim!=0 {contour.push(a.rim)}
+        let surface=if p[i].arc==0 {
+            let line=w.line(a.b,vminus(b.a,a.b))?
+            rim=w.edge(a.hi,b.lo,line)
+            contour.push(rim)
+            let axis=w.frame(center,V{x:normal.y,y:-normal.x},normal)
+            w.record("CYLINDRICAL_SURFACE('',#$axis,${number(d)})")
+        } else {
+            if a.hi!=b.lo {fail Error {reason:"unsupported outside round"}}
+            let axis=w.frame(center,V{z:1.0},normal)
+            w.record("SPHERICAL_SURFACE('',#$axis,${number(d)})")
+        }
+        let edges=[row.rims[i],b.seam,b.left,rim,a.right,a.seam]
+        let ids:Vec<u64>=[]
+        for k in 0..6 {w.use_edge(mut ids,edges[if up {k} else {5-k}],k<3)}
+        faces.push(w.face(ids,surface,true))
+    }
+    move contour
+}
+
+pub fn grow_past_round(outline:[Node],window:[Node],floor:f64,h:f64,d:f64,c:f64) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+    let through=floor==0.0
+    let internal=!window.is_empty()
+    let p=if internal {window} else {outline}
+    let low=roll_row(mut w,p,if through {0.0} else {floor+d},0.0)?
+    let high=roll_row(mut w,p,h,0.0)?
+    roll_faces(mut w,mut faces,p,low,high,false)?
+    let cap=groove_side(mut w,mut faces,p,high,d,c,true)?
+    let base=if through {groove_side(mut w,mut faces,p,low,d,c,false)?} else {[]}
+    if internal {
+        let body=deck_outline(mut w,mut faces,outline,-d,h+d,d,true)?
+        let holes:Vec<u64>=[]
+        if through {holes.push(wall_bound(mut w,base,false,false))}
+        else {
+            let ax=w.frame(V{z:floor+d},f.z,f.x)
+            let plane=w.record("PLANE('',#$ax)")
+            let bound=wall_bound(mut w,low.rims,false,true)
+            faces.push(w.record("ADVANCED_FACE('',(#$bound),#$plane,.T.)"))
+        }
+        faces.push(deck_end(mut w,-d,false,body.low,holes))
+        let bound=wall_bound(mut w,cap,true,false)
+        faces.push(deck_end(mut w,h+d,true,body.high,[bound]))
+    } else {
+        faces.push(wall_cap(mut w,f,-d,false,base,[]))
+        faces.push(wall_cap(mut w,f,h+d,true,cap,[]))
+    }
+    deck_finish(mut w,faces)
+}
+

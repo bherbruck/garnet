@@ -1,0 +1,84 @@
+namespace garnet
+
+priv fn fh_step(s:PlaneTrim) -> str fails {RectError} {
+    let z=s.deck.f.z
+    let y=rx_scale(s.n,-1.0)
+    let x=rx_cross(y,z)
+    let base=s.deck.f
+    let o=base.origin
+    let width=0.0
+    let depth=0.0
+    for e in [base.x,base.y] {
+        let u=rx_dot(e,x)
+        let v=rx_dot(e,y)
+        if u< -1e-9 || v< -1e-9 {o=rx_add(o,e)}
+        width+=std.f64.abs(u)
+        depth+=std.f64.abs(v)
+    }
+    let p:Vec<garnet.revolution.V>=[]
+    let apex=rx_add(base.origin,rx_scale(z,s.deck.net[0][0]))
+    let k=rx_dot(s.n,s.m)
+    let weight=std.f64.sqrt((1.0+k)*0.5)
+    let strip=if s.round {s.r*std.f64.sqrt((1.0-k)/(1.0+k))} else {s.r}
+    for d in [0.0f64,width] {
+        let a=rx_add(o,rx_scale(x,d))
+        let b=rx_add(a,rx_scale(y,depth))
+        let e=rx_add(a,rx_scale(z,rx_dot(rx_sub(apex,a),s.m)/rx_dot(z,s.m)))
+        let back=rx_add(b,rx_scale(z,rx_dot(rx_sub(apex,b),s.m)/rx_dot(z,s.m)))
+        p.push(rs_vec(a))
+        p.push(rs_vec(b))
+        p.push(rs_vec(back))
+        let top=rb_unit(rx_sub(rx_scale(s.m,k),s.n))?
+        let side=rb_unit(rx_sub(rx_scale(s.n,k),s.m))?
+        for dir in [top,rx_zero(),side] {
+            let dv=rx_sub(dir,rx_scale(s.axis,rx_dot(dir,x)/rx_dot(s.axis,x)))
+            p.push(rs_vec(rx_add(e,rx_scale(dv,strip))))
+        }
+    }
+    let c=rx_add(s.c,rx_scale(s.axis,rx_dot(rx_sub(o,s.c),x)/rx_dot(s.axis,x)))
+    garnet.revolution.fh_shell(p,rs_vec(c),rs_vec(s.axis),rs_vec(x),rs_vec(y),rs_vec(z),rs_vec(s.m),
+        if s.round {s.r} else {0.0},weight) ?? fail .Failed
+}
+
+// Recover the deck from the bottom loop and top support. Validate the
+// regenerated surfaces, edge uses and control nets against the file.
+priv fn fh_read(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> BlendBody fails {RectError} {
+    if uses.len()!=30 {fail .Unsupported}
+    let top=require_entity(file,uses[4].surface,"PLANE",1) ?? fail .Unsupported
+    let plane=ar_frame(file,top.refs[0])?
+    let feet:Vec<XYZ>=[]
+    for k in 0..4 {
+        let e=uses[k]
+        feet.push(ar_xyz(file,if e.forward {e.start} else {e.end},"CARTESIAN_POINT")?)
+    }
+    let o=feet[0]
+    let x=rx_sub(feet[3],o)
+    let y=rx_sub(feet[1],o)
+    let z=rb_unit(rx_cross(x,y))?
+    let div=rx_dot(z,plane.z)
+    if div<=0.0 {fail .Unsupported}
+    let controls:Vec<Vec<f64>>=[]
+    for i in 0..4 {
+        let row:Vec<f64>=[]
+        for j in 0..4 {
+            let v=rx_add(o,rx_scale(rx_add(rx_scale(x,i.to_f64()),rx_scale(y,j.to_f64())),1.0/3.0))
+            row.push(rx_dot(rx_sub(plane.origin,v),plane.z)/div)
+        }
+        controls.push(move row)
+    }
+    let knots:Vec<f64>=[0.0,0.0,0.0,0.0,1.0,1.0,1.0,1.0]
+    let edge=rx_add(rx_add(o,rx_scale(x,0.5)),rx_scale(z,0.5*(controls[0][0]+controls[3][0])))
+    let deck=slab_new(.{origin:o,x,y,z},knots.clone(),move knots,move controls)?
+    let .Some(surface)=file.get_view(uses[26].surface) else {fail .Unsupported}
+    let round=surface.kind=="CYLINDRICAL_SURFACE"
+    let r=if round {ar_radius(surface,1)?} else {
+        if surface.kind!="PLANE" || surface.refs.len()!=1 {fail .Unsupported}
+        let bevel=ar_frame(file,surface.refs[0])?
+        let angle=std.f64.acos(-rx_dot(rb_unit(y)?,plane.z))
+        rx_dot(rx_sub(edge,bevel.origin),bevel.z)/std.f64.sin(0.5*angle)
+    }
+    let .Extended(.Plane(p))=fh_plane(deck,edge,r,round)? else {fail .Unsupported}
+    if !ar_matches(file,fh_step(p)?) {fail .Unsupported}
+    .Extended(.Plane(move p))
+}
+

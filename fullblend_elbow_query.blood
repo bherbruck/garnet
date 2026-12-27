@@ -1,0 +1,155 @@
+namespace garnet
+
+// Construct the inner parallel body of the angle profile. It has
+// five convex upright edges and a concave cylindrical patch with two
+// elliptic ends. Its outward offset is regular for r < rho+r, subject
+// to the non-intersection checks in flr_select.
+priv fn flr_size(s:ElbowBlend,a:FlrAxis) -> XYZ {
+    let r=s.r
+    let rc=s.rho+r
+    let h=s.end.z-2.0*r
+    let axial=h/a.d.z
+    let cut=rc*rc*(std.f64.tan(0.5*a.angle)-0.5*a.angle)/a.d.z
+    let low=flr_box(s,r)+cut
+    let high=flr_box(s,s.end.z-r)+cut
+    let mid=flr_box(s,s.end.z*0.5)+cut
+    let volume=h*(low+4.0*mid+high)/6.0
+    let area=low+high+axial*rc*a.angle
+    // Twice integrated mean curvature. Each sharp edge contributes
+    // its exterior angle times its length; the cylinder subtracts
+    // its area divided by radius. Five equal upright turns remain.
+    let twice=4.0*axial*a.angle
+    let bottom=flr_trim(s,a,r)
+    let top=flr_trim(s,a,s.end.z-r)
+    let alpha=std.f64.atan2(1.0,s.slope)
+    for i in 0..7 {
+        if i==3 {continue}
+        let j=(i+1)%7
+        let bl=rx_len(rx_sub(bottom[i],bottom[j]))
+        let tl=rx_len(rx_sub(top[i],top[j]))
+        area+=0.5*h*a.sec*(bl+tl)
+        twice+=(std.f64.PI-alpha)*bl+alpha*tl
+    }
+    // Corresponding points of the elliptic edges have complementary
+    // turns about their common tangent. Their combined turn is pi.
+    for i in 0..16 {
+        let pair=pr_gauss(i)
+        let t=a.angle*pair[0]
+        let tangent=flr_dir(a,t+std.f64.HALF_PI)
+        let speed=std.f64.hypot(1.0,tangent.z/a.d.z)
+        twice+=std.f64.PI*rc*a.angle*pair[1]*speed
+    }
+    let sphere=4.0*std.f64.PI*r*r
+    pr_xy(volume+r*(area+0.5*r*twice+sphere/3.0),area+twice*r+sphere)
+}
+
+priv fn flr_planes(s:ElbowBlend,a:FlrAxis) -> Vec<PolyPlane> {
+    let p=flr_ring(s,s.r)
+    let planes:Vec<PolyPlane>=[.{p:p[0],n:.{x:0.0,y:0.0,z: -1.0}},
+                               .{p:.{z:s.end.z-s.r,..p[0]},n:vc_axis(2)}]
+    let x=1.0/a.sec
+    let z=s.slope*x
+    for i in 0..6 {
+        let u=if i==5 {-x} else if i==1 || i==3 {x} else {0.0}
+        let v=if i==0 {-x} else if i==2 || i==4 {x} else {0.0}
+        planes.push(.{p:p[i],n:.{x:u,y:v,z}})
+    }
+    planes
+}
+
+priv fn flr_core(s:ElbowBlend,a:FlrAxis,p:XYZ) -> f64 {
+    let d=s.slope*p.z+s.r*a.sec
+    let width=std.num.max(d-p.x,d-p.y)
+    let length=std.num.max(p.x-s.end.x+d,p.y-s.end.y+d)
+    let gap=std.num.max(std.num.max(width,length)/a.sec,std.num.max(s.r-p.z,p.z+s.r-s.end.z))
+    let v=rx_sub(p,a.o)
+    let u=rx_dot(v,a.u)
+    let w=rx_dot(v,a.v)
+    let rc=s.r+s.rho
+    // The material is outside the fillet's bore, switching to each
+    // adjacent tangent plane beyond its contact generator.
+    if w>=0.0 && w*std.f64.cos(a.angle)<=u*std.f64.sin(a.angle) {
+        return std.num.max(gap,rc-std.f64.hypot(u,w))
+    }
+    std.num.max(gap,std.num.min(p.x-s.leg.x+d,p.y-s.leg.y+d)/a.sec)
+}
+
+// The boundary of the core consists of planar faces, the tangent
+// cylinder, straight edges and two elliptic seams. A closest point
+// can only be a stationary projection to a face or one of its trims.
+priv fn flr_gap(s:ElbowBlend,a:FlrAxis,planes:[PolyPlane],bottom:[XYZ],top:[XYZ],p:XYZ) -> f64 {
+    let core=flr_core(s,a,p)
+    let r=s.r
+    if r==0.0 || core<=0.0 || core>r+1.01e-7 {return core-r}
+    let best=1e300
+    for plane in planes {
+        let d=rx_dot(rx_sub(p,plane.p),plane.n)
+        if d<=0.0 || d>r+1.01e-7 {continue}
+        if flr_core(s,a,rx_sub(p,rx_scale(plane.n,d)))<=1e-10 {best=std.num.min(best,d)}
+    }
+    let rc=s.rho+r
+    let t=rx_sub(p,a.o)
+    let theta=std.f64.atan2(rx_dot(t,a.v),rx_dot(t,a.u))
+    if theta>=0.0 && theta<=a.angle {
+        let q=rx_add(a.o,rx_add(rx_scale(a.d,rx_dot(t,a.d)),rx_scale(flr_dir(a,theta),rc)))
+        if q.z>=r && q.z<=s.end.z-r {best=std.num.min(best,rx_len(rx_sub(p,q)))}
+    }
+    for i in 0..7 {
+        let j=(i+1)%7
+        let q=rx_clamp_segment(bottom[i],top[i],p)
+        best=std.num.min(best,rx_len(rx_sub(p,q)))
+        if i==3 {continue}
+        let x=rx_clamp_segment(bottom[i],bottom[j],p)
+        let y=rx_clamp_segment(top[i],top[j],p)
+        best=std.num.min(best,std.num.min(rx_len(rx_sub(p,x)),rx_len(rx_sub(p,y))))
+    }
+    if best<r-1.01e-7 {return best-r}
+    for z in [r,s.end.z-r] {
+        if std.f64.abs(z-p.z)>r+1.01e-7 {continue}
+        // Write the ellipse in its own plane as E(t)=o+u cos t+v sin t.
+        // The stationary distance (E-p).E' is quartic in tan(t/2).
+        let center=rx_add(a.o,rx_scale(a.d,z/a.d.z))
+        let u=rx_sub(flr_arc(a,z,rc,0.0),center)
+        let v=rx_sub(flr_arc(a,z,rc,std.f64.HALF_PI),center)
+        let delta=rx_sub(center,p)
+        let x=rx_dot(delta,u)
+        let y=rx_dot(delta,v)
+        let m=rx_dot(u,v)
+        let n=rx_dot(v,v)-rx_dot(u,u)
+        let poly:Vec<f64>=[y+m,2.0*(n-x),-6.0*m,-2.0*(n+x),m-y]
+        for t in xv_roots(poly) {
+            if t<0.0 {continue}
+            let ang=2.0*std.f64.atan2(t,1.0)
+            if ang>a.angle {continue}
+            best=std.num.min(best,rx_len(rx_sub(p,flr_arc(a,z,rc,ang))))
+        }
+    }
+    best-r
+}
+
+priv fn flr_query(s:ElbowBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let a=flr_axis(s)?
+    match cmd {
+        "bounding_box"=>std.json.encode(flr_bounds(s))
+        "volume"=>std.json.encode(flr_size(s,a).x)
+        "area"=>std.json.encode(flr_size(s,a).y)
+        "betti"=>"[1,0,0]"
+        "check"=>{
+            let m=flr_size(s,a)
+            if !(m.x>0.0 && m.y>0.0 && std.f64.is_finite(m.x+m.y)) {fail .Failed}
+            "[]"
+        }
+        "classify"=>{
+            let out:Vec<str>=[]
+            let planes=flr_planes(s,a)
+            let low=flr_trim(s,a,s.r)
+            let high=flr_trim(s,a,s.end.z-s.r)
+            for p in points {
+                let gap=flr_gap(s,a,planes,low,high,pr_local(s.f,p))
+                out.push(if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}

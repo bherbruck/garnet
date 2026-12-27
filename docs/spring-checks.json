@@ -1,0 +1,279 @@
+{
+  "source": "https://github.com/springcraft-ai/springrep/blob/b0c767c5e85cfd3091510fb0f6a57a26e2c81c8a/tests/booleans.rs",
+  "scope": "Selected dimensions, volume, area where stated, and native validity queries. No mesh, face naming, edge or topology-count assertions.",
+  "tests": 14,
+  "operations": 27,
+  "passed": 27,
+  "results": [
+    {
+      "test": "overlapping_blocks_unite_intersect_and_subtract",
+      "operation": "union",
+      "expected_volume": 1875,
+      "expected_area": 1050,
+      "issues": [],
+      "volume": 1875.0,
+      "area": 1050.0,
+      "pass": true
+    },
+    {
+      "test": "overlapping_blocks_unite_intersect_and_subtract",
+      "operation": "intersection",
+      "expected_volume": 125,
+      "expected_area": 150,
+      "issues": [],
+      "volume": 125.0,
+      "area": 150.0,
+      "pass": true
+    },
+    {
+      "test": "overlapping_blocks_unite_intersect_and_subtract",
+      "operation": "difference",
+      "expected_volume": 875,
+      "expected_area": 600,
+      "issues": [],
+      "volume": 875.0,
+      "area": 600.0,
+      "pass": true
+    },
+    {
+      "test": "a_tool_inside_leaves_a_void",
+      "operation": "difference",
+      "expected_volume": 973,
+      "expected_area": 654,
+      "issues": [],
+      "volume": 973.0,
+      "area": 654.0,
+      "pass": true
+    },
+    {
+      "test": "a_tool_inside_leaves_a_void",
+      "operation": "union",
+      "expected_volume": 1000,
+      "expected_area": 600,
+      "issues": [],
+      "volume": 1000.0,
+      "area": 600.0,
+      "pass": true
+    },
+    {
+      "test": "a_tool_inside_leaves_a_void",
+      "operation": "intersection",
+      "expected_volume": 27,
+      "expected_area": 54,
+      "issues": [],
+      "volume": 27.0,
+      "area": 54.0,
+      "pass": true
+    },
+    {
+      "test": "disjoint_solids_stay_apart",
+      "operation": "union",
+      "expected_volume": 2,
+      "expected_area": 12,
+      "issues": [],
+      "volume": 2.0,
+      "area": 12.0,
+      "pass": true
+    },
+    {
+      "test": "disjoint_solids_stay_apart",
+      "operation": "intersection",
+      "expected_volume": 0,
+      "expected_area": 0,
+      "issues": [],
+      "volume": 0.0,
+      "area": 0.0,
+      "pass": true
+    },
+    {
+      "test": "disjoint_solids_stay_apart",
+      "operation": "difference",
+      "expected_volume": 1,
+      "expected_area": 6,
+      "issues": [],
+      "volume": 1.0,
+      "area": 6.0,
+      "pass": true
+    },
+    {
+      "test": "a_rod_through_a_block_is_a_hole",
+      "operation": "difference",
+      "expected_volume": 1858.6283305884592,
+      "expected_area": 1237.6991118430776,
+      "issues": [],
+      "volume": 1858.6283305884592,
+      "area": 1237.6991118430774,
+      "pass": true
+    },
+    {
+      "test": "a_rod_through_a_block_is_a_hole",
+      "operation": "union",
+      "expected_volume": 2424.115008234622,
+      "expected_area": 1482.7433388230813,
+      "issues": [],
+      "volume": 2424.115008234622,
+      "area": 1482.7433388230813,
+      "pass": true
+    },
+    {
+      "test": "a_ball_cut_by_a_plane_face_leaves_a_cap",
+      "operation": "intersection",
+      "expected_volume": 54.45427266222308,
+      "expected_area": 113.09733552923255,
+      "issues": [],
+      "volume": 54.45427266222305,
+      "area": 113.09733552923257,
+      "pass": true
+    },
+    {
+      "test": "coplanar_faces_merge_and_carry_both_names",
+      "operation": "union",
+      "expected_volume": 2000,
+      "expected_area": 1000,
+      "issues": [],
+      "volume": 2000.0,
+      "area": 1000.0,
+      "pass": true
+    },
+    {
+      "test": "holes_a_hair_from_tangent_stay_valid",
+      "operation": "difference",
+      "expected_volume": 3214.601836602552,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.601836602552,
+      "area": 1757.0796326794896,
+      "pass": true
+    },
+    {
+      "test": "holes_a_hair_from_tangent_stay_valid",
+      "operation": "difference",
+      "expected_volume": 3214.6018366447074,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.601836644715,
+      "area": 1756.953141583615,
+      "pass": true
+    },
+    {
+      "test": "holes_at_the_tolerance_from_tangent_touch_or_cut",
+      "operation": "difference",
+      "expected_volume": 3214.601836602552,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.601836602552,
+      "area": 1757.0796326794896,
+      "pass": true
+    },
+    {
+      "test": "holes_at_the_tolerance_from_tangent_touch_or_cut",
+      "operation": "difference",
+      "expected_volume": 3214.601836602552,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.601836603023,
+      "area": 1757.051348408446,
+      "pass": true
+    },
+    {
+      "test": "holes_at_the_tolerance_from_tangent_touch_or_cut",
+      "operation": "difference",
+      "expected_volume": 3214.601836602552,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.60183660369,
+      "area": 1757.0416853477805,
+      "pass": true
+    },
+    {
+      "test": "holes_at_the_tolerance_from_tangent_touch_or_cut",
+      "operation": "difference",
+      "expected_volume": 3214.6018366050225,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.601836605001,
+      "area": 1757.0306428852505,
+      "pass": true
+    },
+    {
+      "test": "holes_at_the_tolerance_from_tangent_touch_or_cut",
+      "operation": "difference",
+      "expected_volume": 3214.6018366094468,
+      "expected_area": null,
+      "issues": [],
+      "volume": 3214.60183660948,
+      "area": 1757.0103506489243,
+      "pass": true
+    },
+    {
+      "test": "coaxial_cut_with_coincident_caps_leaves_a_tube",
+      "operation": "difference",
+      "expected_volume": 3534.2917352885174,
+      "expected_area": 1884.9555921538758,
+      "issues": [],
+      "volume": 3534.291735288517,
+      "area": 1884.9555921538758,
+      "pass": true
+    },
+    {
+      "test": "coaxial_rods_unite_into_one_side_across_their_seams",
+      "operation": "union",
+      "expected_volume": 1178.0972450961724,
+      "expected_area": 628.3185307179587,
+      "issues": [],
+      "volume": 1178.0972450961724,
+      "area": 628.3185307179587,
+      "pass": true
+    },
+    {
+      "test": "a_plane_through_a_balls_poles_halves_it",
+      "operation": "intersection",
+      "expected_volume": 261.79938779914943,
+      "expected_area": 235.61944901923448,
+      "issues": [],
+      "volume": 261.79938779914943,
+      "area": 235.61944901923448,
+      "pass": true
+    },
+    {
+      "test": "overlapping_balls_unite_and_mesh",
+      "operation": "union",
+      "expected_volume": 640.1018581895737,
+      "expected_area": 370.9601014088462,
+      "issues": [],
+      "volume": 640.1018581895737,
+      "area": 370.9601014088463,
+      "pass": true
+    },
+    {
+      "test": "a_solid_minus_itself_is_empty",
+      "operation": "difference",
+      "expected_volume": 0,
+      "expected_area": 0,
+      "issues": [],
+      "volume": 0.0,
+      "area": 0.0,
+      "pass": true
+    },
+    {
+      "test": "a_solid_minus_itself_is_empty",
+      "operation": "intersection",
+      "expected_volume": 0,
+      "expected_area": 0,
+      "issues": [],
+      "volume": 0.0,
+      "area": 0.0,
+      "pass": true
+    },
+    {
+      "test": "faces_just_past_the_tolerance_from_coplanar_unite",
+      "operation": "union",
+      "expected_volume": 8000,
+      "expected_area": null,
+      "issues": [],
+      "volume": 8000.0,
+      "area": 2800.000006,
+      "pass": true
+    }
+  ]
+}

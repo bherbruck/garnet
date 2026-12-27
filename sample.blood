@@ -1,0 +1,25 @@
+namespace garnet
+
+/// Supply an empty v knot vector and v degree zero for a curve.
+/// A surface uses u-fast control order. All controls are Cartesian.
+@derive(std.Json)
+priv struct Request {
+    pub degree_u: u64, pub knots_u: Vec<f64>,
+    pub degree_v: u64, pub knots_v: Vec<f64>,
+    pub controls: Vec<garnet.spline.Control>,
+    pub u: f64, pub v: f64,
+}
+
+pub fn sample(json: str) -> str fails { std.json.Bad, garnet.spline.Error } {
+    let q = std.json.decode<Request>(json)?
+    let u = garnet.spline.Basis.new(q.degree_u, move q.knots_u)?
+    let p = if q.degree_v == 0 && q.knots_v.is_empty() {
+        let curve = garnet.spline.Curve.new(move u, q.controls)?
+        curve.at(q.u)?
+    } else {
+        let v = garnet.spline.Basis.new(q.degree_v, move q.knots_v)?
+        let surface = garnet.spline.Surface.new(move u, move v, q.controls)?
+        surface.at(q.u, q.v)?
+    }
+    "(${p.x}, ${p.y}, ${p.z})\n"
+}

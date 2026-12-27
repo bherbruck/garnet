@@ -1,0 +1,97 @@
+namespace garnet
+
+// Four rational quadratic strips carry the rolling sections. Their
+// longitudinal controls interpolate homogeneous ordinates on each
+// smooth branch separately. Both rails of a strip are shared STEP
+// edges with the neighbouring analytic walls. Place the sphere's
+// parametric poles on its equator to keep the trimmed cap regular.
+priv fn xv_crown_step(g:XvBody) -> str fails {RectError} {
+    if !g.round || g.r<=0.0 || g.disc>=0.8*g.big {fail .Unsupported}
+    let body=xv_measures(g)?
+    if !(body.volume>0.0 && body.area>0.0) {fail .Invalid}
+    let w=BxWriter{text:step_preamble(),placement:.Some(g.f)}
+    let f=rb_origin_frame()
+    let faces:Vec<u64>=[]
+    let rim=g.c+pm_width(g.big,g.disc)
+    let cylinder=BxSlice{f,ball:false,lo:f.origin,hi:f.origin,r:g.disc,start:0.0,stop:rim}
+    let floor=bxw_latitude(mut w,cylinder,0.0,false)
+    let top=bxw_latitude(mut w,cylinder,rim,false)
+    let plate=bxw_plane(mut w,f.origin,rx_scale(f.z,-1.0),f.x)
+    let bottom=bxw_ring(mut w,floor.edges,false,true)
+    faces.push(bxw_face(mut w,bottom,0,plate,true))
+    let edges:Vec<u64>=[]
+    for i in 0..4 {
+        let line=bxw_line(mut w,floor.points[i],f.z)
+        edges.push(bxw_edge(mut w,floor.nodes[i],top.nodes[i],line))
+    }
+    let stock=bxw_ax(mut w,f.origin,f.z,f.x)
+    let side=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$stock,${placed_real(g.disc)})")
+    for i in 0..4 {
+        xb_quad(mut w,mut faces,side,floor.edges[i],edges[(i+1)%4],top.edges[i],edges[i],true)
+    }
+    let pole=bxw_ax(mut w,xv_center(g),f.x,rx_scale(f.z,-1.0))
+    let sphere=bxw_add(mut w,"SPHERICAL_SURFACE('',#$pole,${placed_real(g.big)})")
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    let end:Vec<u64>=[]
+    let cross:Vec<u64>=[]
+    let sides:Vec<u64>=[]
+    for i in 0..4 {
+        let section=xv_roll(g,xv_frame(g,i,0.0)?)?
+        let a=bxw_vertex(mut w,section.a)
+        let b=bxw_vertex(mut w,section.b)
+        let p=bxw_vertex(mut w,XYZ{z:g.top,..section.b})
+        let c=bxw_circle(mut w,section.center,section.axis,rb_unit(rx_sub(section.a,section.center))?,g.r)
+        let line=bxw_line(mut w,section.b,f.z)
+        low.push(a)
+        high.push(b)
+        end.push(p)
+        cross.push(bxw_edge(mut w,a,b,c))
+        sides.push(bxw_edge(mut w,b,p,line))
+    }
+    let hole:Vec<u64>=[]
+    let cap:Vec<u64>=[]
+    let basis=xj_basis()
+    for i in 0..4 {
+        let j=(i+1)%4
+        let samples:Vec<XjRound>=[]
+        let spans=if i%2==0 {4u64} else {16u64}
+        for k in 0..spans {
+            for n in 0..9 {
+                let t=(k.to_f64()+n.to_f64()/8.0)*xv_length(g,i)/spans.to_f64()
+                samples.push(xv_roll(g,xv_frame(g,i,t)?)?)
+            }
+        }
+        let patch=xj_patch(mut w,basis,samples)?
+        let a=bxw_edge(mut w,low[i],low[j],patch.base)
+        let b=bxw_edge(mut w,high[i],high[j],patch.top)
+        let first=xv_frame(g,i,0.0)?
+        let p=XYZ{z:g.top,..samples[0].b}
+        let wall=0u64
+        let curve=0u64
+        if i%2==0 {
+            let axis=rx_cross(f.z,first.n)
+            wall=bxw_plane(mut w,p,first.n,axis)
+            curve=bxw_line(mut w,p,axis)
+        } else {
+            let center=XYZ{x:if i==1 {g.stop} else {g.start},y:g.y,z:g.top}
+            let axis=bxw_ax(mut w,center,f.z,if i==1 {rx_scale(f.x,-1.0)} else {f.x})
+            wall=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$axis,${placed_real(g.width)})")
+            curve=bxw_circle(mut w,center,f.z,first.n,g.width)
+        }
+        let e=bxw_edge(mut w,end[i],end[j],curve)
+        hole.push(a)
+        cap.push(e)
+        xb_quad(mut w,mut faces,patch.surface,a,cross[j],b,cross[i],true)
+        xb_quad(mut w,mut faces,wall,b,sides[j],e,sides[i],true)
+    }
+    let outer=bxw_ring(mut w,top.edges,true,true)
+    let inner=bxw_ring(mut w,hole,false,false)
+    faces.push(bxw_face(mut w,outer,inner,sphere,true))
+    let up=bxw_plane(mut w,rx_scale(f.z,g.top),f.z,f.x)
+    let ceiling=bxw_ring(mut w,cap,true,true)
+    faces.push(bxw_face(mut w,ceiling,0,up,true))
+    let solid=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}

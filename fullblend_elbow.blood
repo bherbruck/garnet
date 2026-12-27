@@ -1,0 +1,179 @@
+namespace garnet
+
+// A uniformly drafted, six-wall angle profile. The two leg widths
+// are independent. Local coordinates put the re-entrant wall normals
+// in +X and +Y and measure draft inward from the broad end.
+@derive(Copy)
+pub struct ElbowBlend {
+    f:Placement, end:XYZ, leg:XYZ, slope:f64, rho:f64=0.0, r:f64=0.0
+}
+
+priv fn flr_ring(s:ElbowBlend,z:f64) -> Vec<XYZ> {
+    let d=s.slope*z+s.r*std.f64.hypot(1.0,s.slope)
+    let x=s.end.x-d
+    let y=s.end.y-d
+    let a=s.leg.x-d
+    let b=s.leg.y-d
+    [.{x:d,y:d,z},.{x,y:d,z},.{x,y:b,z},.{x:a,y:b,z},.{x:a,y,z},.{x:d,y,z}]
+}
+
+priv fn flr_box(s:ElbowBlend,z:f64) -> f64 {
+    let d=2.0*(s.slope*z+s.r*std.f64.hypot(1.0,s.slope))
+    (s.end.x-d)*(s.leg.y-d)+(s.end.y-s.leg.y)*(s.leg.x-d)
+}
+
+priv fn flr_try(floor:PolyPlane,wall:PolyPlane,planes:[PolyPlane]) -> ElbowBlend fails {RectError} {
+    let z=rx_scale(floor.n,-1.0)
+    let sn=rx_dot(wall.n,z)
+    if sn< -1e-10 || sn>0.4 {fail .Unsupported}
+    let x=rb_unit(rx_sub(wall.n,rx_scale(z,sn)))?
+    let y=rx_cross(z,x)
+    let f=Placement{origin:floor.p,x,y,z}
+    let m=std.num.max(0.0,sn)/std.f64.sqrt(1.0-sn*sn)
+    let high:Vec<f64>=[]
+    let wide:Vec<f64>=[]
+    let left:Vec<f64>=[]
+    let bottom:Vec<f64>=[]
+    let h=0.0
+    for g in planes {
+        let v=rb_local(f,g.n)
+        let p=pr_local(f,g.p)
+        if std.f64.abs(v.z)>1.0-1e-10 {
+            if v.z>0.0 {h=p.z}
+            continue
+        }
+        if std.f64.abs(v.z-sn)>1e-8 {fail .Unsupported}
+        if std.f64.abs(v.x)<1e-8 {
+            if v.y>0.0 {high.push(p.y+m*p.z)} else {bottom.push(p.y-m*p.z)}
+        } else if std.f64.abs(v.y)<1e-8 {
+            if v.x>0.0 {wide.push(p.x+m*p.z)} else {left.push(p.x-m*p.z)}
+        } else {fail .Unsupported}
+    }
+    if !(h>0.0) || high.len()!=2 || wide.len()!=2 || left.len()!=1 || bottom.len()!=1 {fail .Unsupported}
+    high.sort()
+    wide.sort()
+    let end=XYZ{x:wide[1]-left[0],y:high[1]-bottom[0],z:h}
+    let leg=pr_xy(wide[0]-left[0],high[0]-bottom[0])
+    if std.num.min(leg.x,leg.y)<=2.0*m*h || leg.x>=end.x || leg.y>=end.y {fail .Unsupported}
+    let origin=rx_world(f,pr_xy(left[0],bottom[0]))
+    .{f:.{origin,..f},end,leg,slope:m}
+}
+
+// Reassemble the supports even after a Boolean subdivides an otherwise
+// planar wall. Verify the volume and area before taking this branch.
+priv fn flr_from(body:PolySolid) -> ElbowBlend fails {RectError} {
+    if body.facets.len()<8 || body.facets.len()>256 {fail .Unsupported}
+    let planes:Vec<PolyPlane>=[]
+    for face in body.facets {
+        let p=pp_plane(body,face)?
+        let seen=false
+        for q in planes {
+            if rx_len(rx_sub(p.n,q.n))<1e-8 && std.f64.abs(rx_dot(rx_sub(p.p,q.p),p.n))<1e-8 {seen=true}
+        }
+        if !seen {planes.push(p)}
+        if planes.len()>8 {fail .Unsupported}
+    }
+    if planes.len()!=8 {fail .Unsupported}
+    let mass=pp_mass(body)
+    for a in planes {
+        let opposite=false
+        for b in planes {if rx_len(rx_add(a.n,b.n))<1e-8 {opposite=true}}
+        if !opposite {continue}
+        for wall in planes {
+            let .Ok(s)=try flr_try(a,wall,planes) else {continue}
+            let h=s.end.z
+            let w=flr_box(s,0.0)
+            let t=flr_box(s,h)
+            let vol=h*(w+4.0*flr_box(s,0.5*h)+t)/6.0
+            let area=w+t+2.0*h*(s.end.x+s.end.y-2.0*h*s.slope)*std.f64.hypot(1.0,s.slope)
+            if std.f64.abs(mass.v-vol)<1e-8*vol && std.f64.abs(mass.area-area)<1e-8*area {return s}
+        }
+    }
+    fail .Unsupported
+}
+
+@derive(Copy)
+priv struct FlrAxis {o:XYZ,d:XYZ,u:XYZ,v:XYZ,angle:f64,sec:f64}
+
+priv fn flr_axis(s:ElbowBlend) -> FlrAxis fails {RectError} {
+    let m=s.slope
+    let sec=std.f64.hypot(1.0,m)
+    let o=rx_add(s.leg,pr_xy(s.rho*sec,s.rho*sec))
+    let d=rb_unit(.{x: -m,y: -m,z:1.0})?
+    let u=rb_unit(.{x:0.0,y: -1.0,z: -m})?
+    let t=rb_unit(.{x: -1.0,y:0.0,z: -m})?
+    let c=rx_dot(u,t)
+    let v=rb_unit(rx_sub(t,rx_scale(u,c)))?
+    .{o,d,u,v,angle:std.f64.acos(c),sec}
+}
+
+priv fn flr_dir(a:FlrAxis,t:f64) -> XYZ {
+    rx_add(rx_scale(a.u,std.f64.cos(t)),rx_scale(a.v,std.f64.sin(t)))
+}
+
+priv fn flr_arc(a:FlrAxis,z:f64,r:f64,t:f64) -> XYZ {
+    let q=rx_add(a.o,rx_scale(flr_dir(a,t),r))
+    rx_add(q,rx_scale(a.d,(z-q.z)/a.d.z))
+}
+
+priv fn flr_trim(s:ElbowBlend,a:FlrAxis,z:f64) -> Vec<XYZ> {
+    let p=flr_ring(s,z)
+    let rc=s.r+s.rho
+    [p[0],p[1],p[2],flr_arc(a,z,rc,0.0),flr_arc(a,z,rc,a.angle),p[4],p[5]]
+}
+
+priv fn flr_select(s:ElbowBlend,edges:[XYZ],values:[f64]) -> BlendBody fails {RectError} {
+    if edges.len()!=values.len() || edges.is_empty() || s.r>0.0 {fail .Unsupported}
+    let r=values[0]
+    for v in values {if v!=r || v<=0.0 {fail .Unsupported}}
+    let a=flr_axis(s)?
+    let h=s.end.z
+    let base=flr_ring(s,0.0)
+    let top=flr_ring(s,h)
+    let seen=Vec.filled(18u64,false)
+    for pick in edges {
+        let p=pr_local(s.f,pick)
+        let id=18u64
+        for i in 0..6 {
+            let j=(i+1)%6
+            if rx_len(rx_sub(p,rx_clamp_segment(base[i],top[i],p)))<1e-7 {id=i}
+            if rx_len(rx_sub(p,rx_clamp_segment(base[i],base[j],p)))<1e-7 {id=i+6}
+            if rx_len(rx_sub(p,rx_clamp_segment(top[i],top[j],p)))<1e-7 {id=i+12}
+        }
+        if s.rho>0.0 {
+            if id==3 {fail .Unsupported}
+            // Once the reflex corner is rounded the old corner only
+            // exists virtually. Reject picks on the removed extensions.
+            if id==8 || id==9 || id==14 || id==15 {
+                let arc=flr_trim(s,a,if id<12 {0.0} else {h})
+                let j=if id==8 || id==14 {2u64} else {4u64}
+                if rx_len(rx_sub(p,rx_clamp_segment(arc[j],arc[j+1],p)))>1e-7 {id=18}
+            }
+            for k in 0..2 {
+                let z=if k==0 {0.0} else {h}
+                if std.f64.abs(p.z-z)>1e-7 {continue}
+                let delta=rx_sub(p,a.o)
+                let u=rx_dot(delta,a.u)
+                let v=rx_dot(delta,a.v)
+                let t=std.f64.atan2(v,u)
+                if t>=0.0 && t<=a.angle && std.f64.abs(std.f64.hypot(u,v)-s.rho)<1e-7 {id=8+k*6}
+                if id==9+k*6 {id-=1}
+            }
+        }
+        if id>=18 || seen[id] {fail .Unsupported}
+        seen[id]=true
+    }
+    let initial=s.rho==0.0 && edges.len()==1 && seen[3]
+    if !initial {
+        for i in 0..18 {
+            if s.rho>0.0 && (i==3 || i==9 || i==15) {continue}
+            if !seen[i] {fail .Unsupported}
+        }
+    }
+    let body=ElbowBlend{rho:if s.rho>0.0 {s.rho} else {r},r:if initial {0.0} else {r},..s}
+    let axis=flr_axis(body)?
+    let ring=flr_trim(body,axis,h-body.r)
+    if 2.0*body.r>=h || ring[3].x>=ring[2].x || ring[4].y>=ring[5].y ||
+       ring[2].y<=ring[1].y || ring[5].x<=ring[6].x {fail .Unsupported}
+    .Extended(.Elbow(body))
+}

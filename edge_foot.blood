@@ -1,0 +1,149 @@
+namespace garnet
+
+// Rolling a ball at the intersection of a plane and a cylinder.
+// The origin is the piercing of the plane by the cylinder axis. The
+// normal points out of the solid along the planar face. sign chooses
+// filling (+1) or cutting (-1), side chooses an internal (-1) or
+// external (+1) offset of the cylinder.
+@derive(Copy)
+priv struct XgFoot {
+    pair:PairBody,f:Placement,n:XYZ,r:f64,bore:f64,sign:f64,side:f64,sine:f64,cosine:f64
+}
+
+priv fn xg_foot_support(pair:PairBody,edge:XYZ,r:f64) -> XgFoot fails {RectError} {
+    let first=pair.a.kind==0
+    let b=if first {pair.a} else {pair.b}
+    let cylinder=if first {pair.b} else {pair.a}
+    if b.kind!=0 || cylinder.kind!=2 || pair.relation!=0 || pair.blend>0.0 {fail .Unsupported}
+    let p=pr_local(b.f,edge)
+    let q=pr_local(cylinder.f,edge)
+    if !(q.z>0.0 && q.z<cylinder.h && std.f64.abs(std.f64.hypot(q.x,q.y)-cylinder.r)<1e-7) {fail .Unsupported}
+    let sign=if pair.op==.Union {1.0} else {-1.0}
+    let side=if pair.op==.Union || (pair.op==.Cut && first) {1.0} else {-1.0}
+    let bore=cylinder.r
+    let a=bore+side*r
+    for i in 0..3 {
+        let x=rx_at(p,i)
+        let high=std.f64.abs(x-rx_at(b.hi,i))<1e-7
+        if !high && std.f64.abs(x-rx_at(b.lo,i))>=1e-7 {continue}
+        let face=rx_scale(bx_axis(b.f,i),if high {1.0} else {-1.0})
+        let n=if !first && pair.op==.Cut {rx_scale(face,-1.0)} else {face}
+        let axis=cylinder.f.z
+        let z=if rx_dot(n,axis)>0.0 {axis} else {rx_scale(axis,-1.0)}
+        let cosine=rx_dot(n,z)
+        let sine=rx_len(rx_cross(n,z))
+        if cosine<=1e-4 || sine<1e-9 {fail .Unsupported}
+        // The offset ellipse has minimum curvature radius a*cosine.
+        if !(a*cosine>r) {fail .Unsupported}
+        let u=rx_scale(rx_sub(n,rx_scale(z,cosine)),1.0/sine)
+        let t=rx_dot(n,rx_sub(edge,cylinder.f.origin))/rx_dot(axis,n)
+        let origin=rx_add(cylinder.f.origin,rx_scale(axis,t))
+        let f=Placement{origin,x:u,y:rx_cross(z,u),z}
+        let h=bore*sine/cosine
+        let shift=sign*r/rx_dot(n,axis)
+        let far=a*sine/cosine
+        if t<=h || t+h>=cylinder.h || t+shift<=far || t+shift+far>=cylinder.h {fail .Unsupported}
+        // Each plane-contact ellipse must lie wholly on that face.
+        let flat=rx_sub(u,rx_scale(z,sine/cosine))
+        let center=pr_local(b.f,origin)
+        let delta=rx_scale(rx_sub(rx_scale(z,1.0/cosine),n),sign*r)
+        let roll=pr_local(b.f,rx_add(origin,delta))
+        for j in 0..3 {
+            if i==j {continue}
+            let e=bx_axis(b.f,j)
+            let width=std.f64.hypot(rx_dot(e,flat),rx_dot(e,f.y))
+            let lo=std.num.min(rx_at(center,j)-bore*width,rx_at(roll,j)-a*width)
+            let hi=std.num.max(rx_at(center,j)+bore*width,rx_at(roll,j)+a*width)
+            if lo<=rx_at(b.lo,j) || hi>=rx_at(b.hi,j) {fail .Unsupported}
+        }
+        if r>=rx_at(b.hi,i)-rx_at(b.lo,i) {fail .Unsupported}
+        return .{pair,f,n,r,bore,sign,side,sine,cosine}
+    }
+    fail .Unsupported
+}
+
+// C is an ellipse lying on the offset plane. Its normal section
+// between the contacts is a circular arc. Integrate area and flux
+// from P=C-r*m and |P_t × P_phi|=r*(speed+r*m·C''/speed).
+priv fn xg_foot_strip(s:XgFoot,t:f64) -> XYZ {
+    let a=s.bore+s.side*s.r
+    let x=std.f64.cos(t)
+    let y=std.f64.sin(t)
+    let k=s.sine/s.cosine
+    let c=XYZ{x:a*x,y:a*y,z:s.sign*s.r/s.cosine-k*a*x}
+    let dd=XYZ{x:-a*x,y:-a*y,z:k*a*x}
+    let speed=a*std.f64.hypot(1.0,k*y)
+    let u=XYZ{x:s.sign*s.sine,y:0.0,z:s.sign*s.cosine}
+    let v=pr_xy(s.side*x,s.side*y)
+    let cosine=rx_dot(u,v)
+    let sine=pm_width(1.0,cosine)
+    let angle=std.f64.atan2(sine,cosine)
+    let w=rx_scale(rx_sub(v,rx_scale(u,cosine)),1.0/sine)
+    let area=0.0f64
+    let flux=0.0f64
+    let h=angle/4.0
+    for j in 0..16 {
+        let phi=h*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+        let m=rx_add(rx_scale(u,std.f64.cos(phi)),rx_scale(w,std.f64.sin(phi)))
+        let da=h*slab_weight(j%8)*s.r*(speed+s.r*rx_dot(m,dd)/speed)
+        area+=da
+        flux+=da*s.sign*(rx_dot(c,m)-s.r)
+    }
+    .{x:flux,y:area,z:0.0}
+}
+
+priv fn xg_foot(pair:PairBody,edge:XYZ,r:f64) -> XgBody fails {RectError} {
+    let s=xg_foot_support(pair,edge,r)?
+    let pi=std.f64.PI
+    let wall=2.0*pi*s.bore*s.r/s.cosine
+    let annulus=pi*s.r*(2.0*s.bore+s.side*s.r)/s.cosine
+    let flux= -wall*s.bore*s.sign*s.side
+    let area=pair.area-annulus-wall
+    let h=pi/32.0
+    for i in 0..256 {
+        let t=h*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+        let d=xg_foot_strip(s,t)
+        let weight=h*slab_weight(i%8)
+        flux+=weight*d.x
+        area+=weight*d.y
+    }
+    let volume=pair.volume+flux/3.0
+    if !(area>0.0 && s.sign*flux>0.0 && volume>0.0) {fail .Unsupported}
+    .{shape:.Foot(s),volume,area}
+}
+
+// Resolve the nearest point on the center ellipse. A contact
+// contributes only on the circular sector delimited by the two
+// normals. Elsewhere the original faces supply the classifier.
+priv fn xg_foot_distance(s:XgFoot,p:XYZ) -> f64 {
+    let x=patch_distance(s.pair.a,p)
+    let y=patch_distance(s.pair.b,p)
+    let d=if s.pair.op==.Cut {std.num.max(x,-y)} else if s.pair.op==.Union {std.num.min(x,y)} else {std.num.max(x,y)}
+    if s.sign*d< -1e-7 {return d}
+    let q=pr_local(s.f,p)
+    let rz=std.f64.hypot(q.x,q.y)
+    let plane=s.sine*q.x+s.cosine*q.z
+    if s.side*(rz-s.bore)>2.0*s.r+1e-7 || s.sign*plane>2.0*s.r+1e-7 {return d}
+    if s.side*(rz-s.bore)< -1e-7 || s.sign*plane< -1e-7 {return d}
+    let a=s.bore+s.side*s.r
+    let k=s.sine/s.cosine
+    let cz=s.sign*s.r/s.cosine
+    let t=std.f64.atan2(q.y,q.x)
+    for _ in 0..14 {
+        let ct=std.f64.cos(t)
+        let st=std.f64.sin(t)
+        let delta=XYZ{x:q.x-a*ct,y:q.y-a*st,z:q.z-cz+k*a*ct}
+        let tangent=XYZ{x:-a*st,y:a*ct,z:k*a*st}
+        let dd=XYZ{x:-a*ct,y:-a*st,z:k*a*ct}
+        let b=rx_dot(tangent,tangent)-rx_dot(delta,dd)
+        if b<=0.0 {return d}
+        let step=rx_dot(delta,tangent)/b
+        t+=step
+        if std.f64.abs(step)<1e-14 {break}
+    }
+    let ct=std.f64.cos(t)
+    let st=std.f64.sin(t)
+    let diff=XYZ{x:a*ct-q.x,y:a*st-q.y,z:cz-k*a*ct-q.z}
+    if s.sign*diff.z< -1e-8 || s.side*((diff.x-k*diff.z)*ct+diff.y*st)< -1e-8 {return d}
+    s.sign*(s.r-rx_len(diff))
+}

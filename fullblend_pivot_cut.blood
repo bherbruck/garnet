@@ -1,0 +1,128 @@
+namespace garnet
+
+// Spherical reliefs on a turned corner. At each height, split the
+// exact line and circle supports at intersections with the cutter.
+// The Green integral of inside pieces and the circular closing arcs
+// gives removed volume. Integrate both removed and new wall areas.
+@derive(Copy)
+priv struct PvBall {center:XYZ,r:f64,size:XYZ}
+
+priv fn pv_foot(s:PivotBlend,z:f64) -> Vec<SkEdge> {
+    let cs=std.num.clamp(1.0-z/s.r,0.0,1.0)
+    let sn=std.f64.sqrt((1.0-cs)*(1.0+cs))
+    let d=s.r*(1.0-sn)
+    let c=d+s.rho*sn
+    let p=pr_xy(c,d)
+    let q=pr_xy(s.width.x,d)
+    let a=pr_xy(s.width.x,s.width.y)
+    let b=pr_xy(d,s.width.y)
+    let t=pr_xy(d,c)
+    let edges:Vec<SkEdge>=[sk_line(p,q),sk_line(q,a),sk_line(a,b),sk_line(b,t)]
+    if c>d+1e-13 {edges.push(.{a:t,b:p,c:pr_xy(c,c),sense:1.0})}
+    edges
+}
+
+priv fn pv_removed(s:PivotBlend,center:XYZ,r:f64,z:f64) -> XYZ fails {RectError} {
+    let radius2=rb_sqdiff(r,center.z-z)
+    if radius2<=1e-24 {return rx_zero()}
+    let radius=std.f64.sqrt(radius2)
+    let pole=pr_xy(center.x,center.y)
+    let cut=SkSupport {p:pole,t:rx_zero(),r:radius}
+    let edges=pv_foot(s,z)
+    let cs=std.num.clamp(1.0-z/s.r,0.0,1.0)
+    let sn=std.f64.sqrt((1.0-cs)*(1.0+cs))
+    let area=0.0
+    let old=0.0
+    let angles:Vec<f64>=[-std.f64.PI,std.f64.PI]
+    for i in 0..edges.len() {
+        let edge=edges[i]
+        let other=sk_support(edge,0.0)?
+        let params:Vec<f64>=[0.0,1.0]
+        for p in sk_cross(other,cut) {
+            let u=sk_parameter(edge,p)
+            if u< -1e-11 || u>1.0+1e-11 {continue}
+            params.push(std.num.clamp(u,0.0,1.0))
+            angles.push(std.f64.atan2(p.y-pole.y,p.x-pole.x))
+        }
+        params.sort()
+        for j in 1..params.len() {
+            let x=params[j-1]
+            let y=params[j]
+            if y-x<1e-14 {continue}
+            if rx_square(rx_sub(sk_point(edge,0.5*(x+y)),pole))>=radius2 {continue}
+            let a=sk_point(edge,x)
+            let b=sk_point(edge,y)
+            area+=0.5*rx_cross(rx_sub(a,pole),rx_sub(b,pole)).z
+            if edge.sense==0.0 {
+                let speed=if (i==0 || i==3) && sn>0.0 {1.0/sn} else {1.0}
+                old+=rx_len(rx_sub(b,a))*speed
+            } else {
+                let arc=(y-x)*std.f64.HALF_PI
+                area+=0.5*other.r*other.r*(arc-std.f64.sin(arc))
+                for k in 0..8 {
+                    let phi=(x+(y-x)*0.5*(1.0+slab_nodes(k)))*std.f64.HALF_PI
+                    let slope=cs*((s.rho-s.r)*(std.f64.cos(phi)+std.f64.sin(phi))-s.rho)
+                    old+=0.5*arc*slab_weight(k)*(s.rho/s.r)*std.f64.hypot(s.r*sn,slope)
+                }
+            }
+        }
+    }
+    angles.sort()
+    let aperture=0.0
+    for j in 1..angles.len() {
+        let sweep=angles[j]-angles[j-1]
+        if sweep<1e-14 {continue}
+        let p=fj_point(pole,radius,0.5*(angles[j]+angles[j-1]))
+        let winding=0i64
+        for e in edges {winding+=sk_winding(e,p)}
+        if winding!=0 {aperture+=sweep}
+    }
+    pr_xy(area+0.5*radius2*aperture,r*aperture-old)
+}
+
+priv fn pv_panel(s:PivotBlend,c:XYZ,r:f64,upper:bool,a:f64,b:f64) -> XYZ fails {RectError} {
+    let result=rx_zero()
+    let step=0.5*(b-a)
+    for j in 0..8 {
+        let t=a+step*(1.0+slab_nodes(j))
+        let z=if upper {s.r*(1.0-std.f64.cos(t))} else {t}
+        let dz=if upper {s.r*std.f64.sin(t)} else {1.0}
+        let value=pv_removed(s,c,r,z)?
+        result=rx_add(result,rx_scale(value,step*slab_weight(j)*dz))
+    }
+    result
+}
+
+priv fn pv_adapt(s:PivotBlend,c:XYZ,r:f64,upper:bool,a:f64,b:f64,whole:XYZ,depth:u64) -> XYZ fails {RectError} {
+    let m=0.5*(a+b)
+    let left=pv_panel(s,c,r,upper,a,m)?
+    let right=pv_panel(s,c,r,upper,m,b)?
+    let halves=rx_add(left,right)
+    let err=rx_sub(whole,halves)
+    if depth==0 || (depth<=14 && std.f64.abs(err.x)<1e-10*(1.0+r*r*r) &&
+                      std.f64.abs(err.y)<1e-9*(1.0+r*r)) {return halves}
+    rx_add(pv_adapt(s,c,r,upper,a,m,left,depth-1)?,pv_adapt(s,c,r,upper,m,b,right,depth-1)?)
+}
+
+priv fn pv_sphere(s:PivotBlend,ball:RoundBody) -> WireSolid fails {RectError} {
+    if ball.kind!=1 || s.cut is .Some(_) {fail .Unsupported}
+    let center=pr_local(s.f,ball.frame.origin)
+    let r=ball.r
+    let total=pv_size(s)
+    let delta=rx_zero()
+    for k in 0..2 {
+        let upper=k==0
+        let lo=std.num.max(center.z-r,if upper {0.0} else {s.r})
+        let hi=std.num.min(center.z+r,if upper {s.r} else {s.width.z})
+        if hi<=lo {continue}
+        let a=if upper {std.f64.acos(1.0-lo/s.r)} else {lo}
+        let b=if upper {std.f64.acos(1.0-hi/s.r)} else {hi}
+        let whole=pv_panel(s,center,r,upper,a,b)?
+        delta=rx_add(delta,pv_adapt(s,center,r,upper,a,b,whole,16)?)
+    }
+    for z in [0.0f64,s.width.z] {delta.y-=pv_removed(s,center,r,z)?.x}
+    let size=pr_xy(total.x-delta.x,total.y+delta.y)
+    if !(size.x>0.0 && size.y>0.0 && std.f64.is_finite(size.x+size.y)) {fail .Unsupported}
+    .Blend(.Extended(.Pivot(.{cut:.Some(.{center,r,size}),..s})))
+}
+

@@ -1,0 +1,50 @@
+namespace garnet
+
+test "shared cap disappears inside a drilled boss with an annular shoulder" {
+    let f=rb_origin_frame()
+    let post=Placement{origin:XYZ{x:5.0,y:5.0,z:4.0},..f}
+    let drill=Placement{origin:XYZ{x:5.0,y:5.0,z:-1.0},..f}
+    let blank=patch(.Rect(rect_box(f,XYZ{x:10.0,y:10.0,z:4.0})?))?
+    let boss=patch(.Round(round_make("cylinder",post,3.0,2.0)?))?
+    let bit=patch(.Round(round_make("cylinder",drill,1.0,8.0)?))?
+    let c=cq_make([ChainTerm{p:blank,op:.Union},ChainTerm{p:boss,op:.Union},ChainTerm{p:bit,op:.Cut}])?
+    // Outside of blank plus boss wall and bore wall minus two missing disks.
+    assert std.f64.abs(c.area-(360.0+22.0*std.f64.PI))<1e-6
+    assert std.f64.abs(c.volume-(400.0+12.0*std.f64.PI))<1e-6
+    assert cq_place(c.nodes,.{x:5.0,y:5.0,z:2.0})=="out"
+    assert cq_place(c.nodes,.{x:7.0,y:5.0,z:5.0})=="in"
+    let .Chained(back)=cq_read(cq_step(c)?)? else {assert false;return}
+    assert std.f64.abs(back.volume-c.volume)<1e-7
+}
+
+test "annular skins subtract a tangent toroidal cavity without removing a cap disk twice" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:XYZ{x:0.0,y:0.0,z:-2.0},..f}
+    let t=Placement{origin:XYZ{x:0.0,y:0.0,z:4.0},..f}
+    let outer=patch(.Round(round_make("cylinder",f,9.0,8.0)?))?
+    let bore=patch(.Round(round_make("cylinder",g,2.0,12.0)?))?
+    let cavity=patch(.Round(round_make("torus",t,4.0,2.0)?))?
+    let terms:Vec<ChainTerm>=[.{p:outer,op:.Union},.{p:bore,op:.Cut},.{p:cavity,op:.Cut}]
+    let sum=CqSum{mass:moments(f.origin)}
+    assert cq_sleeve_skin(mut sum,terms,8)
+    let pi=std.f64.PI
+    assert std.f64.abs(sum.mass.v-616.0*pi)<1e-7
+    assert std.f64.abs(sum.area-330.0*pi)<1e-7
+    assert std.f64.abs(sum.mass.first.z-4.0*sum.mass.v)<1e-6
+}
+
+test "clipped ring moments conserve a sphere and a translated torus" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:XYZ{x:4.0,y:1.5,z:0.75},..f}
+    let ball=patch(.Round(round_make("sphere",g,2.5,0.0)?))?
+    let ring=patch(.Round(round_make("torus",f,4.0,1.25)?))?
+    let a=ChainTerm{p:ball,op:.Union}
+    let u=cq_make([a,ChainTerm{p:ring,op:.Union}])?
+    let b=cq_make([a,ChainTerm{p:ring,op:.Common}])?
+    let cut=cq_make([a,ChainTerm{p:ring,op:.Cut}])?
+    assert b.volume>0.0 && b.volume<ball.volume
+    assert std.f64.abs(cut.volume+b.volume-ball.volume)<1e-8
+    assert std.f64.abs(u.volume+b.volume-ring.volume-ball.volume)<1e-8
+    assert std.f64.abs(u.area+b.area-ring.area-ball.area)<1e-8
+    assert rx_len(rx_add(cut.mass.first,b.mass.first))<1e-8
+}

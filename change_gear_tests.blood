@@ -1,0 +1,47 @@
+namespace garnet
+
+priv fn cg_example(x:f64,r:f64) -> SweptBody fails {RectError} {
+    let ring:Vec<SwEdge>=[]
+    for i in 0..4 {
+        ring.push(.{arc:.Some(.{center:[x,0.0],radius:r,start:i.to_f64()*std.f64.HALF_PI,sweep:std.f64.HALF_PI})})
+    }
+    let profile:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(profile,0.0,0.0)?
+    let volume=section.area*3.0
+    let area=section.perimeter*3.0+2.0*section.area
+    .{frame:rb_origin_frame(),mode:"extrude",height:3.0,scale:1.0,rise:0.0,angle:0.0,volume,area,
+      profile:move profile,section:move section}
+}
+
+test "prism separation rejects nested and touching contours and measures a radial gap" {
+    let a=cg_example(0.0,2.0)?
+    assert (try cg_pair(a,cg_example(0.0,1.0)?,"union")) is .Err
+    assert (try cg_pair(a,cg_example(3.0,1.0)?,"union")) is .Err
+    let b=cg_example(3.25,1.0)?
+    let gap=std.json.decode<f64>(cg_gap(a,b,"distance")?)?
+    assert std.f64.abs(gap-0.25)<1e-9
+    let .Change(.Gear(g))=cg_pair(a,b,"union")? else {assert false;return}
+    let box=cg_bounds(g)?
+    assert std.f64.abs(box[0][0]+2.0)<1e-12 && std.f64.abs(box[1][0]-4.25)<1e-12
+    let axis=rb_unit(pr_xy(1.0,1.0))?
+    assert std.f64.abs(cg_extent(cg_profile(a)?,axis,a.height)-2.0)<1e-12
+    let file=parse_step(cg_step(g)?)?
+    let .Change(.Gear(again))=cg_read(file)? else {assert false;return}
+    let m=std.json.decode<f64>(ch_gear_query(again,"volume",[])?)?
+    assert std.f64.abs(m-15.0*std.f64.PI)<1e-9
+}
+
+test "prism separation removes an internal cap and exposes a through bore" {
+    let f=rb_origin_frame()
+    let stock=ChGear{f,stock:cg_example(0.0,2.0)?}
+    let flange=round_make("cylinder",.{origin:rx_scale(f.z,-1.0),..f},3.0,1.0)?
+    let .Change(.Gear(a))=cg_cylinder(stock,flange,"union")? else {assert false;return}
+    assert cg_location(a,pr_xy(0.5,0.0))?=="in"
+    assert cg_location(a,pr_xy(2.5,0.0))?=="on"
+    let tool=round_make("cylinder",flange.frame,1.0,4.0)?
+    let .Change(.Gear(b))=cg_cylinder(a,tool,"difference")? else {assert false;return}
+    assert cg_location(b,pr_xy(0.5,0.0))?=="out"
+    assert cg_location(b,pr_xy(1.0,0.0))?=="on"
+    let v=std.json.decode<f64>(ch_gear_query(b,"volume",[])?)?
+    assert std.f64.abs(v-17.0*std.f64.PI)<1e-8
+}

@@ -1,0 +1,183 @@
+namespace garnet
+
+priv fn pg_flange() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let plate=pg_disk(0.0,0.0,32.0)
+    let hub=pg_disk(0.0,0.0,15.0)
+    let through=pg_disk(0.0,0.0,8.0)
+    pg_wall(mut s,plate,0.0,6.0,true)?
+    pg_wall(mut s,hub,6.0,16.0,true)?
+    pg_wall(mut s,through,0.0,16.0,false)?
+    let bottom:Vec<u64>=[pg_rim(mut s,through,0.0,true,false)?]
+    let top:Vec<u64>=[pg_rim(mut s,hub,6.0,false,false)?]
+    for i in 0..6 {
+        let t=i.to_f64()*std.f64.PI/3.0
+        let hole=pg_disk(24.0*std.f64.cos(t),24.0*std.f64.sin(t),3.0)
+        pg_wall(mut s,hole,0.0,6.0,false)?
+        bottom.push(pg_rim(mut s,hole,0.0,true,false)?)
+        top.push(pg_rim(mut s,hole,6.0,false,false)?)
+    }
+    pg_cap(mut s,plate,0.0,false,bottom)?
+    pg_cap(mut s,plate,6.0,true,top)?
+    pg_cover(mut s,hub,through,16.0,true)?
+    pg_finish(mut s)?
+}
+
+priv fn pg_front(at:f64) -> Placement {
+    .{origin:bench_xyz(0.0,at,0.0),x:lg_axis(0),y:lg_axis(2),z:rx_scale(lg_axis(1),-1.0)}
+}
+
+priv fn pg_tray() -> str fails {RectError} {
+    let s=pg_new(pg_front(16.0))
+    let outside=pg_rectangle(36.0,24.0)
+    let pocket=pg_rectangle(33.0,21.0)
+    pg_wall(mut s,outside,0.0,16.0,true)?
+    pg_wall(mut s,pocket,3.0,16.0,false)?
+    pg_cap(mut s,outside,0.0,false,[])?
+    pg_cover(mut s,outside,pocket,16.0,true)?
+    let holes:Vec<u64>=[]
+    let signs:Vec<f64>=[-1.0,1.0]
+    for i in signs {
+        for j in signs {
+            let post=pg_disk(26.0*i,14.0*j,5.0)
+            let bore=pg_disk(26.0*i,14.0*j,2.0)
+            pg_wall(mut s,post,3.0,11.0,true)?
+            pg_wall(mut s,bore,3.0,11.0,false)?
+            pg_cover(mut s,post,bore,11.0,true)?
+            pg_cap(mut s,bore,3.0,true,[])?
+            holes.push(pg_rim(mut s,post,3.0,false,false)?)
+        }
+    }
+    pg_cap(mut s,pocket,3.0,true,holes)?
+    pg_finish(mut s)?
+}
+
+priv fn pg_rot(p:XYZ,k:u64) -> XYZ {
+    match k%4 {
+        0=>p
+        1=>ly_xy(-p.y,p.x)
+        2=>ly_xy(-p.x,-p.y)
+        _=>ly_xy(p.y,-p.x)
+    }
+}
+
+priv fn pg_corner(i:u64) -> XYZ {
+    .{x:if i<2 {34.0} else {-34.0},y:if i==0 || i==3 {-19.0} else {19.0},z:0.0}
+}
+
+priv fn pg_box_loop(radius:f64,posts:bool) -> Vec<PgNode> {
+    let nodes:Vec<PgNode>=[]
+    for i in 0..4 {
+        let center=pg_corner(i)
+        let count:u64=if posts {3} else {1}
+        for j in 0..count {
+            let v=pg_rot(ly_xy(0.0,-radius),i+4-j)
+            nodes.push(.{p:rx_add(center,v),c:center,arc:if posts {-1} else {1}})
+        }
+        let v=rx_add(center,pg_rot(ly_xy(radius,0.0),i))
+        nodes.push(pg_line(v.x,v.y))
+    }
+    nodes
+}
+
+priv fn pg_enclosure() -> str fails {RectError} {
+    let s=pg_new(bench_frame())
+    let outline=pg_box_loop(6.0,false)
+    let pocket=pg_box_loop(4.0,false)
+    let posts=pg_box_loop(4.0,true)
+    pg_cap(mut s,outline,0.0,false,[])?
+    pg_wall(mut s,outline,0.0,25.0,true)?
+    pg_cover(mut s,outline,pocket,25.0,true)?
+    pg_wall(mut s,pocket,20.0,25.0,false)?
+    pg_wall(mut s,posts,2.0,20.0,false)?
+    pg_cap(mut s,posts,2.0,true,[])?
+    for i in 0..4 {
+        let c=pg_corner(i)
+        let post=pg_disk(c.x,c.y,4.0)
+        let drill=pg_disk(c.x,c.y,1.5)
+        pg_cover(mut s,post,drill,20.0,true)?
+        pg_wall(mut s,drill,10.0,20.0,false)?
+        pg_cap(mut s,drill,10.0,true,[])?
+    }
+    pg_finish(mut s)?
+}
+
+priv fn pg_clevis() -> str fails {RectError} {
+    let s=pg_new(.{origin:rx_zero(),x:lg_axis(1),y:lg_axis(2),z:lg_axis(0)})
+    let base:Vec<PgNode>=[pg_line(-12.0,0.0),pg_line(12.0,0.0),pg_line(12.0,8.0),pg_line(-12.0,8.0)]
+    let ear:Vec<PgNode>=[pg_line(-12.0,8.0),pg_line(12.0,8.0),pg_arc(12.0,30.0,0.0,30.0,1),
+                            pg_arc(0.0,42.0,0.0,30.0,1),pg_line(-12.0,30.0)]
+    let bore=pg_disk(0.0,30.0,5.0)
+    let xs:Vec<f64>=[-20.0,-12.0,-6.0,6.0,12.0,20.0]
+    for i in 1..xs.len() {
+        let a=xs[i-1]
+        let b=xs[i]
+        if i%2==0 {
+            pg_strip(mut s,base,base,a,b,true,2)?
+            pg_strip(mut s,ear,ear,a,b,true,0)?
+            pg_wall(mut s,bore,a,b,false)?
+            pg_cover(mut s,ear,bore,a,false)?
+            pg_cover(mut s,ear,bore,b,true)?
+        } else {pg_wall(mut s,base,a,b,true)?}
+    }
+    pg_cap(mut s,base,-20.0,false,[])?
+    pg_cap(mut s,base,20.0,true,[])?
+    pg_finish(mut s)?
+}
+
+// The tangent normals remain fixed while the draft redistributes radius
+// between each convex and concave pair. Their sum remains seven.
+priv fn pg_star(offset:f64) -> Vec<PgNode> {
+    let tip=ly_xy(33.1,0.0)
+    let d=15.9/std.f64.sqrt(2.0)
+    let fillet=ly_xy(d,d)
+    let delta=rx_sub(fillet,tip)
+    let sq=rx_dot(delta,delta)
+    let normal=rx_add(rx_scale(delta,7.0/sq),rx_scale(ly_xy(delta.y,-delta.x),std.f64.sqrt(sq-49.0)/sq))
+    let a=rx_add(tip,rx_scale(normal,4.0-offset))
+    let b=rx_sub(fillet,rx_scale(normal,3.0+offset))
+    let nodes:Vec<PgNode>=[]
+    for i in 0..4 {
+        nodes.push(.{p:pg_rot(ly_xy(a.x,-a.y),i),c:pg_rot(tip,i),arc:1})
+        let pa=pg_rot(a,i)
+        nodes.push(pg_line(pa.x,pa.y))
+        nodes.push(.{p:pg_rot(b,i),c:pg_rot(fillet,i),arc:-1})
+        let pb=pg_rot(ly_xy(b.y,b.x),i)
+        nodes.push(pg_line(pb.x,pb.y))
+    }
+    nodes
+}
+
+priv fn pg_parts(id:str) -> str fails {RectError} {
+    match id {
+        "parts/clevis"=>pg_clevis()?
+        "parts/pocketed-tray"=>pg_tray()?
+        "parts/enclosure-with-corner-posts"=>pg_enclosure()?
+        "parts/flange"=>pg_flange()?
+        "parts/pin-lug"=>{
+            let blank=pc_box(bench_xyz(0.0,-5.0,0.0),bench_xyz(80.0,5.0,40.0))?
+            let f=Placement {origin:bench_xyz(60.0,6.0,20.0),..pg_front(6.0)}
+            ly_build(blank,round_make("cylinder",f,8.0,12.0)?,"difference",false)?.step()?
+        }
+        "parts/shelf-bracket"=>{
+            let path:Vec<PgNode>=[pg_line(0.0,0.0),pg_line(20.0,0.0),pg_arc(20.0,92.0,28.0,92.0,-1),
+                                   pg_line(28.0,100.0),pg_line(100.0,100.0),pg_line(100.0,120.0),pg_line(0.0,120.0)]
+            let s=pg_new(pg_front(5.0))
+            pg_wall(mut s,path,0.0,10.0,true)?
+            pg_cap(mut s,path,0.0,false,[])?
+            pg_cap(mut s,path,10.0,true,[])?
+            pg_finish(mut s)?
+        }
+        "parts/star-handle"=>{
+            let s=pg_new(.{origin:rx_zero(),x:lg_axis(0),y:rx_scale(lg_axis(2),-1.0),z:lg_axis(1)})
+            let a=pg_star(0.0)
+            let b=pg_star(12.0*slope_bench(2.0))
+            pg_cap(mut s,a,0.0,false,[])?
+            pg_strip(mut s,a,b,0.0,12.0,true,a.len())?
+            pg_cap(mut s,b,12.0,true,[])?
+            pg_finish(mut s)?
+        }
+        _=>fail .Unsupported
+    }
+}
+

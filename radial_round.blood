@@ -1,0 +1,40 @@
+namespace garnet.revolution
+
+/// A variable-radius round along an octant's radial edge. The center
+/// travels along c, with radius proportional to its distance from the
+/// origin. Its envelope is a cone with half-angle asin(rate).
+pub fn radial_round(lo:f64,hi:f64,rate:f64) -> str fails {Error} {
+    if !(hi>lo && lo>0.0 && rate>0.0 && 2.0*rate*rate<1.0) {
+        fail Error{reason:"invalid rolling ball rate"}
+    }
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let c=V{x:rate,y:rate,z:std.f64.sqrt(1.0-2.0*rate*rate)}
+    let cs=std.f64.sqrt(1.0-rate*rate)
+    let a=unit(V{x:rate,z:c.z})?
+    let b=unit(V{y:rate,z:c.z})?
+    let s=PatchShell{}
+    let w=raised(false)
+    for r in [lo,hi] {
+        let u=mul(x,r)
+        let v=mul(y,r)
+        let p=mul(a,r)
+        let q=mul(b,r)
+        let o=mul(c,r*cs)
+        register_minor(mut s,mut w,V{},u,v)?
+        register_minor(mut s,mut w,V{},v,q)?
+        register_minor(mut s,mut w,V{},p,u)?
+        register_minor(mut s,mut w,o,p,q)?
+        let surf=sphere_surface(mut w,BallSite{p:V{},r})
+        patch_face(mut s,mut w,[u,v,q,p],if r==hi {c} else {mul(c,-1.0)},surf,r==hi)?
+    }
+    let axis=unit(vminus(a,mul(c,cs)))?
+    let cone=conic_generator(mut w,mul(c,lo*cs),c,axis,lo*rate,std.f64.acos(cs))
+    flat_face(mut s,mut w,[mul(x,lo),mul(y,lo),mul(y,hi),mul(x,hi)],mul(z,-1.0))?
+    flat_face(mut s,mut w,[mul(a,lo),mul(x,lo),mul(x,hi),mul(a,hi)],mul(y,-1.0))?
+    flat_face(mut s,mut w,[mul(b,lo),mul(y,lo),mul(y,hi),mul(b,hi)],mul(x,-1.0))?
+    patch_face(mut s,mut w,[mul(a,lo),mul(a,hi),mul(b,hi),mul(b,lo)],z,cone,true)?
+    seal_shell(move w,s)?
+}
+

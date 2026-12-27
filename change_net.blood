@@ -1,0 +1,82 @@
+namespace garnet.revolution
+
+// One rational tensor-product face closed along u, with collapsed
+// v-boundaries. The first and last rows are the same seam.
+priv struct ClosedQuadNet {p:Vec<Vec<V>>=[],weights:Vec<Vec<f64>>=[]}
+
+priv fn biquadratic_shell(scale:f64) -> ClosedQuadNet {
+    let u=[V{x:1.0},V{x:1.0,y:1.0},V{y:1.0},V{x:-1.0,y:1.0},V{x:-1.0},
+           V{x:-1.0,y:-1.0},V{y:-1.0},V{x:1.0,y:-1.0},V{x:1.0}]
+    let v=[V{z:-1.0},V{x:1.0,z:-1.0},V{x:1.0},V{x:1.0,z:1.0},V{z:1.0}]
+    let q=std.f64.sqrt(0.5)
+    let net=ClosedQuadNet {}
+    for i in 0..u.len() {
+        let row:Vec<V>=[]
+        let wt:Vec<f64>=[]
+        let a=if i%2==0 {1.0} else {q}
+        for j in 0..v.len() {
+            row.push(addv(mul(u[i],v[j].x*scale),V{z:v[j].z*scale}))
+            wt.push(if j%2==0 {a} else {a*q})
+        }
+        net.p.push(move row)
+        net.weights.push(move wt)
+    }
+    move net
+}
+
+// Check the constant-norm identity X.X = R² W² coefficient by
+// coefficient in the degree-(4,4) Bernstein product on every knot cell.
+// Differentiating proves (X/W)/R orthogonal to both parameter tangents.
+// This normal field extends continuously to the two singular rows.
+priv fn offset_radial_net(mut net:ClosedQuadNet,d:f64) fails {Error} {
+    let r=norm(net.p[0][0])
+    if !(r>0.0 && r+d>0.0) {fail Error {reason:"radial offset collapses"}}
+    let b=[1.0f64,2.0,1.0]
+    for u in 0..4 {for v in 0..2 {
+        let c=Vec.filled<f64>(25,0.0)
+        for i in 0..3 {for j in 0..3 {
+            let p=net.p[2*u+i][2*v+j]
+            let w=net.weights[2*u+i][2*v+j]*b[i]*b[j]
+            for k in 0..3 {for l in 0..3 {
+                let q=net.p[2*u+k][2*v+l]
+                let t=net.weights[2*u+k][2*v+l]*b[k]*b[l]
+                c[5*(i+k)+j+l]+=w*t*(inner3(p,q)-r*r)
+            }}
+        }}
+        for e in c {if std.f64.abs(e)>1e-12*r*r {fail Error {reason:"non-radial normal field"}}}
+    }}
+    for row in mut net.p {for p in mut row {p=addv(p,mul(p,d/r))}}
+}
+
+pub fn offset_quad_shell(scale:f64,d:f64) -> str fails {Error} {
+    let net=biquadratic_shell(scale)
+    offset_radial_net(mut net,d)?
+    let w=Writer {data:header(),id:15}
+    let points=""
+    let weights=""
+    let seam=0u64
+    for i in 0..net.p.len() {
+        let row:Vec<u64>=[]
+        let wt=""
+        for j in 0..net.p[i].len() {
+            row.push(w.point(net.p[i][j]))
+            if j!=0 {wt.push(",")}
+            wt.push(number(net.weights[i][j]))
+        }
+        if i==0 {seam=spline_edge(mut w,row,wt,quadrant_pair())}
+        else {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    let support=net_surface(mut w,points,weights,circle_basis(),quadrant_pair())
+    let a=w.vertex(net.p[0][0])
+    let b=w.vertex(net.p[0][4])
+    let edge=w.edge(a,b,seam)
+    let wire:Vec<u64>=[]
+    w.use_edge(mut wire,edge,true)
+    w.use_edge(mut wire,edge,false)
+    let face=w.face(wire,support,true)
+    deck_finish(mut w,[face])
+}
+
+

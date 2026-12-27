@@ -1,0 +1,117 @@
+namespace garnet
+
+@derive(Copy)
+priv struct TpTrack { a:f64,b:f64,mid:f64 }
+// The stored event is a rounded sum (axis + radius). Subtracting the
+// axis again can move it one ulp inside the disk. Snap only a coordinate
+// already coalesced by the section event tolerance, before taking a root.
+priv fn tp_event_root(r:f64,h:f64) -> f64 {
+    if std.f64.abs(h)>=r-1e-9 {0.0} else {tp_root(r,h)}
+}
+
+priv fn tp_track(c:f64,r:f64,y:f64,sign:f64,a:f64,b:f64) -> TpTrack {
+    .{a:c+sign*tp_event_root(r,a-y),b:c+sign*tp_event_root(r,b-y),mid:c+sign*tp_root(r,(a+b)*0.5-y)}
+}
+priv fn tp_fixed(c:f64) -> TpTrack {.{a:c,b:c,mid:c}}
+
+priv fn tp_x(s:TiledPlate,t:TpAxis,a:f64,b:f64) -> Vec<TpTrack> {
+    let out:Vec<TpTrack>=[tp_fixed(t.x0),tp_fixed(0.0)]
+    for d in s.disks {
+        let u=tp_track(d.x,d.r,d.y,-1.0,a,b)
+        let v=tp_track(d.x,d.r,d.y,1.0,a,b)
+        out.push(u)
+        if v.mid-u.mid>1e-10 {out.push(v)}
+    }
+    out.push(tp_fixed(s.base.w))
+    out.push(tp_fixed(t.x1))
+    move out
+}
+
+priv fn tp_z(s:TiledPlate,t:TpAxis,a:f64,b:f64) -> Vec<TpTrack> {
+    let u=tp_track(t.z,t.r,t.y,-1.0,a,b)
+    let v=tp_track(t.z,t.r,t.y,1.0,a,b)
+    let out:Vec<TpTrack>=[tp_fixed(0.0),u]
+    if v.mid-u.mid>1e-10 {out.push(v)}
+    out.push(tp_fixed(s.base.h))
+    move out
+}
+
+priv fn tp_vertex(mut out:SjMaker,f:Placement,p:XYZ) -> u64 {
+    let key=SjVertex{x:sj_q(p.x),y:sj_q(p.y),z:sj_q(p.z)}
+    if out.pool.lookup(key) is .Some(id) {return id}
+    let id=out.mesh.vertices.len()
+    out.mesh.vertices.push(rx_world(f,p))
+    out.pool.insert(key,id)
+    id
+}
+
+priv fn tp_quad(mut out:SjMaker,a:u64,b:u64,c:u64,d:u64) {
+    sj_tri(mut out,a,b,c)
+    sj_tri(mut out,a,c,d)
+}
+
+priv fn tp_flag(s:TiledPlate,t:TpAxis,x:[TpTrack],z:[TpTrack],i:u64,j:u64,y:f64) -> bool {
+    if i+1>=x.len() || j+1>=z.len() {return false}
+    let u=0.5*(x[i].mid+x[i+1].mid)
+    let v=0.5*(z[j].mid+z[j+1].mid)
+    let plate=u>0.0 && u<s.base.w
+    for d in s.disks {
+        if std.f64.hypot(u-d.x,y-d.y)<d.r {plate=false;break}
+    }
+    let beam=std.f64.hypot(v-t.z,y-t.y)<t.r
+    dp_use(s.op,s.flip,plate,beam)
+}
+
+priv fn tp_angles(mut levels:Vec<f64>,c:f64,r:f64,tol:f64) fails {RectError} {
+    let count=std.f64.ceil(std.f64.HALF_PI*std.f64.sqrt(r/(3.5*tol)))
+    if !(count<=4096.0) {fail .Unsupported}
+    let n=std.num.max(2u64,count.to_u64())
+    for i in 1..n {
+        let d=r*std.f64.sin(std.f64.HALF_PI*i.to_f64()/n.to_f64())
+        levels.push(c+d)
+        levels.push(c-d)
+    }
+}
+
+// A common set of section events is used for every cylinder. Refining a
+// projection in both X and Z gives matching vertices on crossing trims.
+priv fn tp_mesh(s:TiledPlate,t:TpAxis,tol:f64) -> PolySolid fails {RectError} {
+    if tol<=0.0 {fail .Invalid}
+    let events=tp_levels(s,t)
+    tp_angles(mut events,t.y,t.r,tol)?
+    for d in s.disks {tp_angles(mut events,d.y,d.r,tol)?}
+    let levels=ly_levels(mut events,1e-9)
+    let out=SjMaker {mesh:PolySolid{vertices:[],facets:[]},pool:Map.new()}
+    let f=s.base.f
+    for k in 1..levels.len() {
+        let a=levels[k-1]
+        let b=levels[k]
+        let y=(a+b)*0.5
+        let x=tp_x(s,t,a,b)
+        let z=tp_z(s,t,a,b)
+        for i in 0..(x.len()-1) {
+            for j in 0..(z.len()-1) {
+                if !tp_flag(s,t,x,z,i,j,y) {continue}
+                let u=x[i]
+                let v=x[i+1]
+                let low=z[j]
+                let high=z[j+1]
+                let p=tp_vertex(mut out,f,.{x:u.a,y:a,z:low.a})
+                let q=tp_vertex(mut out,f,.{x:v.a,y:a,z:low.a})
+                let r=tp_vertex(mut out,f,.{x:v.b,y:b,z:low.b})
+                let w=tp_vertex(mut out,f,.{x:u.b,y:b,z:low.b})
+                let h=tp_vertex(mut out,f,.{x:u.a,y:a,z:high.a})
+                let m=tp_vertex(mut out,f,.{x:v.a,y:a,z:high.a})
+                let n=tp_vertex(mut out,f,.{x:v.b,y:b,z:high.b})
+                let l=tp_vertex(mut out,f,.{x:u.b,y:b,z:high.b})
+                if k==1 {tp_quad(mut out,p,q,m,h)}
+                if k+1==levels.len() {tp_quad(mut out,w,l,n,r)}
+                if i==0 || !tp_flag(s,t,x,z,i-1,j,y) {tp_quad(mut out,p,h,l,w)}
+                if !tp_flag(s,t,x,z,i+1,j,y) {tp_quad(mut out,q,r,n,m)}
+                if j==0 || !tp_flag(s,t,x,z,i,j-1,y) {tp_quad(mut out,p,w,r,q)}
+                if !tp_flag(s,t,x,z,i,j+1,y) {tp_quad(mut out,h,m,n,l)}
+            }
+        }
+    }
+    move out.mesh
+}

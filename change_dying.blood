@@ -1,0 +1,314 @@
+namespace garnet
+
+// A pair of equal perpendicular barrels. In the local chart x is along
+// their common diameter, y and z measure distance out of their flats.
+priv struct ChCross {
+    f:Placement,lo:XYZ,hi:XYZ,r:f64,cut:bool,both:bool,
+    d:f64=0.0,end:f64=0.0,table:Vec<f64>=[],volume:f64=0.0,area:f64=0.0
+}
+
+priv fn ch_half_bar(a:RoundBody,b:RectBody) -> WireSolid fails {RectError} {
+    if a.kind!=2 || a.inner!=0.0 || b.cells.len()!=1 {fail .Unsupported}
+    let f=rb_frame(b.frame) ?? fail .Unsupported
+    let c=b.cells[0]
+    let r=a.r
+    let axes=[f.x,f.y,f.z]
+    let center=pr_local(f,rx_add(a.frame.origin,rx_scale(a.frame.z,a.h*0.5)))
+    let size=rx_sub(c.hi,c.lo)
+    let delta=rx_sub(center,rx_scale(rx_add(c.lo,c.hi),0.5))
+    for i in 0..3 {
+        if std.f64.abs(rx_dot(axes[i],a.frame.z))<1.0-1e-12 || std.f64.abs(rx_at(delta,i))>1e-9 ||
+           std.f64.abs(rx_at(size,i)-a.h)>1e-9 {continue}
+        for j in 0..3 {
+            if j==i || std.f64.abs(rx_at(size,j)-2.0*r)>1e-9 || std.f64.abs(rx_at(delta,j))>1e-9 {continue}
+            let k=3-i-j
+            let depth=rx_at(size,k)
+            if std.f64.abs(2.0*std.f64.abs(rx_at(delta,k))-depth)>1e-9 || depth<r {continue}
+            let y=if rx_at(delta,k)<0.0 {rx_scale(axes[k],-1.0)} else {axes[k]}
+            let z=rx_cross(axes[j],y)
+            let origin=rx_add(rx_world(f,center),rx_scale(z,-0.5*a.h))
+            let basis=Placement {origin,x:axes[j],y,z}
+            let path:Vec<garnet.revolution.Node>=[garnet.revolution.node(-r,-depth),garnet.revolution.node(r,-depth),
+                garnet.revolution.arc(r,0.0,0.0,0.0,1),garnet.revolution.arc(0.0,r,0.0,0.0,1),
+                garnet.revolution.node(-r,0.0)]
+            return .Change(.Tray(.{f:basis,h:a.h,outer:move path}))
+        }
+    }
+    fail .Unsupported
+}
+
+priv fn ch_box_limits(s:RectBody,f:Placement) -> Brick fails {RectError} {
+    if s.cells.len()!=1 {fail .Unsupported}
+    let lo=pr_local(f,rx_world(s.frame,s.cells[0].lo))
+    let hi=pr_local(f,rx_world(s.frame,s.cells[0].hi))
+    let box=Brick {lo:rx_min(lo,hi),hi:rx_max(lo,hi)}
+    for point in s.points() {
+        let p=pr_local(f,point)
+        for i in 0..3 {
+            if std.f64.abs(rx_at(p,i)-rx_at(lo,i))>1e-8 && std.f64.abs(rx_at(p,i)-rx_at(hi,i))>1e-8 {fail .Unsupported}
+        }
+    }
+    box
+}
+
+priv fn ch_cross_base(mut s:ChCross) {
+    let r=s.r
+    let hi=s.hi
+    let lo=s.lo
+    let size=rx_sub(hi,lo)
+    let sections=if s.both {2.0f64} else {1.0}
+    let span=sections*r
+    let full=size.y*size.z
+    let sector=std.f64.PI*r*span/4.0
+    let outside=hi.y*hi.z*span-(hi.y+hi.z)*sector+2.0*r*r*span/3.0
+    let outer=(hi.y+hi.z)*span-2.0*sector
+    let barrels=(hi.y+hi.z)*span*std.f64.HALF_PI-2.0*r*span
+    let caps=sections*(full-hi.y*hi.z)
+    let end=if s.both {0.0} else {(hi.y-r)*(hi.z-r)}
+    if s.cut {
+        let remaining=size.x-span
+        s.volume=outside+remaining*full
+        s.area=barrels+outer+caps+sections*full+end+2.0*(size.y+size.z)*remaining
+    } else {
+        s.volume=full*span-outside
+        s.area=barrels+2.0*(size.y+size.z)*span-outer+caps+(if s.both {0.0} else {full-end})
+    }
+}
+
+priv fn ch_bar_pair(a:ChTray,b:ChTray) -> WireSolid fails {RectError} {
+    let r=0.0f64
+    for bar in [a.clone(),b.clone()] {
+        if bar.outer.len()!=5 || bar.rim!=0.0 || !bar.inner.is_empty() || !bar.hole.is_empty() {fail .Unsupported}
+        let p=bar.outer
+        let t=p[1].r
+        if r!=0.0 && std.f64.abs(r-t)>1e-8 {fail .Unsupported}
+        r=t
+        if t<=0.0 || p[0].r!= -t || p[0].z>=0.0 || p[1].z!=p[0].z || p[2].r!=r || p[2].z!=0.0 ||
+           p[3].r!=0.0 || p[3].z!=r || p[4].r!= -r || p[4].z!=0.0 {fail .Unsupported}
+        for i in 0..5 {
+            if i==2 || i==3 {if p[i].arc!=1 || p[i].cr!=0.0 || p[i].cz!=0.0 {fail .Unsupported}}
+            else if p[i].arc!=0 {fail .Unsupported}
+        }
+    }
+    if std.f64.abs(rx_dot(a.f.x,b.f.x))<1.0-1e-12 || std.f64.abs(rx_dot(a.f.y,b.f.y))>1e-10 {fail .Unsupported}
+    let d=rx_sub(b.f.origin,a.f.origin)
+    if std.f64.abs(rx_dot(d,a.f.x))>1e-8 {fail .Unsupported}
+    let f=Placement {x:a.f.x,y:a.f.y,z:b.f.y,origin:rx_add(a.f.origin,rx_scale(b.f.y,rx_dot(d,b.f.y)))}
+    let lo=XYZ {x:-r,y:a.outer[0].z,z:b.outer[0].z}
+    let hi=XYZ {x:r,y:lo.y+b.h,z:lo.z+a.h}
+    if hi.y<=r || hi.z<=r {fail .Unsupported}
+    for bar in [a.clone(),b.clone()] {
+        let z=if rx_dot(bar.f.z,f.y)>0.5 || rx_dot(bar.f.z,f.z)>0.5 {0.0} else {bar.h}
+        let p=pr_local(f,rx_add(bar.f.origin,rx_scale(bar.f.z,z)))
+        if std.f64.abs(p.y+p.z-(if std.f64.abs(rx_dot(bar.f.y,f.y))>0.5 {lo.z} else {lo.y}))>1e-8 {fail .Unsupported}
+    }
+    let s=ChCross {f,lo,hi,r,both:true,cut:false}
+    ch_cross_base(mut s)
+    .Change(.Cross(move s))
+}
+
+priv fn ch_cut_bars(box:RectBody,t:ChCross,cmd:str) -> WireSolid fails {RectError} {
+    if t.cut || t.d>0.0 || !t.both {fail .Unsupported}
+    let b=ch_box_limits(box,t.f)?
+    let cut=cmd=="difference"
+    let both=b.hi.x>=t.r
+    if (!cut && cmd!="intersection") || b.lo.y<t.lo.y || b.lo.z<t.lo.z || b.hi.y>t.hi.y || b.hi.z>t.hi.z ||
+       b.lo.y>=0.0 || b.lo.z>=0.0 || b.hi.y<=t.r || b.hi.z<=t.r || b.lo.x> -t.r+1e-9 ||
+       (!both && std.f64.abs(b.hi.x)>1e-9) || (cut && (b.lo.x>= -t.r || (both && b.hi.x<=t.r))) {fail .Unsupported}
+    if !cut {b.lo.x= -t.r;b.hi.x=if both {t.r} else {0.0}}
+    let s=ChCross {f:t.f,lo:b.lo,hi:b.hi,r:t.r,cut,both}
+    ch_cross_base(mut s)
+    .Change(.Cross(move s))
+}
+
+priv fn ch_cross_join(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd=="union" {
+        if a is .Round(c) && b is .Rect(box) {return ch_half_bar(c,box)?}
+        if b is .Round(c) && a is .Rect(box) {return ch_half_bar(c,box)?}
+        if a is .Change(.Tray(x)) && b is .Change(.Tray(y)) {return ch_bar_pair(x,y)?}
+    }
+    if a is .Rect(box) && b is .Change(.Cross(t)) {return ch_cut_bars(box,t,cmd)?}
+    fail .Unsupported
+}
+
+// Parameterize the blend by the azimuth theta of its contact circles.
+// The radial direction in each normal plane is the unit interpolation
+// of the two contact normals. This stays well conditioned at the cusp.
+@derive(Copy)
+priv struct ChStrip {vol:f64=0.0,area:f64=0.0}
+
+priv fn ch_strip_rate(a:f64,r:f64,dr:f64,theta:f64,sign:f64) -> ChStrip {
+    let sn=std.f64.sin(theta)
+    let cs=std.f64.cos(theta)
+    let rho=a+sign*r
+    let z=XYZ {x:-cs,y:sn,z:sn}
+    let t=XYZ {x:sn,y:cs,z:cs}
+    let c=rx_scale(z,rho)
+    let v=rx_add(rx_scale(t,rho),rx_scale(z,sign*dr))
+    let measure=ChStrip {vol:-sign*a*a*r*sn*sn*sn,area:-2.0*a*r*sn}
+    for j in 0..16 {
+        let g=ch_gauss(j)
+        let w=g.x
+        let u=XYZ {x:-cs,y:sn*w,z:sn*(1.0-w)}
+        let len=rx_len(u)
+        let n=rx_scale(u,1.0/len)
+        let du=XYZ {x:sn,y:cs*w,z:cs*(1.0-w)}
+        let dt=XYZ {x:0.0,y:sn,z:-sn}
+        let y=rx_scale(rx_sub(du,rx_scale(n,rx_dot(n,du))),-sign*r/len)
+        let x=rx_scale(rx_sub(dt,rx_scale(n,rx_dot(n,dt))),-sign*r/len)
+        let rate=rx_cross(rx_add(y,rx_sub(v,rx_scale(n,sign*dr))),x)
+        measure.area+=g.y*rx_len(rate)
+        measure.vol-=g.y*rate.z*(c.z-sign*r*n.z)
+    }
+    measure
+}
+
+// Tabulate linear variation by arclength, then reparameterize in the
+// plane perpendicular to the selected edge. The table stores r(theta),
+// not the radius at the same azimuth on the original intersection.
+priv fn ch_cross_variable(s:ChCross) -> Vec<f64> fails {RectError} {
+    let n=2048u64
+    let extent=if s.both {std.f64.PI} else {std.f64.HALF_PI}
+    let h=extent/n.to_f64()
+    let arc:Vec<f64>=[0.0]
+    for i in 0..n {
+        let a=std.f64.cos(h*(i.to_f64()+0.5))
+        arc.push(arc[i]+std.f64.sqrt(1.0+a*a))
+    }
+    let theta:Vec<f64>=[]
+    for i in 0..=n {
+        let angle=i.to_f64()*h
+        let d=s.d+(s.end-s.d)*arc[i]/arc[n]
+        let c=std.f64.cos(angle)
+        let b=std.f64.sin(angle)
+        let phi=std.f64.atan2(b,2.0*c)+std.f64.asin(s.r*b*c/((s.r+d)*std.f64.hypot(2.0*c,b)))
+        if i>0 && phi<=theta[i-1] {fail .Invalid}
+        theta.push(phi)
+    }
+    let result:Vec<f64>=[]
+    let j=0u64
+    for i in 0..=n {
+        let angle=i.to_f64()*h
+        while j+1<n && theta[j+1]<angle {j+=1}
+        let w=(angle-theta[j])/(theta[j+1]-theta[j])
+        result.push(s.d+(s.end-s.d)*(arc[j]*(1.0-w)+arc[j+1]*w)/arc[n])
+    }
+    move result
+}
+
+priv fn ch_cross_width(s:ChCross,angle:f64) -> f64 {
+    if s.table.is_empty() {return s.d}
+    let n=s.table.len()-1
+    let x=angle*n.to_f64()/(if s.both {std.f64.PI} else {std.f64.HALF_PI})
+    let i=std.num.min(n-1,std.num.max(0.0,x).to_u64())
+    s.table[i]+(s.table[i+1]-s.table[i])*(x-i.to_f64())
+}
+
+priv fn ch_strip(a:f64,r:f64,sign:f64,both:bool,source:Option<ChCross>) -> ChStrip {
+    let result=ChStrip {}
+    let h=(if both {std.f64.PI} else {std.f64.HALF_PI})/8.0
+    for i in 0..8 {for j in 0..16 {
+        let g=ch_gauss(j)
+        let angle=(i.to_f64()+g.x)*h
+        let width=r
+        let dr=0.0f64
+        if source is .Some(s) {
+            width=ch_cross_width(s,angle)
+            dr=(ch_cross_width(s,angle+0.0005)-ch_cross_width(s,angle-0.0005))*1000.0
+        }
+        let q=ch_strip_rate(a,width,dr,angle,sign)
+        result.area+=h*g.y*q.area
+        result.vol+=h*g.y*q.vol
+    }}
+    result
+}
+
+priv fn ch_cross_round(s:ChCross,p:XYZ,start:f64,finish:f64) -> WireSolid fails {RectError} {
+    let q=pr_local(s.f,p)
+    if s.d>0.0 || q.y<=0.0 || std.f64.abs(q.y-q.z)>1e-7 || std.f64.abs(std.f64.hypot(q.x,q.y)-s.r)>1e-7 ||
+       (!s.both && q.x>0.0) || std.num.max(start,finish)+s.r>=std.num.min(s.hi.y,s.hi.z) ||
+       std.num.min(start,finish)<=0.0 {fail .Unsupported}
+    let out=s.clone()
+    out.d=start
+    out.end=finish
+    let sign=if s.cut {1.0f64} else {-1.0}
+    let delta=if start==finish {ch_strip(s.r,start,1.0,s.both,.None)} else {
+        out.table=ch_cross_variable(out)?
+        ch_strip(s.r,start,1.0,s.both,.Some(out.clone()))
+    }
+    if delta.vol<=0.0 {fail .Failed}
+    out.volume-=sign*delta.vol
+    out.area+=delta.area
+    if !s.both {out.area-=sign*finish*finish*(1.0-std.f64.PI/4.0)}
+    .Change(.Cross(move out))
+}
+
+priv fn ch_dying_variable(s:ChCross,line:str) -> WireSolid fails {RectError} {
+    let p=std.json.decode<PrRequest>(line) ?? fail .Invalid
+    let from=pr_local(s.f,wire_vector(p.from)?)
+    let edge=wire_vector(p.edge)?
+    let last=if s.both {pr_xy(s.r,0.0)} else {XYZ {x:0.0,y:s.r,z:s.r}}
+    if rx_len(rx_sub(from,last))<=1e-7 {return ch_cross_round(s,edge,p.r_to,p.r_from)?}
+    if rx_len(rx_sub(from,pr_xy(-s.r,0.0)))>1e-7 {fail .Invalid}
+    ch_cross_round(s,edge,p.r_from,p.r_to)?
+}
+
+priv fn ch_cross_gap(s:ChCross,p:XYZ) -> f64 {
+    let q=pr_local(s.f,p)
+    let lo=s.lo
+    let hi=s.hi
+    let d=rx_max(rx_sub(q,hi),rx_sub(lo,q))
+    let box=std.num.max(d.x,std.num.max(d.y,d.z))
+    if box>1e-7 {return box}
+    let u=std.num.min(q.y,q.z)
+    let v=std.num.max(q.y,q.z)
+    let gap=std.f64.hypot(q.x,std.num.max(0.0,u))-s.r
+    if s.d>0.0 && gap>= -1e-7 && u>0.0 && std.f64.abs(q.x)<s.r && v<=s.r+std.num.max(s.d,s.end) {
+        let a=0.0f64
+        let b=std.f64.HALF_PI
+        let x=std.f64.abs(q.x)
+        for _ in 0..40 {
+            let mid=(a+b)*0.5
+            let theta=if q.x>0.0 {std.f64.PI-mid} else {mid}
+            let sn=std.f64.sin(mid)
+            let rho=s.r+ch_cross_width(s,theta)
+            if (u+v-rho*sn)*std.f64.cos(mid)>x*sn {a=mid} else {b=mid}
+        }
+        let theta=if q.x>0.0 {std.f64.PI-a} else {a}
+        let r=ch_cross_width(s,theta)
+        let y=(s.r+r)*std.f64.sin(a)
+        if v<=y {
+            let c=XYZ {x:(s.r+r)*std.f64.cos(a),y,z:y}
+            gap=r-rx_len(rx_sub(c,.{x,y:u,z:v}))
+        }
+    }
+    std.num.max(box,if s.cut {-gap} else {gap})
+}
+
+priv fn ch_cross_query(s:ChCross,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if s.volume>0.0 && s.area>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let v:Vec<str>=[]
+            for p in points {
+                let gap=ch_cross_gap(s,p)
+                v.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(v)
+        }
+        "normal"=>{
+            let v:Vec<Vec<f64>>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                let n=if q.y<q.z {pr_xy(q.x,q.y)} else {XYZ {x:q.x,y:0.0,z:q.z}}
+                if std.f64.abs(rx_len(n)-s.r)>1e-6 || std.num.min(q.y,q.z)<0.0 {fail .Unsupported}
+                v.push(rx_array(rx_vector(s.f,rx_scale(rb_unit(n)?,if s.cut {-1.0} else {1.0}))))
+            }
+            std.json.encode(v)
+        }
+        _=>fail .Unsupported
+    }
+}
+

@@ -1,0 +1,106 @@
+namespace garnet
+
+/// Combine an entire bank selection with the target. Build one rank grid
+/// covering the target and every tool, then resolve occupied cells once.
+pub fn RectBody.batch(target:RectBody, bank:[WireSolid], base:u64, ids:[u64], op:Op)
+    -> RectBody fails { RectError } {
+    if ids.is_empty() { fail .Invalid }
+    let tool_cells:Vec<Brick> = []
+    for id in ids {
+        if id<base || id-base>=bank.len() { fail .Failed }
+        let .Rect(s) = bank[id-base] else { fail .Unsupported }
+        let cells = rx_map(target.frame,s)?
+        let scale = rx_len(target.frame.origin)+rx_len(s.frame.origin)
+        rx_adjust(target.cells,mut cells,scale)
+        for cell in cells { tool_cells.push(cell) }
+    }
+    rx_body(target.frame,target.cells,tool_cells,op)?
+}
+
+pub struct RectSplit { pub positive:RectBody, pub negative:RectBody }
+
+priv fn rx_replace(v:XYZ,i:u64,t:f64) -> XYZ {
+    XYZ { x:if i==0 {t} else {v.x}, y:if i==1 {t} else {v.y}, z:if i==2 {t} else {v.z} }
+}
+
+/// Split at any plane parallel to a local coordinate plane.
+pub fn RectBody.split(s:RectBody,origin:XYZ,normal:XYZ) -> RectSplit fails { RectError } {
+    let f = s.frame
+    let n = rx_aligned(XYZ {x:rx_dot(normal,f.x),y:rx_dot(normal,f.y),z:rx_dot(normal,f.z)})?
+    let axis:u64 = if n.x!=0.0 {0} else if n.y!=0.0 {1} else {2}
+    let d = rx_at(n,axis)
+    if d==0.0 { fail .Invalid }
+    let cut = rx_dot(normal,rx_sub(origin,f.origin))/d
+    let empty:Vec<Brick> = []
+    let levels = rx_levels(s.cells,empty,axis)
+    if !levels.is_empty() {
+        cut=rx_coincident(levels,cut,std.num.min(1.0e-8,2.0e-15*(rx_len(origin)+rx_len(f.origin))))
+    }
+    let low:Vec<Brick> = []
+    let high:Vec<Brick> = []
+    for r in s.cells {
+        if rx_at(r.hi,axis)<=cut { low.push(r) }
+        else if rx_at(r.lo,axis)>=cut { high.push(r) }
+        else {
+            low.push(Brick {lo:r.lo,hi:rx_replace(r.hi,axis,cut)})
+            high.push(Brick {lo:rx_replace(r.lo,axis,cut),hi:r.hi})
+        }
+    }
+    if d>0.0 {
+        return RectSplit {positive:from_bricks(f,high)?,negative:from_bricks(f,low)?}
+    }
+    RectSplit {positive:from_bricks(f,low)?,negative:from_bricks(f,high)?}
+}
+
+@derive(std.Json)
+pub struct PlaneView {
+    pub positions:Vec<Vec<f64>>,
+    pub normals:Vec<Vec<f64>>,
+    pub triangles:Vec<Vec<u64>>,
+}
+
+@derive(std.Json)
+pub struct RectView {
+    pub faces:Vec<PlaneView> = [],
+    pub edges:Vec<Vec<Vec<f64>>> = [],
+    pub edge_faces:Vec<Vec<u64>> = [],
+    pub edge_turns:Vec<Vec<f64>> = [],
+    pub edge_split:Vec<bool> = [],
+    pub seams:Vec<Vec<Vec<f64>>> = [],
+}
+
+pub fn RectBody.display(s:RectBody) -> RectView fails { RectError } {
+    let out = RectView {}
+    let p = s.points()
+    let faces = s.quads()
+    let normals:Vec<XYZ> = []
+    let twins = pair_edges(p.len(),faces) ?? fail .Failed
+    for q in faces {
+        let n = placed_unit(rx_cross(rx_sub(p[q.b],p[q.a]),rx_sub(p[q.d],p[q.a])))?
+        normals.push(n)
+        out.faces.push(PlaneView {
+            positions:[rx_array(p[q.a]),rx_array(p[q.b]),rx_array(p[q.c]),rx_array(p[q.d])],
+            normals:[rx_array(n),rx_array(n),rx_array(n),rx_array(n)],
+            triangles:[[0,1,2],[0,2,3]],
+        })
+    }
+    for h in 0..twins.len() {
+        if twins[h]<h { continue }
+        let i = h/4
+        let j = twins[h]/4
+        let q = faces[i]
+        let ids = [q.a,q.b,q.c,q.d]
+        let a = p[ids[h%4]]
+        let b = p[ids[(h+1)%4]]
+        let v = placed_unit(rx_sub(b,a))?
+        let turn = std.f64.atan2(rx_dot(v,rx_cross(normals[i],normals[j])),rx_dot(normals[i],normals[j]))
+        if std.f64.abs(turn)<1.0e-12 { turn=0.0 }
+        out.edges.push([rx_array(a),rx_array(b)])
+        out.edge_faces.push([i,j])
+        out.edge_turns.push([turn,turn])
+        out.edge_split.push(turn==0.0)
+    }
+    out
+}
+
+

@@ -1,0 +1,169 @@
+namespace garnet
+
+// Runtime perpendicular tees. In cutter mode a positive edge selects
+// the upper rim; selecting the opposite rim reverses the local Z axis.
+@derive(Copy)
+priv struct XjBody { f:Placement,bar:f64,stem:f64,half:f64,top:f64,r:f64,sign:f64,bevel:f64=0.0 }
+
+priv fn xj_body(p:PairBody) -> XjBody fails {RectError} {
+    if p.a.kind!=2 || p.b.kind!=2 || p.op==.Common {fail .Unsupported}
+    let bar=if p.a.r>p.b.r {p.a} else {p.b}
+    let stem=if p.a.r>p.b.r {p.b} else {p.a}
+    let half=bar.h*0.5
+    let join=p.op==.Union
+    let top=if join {stem.h} else {0.5*stem.h}
+    let origin=rx_add(bar.f.origin,rx_scale(bar.f.z,half))
+    let center=if join {stem.f.origin} else {rx_add(stem.f.origin,rx_scale(stem.f.z,top))}
+    let eps=1e-11*(top+half)
+    if (!join && p.a.r< p.b.r) || rx_len(rx_sub(origin,center))>eps ||
+       std.f64.abs(rx_dot(bar.f.z,stem.f.z))>1e-12 {fail .Unsupported}
+    let r=p.blend
+    let sign=if join {1.0} else {-1.0}
+    if !(r>0.0 && stem.r+r<half && bar.r+r<top && stem.r+r<bar.r+sign*r) {fail .Unsupported}
+    if p.bevel!=0.0 && !(p.bevel>0.0 && p.bevel<stem.r && bar.r+p.bevel<top && r<bar.r) {fail .Unsupported}
+    let x=bar.f.z
+    let z=if p.blend_flip {rx_scale(stem.f.z,-1.0)} else {stem.f.z}
+    let f=Placement{origin,x,y:rx_cross(z,x),z}
+    .{f,bar:bar.r,stem:stem.r,half,top,r,sign,bevel:p.bevel}
+}
+
+// Area and divergence flux of the changed skins at one azimuth.
+// The rolling arc lies in the normal plane of its center curve C.
+// Projecting ∂(C-r*n)/∂theta on the tangent gives speed+r*n·C''/speed.
+// The two contacts cut an ellipse on the bar in plan and a graph on
+// the upright. Integrating to the original seam removes their hidden
+// patches without subtracting any end caps.
+priv fn xj_station(f:XjBody,t:f64) -> XYZ {
+    let a=f.stem+f.r
+    let b=f.bar+f.sign*f.r
+    let ct=std.f64.cos(t)
+    let st=std.f64.sin(t)
+    let x=a*ct
+    let y=a*st
+    let z=pm_width(b,y)
+    let center=XYZ{x,y,z}
+    let dz= -x*y/z
+    let ddz=(y*y-x*x-dz*dz)/z
+    let second=XYZ{x:-x,y:-y,z:ddz}
+    let speed=std.f64.hypot(a,dz)
+    let u=XYZ{x:0.0,y:f.sign*y/b,z:f.sign*z/b}
+    let v=XYZ{x:ct,y:st,z:0.0}
+    let cosine=rx_dot(u,v)
+    let sine=pm_width(1.0,cosine)
+    let beta=std.f64.atan2(sine,cosine)
+    let w=rx_scale(rx_sub(v,rx_scale(u,cosine)),1.0/sine)
+    let rim=pm_width(f.bar,f.stem*st)
+    let rho=a/std.f64.hypot(ct,b*st/f.bar)
+    let cut=f.bar*(rho*rho-f.stem*f.stem)/(rim+pm_width(f.bar,rho*st))
+    let wall=f.stem*std.f64.abs(z-rim)
+    let area= -cut-wall
+    let flux= -f.bar*cut-f.sign*f.stem*wall
+    let h=beta/12.0
+    for i in 0..6 {
+        let mid=(2.0*i.to_f64()+1.0)*h
+        for sign in [-1.0f64,1.0] {
+            for j in 0..2 {
+                let phi=mid+sign*h*(if j==0 {0.3399810435848563} else {0.8611363115940526})
+                let weight=h*(if j==0 {0.6521451548625461} else {0.3478548451374538})
+                let n=rx_add(rx_scale(u,std.f64.cos(phi)),rx_scale(w,std.f64.sin(phi)))
+                let da=weight*f.r*(speed+f.r*rx_dot(second,n)/speed)
+                area+=da
+                flux+=da*f.sign*(rx_dot(n,center)-f.r)
+            }
+        }
+    }
+    .{x:flux/3.0,y:area,z:0.0}
+}
+
+pub fn pair_blend(p:PairBody,cmd:str,edges:[XYZ],values:[f64]) -> PairBody fails {RectError} {
+    let round=cmd=="fillet" || cmd=="fillet_radii"
+    let two=cmd=="chamfer_two"
+    if !round && !two && cmd!="chamfer" && cmd!="chamfer_distances" {fail .Unsupported}
+    if p.blend!=0.0 || edges.len()!=1 || values.len()!=(if two {2} else {1}) {fail .Unsupported}
+    for value in values {if !(value>0.0) {fail .Invalid}}
+    let bevel=if round {0.0} else if two {values[1]} else {values[0]}
+    let body=PairBody{blend:values[0],bevel,..p}
+    let f=xj_body(body)?
+    let point=rb_local(f.f,rx_sub(edges[0],f.f.origin))
+    if std.f64.abs(std.f64.hypot(point.x,point.y)-f.stem)>1e-7 ||
+       std.f64.abs(std.f64.hypot(point.y,point.z)-f.bar)>1e-7 {fail .Invalid}
+    if point.z<0.0 {
+        if f.sign>0.0 {fail .Invalid}
+        body.blend_flip=true
+    }
+    let h=std.f64.PI/128.0
+    for i in 0..32 {
+        let mid=(2.0*i.to_f64()+1.0)*h
+        for sign in [-1.0f64,1.0] {
+            for j in 0..2 {
+                let t=mid+sign*h*(if j==0 {0.3399810435848563} else {0.8611363115940526})
+                let w=4.0*h*(if j==0 {0.6521451548625461} else {0.3478548451374538})
+                let q=if round {xj_station(f,t)} else {xj_bevel_station(f,t)}
+                body.volume+=w*q.x
+                body.area+=w*q.y
+            }
+        }
+    }
+    body
+}
+
+// Vertical envelope of the swept rolling sphere. Cylindrical symmetry
+// bounds the search to the visible arc of the center circle in plan.
+priv fn xj_envelope(f:XjBody,p:XYZ,t:f64) -> f64 {
+    let a=f.stem+f.r
+    let x=a*std.f64.cos(t)
+    let y=a*std.f64.sin(t)
+    let h=pm_width(f.r,std.f64.hypot(x-p.x,y-p.y))
+    f.sign*pm_width(f.bar+f.sign*f.r,y)-h
+}
+priv fn xj_distance(f:XjBody,p:XYZ,base:f64) -> f64 {
+    let q=rb_local(f.f,rx_sub(p,f.f.origin))
+    if q.z<0.0 || q.z>=f.top-1e-7 {return base}
+    if f.bevel>0.0 {return xj_bevel_distance(f,q,base)}
+    let a=f.stem+f.r
+    let b=f.bar+f.sign*f.r
+    let rho=std.f64.hypot(q.x,q.y)
+    if rho<f.stem-1e-7 || std.f64.hypot(q.x,b*q.y/f.bar)>a+1e-7 {return base}
+    let t=std.f64.atan2(q.y,q.x)
+    if rho<=f.stem+1e-7 {
+        let z=pm_width(b,a*std.f64.sin(t))
+        if f.sign*(q.z-z)>= -1e-7 {return 0.0}
+        return q.z-z
+    }
+    let c=std.num.clamp((rho*rho+a*a-f.r*f.r)/(2.0*rho*a),-1.0,1.0)
+    let delta=std.f64.atan2(pm_width(1.0,c),c)
+    let lo=t-delta
+    let hi=t+delta
+    for _ in 0..52 {
+        let step=(hi-lo)/3.0
+        if xj_envelope(f,q,lo+step)<xj_envelope(f,q,hi-step) {hi-=step}
+        else {lo+=step}
+    }
+    q.z-f.sign*xj_envelope(f,q,0.5*(lo+hi))
+}
+
+
+test "a tee fillet adds material around the post and removes the inner lip of a bore" {
+    let f=rb_origin_frame()
+    let g=Placement{origin:.{x:-12.0,y:0.0,z:0.0},x:f.y,y:f.z,z:f.x}
+    let a=WireSolid.Round(round_make("cylinder",g,6.0,24.0)?)
+    let stem=WireSolid.Round(round_make("cylinder",f,3.0,14.0)?)
+    let bore=WireSolid.Round(round_make("cylinder",Placement{origin:.{x:0.0,y:0.0,z:-14.0},..f},3.0,28.0)?)
+    let seam:Vec<XYZ>=[.{x:3.0,y:0.0,z:6.0}]
+    let post=crossed(a,stem,"union")?
+    let cut=crossed(a,bore,"difference")?
+    let ball=pair_blend(post,"fillet",seam,[1.0])?
+    let lip=pair_blend(cut,"fillet",seam,[1.0])?
+    assert ball.volume>post.volume && ball.area<post.area
+    assert lip.volume<cut.volume && lip.area<cut.area
+    assert xj_distance(xj_body(ball)?,seam[0],0.0)<0.0
+    assert xj_distance(xj_body(lip)?,seam[0],0.0)>0.0
+    assert inspect_advanced(pair_step(ball)?)?.euler==2
+    let bevel=pair_blend(post,"chamfer_two",seam,[1.0,0.5])?
+    let q=xj_rule(xj_body(bevel)?,0.7)
+    assert std.f64.abs(rx_len(rx_sub(q.a,q.p))-1.0)<1e-12
+    assert std.f64.abs(rx_len(rx_sub(q.b,q.p))-0.5)<1e-12
+    assert std.f64.abs(std.f64.hypot(q.a.y,q.a.z)-6.0)<1e-12
+    assert std.f64.abs(std.f64.hypot(q.b.x,q.b.y)-3.0)<1e-12
+    assert std.f64.abs(rx_dot(rx_sub(q.a,q.b),q.tangent))<1e-12
+}

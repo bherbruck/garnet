@@ -1,0 +1,106 @@
+namespace garnet.revolution
+
+// Ruled patches between corresponding rational Bezier curves. The
+// positive weights are shared across each ruling. This keeps every
+// intermediate curve on the same affine parameter along that ruling.
+pub struct Rail {pub p:Vec<V>,pub q:Vec<V>,pub weights:Vec<f64>}
+pub fn straight_rail(a:V,b:V,c:V,d:V) -> Rail {.{p:[a,b],q:[c,d],weights:[1.0,1.0]}}
+
+priv fn rail_point(r:Rail,t:u64,i:u64) -> V {if t==0 {r.p[i]} else {r.q[i]}}
+
+pub fn rail_step(frame:AxisMap,items:[Rail],height:f64,sx:f64,sy:f64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15,position:.Some(frame)}
+    let faces:Vec<u64>=[]
+    let n=items.len()
+    if n<2 {fail Error{reason:"empty rail sweep"}}
+    let vertices:Vec<u64>=[]
+    let rims:Vec<u64>=[]
+    let axial:Vec<u64>=[]
+    for t in 0..2 {
+        for i in 0..n {
+            let rail=items[i]
+            let size=rail.p.len()
+            if size<2 || size!=rail.q.len() || size!=rail.weights.len() {fail Error{reason:"invalid control net"}}
+            let a=rail_point(rail,t,0)
+            let last=rail_point(rail,t,size-1)
+            let next=rail_point(items[(i+1)%n],t,0)
+            if norm(addv(last,mul(next,-1.0)))>1e-8 {fail Error{reason:"open rail contour"}}
+            let id=0u64
+            for j in 0..i {
+                if norm(addv(a,mul(rail_point(items[j],t,0),-1.0)))<1e-12 {id=vertices[t*n+j];break}
+            }
+            if id==0 {id=w.vertex(a)}
+            vertices.push(id)
+        }
+    }
+    for i in 0..n {
+        let a=items[i].p[0]
+        let b=items[i].q[0]
+        let line=w.line(a,addv(b,mul(a,-1.0)))?
+        axial.push(w.edge(vertices[i],vertices[n+i],line))
+    }
+    for i in 0..n {
+        let rail=items[i]
+        let j=(i+1)%n
+        let ids:Vec<u64>=[]
+        let grid=""
+        let weights=""
+        let basis=bezier_basis(rail.p.len())
+        let edge:Vec<u64>=[]
+        let cp0:Vec<u64>=[]
+        let cp1:Vec<u64>=[]
+        let weight=""
+        for k in 0..rail.p.len() {
+            if rail.weights[k]<=0.0 {fail Error{reason:"nonpositive weight"}}
+            let x=w.point(rail.p[k])
+            let y=w.point(rail.q[k])
+            let z=number(rail.weights[k])
+            if k>0 {grid.push(",");weights.push(",");weight.push(",")}
+            grid.push("(#$x,#$y)")
+            weights.push("($z,$z)")
+            weight.push(z)
+            cp0.push(x)
+            cp1.push(y)
+        }
+        for t in 0..2 {
+            let start=vertices[t*n+i]
+            let end=vertices[t*n+j]
+            if start==end {edge.push(0);continue}
+            let a=rail_point(rail,t,0)
+            let b=rail_point(rail,t,1)
+            let curve=if rail.p.len()==2 {w.line(a,addv(b,mul(a,-1.0)))?}
+                      else if t==0 {spline_edge(mut w,cp0,weight,basis)}
+                      else {spline_edge(mut w,cp1,weight,basis)}
+            edge.push(w.edge(start,end,curve))
+        }
+        rims.push(edge[0])
+        rims.push(edge[1])
+        w.use_edge(mut ids,edge[0],true)
+        w.use_edge(mut ids,axial[j],true)
+        w.use_edge(mut ids,edge[1],false)
+        w.use_edge(mut ids,axial[i],false)
+        let x=addv(rail.p[1],mul(rail.p[0],-1.0))
+        let y=addv(rail.q[1],mul(rail.q[0],-1.0))
+        let along=addv(rail.q[0],mul(rail.p[0],-1.0))
+        let normal=cross(x,along)
+        let coplanar=std.f64.abs(normal.x*y.x+normal.y*y.y+normal.z*y.z)<=1e-12*norm(normal)*norm(y)
+        let support=if rail.p.len()==2 && coplanar && norm(x)>0.0 {
+            let ax=w.frame(rail.p[0],unit(normal)?,unit(x)?)
+            w.record("PLANE('',#$ax)")
+        } else {net_surface(mut w,grid,weights,basis,bezier_basis(2))}
+        faces.push(w.face(ids,support,true))
+    }
+    for t in 0..2 {
+        let ids:Vec<u64>=[]
+        for k in 0..n {
+            let i=if t==0 {n-k-1} else {k}
+            w.use_edge(mut ids,rims[2*i+t],t==1)
+        }
+        let ax=if t==0 {w.frame(V {},V{z:-1.0},V{x:1.0})}
+               else {w.frame(V{z:height},unit(V{x:-sx,y:-sy,z:1.0})?,unit(V{x:1.0,z:sx})?)}
+        let surface=w.record("PLANE('',#$ax)")
+        faces.push(w.face(ids,surface,true))
+    }
+    finish_faces(move w,faces)
+}
+

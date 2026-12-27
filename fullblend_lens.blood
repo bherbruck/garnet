@@ -1,0 +1,163 @@
+namespace garnet
+
+// Retain both unclipped spline supports. A rolling contact may cross a
+// knot, or continue past an earlier intersection, even at a sharp tip.
+priv struct FcSupport {path:Vec<SwCubic>,lo:f64,hi:f64}
+priv struct FcLens {a:FcSupport,b:FcSupport,inside:bool,lo:f64,hi:f64}
+
+priv fn fc_support(path:[SwCubic],other:[SwCubic],cuts:[f64],inside:bool) -> FcSupport fails {RectError} {
+    let lo=std.num.min(cuts[0],cuts[1])
+    let hi=std.num.max(cuts[0],cuts[1])
+    if swc_member(other,swc_param(path,0.5*(lo+hi)).p)!=inside {
+        let old=lo
+        lo=hi
+        hi=old+path.len().to_f64()
+    }
+    let copy:Vec<SwCubic>=[]
+    for k in 0..path.len() {
+        let c=path[k]
+        let n=path[(k+1)%path.len()]
+        if rx_dot(rb_unit(rx_sub(c.d,c.c))?,rb_unit(rx_sub(n.b,n.a))?)<1.0-1e-10 {fail .Unsupported}
+        copy.push(c)
+    }
+    .{path:move copy,lo,hi}
+}
+
+priv fn fc_source(a:[SwCubic],b:[SwCubic],ca:[f64],cb:[f64],cmd:str,lo:f64,hi:f64) -> FcLens fails {RectError} {
+    if ca.len()!=2 || cb.len()!=2 || (cmd!="union" && cmd!="intersection") {fail .Unsupported}
+    let inside=cmd=="intersection"
+    let x=fc_support(a,b,ca,inside)?
+    let y=fc_support(b,a,cb,inside)?
+    if rx_len(rx_sub(swc_param(a,x.hi).p,swc_param(b,y.lo).p))>1e-8 ||
+       rx_len(rx_sub(swc_param(a,x.lo).p,swc_param(b,y.hi).p))>1e-8 {fail .Unsupported}
+    .{a:move x,b:move y,inside,lo,hi}
+}
+
+priv fn fc_offset(path:[SwCubic],param:f64,d:f64) -> SwJet fails {RectError} {
+    let n=path.len().to_f64()
+    let u=param-n*std.f64.floor(param/n)
+    let i=std.num.min(u.to_u64(),path.len()-1)
+    let c=path[i]
+    let t=u-i.to_f64()
+    let g=swc_at(c,t)
+    if d==0.0 {return g}
+    let dd=rx_scale(rx_sub(rx_add(sw_mix(c.a,c.b,t),sw_mix(c.c,c.d,t)),rx_scale(sw_mix(c.b,c.c,t),2.0)),6.0)
+    let norm=rx_len(g.t)
+    if norm<1e-12 {fail .Unsupported}
+    let scale=1.0-d*rx_cross(g.t,dd).z/(norm*norm*norm)
+    if !(scale>0.0) {fail .Unsupported}
+    .{p:rx_add(g.p,rx_scale(sk_turn(g.t),d/norm)),t:rx_scale(g.t,scale)}
+}
+
+priv fn fc_cross(a:FcSupport,b:FcSupport,da:f64,db:f64) -> XYZ fails {RectError} {
+    let u=a.hi
+    let v=b.lo
+    for _ in 0..24 {
+        let x=fc_offset(a.path,u,da)?
+        let y=fc_offset(b.path,v,db)?
+        let gap=rx_sub(y.p,x.p)
+        let det=rx_cross(x.t,y.t).z
+        if std.f64.abs(det)<1e-12 {fail .Unsupported}
+        if rx_len(gap)<1e-12 {return pr_xy(u,v)}
+        u+=rx_cross(gap,y.t).z/det
+        v+=rx_cross(gap,x.t).z/det
+    }
+    fail .Unsupported
+}
+
+priv fn fc_dist(a:FcSupport,p:XYZ) -> f64 {
+    let best=1e300
+    let n=a.path.len()
+    let start=a.lo.to_u64()
+    let end=a.hi.to_u64()+1
+    for i in start..end {
+        let c=a.path[i%n]
+        let lo=std.num.max(0.0,a.lo-i.to_f64())
+        let hi=std.num.min(1.0,a.hi-i.to_f64())
+        for k in 0..3 {
+            let t=lo+0.5*k.to_f64()*(hi-lo)
+            for _ in 0..12 {
+                let g=swc_at(c,t)
+                let next=std.num.clamp(t+rx_dot(rx_sub(p,g.p),g.t)/rx_square(g.t),lo,hi)
+                if std.f64.abs(next-t)<1e-13 {break}
+                t=next
+            }
+            best=std.num.min(best,rx_len(rx_sub(p,swc_at(c,t).p)))
+        }
+    }
+    best
+}
+
+priv fn fc_trim(a:FcSupport,start:bool,d:f64) -> f64 fails {RectError} {
+    let t0=if start {a.lo} else {a.hi}
+    let g=swc_param(a.path,t0)
+    let t=t0+(if start {d} else {-d})/rx_len(g.t)
+    for _ in 0..24 {
+        if t<=a.lo || t>=a.hi {fail .Unsupported}
+        let q=swc_param(a.path,t)
+        let v=rx_sub(q.p,g.p)
+        let gap=rx_square(v)-d*d
+        if std.f64.abs(gap)<1e-13*d*d {return t}
+        t-=0.5*gap/rx_dot(v,q.t)
+    }
+    fail .Unsupported
+}
+
+priv fn fc_between(mut path:Vec<SwCubic>,a:FcSupport,lo:f64,hi:f64) fails {RectError} {
+    if lo>=hi || lo<a.lo-1e-10 || hi>a.hi+1e-10 {fail .Unsupported}
+    for i in lo.to_u64()..hi.to_u64()+1 {
+        let u=std.num.max(0.0,lo-i.to_f64())
+        let v=std.num.min(1.0,hi-i.to_f64())
+        if v-u>1e-12 {path.push(swc_restrict(a.path[i%a.path.len()],u,v))}
+    }
+}
+
+priv fn fc_upright(f:Placement,l:FcLens,a:FcSupport,b:FcSupport,round:bool,d1:f64,d2:f64,face:XYZ)
+    -> BlendBody fails {RectError} {
+    let pts:Vec<SwCubic>=[]
+    let delta=if l.inside {d1} else {-d1}
+    let first=true
+    if d1!=d2 {
+        let q=pr_xy(face.x,face.y)
+        let left=fc_dist(a,q)
+        let right=fc_dist(b,q)
+        if std.num.min(left,right)>1.01e-7 {fail .Unsupported}
+        first=left<right
+    }
+    let meet=if round {fc_cross(a,b,delta,delta)?} else {
+        pr_xy(fc_trim(a,false,if first {d1} else {d2})?,fc_trim(b,true,if first {d2} else {d1})?)
+    }
+    fc_between(mut pts,a,a.lo,meet.x)?
+    let x=swc_param(a.path,meet.x)
+    let y=swc_param(b.path,meet.y)
+    if round {
+        let det=rx_cross(x.t,y.t).z
+        if std.f64.abs(det)<1e-12 {fail .Unsupported}
+        let k=rx_cross(rx_sub(y.p,x.p),y.t).z/det
+        let apex=rx_add(x.p,rx_scale(x.t,k))
+        let weight=std.f64.sqrt(0.5*(1.0+rx_dot(rb_unit(x.t)?,rb_unit(y.t)?)))
+        if !(weight>0.0 && k>0.0) {fail .Unsupported}
+        swc_conic(mut pts,x.p,apex,y.p,weight)?
+    } else {
+        pts.push(.{a:x.p,b:sw_mix(x.p,y.p,1.0/3.0),c:sw_mix(x.p,y.p,2.0/3.0),d:y.p})
+    }
+    fc_between(mut pts,b,meet.y,b.hi)?
+    let walls:Vec<SwWall>=[]
+    for c in pts {walls.push(.{curve:c,lo:l.lo,hi:l.hi})}
+    let .Swept(result)=swc_solid(f,swc_measures(f,move walls)?) else {fail .Failed}
+    .Extended(.Turn(move result))
+}
+
+priv fn fc_vertical(body:SweptBody,marks:[XYZ],round:bool,d1:f64,d2:f64) -> BlendBody fails {RectError} {
+    let .Some(m)=body.patches else {fail .Unsupported}
+    let .Some(l)=m.source else {fail .Unsupported}
+    if marks.is_empty() || d1<=0.0 || d2<=0.0 {fail .Invalid}
+    let p=pr_local(body.frame,marks[0])
+    if p.z<=l.lo || p.z>=l.hi {fail .Unsupported}
+    let face=if d1!=d2 && marks.len()==2 {pr_local(body.frame,marks[1])} else {p}
+    let xy=pr_xy(p.x,p.y)
+    if rx_len(rx_sub(xy,swc_param(l.a.path,l.a.hi).p))<1.01e-7 {return fc_upright(body.frame,l,l.a,l.b,round,d1,d2,face)?}
+    if rx_len(rx_sub(xy,swc_param(l.b.path,l.b.hi).p))<1.01e-7 {return fc_upright(body.frame,l,l.b,l.a,round,d1,d2,face)?}
+    fail .Unsupported
+}
+

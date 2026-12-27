@@ -1,0 +1,125 @@
+namespace garnet
+
+// A regular rim parameterized by a pair of degree-nine Bezier curves.
+// a is the wall and b is its inward normal offset. Each span is fit at
+// Chebyshev-Lobatto stations and checked at interleaved stations. The
+// meridian is exact: a straight line, or a rational quadratic quarter.
+@derive(Copy)
+priv struct OffPoint {a:XYZ,b:XYZ}
+@derive(Copy)
+priv struct OffJet {p:OffPoint,t:OffPoint}
+pub struct OffsetBlend {
+    f:Placement,h:f64,side:f64,round:bool,ctrl:Vec<OffPoint>,samples:Vec<XYZ>,
+    area:f64,m:PrMoments
+}
+
+priv fn oc_scale(v:OffPoint,k:f64) -> OffPoint {.{a:rx_scale(v.a,k),b:rx_scale(v.b,k)}}
+priv fn oc_add(x:OffPoint,y:OffPoint) -> OffPoint {.{a:rx_add(x.a,y.a),b:rx_add(x.b,y.b)}}
+priv fn oc_zero() -> OffPoint {.{a:rx_zero(),b:rx_zero()}}
+priv fn oc_time(i:u64) -> f64 {0.5*(1.0-std.f64.cos(std.f64.PI*i.to_f64()/9.0))}
+
+priv fn oc_basis(t:f64,degree:u64) -> Vec<f64> {
+    let row=Vec.filled<f64>(degree+1,0.0)
+    row[0]=1.0
+    for k in 1..degree+1 {
+        for j in 0..k {
+            let i=k-j
+            row[i]=(1.0-t)*row[i]+t*row[i-1]
+        }
+        row[0]*=1.0-t
+    }
+    row
+}
+
+priv fn oc_inverse() -> Vec<f64> {
+    let work=Vec.filled<f64>(200,0.0)
+    for i in 0..10 {
+        let b=oc_basis(oc_time(i),9)
+        for j in 0..10 {work[20*i+j]=b[j]}
+        work[21*i+10]=1.0
+    }
+    // Strict total positivity of the Bernstein collocation matrix
+    // at ordered interior stations makes all pivots positive.
+    for j in 0..10 {
+        let a=work[21*j]
+        for k in 0..20 {work[j*20+k]/=a}
+        for i in 0..10 {
+            if i==j {continue}
+            let b=work[i*20+j]
+            for k in 0..20 {work[i*20+k]-=b*work[j*20+k]}
+        }
+    }
+    work
+}
+
+priv fn oc_jet(ctrl:[OffPoint],start:u64,t:f64) -> OffJet {
+    let b=oc_basis(t,8)
+    let p=oc_zero()
+    let d=oc_zero()
+    for j in 0..9 {
+        let x=ctrl[start+j]
+        let y=ctrl[start+j+1]
+        let delta=oc_add(y,oc_scale(x,-1.0))
+        p=oc_add(p,oc_scale(oc_add(x,oc_scale(delta,t)),b[j]))
+        d=oc_add(d,oc_scale(delta,9.0*b[j]))
+    }
+    .{p,t:d}
+}
+
+priv fn oc_sample(e:SwEdge,i:u64,t:f64,d:f64) -> OffPoint fails {RectError} {
+    let s=sw_jet(e,i,t)?
+    .{a:s.p,b:rx_add(s.p,rx_scale(sk_turn(rb_unit(s.t)?),d))}
+}
+
+priv fn oc_fit(mut ctrl:Vec<OffPoint>,e:SwEdge,span:u64,d:f64,lo:f64,hi:f64,
+               inverse:[f64],depth:u64) fails {RectError} {
+    let nodes:Vec<OffPoint>=[]
+    for k in 0..10 {nodes.push(oc_sample(e,span,lo+oc_time(k)*(hi-lo),d)?)}
+    let patch:Vec<OffPoint>=[]
+    for i in 0..10 {
+        let p=oc_zero()
+        for k in 0..10 {p=oc_add(p,oc_scale(nodes[k],inverse[20*i+10+k]))}
+        patch.push(p)
+    }
+    let bad=false
+    for j in 0..24 {
+        let t=(j.to_f64()+0.5)/24.0
+        let real=oc_sample(e,span,lo+t*(hi-lo),d)?
+        let fit=oc_jet(patch,0,t).p
+        if rx_len(rx_sub(fit.a,real.a))+rx_len(rx_sub(fit.b,real.b))>2e-10 {bad=true;break}
+    }
+    if bad {
+        if depth>10 {fail .Unsupported}
+        let mid=(lo+hi)*0.5
+        oc_fit(mut ctrl,e,span,d,lo,mid,inverse,depth+1)?
+        oc_fit(mut ctrl,e,span,d,mid,hi,inverse,depth+1)?
+        return
+    }
+    if ctrl.is_empty() {ctrl.push(nodes[0])}
+    let prev=ctrl[ctrl.len()-1]
+    if rx_len(rx_sub(prev.a,nodes[0].a))+rx_len(rx_sub(prev.b,nodes[0].b))>1e-8 {fail .Unsupported}
+    for j in 1..10 {ctrl.push(patch[j])}
+    if ctrl.len()>2305 {fail .Unsupported}
+}
+
+priv fn oc_profile(loop_edges:[SwEdge],d:f64) -> Vec<OffPoint> fails {RectError} {
+    let inverse=oc_inverse()
+    let ctrl:Vec<OffPoint>=[]
+    for e in loop_edges {
+        if e.spline is .Some(s) {
+            for k in s.degree..s.ctrl.len() {
+                if s.knots[k+1]<=s.knots[k] {continue}
+                oc_fit(mut ctrl,e,k,d,s.knots[k],s.knots[k+1],inverse,0)?
+            }
+        } else {
+            if e.line.len()!=2 && e.arc is .None && e.conic is .None {fail .Unsupported}
+            oc_fit(mut ctrl,e,0,d,0.0,1.0,inverse,0)?
+        }
+    }
+    if ctrl.is_empty() {fail .Unsupported}
+    let a=ctrl[0]
+    let last=ctrl.len()-1
+    if rx_len(rx_sub(ctrl[last].a,a.a))+rx_len(rx_sub(ctrl[last].b,a.b))>1e-8 {fail .Unsupported}
+    ctrl[last]=a
+    ctrl
+}

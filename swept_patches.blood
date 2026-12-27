@@ -1,0 +1,359 @@
+namespace garnet
+
+// AP214 clamped cubic by linear tensor-product faces. No tessellation
+// or design history is required to recover the piecewise polynomial shell.
+pub struct SwcFile {pub data:str,pub id:u64=24}
+pub fn SwcFile.put(mut w:SwcFile,s:str) -> u64 {
+    w.id+=1
+    w.data.push("#${w.id}=$s;\n")
+    w.id
+}
+priv fn swc_refs(ids:[u64]) -> str {
+    let text=""
+    for i in ids {if !text.is_empty() {text.push(",")};text.push("#$i")}
+    text
+}
+pub fn SwcFile.point(mut w:SwcFile,p:XYZ) -> u64 {
+    w.put("CARTESIAN_POINT('',${placed_triple(p)})")
+}
+pub fn SwcFile.edge(mut w:SwcFile,a:u64,b:u64,c:u64) -> u64 {
+    w.put("EDGE_CURVE('',#$a,#$b,#$c,.T.)")
+}
+pub fn SwcFile.oriented(mut w:SwcFile,id:u64,positive:bool) -> u64 {
+    let flag=if positive {".T."} else {".F."}
+    w.put("ORIENTED_EDGE('',*,*,#$id,$flag)")
+}
+pub fn SwcFile.face(mut w:SwcFile,bounds:[u64],surface:u64,positive:bool) -> u64 {
+    let path=w.put("EDGE_LOOP('',(${swc_refs(bounds)}))")
+    let outer=w.put("FACE_OUTER_BOUND('',#$path,.T.)")
+    let flag=if positive {".T."} else {".F."}
+    w.put("ADVANCED_FACE('',(#$outer),#$surface,$flag)")
+}
+// Nearly coincident splines bound very thin crescents. A single planar
+// trim can be misread as self-intersecting. Where the two chains admit a
+// regular ruling, encode the same planar region as ruled Bezier patches.
+// The Jacobian sign is affine across the ruling. At each rail it is
+// degree five along the span, so use its Bernstein coefficients there.
+priv fn swc_sign(values:[f64],depth:u64) -> bool {
+    let ok=true
+    for v in values {if v<0.0 {ok=false}}
+    if ok {return values[2]+values[3]>0.0}
+    if depth==0 || values[0]<0.0 || values[5]<0.0 {return false}
+    let left=Vec.filled(6,0.0f64)
+    let right=Vec.filled(6,0.0f64)
+    let work:Vec<f64>=[]
+    for v in values {work.push(v)}
+    for j in 0..6 {
+        left[j]=work[0]
+        right[5-j]=work[5-j]
+        for i in 0..5-j {work[i]=0.5*(work[i]+work[i+1])}
+    }
+    swc_sign(left,depth-1) && swc_sign(right,depth-1)
+}
+priv fn swc_regular(a:SwCubic,b:SwCubic,sign:f64) -> bool {
+    let gap=[rx_sub(b.a,a.a),rx_sub(b.b,a.b),rx_sub(b.c,a.c),rx_sub(b.d,a.d)]
+    let m2=[1.0f64,2.0,1.0]
+    let m3=[1.0f64,3.0,3.0,1.0]
+    let m5=[1.0f64,5.0,10.0,10.0,5.0,1.0]
+    for c in [a,b] {
+        let derivative=[rx_sub(c.b,c.a),rx_sub(c.c,c.b),rx_sub(c.d,c.c)]
+        let control=Vec.filled(6,0.0f64)
+        for i in 0..3 {
+            for j in 0..4 {
+                control[i+j]+=sign*m2[i]*m3[j]*rx_cross(derivative[i],gap[j]).z/m5[i+j]
+            }
+        }
+        if !swc_sign(control,8) {return false}
+    }
+    true
+}
+priv fn swc_strip(g:SwGraph,cap:u64) -> Option<u64> {
+    let row=g.caps[cap].view_of()
+    let n=row.len()
+    if n%2!=0 {return .None}
+    let s=n
+    for k in 0..n {
+        if g.arcs[row[k]].top && !g.arcs[row[(k+n-1)%n]].top {s=k;break}
+    }
+    if s==n {return .None}
+    for j in 0..n/2 {
+        let a=g.arcs[row[(s+j)%n]]
+        let b=g.arcs[row[(s+n-j-1)%n]]
+        if !a.top || b.top {return .None}
+        let c=SwCubic{a:g.points[a.a],d:g.points[a.b],..a.curve}
+        let d=SwCubic{a:g.points[b.a],d:g.points[b.b],..b.curve}
+        if !swc_regular(c,d,if g.cap_sense[cap] {1.0} else {-1.0}) {return .None}
+    }
+    .Some(s)
+}
+pub fn SwcFile.grid(mut w:SwcFile,a:[u64],b:[u64]) -> u64 {
+    let grid=""
+    for k in 0..4 {
+        if k>0 {grid.push(",")}
+        grid.push("(#${a[k]},#${b[k]})")
+    }
+    w.put("B_SPLINE_SURFACE_WITH_KNOTS('',3,1,($grid),.UNSPECIFIED.,.F.,.F.,.F.,(4,4),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+}
+priv fn swc_step(f:Placement,m:SwWalls) -> str fails {RectError} {
+    let g=swc_graph(m.walls)?
+    let w=SwcFile {data:step_preamble().replace("Orthogonal solid","Spline prism boundary").replace("1.E-7","1.E-9")}
+    let x=w.put("DIRECTION('',${placed_triple(f.x)})")
+    let z=w.put("DIRECTION('',${placed_triple(f.z)})")
+    let v=w.put("VECTOR('',#$z,1.)")
+    let points:Vec<u64>=[]
+    let vertices:Vec<u64>=[]
+    for p in g.points {
+        let id=w.point(rx_world(f,p))
+        points.push(id)
+        vertices.push(w.put("VERTEX_POINT('',#$id)"))
+    }
+    let lines:Vec<u64>=[]
+    for l in g.lines {
+        let curve=w.put("LINE('',#${points[l.a]},#$v)")
+        lines.push(w.edge(vertices[l.a],vertices[l.b],curve))
+    }
+    let arcs:Vec<u64>=[]
+    let poles:Vec<Vec<u64>>=[]
+    for a in g.arcs {
+        let h=g.points[a.a].z
+        let b=w.point(rx_world(f,.{z:h,..a.curve.b}))
+        let c=w.point(rx_world(f,.{z:h,..a.curve.c}))
+        let ids:Vec<u64>=[points[a.a],b,c,points[a.b]]
+        let curve=w.put("B_SPLINE_CURVE_WITH_KNOTS('',3,(${swc_refs(ids)}),.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.UNSPECIFIED.)")
+        arcs.push(w.edge(vertices[a.a],vertices[a.b],curve))
+        poles.push(move ids)
+    }
+    let faces:Vec<u64>=[]
+    for wall in g.walls {
+        let surface=w.grid(poles[wall.low],poles[wall.high])
+        let ids:Vec<u64>=[]
+        ids.push(w.oriented(arcs[wall.low],true))
+        ids.push(w.oriented(lines[wall.right],true))
+        ids.push(w.oriented(arcs[wall.high],false))
+        ids.push(w.oriented(lines[wall.left],false))
+        faces.push(w.face(ids,surface,true))
+    }
+    for i in 0..g.caps.len() {
+        if g.parents[i]!=i {continue}
+        let ids:Vec<u64>=[]
+        let holes=false
+        for j in 0..g.parents.len() {if j!=i && g.parents[j]==i {holes=true}}
+        if !holes && swc_strip(g,i) is .Some(start) {
+            let row=g.caps[i].view_of()
+            let n=row.len()
+            let previous=0u64
+            for j in 0..n/2 {
+                let a=row[(start+j)%n]
+                let b=row[(start+n-j-1)%n]
+                let from=g.arcs[a].b
+                let to=g.arcs[b].b
+                let bridge=0u64
+                if from!=to {
+                    let dir=rx_vector(f,rb_unit(rx_sub(g.points[to],g.points[from]))?)
+                    let axis=w.put("DIRECTION('',${placed_triple(dir)})")
+                    let vec=w.put("VECTOR('',#$axis,1.)")
+                    let line=w.put("LINE('',#${points[from]},#$vec)")
+                    bridge=w.edge(vertices[from],vertices[to],line)
+                }
+                ids.clear()
+                ids.push(w.oriented(arcs[a],true))
+                if bridge!=0 {ids.push(w.oriented(bridge,true))}
+                ids.push(w.oriented(arcs[b],false))
+                if previous!=0 {ids.push(w.oriented(previous,false))}
+                let patch=w.grid(poles[a],poles[b])
+                faces.push(w.face(ids,patch,true))
+                previous=bridge
+            }
+            continue
+        }
+        let h=g.points[g.arcs[g.caps[i][0]].a].z
+        for j in g.caps[i] {ids.push(w.oriented(arcs[j],g.arcs[j].top))}
+        let p=w.point(rx_add(f.origin,rx_scale(f.z,h)))
+        let ax=w.put("AXIS2_PLACEMENT_3D('',#$p,#$z,#$x)")
+        let plane=w.put("PLANE('',#$ax)")
+        if holes {
+            let path=w.put("EDGE_LOOP('',(${swc_refs(ids)}))")
+            let bounds:Vec<u64>=[w.put("FACE_OUTER_BOUND('',#$path,.T.)")]
+            for j in 0..g.parents.len() {
+                if j==i || g.parents[j]!=i {continue}
+                ids.clear()
+                for v in g.caps[j] {ids.push(w.oriented(arcs[v],g.arcs[v].top))}
+                let loop_id=w.put("EDGE_LOOP('',(${swc_refs(ids)}))")
+                bounds.push(w.put("FACE_BOUND('',#$loop_id,.T.)"))
+            }
+            let flag=if g.cap_sense[i] {".T."} else {".F."}
+            faces.push(w.put("ADVANCED_FACE('',(${swc_refs(bounds)}),#$plane,$flag)"))
+        } else {faces.push(w.face(ids,plane,g.cap_sense[i]))}
+    }
+    let shell=w.put("CLOSED_SHELL('',(${swc_refs(faces)}))")
+    let solid=w.put("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+// Resolve all controls from the STEP geometry. Re-emitting the candidate
+// and comparing the rooted graph checks trims, vertices, knot data, senses
+// and incidence, even if references have been renumbered.
+pub fn swept_read_patches(source:str) -> WireSolid fails {RectError} {
+    let file=parse_step(source) ?? fail .Invalid
+    let uses:Vec<EdgeUse>=[]
+    let report=inspect_records(file,mut uses,true) ?? fail .Unsupported
+    if report.solids!=1 || report.shells!=1 || report.faces>65536 {fail .Unsupported}
+    if file.get_view(ar_root(file)) is .Some(root) && root.refs.len()==3 {
+        return swx_read(file,uses,root) ?? fail .Unsupported
+    }
+    if report.faces>2048 {fail .Unsupported}
+    let axis:Option<Placement> = .None
+    for e in uses {
+        let .Some(s)=file.get_view(e.surface) else {fail .Unsupported}
+        if s.kind=="PLANE" && s.refs.len()==1 {
+            axis=.Some(ar_frame(file,s.refs[0])?)
+            break
+        }
+    }
+    let .Some(f)=axis else {fail .Unsupported}
+    let seen:Set<u64>=Set.new()
+    let walls:Vec<SwWall>=[]
+    for e in uses {
+        if !seen.insert(e.surface) {continue}
+        let .Some(s)=file.get_view(e.surface) else {fail .Unsupported}
+        if s.kind=="PLANE" {continue}
+        if s.kind!="B_SPLINE_SURFACE_WITH_KNOTS" || s.refs.len()!=8 {fail .Unsupported}
+        let pts:Vec<XYZ>=[]
+        for ref_id in s.refs {
+            pts.push(rb_local(f,rx_sub(ar_xyz(file,ref_id,"CARTESIAN_POINT")?,f.origin)))
+        }
+        let lo=pts[0].z
+        let hi=pts[1].z
+        if std.f64.abs(hi-lo)<=1e-11 {continue}
+        if hi<=lo {fail .Unsupported}
+        for i in 0..8 {pts[i].z=0.0}
+        walls.push(.{lo,hi,curve:.{a:pts[0],b:pts[2],c:pts[4],d:pts[6]}})
+    }
+    let m=swc_measures(f,move walls) ?? fail .Unsupported
+    if !ar_matches(file,swc_step(f,m)?) {fail .Unsupported}
+    swc_solid(f,move m)
+}
+
+
+// AP214 ruled patches. Every station line belongs to two trimmed
+// surfaces. Each longitudinal rail belongs to two opposing side uses.
+priv fn swx_end(mut w:SwcFile,mut uses:Vec<u64>,mut map:Map<u64,u64>,row:[u64],reverse:bool,pts:[XYZ],vertices:[u64],pids:[u64]) fails {RectError} {
+    for i in 1..row.len() {
+        let a=if reverse {row[row.len()-i]} else {row[i-1]}
+        let b=if reverse {row[row.len()-i-1]} else {row[i]}
+        let back=b*10000000+a
+        if map.lookup(back) is .Some(e) {
+            uses.push(w.oriented(e,false))
+        } else {
+            let dir=rb_unit(rx_sub(pts[b],pts[a]))?
+            let v=w.put("DIRECTION('',${placed_triple(dir)})")
+            let m=w.put("VECTOR('',#$v,1.)")
+            let line=w.put("LINE('',#${pids[a]},#$m)")
+            let edge=w.edge(vertices[a],vertices[b],line)
+            map.insert(a*10000000+b,edge)
+            uses.push(w.oriented(edge,true))
+        }
+    }
+}
+priv fn swx_step(f:Placement,m:SwNet) -> str fails {RectError} {
+    let q=swx_seams(m.panels)?
+    let w=SwcFile {data:step_preamble().replace("Orthogonal solid","Ruled spline patches").replace("1.E-7","1.E-9")}
+    let origin=w.point(f.origin)
+    let z=w.put("DIRECTION('',${placed_triple(f.z)})")
+    let x=w.put("DIRECTION('',${placed_triple(f.x)})")
+    let axis=w.put("AXIS2_PLACEMENT_3D('',#$origin,#$z,#$x)")
+    let pts:Vec<XYZ>=[]
+    let pids:Vec<u64>=[]
+    let vertices:Vec<u64>=[]
+    for p in q.points {
+        let a=rx_world(f,p)
+        let id=w.point(a)
+        pts.push(a)
+        pids.push(id)
+        vertices.push(w.put("VERTEX_POINT('',#$id)"))
+    }
+    let map:Map<u64,u64>=Map.new()
+    let faces:Vec<u64>=[]
+    for i in 0..m.panels.len() {
+        let band=q.bands[i]
+        let panel=m.panels[i]
+        let arcids:Vec<u64>=[]
+        let poles:Vec<Vec<u64>>=[]
+        for k in 0..panel.tracks.len() {
+            let l=band.left[k]
+            let h=band.right[k]
+            let ids:Vec<u64>=[pids[l]]
+            for j in 1..8 {ids.push(w.point(rx_world(f,panel.tracks[k][j])))}
+            ids.push(pids[h])
+            let curve=w.put("B_SPLINE_CURVE_WITH_KNOTS('',8,(${swc_refs(ids)}),.UNSPECIFIED.,.F.,.F.,(9,9),(0.,1.),.UNSPECIFIED.)")
+            arcids.push(w.edge(vertices[l],vertices[h],curve))
+            poles.push(move ids)
+        }
+        for j in 0..panel.sides.len() {
+            let s=panel.sides[j]
+            let grid=""
+            for k in 0..9 {
+                if k>0 {grid.push(",")}
+                grid.push("(#${poles[s.right][k]},#${poles[s.left][k]})")
+            }
+            let face=w.put("B_SPLINE_SURFACE_WITH_KNOTS('',8,1,($grid),.UNSPECIFIED.,.F.,.F.,.F.,(9,9),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+            let ids:Vec<u64>=[]
+            swx_end(mut w,mut ids,mut map,band.low[j],false,pts,vertices,pids)?
+            ids.push(w.oriented(arcids[s.right],true))
+            swx_end(mut w,mut ids,mut map,band.high[j],true,pts,vertices,pids)?
+            ids.push(w.oriented(arcids[s.left],false))
+            faces.push(w.face(ids,face,true))
+        }
+    }
+    let shell=w.put("CLOSED_SHELL('',(${swc_refs(faces)}))")
+    let solid=w.put("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid,#$axis),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+priv fn swx_read(file:Map<u64,StepEntity>,uses:[EdgeUse],root:StepEntity) -> WireSolid fails {RectError} {
+    let f=ar_frame(file,root.refs[1])?
+    let seen:Set<u64>=Set.new()
+    let panels:Vec<SwPanel>=[]
+    let ids:Map<u64,u64>=Map.new()
+    let x0= -1e100
+    let x1= -1e100
+    for e in uses {
+        if !seen.insert(e.surface) {continue}
+        let .Some(s)=file.get_view(e.surface) else {fail .Unsupported}
+        if s.kind!="B_SPLINE_SURFACE_WITH_KNOTS" || s.refs.len()!=18 {fail .Unsupported}
+        let lo=rb_local(f,rx_sub(ar_xyz(file,s.refs[0],"CARTESIAN_POINT")?,f.origin)).x
+        let hi=rb_local(f,rx_sub(ar_xyz(file,s.refs[16],"CARTESIAN_POINT")?,f.origin)).x
+        if !(lo<hi) {fail .Unsupported}
+        if std.f64.abs(lo-x0)>1e-9 || std.f64.abs(hi-x1)>1e-9 {
+            if lo<x1-1e-9 {fail .Unsupported}
+            x0=lo
+            x1=hi
+            ids=Map.new()
+            panels.push(.{tracks:[],sides:[]})
+        }
+        if panels.is_empty() {fail .Unsupported}
+        let index=panels.len()-1
+        let pair:Vec<u64>=[]
+        for k in 0..2 {
+            let key=s.refs[2+k]
+            if ids.lookup(key) is .Some(id) {pair.push(id);continue}
+            let curve:Vec<XYZ>=[]
+            for j in 0..9 {
+                let p=ar_xyz(file,s.refs[2*j+k],"CARTESIAN_POINT")?
+                curve.push(rb_local(f,rx_sub(p,f.origin)))
+            }
+            let id=panels[index].tracks.len()
+            ids.insert(key,id)
+            panels[index].tracks.push(move curve)
+            pair.push(id)
+        }
+        panels[index].sides.push(.{left:pair[1],right:pair[0]})
+    }
+    if panels.is_empty() || panels.len()>2048 {fail .Unsupported}
+    let m=swx_mass(f,move panels)?
+    if !ar_matches(file,swx_step(f,m)?) {fail .Unsupported}
+    swx_solid(f,move m)
+}
+
+

@@ -1,0 +1,228 @@
+namespace garnet.field
+
+// The field is negative in material. Each frame is orthonormal, so local
+// lengths are in mm even on a slanted support.
+priv fn absolute(v: V) -> V {
+    .{x:std.f64.abs(v.x),y:std.f64.abs(v.y),z:std.f64.abs(v.z)}
+}
+
+priv fn extent(t: Tool) -> V {
+    let radius = t.length*0.5
+    if t.kind == "sphere" { return .{x:radius,y:radius,z:radius} }
+    let w = if t.kind == "circle" { radius } else if t.kind == "spline" {
+        t.width*0.5 + 0.288675134594813*std.f64.abs(t.amplitude)
+    } else { t.width*0.5 }
+    plus(plus(scale(absolute(t.x),radius),scale(absolute(t.y),w)),scale(absolute(t.z),t.height*0.5))
+}
+
+// Exact distance to a Cartesian product when both arguments are signed
+// distances to orthogonal factors. The shifted version rounds their rim.
+priv fn product(a: f64, b: f64) -> f64 {
+    if a <= 0.0 || b <= 0.0 { return std.num.max(a,b) }
+    std.f64.sqrt(a*a+b*b)
+}
+
+priv fn rounded(a: f64, b: f64, r: f64) -> f64 {
+    if r == 0.0 { return std.num.max(a,b) }
+    product(a+r,b+r)-r
+}
+
+priv fn local(t: Tool, p: V) -> V {
+    let d = plus(p,scale(t.center,-1.0))
+    .{ x:dot(d,t.x),y:dot(d,t.y),z:dot(d,t.z) }
+}
+
+@derive(Copy)
+priv struct Chord { x:f64, y:f64, end_y:f64, dx:f64, dy:f64, inv:f64 }
+priv struct CornerPath { edges:Vec<Chord>, blocks:Vec<TransitionBlock> }
+
+// Produce the local profile once per tool. The mesh and contact query use
+// identical chords, even on oblique supports and after profile reuse.
+priv fn corner_paths(plan:Plan) -> Vec<CornerPath> fails { DesignError } {
+    let paths: Vec<CornerPath> = []
+    for t in plan.features {
+        let edges: Vec<Chord> = []
+        if t.corner > 0.0 || t.kind == "custom" {
+            let spans = if t.kind=="custom" { t.spans.clone() } else {
+                garnet.loft.rounded_s(t.length,t.width,t.amplitude,t.corner) catch {
+                    err => fail invalid(t.id,err.reason)
+                }
+            }
+            for span in spans {
+                let n = if span.points.len() == 2 { 1u64 } else { 48u64 }
+                let a = span.points[0]
+                for i in 0..n {
+                    let b = if i+1 == n { span.points[span.points.len()-1] }
+                        else { garnet.loft.evaluate(span,(i+1).to_f64()/n.to_f64()) }
+                    let dx = b.x-a.x
+                    let dy = b.y-a.y
+                    let d2 = dx*dx+dy*dy
+                    if d2 > 0.0 {
+                        edges.push(.{x:a.x,y:a.y,end_y:b.y,dx,dy,inv:1.0/d2})
+                    }
+                    a = b
+                }
+            }
+            if edges.len() < 3 { fail invalid(t.id,"collapsed corner profile") }
+        }
+        paths.push(CornerPath { edges:move edges, blocks:transition_blocks(t)? })
+    }
+    paths
+}
+
+priv fn chord_distance(path:CornerPath,x:f64,y:f64) -> f64 {
+    let inside = false
+    let best = 1e36
+    for edge in path.edges {
+        let u = x-edge.x
+        let v = y-edge.y
+        // A half-open ray test counts shared endpoints only once.
+        if (edge.y>y) != (edge.end_y>y) {
+            if (u*edge.dy < v*edge.dx) == (edge.dy>0.0) { inside = !inside }
+        }
+        let t = std.num.clamp((u*edge.dx+v*edge.dy)*edge.inv,0.0,1.0)
+        let a = u-t*edge.dx
+        let b = v-t*edge.dy
+        best = std.num.min(best,a*a+b*b)
+    }
+    let distance = std.f64.sqrt(best)
+    if inside { -distance } else { distance }
+}
+
+priv fn prism(t: Tool, p: V, band: f64, path:CornerPath) -> f64 {
+    let h = t.length*0.5
+    if t.kind == "sphere" { return std.f64.sqrt(dot(p,p))-h }
+    let dz = std.f64.abs(p.z)-t.height*0.5
+    let dx = std.f64.abs(p.x)-h
+    if dz >= band || dx >= band { return band }
+    let dy = std.f64.abs(p.y)-t.width*0.5
+    if t.kind == "transition" {
+        if dy >= band { return band }
+        return product(transition_distance(t,p,path.blocks),dz)
+    }
+    let d = if t.kind == "circle" { std.f64.sqrt(p.x*p.x+p.y*p.y)-h }
+        else if t.kind == "custom" {
+            if dy >= band { return band }
+            chord_distance(path,p.x,p.y)
+        } else if t.kind == "spline" {
+            if dy > 0.288675134594813*std.f64.abs(t.amplitude)+band { return band }
+            if t.corner > 0.0 { chord_distance(path,p.x,p.y) }
+            else { s_distance(p.x,p.y,t.length,t.width,t.amplitude) }
+        } else { product(dx,dy) }
+    let rim = t.edge == "both" || (t.edge == "top" && p.z >= 0.0) || (t.edge == "bottom" && p.z < 0.0)
+    let value = if rim && t.rim > 0.0 { product(d+t.rim,dz+t.rim)-t.rim }
+        else { product(d,dz) }
+    if t.chamfer == 0.0 { return value }
+    std.num.max(value,(p.x-h+p.z-t.height*0.5+t.chamfer)*0.7071067811865476)
+}
+
+@derive(Copy)
+priv struct Lattice { origin: V, nx:u64, ny:u64, nz:u64, pitch:f64, band:f64 }
+
+priv fn lattice(plan: Plan) -> Lattice fails { DesignError } {
+    let low = V { x:1e9,y:1e9,z:1e9 }
+    let high = scale(low,-1.0)
+    let pad = 3.0*plan.pitch
+    for t in plan.features {
+        pad = std.num.max(pad,2.0*t.blend+3.0*plan.pitch)
+        if t.op == "cut" { continue }
+        let reach = extent(t)
+        let a = plus(t.center,scale(reach,-1.0))
+        let b = plus(t.center,reach)
+        low = .{ x:std.num.min(low.x,a.x), y:std.num.min(low.y,a.y), z:std.num.min(low.z,a.z) }
+        high = .{ x:std.num.max(high.x,b.x), y:std.num.max(high.y,b.y), z:std.num.max(high.z,b.z) }
+    }
+    let span = scale(plus(high,scale(low,-1.0)),1.0/plan.pitch)
+    let extra = (pad/plan.pitch).to_u64()+1
+    let nx = span.x.to_u64()+2*extra+2
+    let ny = span.y.to_u64()+2*extra+2
+    let nz = span.z.to_u64()+2*extra+2
+    if nx > 8192 || ny > 8192 || nz > 8192 || nx*ny*nz > 8000000 ||
+       nx*ny*nz*plan.features.len() > 80000000 {
+        fail invalid("sampling","grid too large, increase pitch")
+    }
+    // A sub-cell phase avoids systematic alignment with coincident lattice planes.
+    let origin = plus(low,scale(.{x:0.317,y:0.431,z:0.277},-plan.pitch))
+    let k = -extra.to_f64()*plan.pitch
+    Lattice { origin:plus(origin,.{x:k,y:k,z:k}),nx,ny,nz,pitch:plan.pitch,band:pad }
+}
+
+priv fn sample_point(g:Lattice, i:u64, j:u64, k:u64) -> V {
+    plus(g.origin,scale(.{x:i.to_f64(),y:j.to_f64(),z:k.to_f64()},g.pitch))
+}
+
+priv fn surface_samples(plan:Plan,g:Lattice,paths:[CornerPath]) -> Vec<f64> {
+    let field = Vec.filled(g.nx*g.ny*g.nz,g.band)
+    for index in 0..plan.features.len() {
+        let t = plan.features[index]
+        let path = paths[index]
+        let subtract = t.op == "cut"
+        let reach = extent(t)
+        for k in 0..g.nz {
+            for j in 0..g.ny {
+                let start = sample_point(g,0,j,k)
+                if std.f64.abs(start.y-t.center.y)>reach.y+g.band ||
+                   std.f64.abs(start.z-t.center.z)>reach.z+g.band { continue }
+                let base = (k*g.ny+j)*g.nx
+                let q = local(t,start)
+                for i in 0..g.nx {
+                    let x = i.to_f64()*g.pitch
+                    if std.f64.abs(start.x+x-t.center.x)>reach.x+g.band { continue }
+                    let p = V { x:q.x+t.x.x*x, y:q.y+t.y.x*x, z:q.z+t.z.x*x }
+                    let a = field[base+i]
+                    let b = prism(t,p,g.band,path)
+                    let v = if subtract { rounded(a,-b,t.blend) } else { -rounded(-a,-b,t.blend) }
+                    field[base+i] = std.num.clamp(v,-g.band,g.band)
+                }
+            }
+        }
+    }
+    field
+}
+
+/// Native implicit preview. Blends between non-orthogonal fields are smooth
+/// approximations. Auditing is separate so callers can inspect diagnostics.
+pub fn mesh_plan(plan: Plan) -> Mesh fails { MeshError, DesignError } {
+    let paths = corner_paths(plan)?
+    mesh_with_paths(plan,paths)?
+}
+
+priv fn mesh_with_paths(plan:Plan,paths:[CornerPath]) -> Mesh fails { MeshError, DesignError } {
+    if plan.features.is_empty() { fail invalid("plan","empty features") }
+    let g = lattice(plan)?
+    let values = surface_samples(plan,g,paths)
+    extract_iso(values,g.nx,g.ny,g.nz,g.origin,g.pitch)?
+}
+
+pub fn triangle_obj(m:Mesh) -> str {
+    let out = "# Garnet field preview | millimetres | indexed triangles\n"
+    for p in m.points { out.push("v ${p.x} ${p.y} ${p.z}\n") }
+    for t in m.triangles { out.push("f ${t.a+1} ${t.b+1} ${t.c+1}\n") }
+    out
+}
+
+test "right angle rim is a quarter circle in the normal section" {
+    for i in 0..101 {
+        let x = i.to_f64()/100.0
+        let y = std.f64.sqrt(1.0-x*x)
+        assert std.f64.abs(rounded(x-1.0,y-1.0,1.0)) < 1e-12
+    }
+}
+
+
+
+test "a corner finish propagates through a reused spline profile" {
+    let h = History { features:[
+        .{id:"rail",op:"base",kind:"spline",length:80.0,width:20.0,height:14.0,amplitude:50.0},
+        .{id:"second",op:"join",profile:"rail",height:18.0},
+        .{id:"round",op:"finish",kind:"corner",anchor:"rail",corner:3.0}
+    ] }
+    let p = resolve(h)?
+    assert p.features[1].corner == 3.0
+    let paths = corner_paths(p)?
+    assert paths[0].edges.len() == 290
+    assert chord_distance(paths[0],0.0,0.0) < 0.0
+    assert chord_distance(paths[1],40.0,10.0) > 0.0
+    h.features[0].kind = "box"
+    assert (try resolve(h)) is .Err
+}

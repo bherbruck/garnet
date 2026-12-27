@@ -1,0 +1,55 @@
+namespace garnet
+
+// Hartmann section with geometric contact of order n. Differentiate the
+// two rational blending functions directly. The polynomial endpoint
+// factors are evaluated without fractional powers or divided differences.
+@derive(std.Json)
+priv struct SwGn {a:Vec<f64>,apex:Vec<f64>,b:Vec<f64>,order:u64,w:f64}
+priv fn sw_gn(g:SwGn,t:f64) -> SwJet fails {RectError} {
+    if !(g.order>=1 && g.order<=12 && g.w<1.0) {fail .Unsupported}
+    let c=sw_xy(g.apex)?
+    let a=rx_sub(sw_xy(g.a)?,c)
+    let b=rx_sub(sw_xy(g.b)?,c)
+    let s=1.0-t
+    let x=1.0
+    let y=1.0
+    for _ in 0..g.order {
+        x*=s
+        y*=t
+    }
+    let den=x*s+y*t
+    let f=x*s/den
+    let df= -(g.order+1).to_f64()*x*y/(den*den)
+    let u=1.0-g.w*s
+    let v=1.0-g.w*t
+    let l=(1.0-g.w)*s/u
+    let r=(1.0-g.w)*t/v
+    let alpha=df*l-f*(1.0-g.w)/(u*u)
+    let beta= -df*r+(1.0-f)*(1.0-g.w)/(v*v)
+    .{p:rx_add(c,rx_add(rx_scale(a,f*l),rx_scale(b,(1.0-f)*r))),t:rx_add(rx_scale(a,alpha),rx_scale(b,beta))}
+}
+priv fn sw_gn_hit(g:SwGn,p:XYZ,mut inside:bool) -> bool fails {RectError} {
+    let a=sw_xy(g.a)?
+    let b=sw_xy(g.b)?
+    let m=sw_xy(g.apex)?
+    if p.y>std.num.max(m.y,std.num.max(a.y,b.y)) || p.y<std.num.min(m.y,std.num.min(a.y,b.y)) {return false}
+    let count:u64=if (m.y-a.y)*(m.y-b.y)<=0.0 {1} else {48}
+    let prev=a
+    for i in 0..count {
+        let hi=(i+1).to_f64()/count.to_f64()
+        let next=sw_gn(g,hi)?.p
+        if (prev.y>p.y)!=(next.y>p.y) {
+            let lo=i.to_f64()/count.to_f64()
+            for _ in 0..36 {
+                let mid=0.5*(lo+hi)
+                if (sw_gn(g,mid)?.p.y>p.y)==(prev.y>p.y) {lo=mid} else {hi=mid}
+            }
+            let hit=sw_gn(g,0.5*(lo+hi))?.p
+            if std.f64.abs(hit.x-p.x)<1e-7 {return true}
+            if hit.x>p.x {inside= !inside}
+        }
+        prev=next
+    }
+    false
+}
+

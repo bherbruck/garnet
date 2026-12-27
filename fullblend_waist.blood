@@ -1,0 +1,181 @@
+namespace garnet
+
+// Two stepped pads with a neck bounded by reflex tangent arcs. The
+// independent arc radii and pad dimensions live in a frame at the
+// lower end of the shared generator, x directed out along the neck.
+@derive(Copy)
+pub struct NeckBlend {
+    f:Placement, pad:Brick, low:f64, high:f64, length:f64, width:f64,
+    height:f64, extra:f64, convex:bool, r:f64=0.0
+}
+
+priv fn nw_ring(s:SweptBody,f:Placement) -> Vec<SkEdge> fails {RectError} {
+    if s.mode!="extrude" || s.clip is .Some(_) || s.profile.len()!=1 || s.column is .Some(_) ||
+       rx_len(rx_sub(s.frame.z,f.z))>1e-10 || s.height<=0.0 {fail .Unsupported}
+    let path:Vec<SkEdge>=[]
+    for e in s.profile[0] {
+        let t=de_span(e)?
+        let a=pr_local(f,rx_world(s.frame,t.a))
+        let b=pr_local(f,rx_world(s.frame,t.b))
+        let c=pr_local(f,rx_world(s.frame,t.center))
+        let sense=if t.radius==0.0 {0.0} else {fb_sign(t.sweep)}
+        if sense!=0.0 && std.f64.abs(t.sweep+std.f64.HALF_PI)>1e-10 {fail .Unsupported}
+        path.push(.{a,b,c,sense})
+    }
+    path
+}
+
+priv fn nw_outline(s:SweptBody,start:u64) -> NeckBlend fails {RectError} {
+    let e=de_span(s.profile[0][start])?
+    if e.radius<=0.0 || e.sweep>=0.0 {fail .Unsupported}
+    let x=rb_unit(rx_sub(e.center,e.a))?
+    let f=Placement{origin:rx_world(s.frame,e.a),x:rx_vector(s.frame,x),
+                    y:rx_vector(s.frame,sk_turn(x)),z:s.frame.z}
+    let ring=nw_ring(s,f)?
+    let a=ring[(start+4)%10]
+    if a.sense>=0.0 {fail .Unsupported}
+    let width=a.b.y
+    let low=e.radius
+    let high=sk_radius(a)
+    let length=ring[(start+2)%10].a.x
+    let left=ring[(start+7)%10].a
+    let bottom=ring[(start+8)%10].a.y
+    if left.x>=0.0 || bottom>=0.0 || left.y<=width || width<=low+high || length<=std.num.max(low,high) {fail .Unsupported}
+    let outline=[rx_zero(),pr_xy(low,low),pr_xy(length,low),pr_xy(length,width-high),
+                 pr_xy(high,width-high),pr_xy(0.0,width),pr_xy(0.0,left.y),left,
+                 pr_xy(left.x,bottom),pr_xy(0.0,bottom)]
+    for i in 0..10 {
+        let span=ring[(start+i)%10]
+        if (i==0 || i==4)!=(span.sense<0.0) || rx_len(rx_sub(span.a,outline[i]))>1e-8 ||
+            rx_len(rx_sub(span.b,outline[(i+1)%10]))>1e-8 {fail .Unsupported}
+    }
+    let pad=Brick{lo:pr_xy(left.x,bottom),hi:.{x:0.0,y:left.y,z:s.height}}
+    .{f,pad,low,high,length,width,height:s.height,extra:0.0,convex:false}
+}
+
+priv fn nw_join(s:SweptBody,t:WireSolid) -> WireSolid fails {RectError} {
+    if s.profile.len()!=1 || s.profile[0].len()!=10 {fail .Unsupported}
+    for i in 0..10 {
+        if s.profile[0][i].arc is .None {continue}
+        let .Ok(b)=try nw_outline(s,i) else {continue}
+        let body=b
+        if t is .Rect(stock) {
+            let mapped=rx_map(b.f,stock)?
+            if mapped.len()!=1 {fail .Unsupported}
+            let pad=mapped[0]
+            if !(pad.lo.z<0.0) || std.f64.abs(pad.hi.z)>1e-9 ||
+               rx_len(rx_sub(pad.lo,.{z:pad.lo.z,..b.pad.lo}))>1e-9 ||
+               rx_len(rx_sub(pad.hi,.{z:0.0,..b.pad.hi}))>1e-9 {fail .Unsupported}
+            body.extra= -pad.lo.z
+        } else if t is .Swept(upper) {
+            let path=nw_ring(upper,b.f)?
+            if path.len()!=6 {fail .Unsupported}
+            let base=nw_ring(s,b.f)?
+            let found=false
+            for k in 0..6 {
+                if path[k].sense!=0.0 {continue}
+                let ok=true
+                for j in 0..6 {
+                    let target=base[(i+j)%10]
+                    let a=path[(k+j+1)%6]
+                    if a.sense!=target.sense || rx_len(rx_sub(a.a,.{z:s.height,..target.a}))>1e-9 {ok=false}
+                }
+                if ok {found=true}
+            }
+            if !found {fail .Unsupported}
+            body.convex=true
+            body.extra=upper.height
+        } else {fail .Unsupported}
+        return .Blend(.Extended(.Neck(body)))
+    }
+    fail .Unsupported
+}
+
+priv fn nw_round(s:NeckBlend,p:XYZ,r:f64) -> BlendBody fails {RectError} {
+    if s.r>0.0 {fail .Unsupported}
+    let a=pr_local(s.f,p)
+    let z=if s.convex {s.height+s.extra} else {0.0}
+    if std.f64.abs(a.x)>1e-7 || std.f64.abs(a.z-z)>1e-7 || a.y<=0.0 || a.y>=s.width {fail .Unsupported}
+    if r<=0.0 || r>std.num.min(s.extra,std.num.min(s.low,s.high)) {fail .Unsupported}
+    .Extended(.Neck(.{r,..s}))
+}
+
+priv fn nw_arc(x:f64,y:f64,r:f64) -> f64 {
+    r-std.f64.hypot(std.num.max(0.0,r-x),std.num.max(0.0,y))
+}
+
+priv fn nw_gap(s:NeckBlend,p:XYZ) -> f64 {
+    let wall=std.num.max(nw_arc(p.x,p.y,s.low),nw_arc(p.x,s.width-p.y,s.high))
+    let side=std.num.max(s.pad.lo.y-p.y,p.y-s.pad.hi.y)
+    let g=std.num.max(std.num.max(s.pad.lo.x-p.x,p.x-s.length),std.num.max(wall,side))
+    if s.convex {
+        let t=s.height+s.extra-p.z
+        let roll=std.f64.hypot(std.num.max(0.0,s.r-p.x),std.num.max(0.0,s.r-t))-s.r
+        let cap=if s.r==0.0 {std.num.max(-p.x,-t)} else {std.num.max(roll,std.num.max(-p.x,-t))}
+        return std.num.max(g,std.num.max(-p.z,std.num.min(p.z-s.height,cap)))
+    }
+    let root=s.r-std.f64.hypot(std.num.max(0.0,s.r-p.x),std.num.max(0.0,s.r+p.z))
+    let base=std.num.max(root,std.num.min(p.x-s.r,-p.z-s.r))
+    std.num.max(g,std.num.max(std.num.max(-s.extra-p.z,p.z-s.height),base))
+}
+
+// The terminating cylinders trim the straight round. Integrate over
+// its angle to give a smooth Jacobian even at the common tangency.
+priv fn nw_size(s:NeckBlend) -> XYZ {
+    let p=rx_sub(s.pad.hi,s.pad.lo)
+    let h=s.height
+    let u=s.low+s.high
+    let stem=s.length*(s.width-u)+(s.low*s.low+s.high*s.high)*(1.0-0.25*std.f64.PI)
+    let neck=2.0*s.length+s.width+(std.f64.HALF_PI-2.0)*u
+    let pad=p.x*p.y
+    let border=2.0*(p.x+p.y)
+    let area=2.0*(stem+pad)+h*(neck+border-s.width)
+    let vol=h*(stem+pad)
+    let sign=if s.convex {-1.0} else {1.0}
+    area+=s.extra*(if s.convex {neck+s.width} else {border})
+    vol+=s.extra*(if s.convex {stem} else {pad})
+    let r=s.r
+    if r<=0.0 {return pr_xy(vol,area)}
+    area-=r*s.width
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let theta=g[0]*std.f64.HALF_PI
+        let ds=g[1]*std.f64.HALF_PI*r
+        let x=r*(1.0-std.f64.cos(theta))
+        let v=std.f64.sin(theta)
+        let fill=r*(1.0-v)
+        let width=s.width
+        for rho in [s.low,s.high] {
+            width-=std.f64.sqrt(x*(2.0*rho-x))
+            let end=std.f64.acos(1.0-r/rho)
+            let a=rho*(1.0-std.f64.cos(g[0]*end))
+            area+=sign*(r-std.f64.sqrt(std.num.max(0.0,a*(2.0*r-a))))*rho*g[1]*end
+        }
+        vol+=sign*fill*width*ds*v
+        area+=width*ds*(1.0-v)
+    }
+    pr_xy(vol,area)
+}
+
+priv fn nw_query(s:NeckBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "centroid" | "inertia"=>sw_mass_query(nw_mass(s),cmd)
+        "volume"=>std.json.encode(nw_size(s).x)
+        "area"=>std.json.encode(nw_size(s).y)
+        "check"=>{
+            let m=nw_size(s)
+            if !(m.x>0.0 && m.y>0.0 && std.f64.is_finite(m.x+m.y)) {fail .Failed}
+            "[]"
+        }
+        "betti"=>"[1,0,0]"
+        "classify"=>{
+            let result:Vec<str>=[]
+            for p in points {
+                let g=nw_gap(s,pr_local(s.f,p))
+                result.push(if g>1.01e-7 {"out"} else if g< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(result)
+        }
+        _=>fail .Unsupported
+    }
+}

@@ -1,0 +1,1397 @@
+{
+  "upstream": "b4b2c7ddeac51a93896a29ec6d9980aa25549e94",
+  "garnet": {
+    "version": "Garnet 0.2.0 native Blood",
+    "run": "2026-12-27T01:13:58Z",
+    "host": {
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "cores": 16,
+      "system": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+      "least_mb": 2.5
+    },
+    "startup_seconds": 0.001219666,
+    "startup_measured": true,
+    "paused": false,
+    "current_passes": 688,
+    "reported_passes": 688,
+    "unmatched_ids": [],
+    "alternative_passes": 285,
+    "unflagged_passes": 403,
+    "all": {
+      "adjusted": {
+        "n": 688,
+        "median_seconds": 0.008613501,
+        "p90_seconds": 0.037162834,
+        "total_seconds": 16.000838475000002,
+        "min_seconds": 0.003171977,
+        "max_seconds": 1.207100424
+      },
+      "raw": {
+        "n": 688,
+        "median_seconds": 0.009833167,
+        "p90_seconds": 0.0383825,
+        "total_seconds": 16.839968683,
+        "min_seconds": 0.004391643,
+        "max_seconds": 1.20832009
+      }
+    },
+    "without_garnet_alternatives": {
+      "adjusted": {
+        "n": 403,
+        "median_seconds": 0.010247723,
+        "p90_seconds": 0.050702635999999995,
+        "total_seconds": 11.413784334,
+        "min_seconds": 0.003405345,
+        "max_seconds": 1.207100424
+      },
+      "raw": {
+        "n": 403,
+        "median_seconds": 0.011467389,
+        "p90_seconds": 0.051922302,
+        "total_seconds": 11.905309732,
+        "min_seconds": 0.004625011,
+        "max_seconds": 1.20832009
+      }
+    },
+    "native_cases_sha256": "59be385b7b46959143f72d9860a83418249ee9aa4564c7df054954bc670e33e1",
+    "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874"
+  },
+  "peers": {
+    "aetheris": {
+      "version": "Aetheris 2.0.0 at 4feb05276b93 (runner 0.1.0)",
+      "run": "2026-10-30T21:00:48Z",
+      "host": null,
+      "startup_seconds": 0.068,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 25,
+      "reported_passes": 25,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "aetheris.json",
+      "sha256": "d153b98bf40c692b4f734ceeea5f6c03c71afe516632f09bb36192f69d1cdd3e",
+      "all": {
+        "shared_passes": 25,
+        "adjusted": {
+          "n": 25,
+          "peer_over_garnet": 113.92736066776595,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 1.016,
+          "garnet_total_seconds": 0.41659888,
+          "peer_total_seconds": 42.699,
+          "garnet_faster": 25,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 25
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 25,
+          "peer_over_garnet": 106.42073179822432,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 1.084,
+          "garnet_total_seconds": 0.44709053,
+          "peer_total_seconds": 44.399,
+          "garnet_faster": 25,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 25
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 20,
+        "adjusted": {
+          "n": 20,
+          "peer_over_garnet": 109.22184045692427,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 1.035,
+          "garnet_total_seconds": 0.36545574200000003,
+          "peer_total_seconds": 35.156,
+          "garnet_faster": 20,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 20
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 20,
+          "peer_over_garnet": 102.3424938264165,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 1.103,
+          "garnet_total_seconds": 0.38984906199999997,
+          "peer_total_seconds": 36.516,
+          "garnet_faster": 20,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 20
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "anvilcad": {
+      "version": "anvil-brep 0.2.0 at 392a498 (brep-bench runner 0.1.0)",
+      "run": "2026-11-27T08:20:35Z",
+      "host": {
+        "cpu": "AMD Ryzen 7 PRO 7840U w/ Radeon 780M Graphics",
+        "cores": 16,
+        "system": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+        "least_mb": 2.9
+      },
+      "startup_seconds": 0.000971492,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 236,
+      "reported_passes": 236,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "anvilcad.json",
+      "sha256": "0ad9c421090a5165aab71cf3dbfff9a7f04f323b4467f540a56f9936b38c15d2",
+      "all": {
+        "shared_passes": 236,
+        "adjusted": {
+          "n": 236,
+          "peer_over_garnet": 0.786660198514848,
+          "garnet_median_seconds": 0.00689942,
+          "peer_median_seconds": 0.00486881,
+          "garnet_total_seconds": 2.993199348,
+          "peer_total_seconds": 20.968516302,
+          "garnet_faster": 103,
+          "tied": 0,
+          "peer_faster": 133,
+          "floor_seconds": {
+            "0.0001": 236
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 236,
+          "peer_over_garnet": 1.269483526784281,
+          "garnet_median_seconds": 0.008119086,
+          "peer_median_seconds": 0.006666458,
+          "garnet_total_seconds": 3.281040524,
+          "peer_total_seconds": 21.503264673,
+          "garnet_faster": 107,
+          "tied": 0,
+          "peer_faster": 129,
+          "floor_seconds": {
+            "0.0001": 236
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 106,
+        "adjusted": {
+          "n": 106,
+          "peer_over_garnet": 0.363972154801567,
+          "garnet_median_seconds": 0.008472769,
+          "peer_median_seconds": 0.003002912,
+          "garnet_total_seconds": 1.879606252,
+          "peer_total_seconds": 9.384645153,
+          "garnet_faster": 29,
+          "tied": 0,
+          "peer_faster": 77,
+          "floor_seconds": {
+            "0.0001": 106
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 106,
+          "peer_over_garnet": 0.6968717890202439,
+          "garnet_median_seconds": 0.009692435,
+          "peer_median_seconds": 0.005062367,
+          "garnet_total_seconds": 2.008890848,
+          "peer_total_seconds": 9.61843437,
+          "garnet_faster": 32,
+          "tied": 0,
+          "peer_faster": 74,
+          "floor_seconds": {
+            "0.0001": 106
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "arris": {
+      "version": "arris 0.9.1 (runner 0.1.0)",
+      "run": "2026-10-30T08:24:44Z",
+      "host": null,
+      "startup_seconds": 0.002,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 75,
+      "reported_passes": 75,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "arris.json",
+      "sha256": "acc4d8a11d71eb511d1dd5f4f4d76b01af8ffd137bf5f1863643ffecffcad5f7",
+      "all": {
+        "shared_passes": 75,
+        "adjusted": {
+          "n": 75,
+          "peer_over_garnet": 5.468104093246256,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 0.032,
+          "garnet_total_seconds": 1.451832373,
+          "peer_total_seconds": 60.26199999999999,
+          "garnet_faster": 52,
+          "tied": 0,
+          "peer_faster": 23,
+          "floor_seconds": {
+            "0.001": 75
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 75,
+          "peer_over_garnet": 5.361854064693839,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 0.034,
+          "garnet_total_seconds": 1.543307323,
+          "peer_total_seconds": 60.412,
+          "garnet_faster": 53,
+          "tied": 0,
+          "peer_faster": 22,
+          "floor_seconds": {
+            "0.001": 75
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 56,
+        "adjusted": {
+          "n": 56,
+          "peer_over_garnet": 6.029756267526551,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 0.034999999999999996,
+          "garnet_total_seconds": 1.237280284,
+          "peer_total_seconds": 58.586999999999996,
+          "garnet_faster": 36,
+          "tied": 0,
+          "peer_faster": 20,
+          "floor_seconds": {
+            "0.001": 56
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 56,
+          "peer_over_garnet": 5.9951076479365595,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 0.037,
+          "garnet_total_seconds": 1.30558158,
+          "peer_total_seconds": 58.699,
+          "garnet_faster": 37,
+          "tied": 0,
+          "peer_faster": 19,
+          "floor_seconds": {
+            "0.001": 56
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "brepkit": {
+      "version": "brepkit 4.6.20 (runner 0.1.0)",
+      "run": "2026-11-02T20:11:04Z",
+      "host": null,
+      "startup_seconds": 0.003,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 118,
+      "reported_passes": 118,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "brepkit.json",
+      "sha256": "86b9060a93409ef257ac5d341fc6fa3fe3f9ebb60f2ce74710c10e58ad22e1f3",
+      "all": {
+        "shared_passes": 118,
+        "adjusted": {
+          "n": 118,
+          "peer_over_garnet": 2.3455456436397633,
+          "garnet_median_seconds": 0.007415950000000001,
+          "peer_median_seconds": 0.013000000000000001,
+          "garnet_total_seconds": 1.76128743,
+          "peer_total_seconds": 20.186,
+          "garnet_faster": 66,
+          "tied": 0,
+          "peer_faster": 52,
+          "floor_seconds": {
+            "0.001": 118
+          },
+          "pairs_clipped": 2
+        },
+        "raw": {
+          "n": 118,
+          "peer_over_garnet": 3.011342376224653,
+          "garnet_median_seconds": 0.008635616,
+          "peer_median_seconds": 0.016,
+          "garnet_total_seconds": 1.905208018,
+          "peer_total_seconds": 20.54,
+          "garnet_faster": 74,
+          "tied": 0,
+          "peer_faster": 44,
+          "floor_seconds": {
+            "0.001": 118
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 57,
+        "adjusted": {
+          "n": 57,
+          "peer_over_garnet": 2.1398636995768414,
+          "garnet_median_seconds": 0.008586122,
+          "peer_median_seconds": 0.015,
+          "garnet_total_seconds": 1.179809716,
+          "peer_total_seconds": 10.206,
+          "garnet_faster": 34,
+          "tied": 0,
+          "peer_faster": 23,
+          "floor_seconds": {
+            "0.001": 57
+          },
+          "pairs_clipped": 2
+        },
+        "raw": {
+          "n": 57,
+          "peer_over_garnet": 2.622991073136131,
+          "garnet_median_seconds": 0.009805788,
+          "peer_median_seconds": 0.018,
+          "garnet_total_seconds": 1.249330678,
+          "peer_total_seconds": 10.377,
+          "garnet_faster": 38,
+          "tied": 0,
+          "peer_faster": 19,
+          "floor_seconds": {
+            "0.001": 57
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "cad-kernel": {
+      "version": "cad-kernel 0.5.0 (brep-bench runner 0.3.0)",
+      "run": "2026-11-07T19:09:15Z",
+      "host": {
+        "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+        "cores": 4,
+        "system": "Linux-6.18.44-fc-v310-x86_64-with-glibc2.39",
+        "least_mb": 13.0
+      },
+      "startup_seconds": 0.0016,
+      "startup_measured": true,
+      "paused": false,
+      "current_passes": 230,
+      "reported_passes": 230,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "cad-kernel.json",
+      "sha256": "7a5792400b1e2d5f2858d3d4df9efc0a7b218b624d3f8cd8ec9cb98582d7c74c",
+      "all": {
+        "shared_passes": 230,
+        "adjusted": {
+          "n": 230,
+          "peer_over_garnet": 7.640089089233144,
+          "garnet_median_seconds": 0.0072746370000000005,
+          "peer_median_seconds": 0.0684,
+          "garnet_total_seconds": 3.094678677,
+          "peer_total_seconds": 58.467,
+          "garnet_faster": 208,
+          "tied": 0,
+          "peer_faster": 22,
+          "floor_seconds": {
+            "0.001": 230
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 230,
+          "peer_over_garnet": 6.858960658681698,
+          "garnet_median_seconds": 0.008494303,
+          "peer_median_seconds": 0.07,
+          "garnet_total_seconds": 3.375201857,
+          "peer_total_seconds": 58.835,
+          "garnet_faster": 208,
+          "tied": 0,
+          "peer_faster": 22,
+          "floor_seconds": {
+            "0.001": 230
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 125,
+        "adjusted": {
+          "n": 125,
+          "peer_over_garnet": 6.524473882252511,
+          "garnet_median_seconds": 0.00849826,
+          "peer_median_seconds": 0.07139999999999999,
+          "garnet_total_seconds": 2.057176026,
+          "peer_total_seconds": 30.349,
+          "garnet_faster": 107,
+          "tied": 0,
+          "peer_faster": 18,
+          "floor_seconds": {
+            "0.001": 125
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 125,
+          "peer_over_garnet": 6.003042685375626,
+          "garnet_median_seconds": 0.009717926,
+          "peer_median_seconds": 0.073,
+          "garnet_total_seconds": 2.209634276,
+          "peer_total_seconds": 30.549,
+          "garnet_faster": 107,
+          "tied": 0,
+          "peer_faster": 18,
+          "floor_seconds": {
+            "0.001": 125
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "cadrs": {
+      "version": "cadrs_kernel 0.2.10 (commit 066602c) (brep-bench runner 0.2.0)",
+      "run": "2026-11-28T11:30:26Z",
+      "host": {
+        "cpu": "AMD Ryzen 5 5600X 6-Core Processor",
+        "cores": 12,
+        "system": "Linux-7.2.15-1-omarchy-x86_64-with-glibc2.44",
+        "least_mb": 3.1
+      },
+      "startup_seconds": 0.000889396,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 556,
+      "reported_passes": 556,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "cadrs.json",
+      "sha256": "05bc201a4bbf2ca21c3fa0de4262721fa6b1118d71c3dc05ef1c68f4e9554e8c",
+      "all": {
+        "shared_passes": 556,
+        "adjusted": {
+          "n": 556,
+          "peer_over_garnet": 0.21390208085940937,
+          "garnet_median_seconds": 0.00834721,
+          "peer_median_seconds": 0.001448506,
+          "garnet_total_seconds": 9.68996512,
+          "peer_total_seconds": 10.162407089,
+          "garnet_faster": 97,
+          "tied": 0,
+          "peer_faster": 459,
+          "floor_seconds": {
+            "0.0001": 556
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 556,
+          "peer_over_garnet": 0.371401950465012,
+          "garnet_median_seconds": 0.009566876,
+          "peer_median_seconds": 0.002620718,
+          "garnet_total_seconds": 10.368099416,
+          "peer_total_seconds": 10.962722663,
+          "garnet_faster": 103,
+          "tied": 0,
+          "peer_faster": 453,
+          "floor_seconds": {
+            "0.0001": 556
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 316,
+        "adjusted": {
+          "n": 316,
+          "peer_over_garnet": 0.26111654855858607,
+          "garnet_median_seconds": 0.009844294,
+          "peer_median_seconds": 0.001914159,
+          "garnet_total_seconds": 5.94802558,
+          "peer_total_seconds": 8.114564688,
+          "garnet_faster": 74,
+          "tied": 0,
+          "peer_faster": 242,
+          "floor_seconds": {
+            "0.0001": 316
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 316,
+          "peer_over_garnet": 0.43043757158609314,
+          "garnet_median_seconds": 0.01106396,
+          "peer_median_seconds": 0.003254579,
+          "garnet_total_seconds": 6.333440036,
+          "peer_total_seconds": 8.591059384,
+          "garnet_faster": 79,
+          "tied": 0,
+          "peer_faster": 237,
+          "floor_seconds": {
+            "0.0001": 316
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "geomsolver": {
+      "version": "geomsolver v0.1.28 09ae9af9b49b (solventc)",
+      "run": "2026-11-21T23:23:14Z",
+      "host": {
+        "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+        "cores": 4,
+        "system": "Linux-6.18.44-fc-v726-x86_64-with-glibc2.39",
+        "least_mb": 11.2
+      },
+      "startup_seconds": 0.029775,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 352,
+      "reported_passes": 352,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "geomsolver.json",
+      "sha256": "288b65bc138dcd7946f98f3b9b767c399db103770fbd39cdee3a213c41cd50bf",
+      "all": {
+        "shared_passes": 352,
+        "adjusted": {
+          "n": 352,
+          "peer_over_garnet": 6.351143583540198,
+          "garnet_median_seconds": 0.00744819,
+          "peer_median_seconds": 0.034712,
+          "garnet_total_seconds": 4.9784301,
+          "peer_total_seconds": 243.089206,
+          "garnet_faster": 327,
+          "tied": 0,
+          "peer_faster": 25,
+          "floor_seconds": {
+            "0.0001": 352
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 352,
+          "peer_over_garnet": 10.096008970145823,
+          "garnet_median_seconds": 0.008667856,
+          "peer_median_seconds": 0.06326,
+          "garnet_total_seconds": 5.407752532,
+          "peer_total_seconds": 253.24846399999998,
+          "garnet_faster": 343,
+          "tied": 0,
+          "peer_faster": 9,
+          "floor_seconds": {
+            "0.0001": 352
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 210,
+        "adjusted": {
+          "n": 210,
+          "peer_over_garnet": 7.16277511453364,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 0.045561,
+          "garnet_total_seconds": 3.577635098,
+          "peer_total_seconds": 180.307352,
+          "garnet_faster": 189,
+          "tied": 0,
+          "peer_faster": 21,
+          "floor_seconds": {
+            "0.0001": 210
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 210,
+          "peer_over_garnet": 10.680826632853725,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 0.074118,
+          "garnet_total_seconds": 3.833764958,
+          "peer_total_seconds": 186.415147,
+          "garnet_faster": 202,
+          "tied": 0,
+          "peer_faster": 8,
+          "floor_seconds": {
+            "0.0001": 210
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "kentron": {
+      "version": "kentron 0.24.0 (brep-bench runner 0.1.0)",
+      "run": "2026-12-12T11:20:39Z",
+      "host": {
+        "cpu": "13th Gen Intel(R) Core(TM) i7-13620H",
+        "cores": 16,
+        "system": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+        "least_mb": 2.9
+      },
+      "startup_seconds": 0.001122847,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 577,
+      "reported_passes": 577,
+      "unmatched_ids": [],
+      "registered": false,
+      "file": "kentron.json",
+      "sha256": "57ad89a6600ca95ef0c79c8361697bc350ed1708d2ec80f28423d4c0557b40ff",
+      "all": {
+        "shared_passes": 577,
+        "adjusted": {
+          "n": 577,
+          "peer_over_garnet": 0.9039963387877483,
+          "garnet_median_seconds": 0.008513298,
+          "peer_median_seconds": 0.007901669,
+          "garnet_total_seconds": 10.701247971,
+          "peer_total_seconds": 38.691630698,
+          "garnet_faster": 279,
+          "tied": 0,
+          "peer_faster": 298,
+          "floor_seconds": {
+            "0.0001": 577
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 577,
+          "peer_over_garnet": 1.135071538777888,
+          "garnet_median_seconds": 0.009732964,
+          "peer_median_seconds": 0.009907798,
+          "garnet_total_seconds": 11.404995253000001,
+          "peer_total_seconds": 40.320727129,
+          "garnet_faster": 301,
+          "tied": 0,
+          "peer_faster": 276,
+          "floor_seconds": {
+            "0.0001": 577
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 332,
+        "adjusted": {
+          "n": 332,
+          "peer_over_garnet": 0.9812647717921505,
+          "garnet_median_seconds": 0.010287514000000001,
+          "peer_median_seconds": 0.011109574,
+          "garnet_total_seconds": 6.846560577,
+          "peer_total_seconds": 29.825090069,
+          "garnet_faster": 183,
+          "tied": 0,
+          "peer_faster": 149,
+          "floor_seconds": {
+            "0.0001": 332
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 332,
+          "peer_over_garnet": 1.233772452182089,
+          "garnet_median_seconds": 0.01150718,
+          "peer_median_seconds": 0.013163948,
+          "garnet_total_seconds": 7.251489689,
+          "peer_total_seconds": 30.776515855,
+          "garnet_faster": 190,
+          "tied": 0,
+          "peer_faster": 142,
+          "floor_seconds": {
+            "0.0001": 332
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "leancad": {
+      "version": "leancad 0.1.0",
+      "run": "2026-12-16T14:42:40Z",
+      "host": {
+        "cpu": "AMD Ryzen 5 7600X 6-Core Processor",
+        "cores": 12,
+        "system": "Linux-7.0.0-43-generic-x86_64-with-glibc2.43",
+        "least_mb": 2.7
+      },
+      "startup_seconds": 0.012777641,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 595,
+      "reported_passes": 595,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "leancad.json",
+      "sha256": "bd3f4efb2b4cde12e813a88418a5172f0bf59949817fda9a535f7bfb877636f4",
+      "all": {
+        "shared_passes": 595,
+        "adjusted": {
+          "n": 595,
+          "peer_over_garnet": 3.882235980755252,
+          "garnet_median_seconds": 0.008613501,
+          "peer_median_seconds": 0.027465803,
+          "garnet_total_seconds": 14.354270508,
+          "peer_total_seconds": 240.72944286,
+          "garnet_faster": 465,
+          "tied": 0,
+          "peer_faster": 130,
+          "floor_seconds": {
+            "0.0001": 595
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 595,
+          "peer_over_garnet": 5.814522132330794,
+          "garnet_median_seconds": 0.009833167,
+          "peer_median_seconds": 0.041155994,
+          "garnet_total_seconds": 15.079971778,
+          "peer_total_seconds": 248.870463156,
+          "garnet_faster": 559,
+          "tied": 0,
+          "peer_faster": 36,
+          "floor_seconds": {
+            "0.0001": 595
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 345,
+        "adjusted": {
+          "n": 345,
+          "peer_over_garnet": 4.60189525177757,
+          "garnet_median_seconds": 0.010608202,
+          "peer_median_seconds": 0.044192784,
+          "garnet_total_seconds": 10.162562463,
+          "peer_total_seconds": 179.455749509,
+          "garnet_faster": 270,
+          "tied": 0,
+          "peer_faster": 75,
+          "floor_seconds": {
+            "0.0001": 345
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 345,
+          "peer_over_garnet": 6.633322233625432,
+          "garnet_median_seconds": 0.011827868,
+          "peer_median_seconds": 0.058636206,
+          "garnet_total_seconds": 10.583347233,
+          "peer_total_seconds": 184.200377378,
+          "garnet_faster": 318,
+          "tied": 0,
+          "peer_faster": 27,
+          "floor_seconds": {
+            "0.0001": 345
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "next.BREP": {
+      "version": "next.BREP BREP_kernel 0.11.0 (runner 0.1.0)",
+      "run": "2026-11-01T20:43:57Z",
+      "host": null,
+      "startup_seconds": 0.003,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 152,
+      "reported_passes": 152,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "next.BREP.json",
+      "sha256": "dc7e62cc8d68733263433171ddee97a4deacf44de7659388a2fb075d21bf9f14",
+      "all": {
+        "shared_passes": 152,
+        "adjusted": {
+          "n": 152,
+          "peer_over_garnet": 4.716861573617835,
+          "garnet_median_seconds": 0.007888243000000001,
+          "peer_median_seconds": 0.039,
+          "garnet_total_seconds": 2.245086386,
+          "peer_total_seconds": 24.047,
+          "garnet_faster": 119,
+          "tied": 0,
+          "peer_faster": 33,
+          "floor_seconds": {
+            "0.001": 152
+          },
+          "pairs_clipped": 1
+        },
+        "raw": {
+          "n": 152,
+          "peer_over_garnet": 4.881908742110789,
+          "garnet_median_seconds": 0.009107909,
+          "peer_median_seconds": 0.042,
+          "garnet_total_seconds": 2.430475618,
+          "peer_total_seconds": 24.503,
+          "garnet_faster": 123,
+          "tied": 0,
+          "peer_faster": 29,
+          "floor_seconds": {
+            "0.001": 152
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 89,
+        "adjusted": {
+          "n": 89,
+          "peer_over_garnet": 4.457839854773976,
+          "garnet_median_seconds": 0.009510617,
+          "peer_median_seconds": 0.048999999999999995,
+          "garnet_total_seconds": 1.636806786,
+          "peer_total_seconds": 14.032,
+          "garnet_faster": 66,
+          "tied": 0,
+          "peer_faster": 23,
+          "floor_seconds": {
+            "0.001": 89
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 89,
+          "peer_over_garnet": 4.711334297254689,
+          "garnet_median_seconds": 0.010730283,
+          "peer_median_seconds": 0.052,
+          "garnet_total_seconds": 1.74535706,
+          "peer_total_seconds": 14.299,
+          "garnet_faster": 69,
+          "tied": 0,
+          "peer_faster": 20,
+          "floor_seconds": {
+            "0.001": 89
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "occt": {
+      "version": "OCCT via cadquery-ocp 8.0.1.1.0",
+      "run": "2026-11-03T20:09:09Z",
+      "host": null,
+      "startup_seconds": 0.877,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 90,
+      "reported_passes": 90,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "occt.json",
+      "sha256": "8cc28d40623070d9774f7a9627dff163546177421ff6872dee4953b9035b9e8a",
+      "all": {
+        "shared_passes": 90,
+        "adjusted": {
+          "n": 90,
+          "peer_over_garnet": 34.781353723679814,
+          "garnet_median_seconds": 0.007812828,
+          "peer_median_seconds": 0.30899999999999994,
+          "garnet_total_seconds": 1.553971423,
+          "peer_total_seconds": 53.762,
+          "garnet_faster": 89,
+          "tied": 0,
+          "peer_faster": 1,
+          "floor_seconds": {
+            "0.001": 90
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 90,
+          "peer_over_garnet": 117.7623376342457,
+          "garnet_median_seconds": 0.009032494,
+          "peer_median_seconds": 1.186,
+          "garnet_total_seconds": 1.663741363,
+          "peer_total_seconds": 132.692,
+          "garnet_faster": 90,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 90
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 58,
+        "adjusted": {
+          "n": 58,
+          "peer_over_garnet": 30.812044534570834,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 0.30299999999999994,
+          "garnet_total_seconds": 1.256022462,
+          "peer_total_seconds": 40.181,
+          "garnet_faster": 57,
+          "tied": 0,
+          "peer_faster": 1,
+          "floor_seconds": {
+            "0.001": 58
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 58,
+          "peer_over_garnet": 106.31773036211432,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 1.18,
+          "garnet_total_seconds": 1.32676309,
+          "peer_total_seconds": 91.047,
+          "garnet_faster": 58,
+          "tied": 0,
+          "peer_faster": 0,
+          "floor_seconds": {
+            "0.001": 58
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "popkern": {
+      "version": "popkern f5f0a356d5ea (runner 0.1.0)",
+      "run": "2026-11-15T23:18:20Z",
+      "host": {
+        "cpu": "AMD Ryzen Threadripper 1900X 8-Core Processor",
+        "cores": 16,
+        "system": "Linux-6.12.74+deb13+1-amd64-x86_64-with-glibc2.41",
+        "least_mb": 11.5
+      },
+      "startup_seconds": 0.002461,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 262,
+      "reported_passes": 262,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "popkern.json",
+      "sha256": "c3aab1739216290cdd69f6082faed62d363d0975da40f8c3d972c0df5d440d60",
+      "all": {
+        "shared_passes": 262,
+        "adjusted": {
+          "n": 262,
+          "peer_over_garnet": 9.44383732927772,
+          "garnet_median_seconds": 0.007190230000000001,
+          "peer_median_seconds": 0.062745,
+          "garnet_total_seconds": 3.43114826,
+          "peer_total_seconds": 45.570497,
+          "garnet_faster": 252,
+          "tied": 0,
+          "peer_faster": 10,
+          "floor_seconds": {
+            "0.0001": 262
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 262,
+          "peer_over_garnet": 8.841667651664059,
+          "garnet_median_seconds": 0.008409896,
+          "peer_median_seconds": 0.068436,
+          "garnet_total_seconds": 3.7507007519999997,
+          "peer_total_seconds": 47.28538,
+          "garnet_faster": 254,
+          "tied": 0,
+          "peer_faster": 8,
+          "floor_seconds": {
+            "0.0001": 262
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 134,
+        "adjusted": {
+          "n": 134,
+          "peer_over_garnet": 9.233545071929669,
+          "garnet_median_seconds": 0.008463419,
+          "peer_median_seconds": 0.089982,
+          "garnet_total_seconds": 2.152533971,
+          "peer_total_seconds": 30.618863,
+          "garnet_faster": 125,
+          "tied": 0,
+          "peer_faster": 9,
+          "floor_seconds": {
+            "0.0001": 134
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 134,
+          "peer_over_garnet": 8.72812182128325,
+          "garnet_median_seconds": 0.009683085,
+          "peer_median_seconds": 0.096111,
+          "garnet_total_seconds": 2.315969215,
+          "peer_total_seconds": 31.519084,
+          "garnet_faster": 127,
+          "tied": 0,
+          "peer_faster": 7,
+          "floor_seconds": {
+            "0.0001": 134
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "sculta": {
+      "version": "sculta 0.4.8-dev (bdf85539a2b4) (runner 0.1.0)",
+      "run": "2026-12-17T18:25:13Z",
+      "host": {
+        "cpu": "AMD Ryzen 5 7600X 6-Core Processor",
+        "cores": 12,
+        "system": "Linux-7.0.0-43-generic-x86_64-with-glibc2.43",
+        "least_mb": 2.8
+      },
+      "startup_seconds": 0.00058166,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 331,
+      "reported_passes": 331,
+      "unmatched_ids": [],
+      "registered": false,
+      "file": "sculta.json",
+      "sha256": "74ecc14de80c7808d4ed6fe9241f8e756521f56e7e1cbeecb6e434f75e651690",
+      "all": {
+        "shared_passes": 331,
+        "adjusted": {
+          "n": 331,
+          "peer_over_garnet": 0.5737748595829096,
+          "garnet_median_seconds": 0.007190426,
+          "peer_median_seconds": 0.00606681,
+          "garnet_total_seconds": 4.508311182,
+          "peer_total_seconds": 7.75320982,
+          "garnet_faster": 147,
+          "tied": 0,
+          "peer_faster": 184,
+          "floor_seconds": {
+            "0.0001": 331
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 331,
+          "peer_over_garnet": 0.7068885648495918,
+          "garnet_median_seconds": 0.008410092,
+          "peer_median_seconds": 0.00695017,
+          "garnet_total_seconds": 4.912020628,
+          "peer_total_seconds": 8.051347163,
+          "garnet_faster": 141,
+          "tied": 0,
+          "peer_faster": 190,
+          "floor_seconds": {
+            "0.0001": 331
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 145,
+        "adjusted": {
+          "n": 145,
+          "peer_over_garnet": 0.5551434455138282,
+          "garnet_median_seconds": 0.008572711,
+          "peer_median_seconds": 0.00710101,
+          "garnet_total_seconds": 2.481722562,
+          "peer_total_seconds": 3.747566863,
+          "garnet_faster": 62,
+          "tied": 0,
+          "peer_faster": 83,
+          "floor_seconds": {
+            "0.0001": 145
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 145,
+          "peer_over_garnet": 0.6830978209106776,
+          "garnet_median_seconds": 0.009792377,
+          "peer_median_seconds": 0.007846811,
+          "garnet_total_seconds": 2.658574132,
+          "peer_total_seconds": 3.879707452,
+          "garnet_faster": 62,
+          "tied": 0,
+          "peer_faster": 83,
+          "floor_seconds": {
+            "0.0001": 145
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "solidcraft": {
+      "version": "solidcraft-kernel 0.51.2 (23e6bdd82ca0) (runner 0.1.0)",
+      "run": "2026-11-28T08:48:00Z",
+      "host": {
+        "cpu": "AMD Ryzen 5 7600X 6-Core Processor",
+        "cores": 12,
+        "system": "Linux-6.18.32-1-MANJARO-x86_64-with-glibc2.36",
+        "least_mb": 2.1
+      },
+      "startup_seconds": 0.000678304,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 422,
+      "reported_passes": 422,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "solidcraft.json",
+      "sha256": "56b9b49e85f10e8bc69ed4381ce2ba7f210327ca1c9f3648e9c28cacb7499529",
+      "all": {
+        "shared_passes": 422,
+        "adjusted": {
+          "n": 422,
+          "peer_over_garnet": 9.2304888702396,
+          "garnet_median_seconds": 0.007955618000000001,
+          "peer_median_seconds": 0.082632434,
+          "garnet_total_seconds": 5.806675817,
+          "peer_total_seconds": 149.373250961,
+          "garnet_faster": 373,
+          "tied": 0,
+          "peer_faster": 49,
+          "floor_seconds": {
+            "0.0001": 422
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 422,
+          "peer_over_garnet": 8.331989790007247,
+          "garnet_median_seconds": 0.009175284,
+          "peer_median_seconds": 0.0842102,
+          "garnet_total_seconds": 6.321374869,
+          "peer_total_seconds": 150.060169641,
+          "garnet_faster": 373,
+          "tied": 0,
+          "peer_faster": 49,
+          "floor_seconds": {
+            "0.0001": 422
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 241,
+        "adjusted": {
+          "n": 241,
+          "peer_over_garnet": 8.349195958788444,
+          "garnet_median_seconds": 0.008902160000000001,
+          "peer_median_seconds": 0.084759576,
+          "garnet_total_seconds": 3.834762799,
+          "peer_total_seconds": 89.065355448,
+          "garnet_faster": 207,
+          "tied": 0,
+          "peer_faster": 34,
+          "floor_seconds": {
+            "0.0001": 241
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 241,
+          "peer_over_garnet": 7.6663412520302305,
+          "garnet_median_seconds": 0.010121826,
+          "peer_median_seconds": 0.086319179,
+          "garnet_total_seconds": 4.128702305,
+          "peer_total_seconds": 89.456002945,
+          "garnet_faster": 207,
+          "tied": 0,
+          "peer_faster": 34,
+          "floor_seconds": {
+            "0.0001": 241
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "truck-craft": {
+      "version": "truck-craft 0.1.2 (brep-bench runner 0.1.0)",
+      "run": "2026-12-26T08:35:10Z",
+      "host": {
+        "cpu": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+        "cores": 12,
+        "system": "Windows-11"
+      },
+      "startup_seconds": 0.0114915,
+      "startup_measured": true,
+      "paused": true,
+      "current_passes": 90,
+      "reported_passes": 90,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "truck-craft.json",
+      "sha256": "1cacf1618c7d4e4b356ebee2901df92f8b9f8edc3e7087e8ff2a0f1393e99e80",
+      "all": {
+        "shared_passes": 90,
+        "adjusted": {
+          "n": 90,
+          "peer_over_garnet": 2.784686020086391,
+          "garnet_median_seconds": 0.007926456,
+          "peer_median_seconds": 0.0089198,
+          "garnet_total_seconds": 1.464849592,
+          "peer_total_seconds": 31.794719999999998,
+          "garnet_faster": 50,
+          "tied": 0,
+          "peer_faster": 40,
+          "floor_seconds": {
+            "0.0001": 90
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 90,
+          "peer_over_garnet": 5.980564061413071,
+          "garnet_median_seconds": 0.009146122,
+          "peer_median_seconds": 0.0239285,
+          "garnet_total_seconds": 1.574619532,
+          "peer_total_seconds": 33.1946632,
+          "garnet_faster": 74,
+          "tied": 0,
+          "peer_faster": 16,
+          "floor_seconds": {
+            "0.0001": 90
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 55,
+        "adjusted": {
+          "n": 55,
+          "peer_over_garnet": 2.5421457477499754,
+          "garnet_median_seconds": 0.010495331,
+          "peer_median_seconds": 0.0271029,
+          "garnet_total_seconds": 1.222849308,
+          "peer_total_seconds": 20.0938864,
+          "garnet_faster": 31,
+          "tied": 0,
+          "peer_faster": 24,
+          "floor_seconds": {
+            "0.0001": 55
+          },
+          "pairs_clipped": 0
+        },
+        "raw": {
+          "n": 55,
+          "peer_over_garnet": 5.4529408162936175,
+          "garnet_median_seconds": 0.011714997,
+          "peer_median_seconds": 0.0413541,
+          "garnet_total_seconds": 1.289930938,
+          "peer_total_seconds": 21.0148426,
+          "garnet_faster": 43,
+          "tied": 0,
+          "peer_faster": 12,
+          "floor_seconds": {
+            "0.0001": 55
+          },
+          "pairs_clipped": 0
+        }
+      }
+    },
+    "vcad": {
+      "version": "vcad-kernel 0.10.0 (runner 0.1.0)",
+      "run": "2026-10-30T09:39:11Z",
+      "host": null,
+      "startup_seconds": 0.002,
+      "startup_measured": false,
+      "paused": false,
+      "current_passes": 44,
+      "reported_passes": 44,
+      "unmatched_ids": [],
+      "registered": true,
+      "file": "vcad.json",
+      "sha256": "7df215e791c485a2703399fee3ee52d42e2c29c05a89a7f6960f9e95a894a53a",
+      "all": {
+        "shared_passes": 44,
+        "adjusted": {
+          "n": 44,
+          "peer_over_garnet": 3.71106024575919,
+          "garnet_median_seconds": 0.007812828,
+          "peer_median_seconds": 0.057999999999999996,
+          "garnet_total_seconds": 0.636738276,
+          "peer_total_seconds": 23.575,
+          "garnet_faster": 29,
+          "tied": 0,
+          "peer_faster": 15,
+          "floor_seconds": {
+            "0.001": 44
+          },
+          "pairs_clipped": 1
+        },
+        "raw": {
+          "n": 44,
+          "peer_over_garnet": 4.039558522149873,
+          "garnet_median_seconds": 0.009032494,
+          "peer_median_seconds": 0.06,
+          "garnet_total_seconds": 0.69040358,
+          "peer_total_seconds": 23.663,
+          "garnet_faster": 30,
+          "tied": 0,
+          "peer_faster": 14,
+          "floor_seconds": {
+            "0.001": 44
+          },
+          "pairs_clipped": 0
+        }
+      },
+      "without_garnet_alternatives": {
+        "shared_passes": 34,
+        "adjusted": {
+          "n": 34,
+          "peer_over_garnet": 2.997647514632669,
+          "garnet_median_seconds": 0.008330012000000001,
+          "peer_median_seconds": 0.056,
+          "garnet_total_seconds": 0.533653321,
+          "peer_total_seconds": 22.583000000000002,
+          "garnet_faster": 20,
+          "tied": 0,
+          "peer_faster": 14,
+          "floor_seconds": {
+            "0.001": 34
+          },
+          "pairs_clipped": 1
+        },
+        "raw": {
+          "n": 34,
+          "peer_over_garnet": 3.4517596433961386,
+          "garnet_median_seconds": 0.009549678,
+          "peer_median_seconds": 0.058,
+          "garnet_total_seconds": 0.575121965,
+          "peer_total_seconds": 22.651,
+          "garnet_faster": 21,
+          "tied": 0,
+          "peer_faster": 13,
+          "floor_seconds": {
+            "0.001": 34
+          },
+          "pairs_clipped": 0
+        }
+      }
+    }
+  },
+  "method": [
+    "Exact current case ID and PASS for both kernels only. No probes, secret sets or ungraded builds.",
+    "Apply harness/site.py and harness/web/board.js to compute adjusted time. Use own_seconds when recorded, otherwise subtract measured startup or the minimum current non-missing time and clamp to zero. In paused result sets omit cases missing own_seconds from adjusted times.",
+    "Use harness/web/performance.js versus() geometric mean of peer divided by Garnet seconds with the coarser floor on both times in each pair. Above 1 means Garnet took less time. Unfloored values for sums and nearest-rank quantiles. For even samples the median is the lower middle value.",
+    "Raw includes runner startup. The second subgroup excludes only IDs in native-summary.json workarounds.",
+    "Different hardware, concurrent workloads, timing precision, runner implementations and output formats preclude a controlled speed ranking. Rows marked registered=false are archived files outside the official board."
+  ]
+}

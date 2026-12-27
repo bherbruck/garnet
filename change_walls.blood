@@ -1,0 +1,270 @@
+namespace garnet.revolution
+
+/// Loft matching, counterclockwise sequences of straight and arc spans.
+/// Circular spans must retain their centre. Planar spans must remain
+/// parallel. An optional second loft forms a pocket, bore or raised boss.
+pub struct StraightWall {
+    pub low:Vec<Node>,pub high:Vec<Node>,pub z0:f64,pub z1:f64
+}
+
+priv struct WallRings { v:Vec<u64>=[],edges:Vec<u64>=[] }
+priv struct WallFaces { low:WallRings,high:WallRings }
+
+priv fn wall_point(f:Plane,x:f64,y:f64,z:f64) -> V {
+    addv(addv(f.o,addv(mul(f.x,x),mul(f.z,z))),mul(cross(f.z,f.x),y))
+}
+priv fn wall_ring(mut w:Writer,f:Plane,p:[Node],height:f64) -> WallRings fails {Error} {
+    let ring=WallRings {}
+    // A floor round with exactly the upright round's radius makes a
+    // spherical octant. Its lower latitude is a single vertex.
+    for i in 0..p.len() {
+        let a=p[i]
+        let b=p[(i+1)%p.len()]
+        if a.arc!=0 && hypot(a.r-a.cr,a.z-a.cz)<1e-10 && hypot(a.r-b.r,a.z-b.z)<1e-10 {
+            ring.v.push(0)
+        } else {ring.v.push(w.vertex(wall_point(f,a.r,a.z,height)))}
+    }
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        if ring.v[i]==0 {
+            if ring.v[j]==0 {fail Error {reason:"degenerate cap"}}
+            ring.v[i]=ring.v[j]
+        }
+    }
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        let a=p[i]
+        let b=p[j]
+        if ring.v[i]==ring.v[j] {
+            ring.edges.push(0)
+            continue
+        }
+        let start=wall_point(f,a.r,a.z,height)
+        let end=wall_point(f,b.r,b.z,height)
+        let curve=if a.arc==0 {w.line(start,addv(end,mul(start,-1.0)))?} else {
+            let center=wall_point(f,a.cr,a.cz,height)
+            w.circle(center,mul(f.z,a.arc.to_f64()),f.x,hypot(a.r-a.cr,a.z-a.cz))
+        }
+        ring.edges.push(w.edge(ring.v[i],ring.v[j],curve))
+    }
+    ring
+}
+
+priv fn wall_surface(mut w:Writer,f:Plane,a:Node,b:Node,c:Node,d:Node,z:f64,h:f64) -> Skin fails {Error} {
+    if a.arc!=c.arc {fail Error {reason:"incompatible wall spans"}}
+    if a.arc==0 {
+        let u=wall_point(f,a.r,a.z,z)
+        let v=wall_point(f,b.r,b.z,z)
+        let t=wall_point(f,c.r,c.z,z+h)
+        let e=unit(addv(v,mul(u,-1.0)))?
+        let n=unit(cross(e,addv(t,mul(u,-1.0))))?
+        let g=unit(addv(wall_point(f,d.r,d.z,z+h),mul(t,-1.0)))?
+        if norm(addv(g,mul(e,-1.0)))>1e-8 {fail Error {reason:"twisted planar wall"}}
+        let ax=w.frame(u,n,e)
+        return Skin {id:w.record("PLANE('',#$ax)"),same:true}
+    }
+    if hypot(a.cr-c.cr,a.cz-c.cz)>1e-10 {fail Error {reason:"displaced arc wall axis"}}
+    let r=hypot(a.r-a.cr,a.z-a.cz)
+    let t=hypot(c.r-c.cr,c.z-c.cz)
+    let axis=if t<r {mul(f.z,-1.0)} else {f.z}
+    let ax=w.frame(wall_point(f,a.cr,a.cz,z),axis,f.x)
+    let id=if std.f64.abs(r-t)<1e-12 {
+        w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+    } else {
+        let theta=std.f64.atan(std.f64.abs(r-t)/h)
+        w.record("CONICAL_SURFACE('',#$ax,${number(r)},${number(theta)})")
+    }
+    Skin {id,same:a.arc>0}
+}
+
+priv fn wall_build(mut w:Writer,mut faces:Vec<u64>,f:Plane,s:StraightWall,out:bool) -> WallFaces fails {Error} {
+    wall_with_cuts(mut w,mut faces,f,s,out,[])?
+}
+
+priv fn wall_with_cuts(mut w:Writer,mut faces:Vec<u64>,f:Plane,s:StraightWall,out:bool,openings:[u64]) -> WallFaces fails {Error} {
+    let n=s.low.len()
+    if n!=s.high.len() || n<2 || !(s.z1>s.z0) {fail Error {reason:"mismatched loft"}}
+    let low=wall_ring(mut w,f,s.low,s.z0)?
+    let high=wall_ring(mut w,f,s.high,s.z1)?
+    let uprights:Vec<u64>=[]
+    for i in 0..n {
+        let a=s.low[i]
+        let b=s.high[i]
+        let x=wall_point(f,a.r,a.z,s.z0)
+        let y=wall_point(f,b.r,b.z,s.z1)
+        let line=w.line(x,addv(y,mul(x,-1.0)))?
+        uprights.push(w.edge(low.v[i],high.v[i],line))
+    }
+    for i in 0..n {
+        let j=(i+1)%n
+        let skin=wall_surface(mut w,f,s.low[i],s.low[j],s.high[i],s.high[j],s.z0,s.z1-s.z0)?
+        let loop_ids:Vec<u64>=[]
+        let ids=[low.edges[i],uprights[j],high.edges[i],uprights[i]]
+        for k in 0..4 {
+            let index=if out {k} else {3-k}
+            w.use_edge(mut loop_ids,ids[index],k<2)
+        }
+        if !openings.is_empty() && openings[i]!=0 {
+            let e=w.record("EDGE_LOOP('',(${refs(loop_ids)}))")
+            let bound=w.record("FACE_OUTER_BOUND('',#$e,.T.)")
+            faces.push(w.record("ADVANCED_FACE('',(#$bound,#${openings[i]}),#${skin.id},${flag(skin.same==out)})"))
+        } else {faces.push(w.face(loop_ids,skin.id,skin.same==out))}
+    }
+    WallFaces {low:move low,high:move high}
+}
+
+priv fn wall_bound(mut w:Writer,edges:[u64],up:bool,outer:bool) -> u64 {
+    let ids:Vec<u64>=[]
+    for k in 0..edges.len() {
+        let i=if up {k} else {edges.len()-1-k}
+        if edges[i]!=0 {w.use_edge(mut ids,edges[i],up)}
+    }
+    let loop_id=w.record("EDGE_LOOP('',(${refs(ids)}))")
+    let kind=if outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+    w.record("$kind('',#$loop_id,.T.)")
+}
+
+priv fn wall_cap(mut w:Writer,f:Plane,z:f64,up:bool,p:[u64],hole:[u64]) -> u64 {
+    let ax=w.frame(addv(f.o,mul(f.z,z)),f.z,f.x)
+    let surface=w.record("PLANE('',#$ax)")
+    let bounds:Vec<u64>=[wall_bound(mut w,p,up,true)]
+    if !hole.is_empty() {bounds.push(wall_bound(mut w,hole,!up,false))}
+    w.record("ADVANCED_FACE('',(${refs(bounds)}),#$surface,${flag(up)})")
+}
+
+pub fn wall_solid(o:V,z:V,x:V,stock:StraightWall,tool:Option<StraightWall>) -> str fails {Error} {
+    let f=Plane {o,z:unit(z)?,x:unit(x)?}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let body=wall_build(mut w,mut faces,f,stock,true)?
+    let base:Vec<u64>=[]
+    let cap:Vec<u64>=[]
+    if tool is .Some(s) {
+        let boss=s.z0==stock.z1
+        if !boss && (s.z0<stock.z0 || s.z1>stock.z1 || (s.z0!=stock.z0 && s.z1!=stock.z1)) {
+            fail Error {reason:"tool must meet one or both end planes"}
+        }
+        let wall=wall_build(mut w,mut faces,f,s,boss)?
+        if boss {
+            cap=wall.low.edges.clone()
+            faces.push(wall_cap(mut w,f,s.z1,true,wall.high.edges,[]))
+        } else {
+            if s.z0==stock.z0 {base=wall.low.edges.clone()}
+            else {faces.push(wall_cap(mut w,f,s.z0,true,wall.low.edges,[]))}
+            if s.z1==stock.z1 {cap=wall.high.edges.clone()}
+            else {faces.push(wall_cap(mut w,f,s.z1,false,wall.high.edges,[]))}
+        }
+    }
+    faces.push(wall_cap(mut w,f,stock.z0,false,body.low.edges,base))
+    faces.push(wall_cap(mut w,f,stock.z1,true,body.high.edges,cap))
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let id=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+
+/// Keep bore skins separate from the pocket walls. A cap opening
+/// consists of a perimeter rim and an island rim around the drill.
+pub fn wall_bored(o:V,z:V,x:V,stock:StraightWall,tool:StraightWall,bore:StraightWall,post:StraightWall)
+    -> str fails {Error} {
+    let f=Plane {o,z:unit(z)?,x:unit(x)?}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let body=wall_build(mut w,mut faces,f,stock,true)?
+    let pocket=wall_build(mut w,mut faces,f,tool,false)?
+    let hole=wall_build(mut w,mut faces,f,bore,false)?
+    if post.low.is_empty() {
+        // Shell opened through the bore. Both planar skins remain.
+        let upper=StraightWall {z0:tool.z1,z1:stock.z1,low:bore.low.clone(),high:bore.high.clone()}
+        let other=wall_build(mut w,mut faces,f,upper,false)?
+        faces.push(wall_cap(mut w,f,tool.z0,true,pocket.low.edges,hole.high.edges))
+        faces.push(wall_cap(mut w,f,tool.z1,false,pocket.high.edges,other.low.edges))
+        faces.push(wall_cap(mut w,f,stock.z0,false,body.low.edges,hole.low.edges))
+        faces.push(wall_cap(mut w,f,stock.z1,true,body.high.edges,other.high.edges))
+    } else {
+        let tube=wall_build(mut w,mut faces,f,post,true)?
+        if tool.z0==stock.z0 {
+            faces.push(wall_cap(mut w,f,stock.z0,false,tube.low.edges,hole.low.edges))
+            faces.push(wall_cap(mut w,f,stock.z0,false,body.low.edges,pocket.low.edges))
+        } else {
+            faces.push(wall_cap(mut w,f,tool.z0,true,pocket.low.edges,tube.low.edges))
+            faces.push(wall_cap(mut w,f,stock.z0,false,body.low.edges,hole.low.edges))
+        }
+        if tool.z1==stock.z1 {
+            faces.push(wall_cap(mut w,f,stock.z1,true,tube.high.edges,hole.high.edges))
+            faces.push(wall_cap(mut w,f,stock.z1,true,body.high.edges,pocket.high.edges))
+        } else {
+            faces.push(wall_cap(mut w,f,tool.z1,false,pocket.high.edges,tube.high.edges))
+            faces.push(wall_cap(mut w,f,stock.z1,true,body.high.edges,hole.high.edges))
+        }
+    }
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let id=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn wall_roll(mut w:Writer,mut faces:Vec<u64>,f:Plane,body:StraightWall,base:[Node],
+    radius:f64,outer:bool) -> WallFaces fails {Error} {
+    let sides=wall_build(mut w,mut faces,f,body,outer)?
+    if radius==0.0 {return move sides}
+    let bottom=wall_ring(mut w,f,base,body.z0-radius)?
+    let cuts:Vec<u64>=[]
+    let surfaces:Vec<u64>=[]
+    for i in 0..base.len() {
+        let a=base[i]
+        let b=body.low[i]
+        let center=wall_point(f,a.r,a.z,body.z0)
+        let p=wall_point(f,b.r,b.z,body.z0)
+        let n=unit(addv(p,mul(center,-1.0)))?
+        let axis=cross(n,f.z)
+        let curve=w.circle(center,axis,n,radius)
+        cuts.push(w.edge(bottom.v[i],sides.low.v[i],curve))
+        if a.arc==0 {
+            let ax=w.frame(center,axis,n)
+            surfaces.push(w.record("CYLINDRICAL_SURFACE('',#$ax,${number(radius)})"))
+        } else {
+            let major=hypot(a.r-a.cr,a.z-a.cz)
+            let c=wall_point(f,a.cr,a.cz,body.z0)
+            let ax=w.frame(c,f.z,n)
+            if major<1e-10 {
+                surfaces.push(w.record("SPHERICAL_SURFACE('',#$ax,${number(radius)})"))
+                continue
+            }
+            surfaces.push(w.record("TOROIDAL_SURFACE('',#$ax,${number(major)},${number(radius)})"))
+        }
+    }
+    for i in 0..base.len() {
+        let j=(i+1)%base.len()
+        let edges=[bottom.edges[i],cuts[j],sides.low.edges[i],cuts[i]]
+        let ids:Vec<u64>=[]
+        for k in 0..4 {
+            let e=edges[if outer {k} else {3-k}]
+            if e!=0 {w.use_edge(mut ids,e,k<2)}
+        }
+        faces.push(w.face(ids,surfaces[i],outer))
+    }
+    WallFaces {low:move bottom,high:move sides.high}
+}
+
+pub struct RolledWall {pub side:StraightWall,pub floor:Vec<Node>,pub r:f64}
+
+pub fn rolled_tray(axis:AxisMap,s:RolledWall,cavity:Option<RolledWall>) -> str fails {Error} {
+    let f=Plane {o:axis.o,z:axis.z,x:axis.x}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let a=wall_roll(mut w,mut faces,f,s.side,s.floor,s.r,true)?
+    let hole:Vec<u64>=[]
+    if cavity is .Some(b) {
+        let inside=wall_roll(mut w,mut faces,f,b.side,b.floor,b.r,false)?
+        faces.push(wall_cap(mut w,f,b.side.z0-b.r,true,inside.low.edges,[]))
+        hole=inside.high.edges.clone()
+    }
+    faces.push(wall_cap(mut w,f,s.side.z0-s.r,false,a.low.edges,[]))
+    faces.push(wall_cap(mut w,f,s.side.z1,true,a.high.edges,hole))
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let id=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}

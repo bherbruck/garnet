@@ -1,0 +1,483 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "steps": 67,
+  "cases": {
+    "part-housings-enclosure-860a78053752c7da": [
+      {
+        "id": "001-extrude",
+        "triangles": 128,
+        "unpaired_by_index": 0,
+        "mesh_volume": 47417.537207113026,
+        "native_volume": 47432.41276972198
+      },
+      {
+        "id": "002-shell",
+        "triangles": 380,
+        "unpaired_by_index": 0,
+        "mesh_volume": 8688.520797501422,
+        "native_volume": 8691.85268757087
+      },
+      {
+        "id": "003-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 260.60352267980716,
+        "native_volume": 272.9033707835011
+      },
+      {
+        "id": "004-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 260.6035226798074,
+        "native_volume": 272.9033707835011
+      },
+      {
+        "id": "005-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 543.9536400265058,
+        "native_volume": 545.8067415670022
+      },
+      {
+        "id": "006-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 260.60352267981136,
+        "native_volume": 272.9033707835011
+      },
+      {
+        "id": "007-union",
+        "triangles": 528,
+        "unpaired_by_index": 0,
+        "mesh_volume": 815.9304600397696,
+        "native_volume": 818.7101123505031
+      },
+      {
+        "id": "008-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 260.6035226798073,
+        "native_volume": 272.9033707835011
+      },
+      {
+        "id": "009-union",
+        "triangles": 704,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1087.9072800530212,
+        "native_volume": 1091.6134831340041
+      },
+      {
+        "id": "010-union",
+        "triangles": 1084,
+        "unpaired_by_index": 0,
+        "mesh_volume": 9776.42807755443,
+        "native_volume": 9783.466170704865
+      },
+      {
+        "id": "011-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 48.3416973143881,
+        "native_volume": 50.62330704831434
+      },
+      {
+        "id": "012-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 48.34169731438801,
+        "native_volume": 50.62330704831434
+      },
+      {
+        "id": "013-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 100.9028655822453,
+        "native_volume": 101.24661409662868
+      },
+      {
+        "id": "014-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 48.34169731439076,
+        "native_volume": 50.62330704831434
+      },
+      {
+        "id": "015-union",
+        "triangles": 528,
+        "unpaired_by_index": 0,
+        "mesh_volume": 151.35429837336613,
+        "native_volume": 151.86992114494296
+      },
+      {
+        "id": "016-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 48.34169731438956,
+        "native_volume": 50.62330704831434
+      },
+      {
+        "id": "017-union",
+        "triangles": 704,
+        "unpaired_by_index": 0,
+        "mesh_volume": 201.80573116449304,
+        "native_volume": 202.4932281932573
+      },
+      {
+        "id": "018-difference",
+        "triangles": 1788,
+        "unpaired_by_index": 0,
+        "mesh_volume": 9598.429234048694,
+        "native_volume": 9604.860933736818
+      },
+      {
+        "id": "019-box",
+        "triangles": 12,
+        "unpaired_by_index": 0,
+        "mesh_volume": 127.34969824175027,
+        "native_volume": 127.34969824175027
+      },
+      {
+        "id": "020-difference",
+        "triangles": 1808,
+        "unpaired_by_index": 0,
+        "mesh_volume": 9534.224284276443,
+        "native_volume": 9540.655983964565
+      }
+    ],
+    "part-housings-gearbox-2d06da33d709209a": [
+      {
+        "id": "001-box",
+        "triangles": 12,
+        "unpaired_by_index": 0,
+        "mesh_volume": 171437.3884902183,
+        "native_volume": 171437.38849021826
+      },
+      {
+        "id": "002-box",
+        "triangles": 12,
+        "unpaired_by_index": 0,
+        "mesh_volume": 107672.97093767142,
+        "native_volume": 107672.97093767142
+      },
+      {
+        "id": "003-difference",
+        "triangles": 92,
+        "unpaired_by_index": 0,
+        "mesh_volume": 81305.28341063585,
+        "native_volume": 81305.28341063585
+      },
+      {
+        "id": "004-cylinder",
+        "triangles": 96,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1919.7694185939415,
+        "native_volume": 1941.8758704729023
+      },
+      {
+        "id": "005-cylinder",
+        "triangles": 96,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1919.769418593929,
+        "native_volume": 1941.8758704729023
+      },
+      {
+        "id": "006-union",
+        "triangles": 192,
+        "unpaired_by_index": 0,
+        "mesh_volume": 3839.5388371878703,
+        "native_volume": 3883.7517409458032
+      },
+      {
+        "id": "007-cylinder",
+        "triangles": 96,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1919.7694185939422,
+        "native_volume": 1941.8758704729023
+      },
+      {
+        "id": "008-union",
+        "triangles": 528,
+        "unpaired_by_index": 0,
+        "mesh_volume": 5805.848670121438,
+        "native_volume": 5825.627611418709
+      },
+      {
+        "id": "009-cylinder",
+        "triangles": 96,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1919.7694185939113,
+        "native_volume": 1941.8758704729023
+      },
+      {
+        "id": "010-union",
+        "triangles": 704,
+        "unpaired_by_index": 0,
+        "mesh_volume": 7741.131560161906,
+        "native_volume": 7767.503481891613
+      },
+      {
+        "id": "011-union",
+        "triangles": 68524,
+        "unpaired_by_index": 0,
+        "mesh_volume": 88737.91189481331,
+        "native_volume": 89072.78689252702
+      },
+      {
+        "id": "012-cylinder",
+        "triangles": 80,
+        "unpaired_by_index": 0,
+        "mesh_volume": 10297.069719001442,
+        "native_volume": 10468.42056313115
+      },
+      {
+        "id": "013-cylinder",
+        "triangles": 80,
+        "unpaired_by_index": 0,
+        "mesh_volume": 10297.06971900143,
+        "native_volume": 10468.42056313115
+      },
+      {
+        "id": "014-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 20865.757188323267,
+        "native_volume": 20936.8411262623
+      },
+      {
+        "id": "015-difference",
+        "triangles": 69996,
+        "unpaired_by_index": 0,
+        "mesh_volume": 80910.7406905869,
+        "native_volume": 81479.88591802724
+      },
+      {
+        "id": "016-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 56.3012389194976,
+        "native_volume": 58.95851952583318
+      },
+      {
+        "id": "017-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 56.301238919504456,
+        "native_volume": 58.95851952583318
+      },
+      {
+        "id": "018-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 117.51669176739523,
+        "native_volume": 117.91703905166636
+      },
+      {
+        "id": "019-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 56.3012389194986,
+        "native_volume": 58.95851952583318
+      },
+      {
+        "id": "020-union",
+        "triangles": 528,
+        "unpaired_by_index": 0,
+        "mesh_volume": 176.27503765109702,
+        "native_volume": 176.87555857749942
+      },
+      {
+        "id": "021-difference",
+        "triangles": 70408,
+        "unpaired_by_index": 0,
+        "mesh_volume": 80743.30733995639,
+        "native_volume": 81323.83378484017
+      }
+    ],
+    "part-housings-pillow-block-b59d500973fa2ba8": [
+      {
+        "id": "001-extrude",
+        "triangles": 408,
+        "unpaired_by_index": 0,
+        "mesh_volume": 7034.19734778917,
+        "native_volume": 7035.275064879302
+      },
+      {
+        "id": "002-fillet",
+        "triangles": 536,
+        "unpaired_by_index": 0,
+        "mesh_volume": 7052.488243857839,
+        "native_volume": 7053.459108089435
+      },
+      {
+        "id": "003-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 323.91849272405324,
+        "native_volume": 339.2066523679215
+      },
+      {
+        "id": "004-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 323.9184927240532,
+        "native_volume": 339.2066523679215
+      },
+      {
+        "id": "005-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 676.1099826176657,
+        "native_volume": 678.413304735843
+      },
+      {
+        "id": "006-difference",
+        "triangles": 1056,
+        "unpaired_by_index": 0,
+        "mesh_volume": 6529.094960929403,
+        "native_volume": 6529.224109796763
+      },
+      {
+        "id": "007-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 63.688028015567355,
+        "native_volume": 66.6939469784424
+      },
+      {
+        "id": "008-difference",
+        "triangles": 1548,
+        "unpaired_by_index": 0,
+        "mesh_volume": 6503.887196331519,
+        "native_volume": 6503.75866906015
+      }
+    ],
+    "part-housings-motor-mount-d732d916fc5aa57d": [
+      {
+        "id": "001-box",
+        "triangles": 12,
+        "unpaired_by_index": 0,
+        "mesh_volume": 6950.4022264587275,
+        "native_volume": 6950.402226458727
+      },
+      {
+        "id": "002-box",
+        "triangles": 12,
+        "unpaired_by_index": 0,
+        "mesh_volume": 10107.434331823111,
+        "native_volume": 10107.434331823111
+      },
+      {
+        "id": "003-union",
+        "triangles": 28,
+        "unpaired_by_index": 0,
+        "mesh_volume": 17057.836558281837,
+        "native_volume": 17057.836558281837
+      },
+      {
+        "id": "004-fillet",
+        "triangles": 84,
+        "unpaired_by_index": 0,
+        "mesh_volume": 17099.23415131295,
+        "native_volume": 17098.992312360115
+      },
+      {
+        "id": "005-cylinder",
+        "triangles": 80,
+        "unpaired_by_index": 0,
+        "mesh_volume": 2774.705179037055,
+        "native_volume": 2820.878322233486
+      },
+      {
+        "id": "006-difference",
+        "triangles": 344,
+        "unpaired_by_index": 0,
+        "mesh_volume": 15078.060928012726,
+        "native_volume": 15074.568660345356
+      },
+      {
+        "id": "007-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 58.971389687582956,
+        "native_volume": 61.75469487149728
+      },
+      {
+        "id": "008-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 58.97138968758302,
+        "native_volume": 61.75469487149728
+      },
+      {
+        "id": "009-union",
+        "triangles": 352,
+        "unpaired_by_index": 0,
+        "mesh_volume": 123.09005553004194,
+        "native_volume": 123.50938974299456
+      },
+      {
+        "id": "010-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 58.97138968758425,
+        "native_volume": 61.75469487149728
+      },
+      {
+        "id": "011-union",
+        "triangles": 528,
+        "unpaired_by_index": 0,
+        "mesh_volume": 184.6350832950647,
+        "native_volume": 185.26408461449176
+      },
+      {
+        "id": "012-cylinder",
+        "triangles": 48,
+        "unpaired_by_index": 0,
+        "mesh_volume": 58.97138968758309,
+        "native_volume": 61.75469487149728
+      },
+      {
+        "id": "013-union",
+        "triangles": 704,
+        "unpaired_by_index": 0,
+        "mesh_volume": 246.18011106008603,
+        "native_volume": 247.018779485989
+      },
+      {
+        "id": "014-difference",
+        "triangles": 1384,
+        "unpaired_by_index": 0,
+        "mesh_volume": 14901.07075484068,
+        "native_volume": 14897.293853508838
+      },
+      {
+        "id": "015-extrude",
+        "triangles": 260,
+        "unpaired_by_index": 0,
+        "mesh_volume": 544.3821453131611,
+        "native_volume": 544.5477451158013
+      },
+      {
+        "id": "016-extrude",
+        "triangles": 260,
+        "unpaired_by_index": 0,
+        "mesh_volume": 544.3821453131611,
+        "native_volume": 544.5477451158007
+      },
+      {
+        "id": "017-union",
+        "triangles": 520,
+        "unpaired_by_index": 0,
+        "mesh_volume": 1088.7642906263222,
+        "native_volume": 1089.0954902315998
+      },
+      {
+        "id": "018-difference",
+        "triangles": 1920,
+        "unpaired_by_index": 0,
+        "mesh_volume": 14226.442006938358,
+        "native_volume": 14222.459885085473
+      }
+    ]
+  }
+}

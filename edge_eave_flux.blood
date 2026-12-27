@@ -1,0 +1,115 @@
+namespace garnet
+
+// A general end cut is skew to the centre path and to the section.
+// For each u on a strip, intersect its y-curve with the end plane.
+// The implicit derivative makes the closing curve and its tangent
+// available for a Green integral on that same plane.
+priv fn xe_clip(g:XeBody,face:XeFace,u:f64,end:PolyPlane,origin:f64) -> XYZ fails {RectError} {
+    let y=origin
+    for _ in 0..10 {
+        let j=xe_strip(g,face,y,u)?
+        let slope=rx_dot(j.y,end.n)
+        if std.f64.abs(slope)<0.2 {fail .Unsupported}
+        let delta=xe_offset(end,j.p)/slope
+        if std.f64.abs(delta)<1e-12 {
+            let dp=rx_sub(j.u,rx_scale(j.y,rx_dot(j.u,end.n)/slope))
+            let v=rx_sub(j.p,xe_edge(g,origin))
+            let da=0.5*rx_dot(rx_cross(v,dp),end.n)
+            // The infinitesimal triangle's third vertex is on z=0.
+            return .{x:da*end.n.z*j.p.z*(2.0/3.0),y:da,z:y}
+        }
+        y-=delta
+    }
+    fail .Unsupported
+}
+
+// Integrate F=z*Z and the differential area on the replacement,
+// subtracting the hidden strips of wall and roof. Increasing u on
+// the wall runs in the direction opposite to the patch orientation.
+priv fn xe_sweep(g:XeBody,face:XeFace,u:f64,ends:XYZ) -> XYZ fails {RectError} {
+    let low=xe_clip(g,face,u,g.lo,ends.x)?
+    let high=xe_clip(g,face,u,g.hi,ends.y)?
+    if low.z>=high.z {fail .Unsupported}
+    let orientation=if face==.Wall {-1.0} else {1.0}
+    let keep=if face==.Blend {1.0} else {-1.0}
+    let area=orientation*(low.y-high.y)
+    let volume=orientation*(low.x-high.x)
+    let n=g.wall.n
+    let split=low.z
+    if g.round && std.f64.abs(n.y)>1e-13 {
+        let t=(rx_dot(g.wall.p,n)+g.r*(1.0-n.z))/n.y
+        split=std.num.max(low.z,std.num.min(t,high.z))
+    }
+    for k in 0..2 {
+        let a=if k==0 {low.z} else {split}
+        let b=if k==0 {split} else {high.z}
+        if b-a<1e-14 {continue}
+        let h=0.25*(b-a)
+        for i in 0..16 {
+            let y=a+h*(1.0+2.0*(i/8).to_f64()+slab_nodes(i%8))
+            let j=xe_strip(g,face,y,u)?
+            let normal=rx_cross(j.y,j.u)
+            let w=h*slab_weight(i%8)
+            volume+=orientation*j.p.z*normal.z*w
+            area+=keep*rx_len(normal)*w
+            if j.p.y<= -g.length || j.p.y>=0.0 || xe_offset(g.base,j.p)>=0.0 ||
+               xe_offset(g.back,j.p)>=0.0 {fail .Unsupported}
+        }
+    }
+    pr_xy(volume,area)
+}
+priv fn xe_edit(s:XgBody,g:XeBody,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    let q=pr_local(g.f,p)
+    let ends=xe_clear(g)?
+    if !(r>0.0 && g.r==0.0 && std.f64.abs(q.z)<1e-7 &&
+         std.f64.abs(xe_offset(g.wall,q))<1e-7 && q.y>ends.x && q.y<ends.y) {fail .Unsupported}
+    let h=XeBody{r,round,..g}
+    let faces:Vec<XeFace>=[.Blend,.Wall,.Flat]
+    if round {faces.push(.Rim)}
+    let volume=s.volume
+    let area=s.area
+    for face in faces {
+        for i in 0..32 {
+            let u=(1.0+2.0*(i/8).to_f64()+slab_nodes(i%8))*0.125
+            let d=xe_sweep(h,face,u,ends)?
+            let w=slab_weight(i%8)*0.125
+            volume+=d.x*w
+            area+=d.y*w
+        }
+    }
+    if !(volume>s.volume && area>0.0) {fail .Unsupported}
+    .{shape:.Eave(h),area,volume}
+}
+priv fn xe_gap(g:XeBody,point:XYZ) -> f64 fails {RectError} {
+    let p=pr_local(g.f,point)
+    let gap=xe_base(g,p)
+    if g.r==0.0 || gap< -1e-7 {return gap}
+    let wall=xe_offset(g.wall,p)
+    let roof=xe_roof(g,p)
+    let end=std.num.max(xe_offset(g.lo,p),xe_offset(g.hi,p))
+    if wall< -1e-7 || wall>2.5*g.r || roof< -1e-7 || roof>2.5*g.r ||
+       end>1e-7 || p.z< -g.rim || xe_offset(g.base,p)>0.0 {return gap}
+    if !g.round {
+        let b=xe_bevel(g)?
+        let n=rb_unit(rx_cross(xe_direction(g),rx_sub(b.b,b.a)))?
+        let d=rx_dot(n,rx_sub(p,rx_add(xe_edge(g,p.y),b.a)))
+        return std.num.min(gap,std.num.max(d,end))
+    }
+    let y=p.y
+    for _ in 0..12 {
+        let j=xe_path(g,y)?
+        let delta=rx_sub(j.c,p)
+        let second=rx_dot(j.d,j.d)+rx_dot(j.dd,delta)
+        if second<=0.0 {return gap}
+        let correction=rx_dot(j.d,delta)/second
+        y-=correction
+        if std.f64.abs(correction)<1e-13 {break}
+    }
+    let j=xe_path(g,y)?
+    let delta=rx_sub(j.c,p)
+    let a=rx_dot(delta,g.wall.n)
+    let b=rx_dot(delta,j.m)
+    let c=rx_dot(j.m,g.wall.n)
+    if a<b*c-1e-8 || b<a*c-1e-8 {return gap}
+    std.num.min(gap,std.num.max(end,g.r-rx_len(delta)))
+}

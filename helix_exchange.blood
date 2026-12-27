@@ -1,0 +1,173 @@
+namespace garnet
+
+// AP214 constructive exchange. Analytic revolved solids retain their
+// quadric faces. The helical operand has a closed set of tensor-product
+// faces, degree eight in the rotation direction on spans <= 0.5 radians.
+// A reader must evaluate the Boolean tree to recover the combined part.
+priv fn hx_operand(mut w:SwcFile,f:Placement,n:HxNode) -> u64 fails {RectError} {
+    if n.path.is_empty() || n.path.len()>64 {fail .Unsupported}
+    for i in 0..n.path.len() {
+        if n.path[i].r!=0.0 || !sr_near(n.path[i].b,n.path[(i+1)%n.path.len()].a) {fail .Unsupported}
+    }
+    if n.kind==0 {
+        let points:Vec<garnet.revolution.Node>=[]
+        for e in n.path {points.push(garnet.revolution.node(e.a.x,e.a.y+n.z))}
+        return pt_embed(mut w,ch_turn_step(.{f,p:move points})?)?
+    }
+    if n.kind!=1 || n.angle>450.0 {fail .Unsupported}
+    let x=rx_add(rx_scale(f.x,std.f64.cos(n.phi)),rx_scale(f.y,std.f64.sin(n.phi)))
+    let base=Placement{origin:rx_add(f.origin,rx_scale(f.z,n.z)),x,y:rx_cross(f.z,x),z:f.z}
+    let tracks=pt_helical(base,rx_zero(),n.angle,n.rise)
+    let edges:Vec<PathSegment>=[]
+    for e in n.path {edges.push(.{a:e.a,b:sw_mix(e.a,e.b,0.5),c:e.b,w:1.0})}
+    let pipe=PathPipe{tracks:move tracks,edges:move edges,mass:moments(f.origin)}
+    pt_brep(mut w,pipe)
+}
+priv fn hx_step(f:Placement,nodes:[HxNode]) -> str fails {RectError} {
+    let w=SwcFile{data:step_preamble().replace("Orthogonal solid","Helical sweep")}
+    let stack:Vec<u64>=[]
+    for a in nodes {
+        if a.kind==3 {
+            let b=stack.pop() ?? fail .Invalid
+            let x=stack.pop() ?? fail .Invalid
+            let op=if a.op==.Union {"UNION"} else if a.op==.Cut {"DIFFERENCE"} else {"INTERSECTION"}
+            let result=w.put("BOOLEAN_RESULT('',.$op.,#$x,#$b)")
+            stack.push(w.put("CSG_SOLID('',#$result)"))
+        } else {stack.push(hx_operand(mut w,f,a)?)}
+    }
+    if stack.len()!=1 {fail .Invalid}
+    let id=stack[0]
+    if nodes.len()==1 {
+        w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\n")
+    } else {
+        let root=id
+        w.data.push("#24=CSG_SHAPE_REPRESENTATION('',(#$root),#14);\n")
+    }
+    w.data.push("ENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn hx_cap(file:Map<u64,StepEntity>,face:u64) -> Placement fails {RectError} {
+    let cap=require_entity(file,face,"ADVANCED_FACE",2) ?? fail .Unsupported
+    let plane=require_entity(file,cap.refs[1],"PLANE",1) ?? fail .Unsupported
+    ar_frame(file,plane.refs[0])?
+}
+priv struct HxPart {f:Placement,n:HxNode}
+
+// Recover the pitch and accumulated angle from the physical end planes
+// and the successive radial directions at the spline breakpoints. No
+// private STEP attributes or operation names participate in recovery.
+priv fn hx_unroll(file:Map<u64,StepEntity>,shell:StepEntity) -> HxPart fails {RectError} {
+    if shell.refs.len()!=6 {fail .Unsupported}
+    let m=shell.refs.len()-2
+    let start=hx_cap(file,shell.refs[m+1])?
+    let stop=hx_cap(file,shell.refs[m])?
+    let f=Placement{origin:start.origin,x:start.x,z:start.y,y:rx_cross(start.y,start.x)}
+    let h=pr_local(f,stop.origin)
+    if !(h.z>0.0 && std.f64.hypot(h.x,h.y)<1e-8) {fail .Unsupported}
+    let points:Vec<XYZ>=[]
+    let angle=0.0
+    for i in 0..m {
+        let face=require_entity(file,shell.refs[i],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let .Some(surface)=file.get_view(face.refs[1]) else {fail .Unsupported}
+        let s=im_surface(file,surface)?
+        let count=s.v.count
+        if s.u.degree!=2 || s.u.count!=3 || s.v.degree!=8 || count<9 || count>8192 || (count-1)%8!=0 {fail .Unsupported}
+        let p=pr_local(f,sew_xyz(s.grid[count-1]))
+        if !(p.x>0.0 && std.f64.abs(p.y)<1e-8) {fail .Unsupported}
+        // Projecting a tilted cap can introduce an ulp of asymmetry
+        // between endpoints on the same cylinder. Restore that shared
+        // radius before checking both flanks and regenerating the graph.
+        let radius=p.x
+        for v in points {if std.f64.abs(v.x-radius)<1e-11 {radius=v.x}}
+        points.push(pr_xy(radius,p.z))
+        if i==0 {
+            let last=0.0
+            for j in 1..(count-1)/8+1 {
+                let q=pr_local(f,sew_xyz(s.grid[count-1-j*8]))
+                let theta=std.f64.atan2(q.y,q.x)
+                let delta=hx_wrap(theta-last)
+                if !(delta>0.0 && delta<0.50000001) {fail .Unsupported}
+                angle+=delta
+                last=theta
+            }
+            let residual=std.f64.atan2(rx_dot(f.y,stop.x),rx_dot(f.x,stop.x))
+            angle=std.f64.floor((angle-residual)/hx_tau()+0.5)*hx_tau()+residual
+        }
+    }
+    if !(angle>hx_tau() && angle<=450.0) {fail .Unsupported}
+    let n=HxNode{kind:1,path:hx_polygon(points),angle,rise:h.z/angle}
+    // A complete tooth has two vertical sides and two flanks. Require
+    // positive thickness at both radii and clearance to the next turn.
+    let tooth=hx_flanks(n)?
+    for r in [tooth.ri,tooth.ro] {
+        let sector=hx_limits(tooth,r,0.0)
+        if !(sector.y>sector.x && sector.y-sector.x<hx_tau()) {fail .Unsupported}
+    }
+    .{f,n:move n}
+}
+priv fn hx_leaf(file:Map<u64,StepEntity>,id:u64) -> HxPart fails {RectError} {
+    let shell=pt_root_shell(file,id)?
+    let face=require_entity(file,shell.refs[0],"ADVANCED_FACE",2) ?? fail .Unsupported
+    let .Some(g)=file.get_view(face.refs[1]) else {fail .Unsupported}
+    if g.kind!="PLANE" && g.kind!="CYLINDRICAL_SURFACE" && g.kind!="CONICAL_SURFACE" {
+        return hx_unroll(file,shell)?
+    }
+    let solid=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    let meridian=ch_read_meridian(file,solid.refs[0])?
+    let p:Vec<XYZ>=[]
+    for q in meridian.p {
+        if q.arc!=0 {fail .Unsupported}
+        p.push(pr_xy(q.r,q.z))
+    }
+    .{f:meridian.f,n:.{kind:0,path:hx_polygon(p)}}
+}
+priv fn hx_parse(file:Map<u64,StepEntity>,id:u64,mut out:Vec<HxNode>,depth:u64) -> Placement fails {RectError} {
+    if depth>20 || out.len()>64 {fail .Unsupported}
+    let .Some(g)=file.get_view(id) else {fail .Unsupported}
+    if g.kind=="CSG_SOLID" && g.refs.len()==1 {return hx_parse(file,g.refs[0],mut out,depth+1)?}
+    if g.kind!="BOOLEAN_RESULT" {
+        let part=hx_leaf(file,id)?
+        let f=part.f
+        out.push(part.n.clone())
+        return f
+    }
+    if g.refs.len()!=2 {fail .Unsupported}
+    let fields=im_list(g.args)?
+    if fields.len()!=4 {fail .Unsupported}
+    let op:Op=match fields[1] {
+        ".UNION."=>.Union
+        ".DIFFERENCE."=>.Cut
+        ".INTERSECTION."=>.Common
+        _=>fail .Unsupported
+    }
+    let f=hx_parse(file,g.refs[0],mut out,depth+1)?
+    let start=out.len()
+    let b=hx_parse(file,g.refs[1],mut out,depth+1)?
+    let q=pr_local(f,b.origin)
+    if std.f64.hypot(q.x,q.y)>1e-8 || rx_len(rx_sub(f.z,b.z))>1e-8 {fail .Unsupported}
+    let phi=std.f64.atan2(rx_dot(f.y,b.x),rx_dot(f.x,b.x))
+    for i in start..out.len() {
+        out[i].z+=q.z
+        out[i].phi+=phi
+    }
+    out.push(.{kind:3,op})
+    f
+}
+priv fn hx_read(text:str) -> WireSolid fails {RectError} {
+    let file=parse_step(text) ?? fail .Unsupported
+    let root=pt_rep(file)
+    let .Some(rep)=file.get_view(root) else {fail .Unsupported}
+    if rep.refs.len()!=2 {fail .Unsupported}
+    let id=rep.refs[0]
+    if rep.kind=="CSG_SHAPE_REPRESENTATION" {
+        let csg=require_entity(file,id,"CSG_SOLID",1) ?? fail .Unsupported
+        id=csg.refs[0]
+    }
+    let nodes:Vec<HxNode>=[]
+    let f=hx_parse(file,id,mut nodes,0)?
+    let other=parse_step(hx_step(f,nodes)?) ?? fail .Unsupported
+    if !ar_equal(file,other,root,pt_rep(other)) {fail .Unsupported}
+    hx_result(f,move nodes)?
+}
+

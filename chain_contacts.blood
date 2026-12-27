@@ -1,0 +1,65 @@
+namespace garnet
+
+// A sphere can touch a plane cap at its pole. The meridian then
+// returns along the sphere rather than along the rotation axis.
+priv fn cq_ball_void(s:SweptBody) -> Vec<ChainTerm> fails {RectError} {
+    if s.profile.len()!=1 || s.profile[0].len()!=4 {fail .Unsupported}
+    let row=s.profile[0]
+    for i in 0..4 {
+        let .Some(arc)=row[i].arc else {continue}
+        let r=arc.radius
+        let h=2.0*r
+        let z=arc.center[1]-r
+        let tau=2.0*std.f64.PI
+        if std.f64.abs(arc.center[0])>1e-12 || std.f64.abs(arc.sweep+std.f64.PI)>1e-12 ||
+           std.f64.abs(std.f64.sin(arc.start)-1.0)>1e-13 || !(r>0.0) {fail .Unsupported}
+        let radius=s.section.high.x
+        if radius<=r || std.f64.abs(s.angle-tau)>1e-12 {fail .Unsupported}
+        let corners=[pr_xy(0.0,z),pr_xy(radius,z),pr_xy(radius,z+h),pr_xy(0.0,z+h)]
+        for j in 0..3 {
+            let e=row[(i+j+1)%4]
+            if e.line.len()!=2 {fail .Unsupported}
+            for k in 0..2 {
+                if rx_len(rx_sub(sw_xy(e.line[k])?,corners[j+k]))>1e-10 {fail .Unsupported}
+            }
+        }
+        let f=Placement{origin:rx_world(s.frame,.{x:0.0,y:0.0,z}),..s.frame}
+        let g=Placement{origin:rx_world(f,.{x:0.0,y:0.0,z:r}),..f}
+        let a=patch(.Round(round_make("cylinder",f,radius,h)?))?
+        let b=patch(.Round(round_make("sphere",g,r,0.0)?))?
+        return [ChainTerm{p:a,op:.Union},ChainTerm{p:b,op:.Cut}]
+    }
+    fail .Unsupported
+}
+
+// A finite frustum is the convex hull of its cap disks. A disk of
+// radius r is contained in a ball of that radius about its centre.
+// Bound each projection and allow the zero-radius endpoint to touch.
+// Positive-area coincident caps are intentionally excluded.
+priv fn cq_cone_inside(outer:PrimitivePatch,cone:PrimitivePatch) -> bool {
+    if outer.kind!=2 || cone.kind!=4 || (cone.r!=0.0 && cone.top!=0.0) {return false}
+    let eps=2e-13*(1.0+outer.r+outer.h)
+    for j in 0..2 {
+        let r=if j==0 {cone.r} else {cone.top}
+        let p=if j==0 {cone.f.origin} else {rx_add(cone.f.origin,rx_scale(cone.f.z,cone.h))}
+        let q=pr_local(outer.f,p)
+        let margin=if r==0.0 {-eps} else {r+eps}
+        if std.f64.hypot(q.x,q.y)+margin>outer.r || q.z<margin || q.z+margin>outer.h {return false}
+    }
+    true
+}
+
+priv fn cq_nested_cone(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    let .Round(s)=a else {fail .Unsupported}
+    let .Round(t)=b else {fail .Unsupported}
+    if s.kind+t.kind!=6 || (s.kind!=2 && t.kind!=2) {fail .Unsupported}
+    let flip=s.kind!=2
+    let outer=patch(if flip {b} else {a})?
+    let cone=patch(if flip {a} else {b})?
+    if !cq_cone_inside(outer,cone) {fail .Unsupported}
+    if cmd=="intersection" {return .Round(xr_round(cone))}
+    if cmd=="union" {return .Round(xr_round(outer))}
+    if flip {return .Rect(from_bricks(outer.f,[])?)}
+    .Chained(cq_make([ChainTerm{p:outer,op:.Union},ChainTerm{p:cone,op:.Cut}])?)
+}
+

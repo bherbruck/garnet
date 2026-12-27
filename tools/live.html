@@ -1,0 +1,1475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'self'">
+<title>Garnet · Live modeler</title>
+<style>
+:root{color-scheme:light;--ink:#192c34;--muted:#51646e;--line:#d5dede;--accent:#dc5725;--mono:'Cascadia Mono',Consolas,monospace;font:14px 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-rows:66px 1fr}
+header,footer,.row,button{display:flex;align-items:center;gap:10px}
+header{padding:0 23px;border-bottom:1px solid var(--line)}
+header b{font-size:21px;letter-spacing:-.6px}
+header small{margin-left:7px;border-left:1px solid var(--line);padding:3px 0 3px 17px;font-size:14px;color:var(--muted)}
+button{color:inherit;font-family:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:6px;background:white;padding:9px 12px;cursor:pointer;justify-content:center}
+button:hover{background:#eef4f4;border-color:#adbbbb}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true],#open{background:var(--ink);color:white;border-color:var(--ink)}
+#open{margin-left:auto;padding:10px 15px}
+#open:hover{background:#35515d}
+main{display:grid;grid-template-columns:minmax(0,1fr) 318px;min-height:0}
+article{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto}
+section{position:relative;background:radial-gradient(circle,#acbdc141 .9px,transparent 1px) center/23px 23px,radial-gradient(ellipse at 48% 44%,#f5f9fa,#e7eef0);overflow:hidden}
+canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.tools{position:absolute;top:18px;left:17px;right:17px}
+.group{display:flex;background:white;border-radius:8px;box-shadow:0 2px 6px #24353710;padding:3px;border:1px solid var(--line)}
+.group button{border:none;padding:8px 11px}
+#fit{margin-left:auto;box-shadow:0 2px 5px #2435370e}
+#axis{position:absolute;bottom:10px;left:12px;width:100px;height:100px;pointer-events:none}
+#scale{position:absolute;bottom:22px;right:22px;text-align:center;font:12px var(--mono);pointer-events:none}
+#scale:after{content:"";display:block;height:5px;border:1.5px solid currentColor;border-top:none;margin-top:5px}
+footer{padding:12px 20px;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+footer b{font-weight:600;color:var(--ink);margin-right:3px}
+aside{border-left:1px solid var(--line);padding:0 22px;overflow:auto}
+h1{font-size:21px;margin:7px 0 2px;letter-spacing:-.45px;overflow-wrap:anywhere}
+h2{font-size:13px;font-weight:650;margin:0 0 16px}
+small{font-size:12px;color:var(--muted)}
+.label{font:600 11px var(--mono);letter-spacing:1.6px;text-transform:uppercase;color:#ac441c}
+.block{padding:22px 0}
+.block+.block{border-top:1px solid var(--line)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:13px;margin:0}
+dt{color:var(--muted);font-size:13px}
+dd{margin:0;font:14px var(--mono);text-align:right;overflow-wrap:anywhere}
+dt i{font:bold 13px var(--mono);display:inline-block;width:21px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#reset{width:100%;margin-top:12px}
+#notice{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 16px;max-width:80%;border-radius:7px;font-size:13px;pointer-events:none}
+.drag{box-shadow:inset 0 0 0 3px var(--accent)}
+#mobile{display:none}
+@media(max-height:860px){
+.block{padding:14px 0}h2{margin-bottom:10px}dl{gap:10px}
+}
+@media(max-width:810px){
+body{grid-template-rows:56px 1fr}
+header{padding:0 12px;gap:7px}
+header small{display:none}
+main{display:block;position:relative}
+article{height:100%}
+aside{position:absolute;right:0;top:0;bottom:0;background:white;width:min(294px,92vw);box-shadow:-6px 3px 20px #2341;display:none}
+aside.active,#mobile{display:block}
+.tools{top:10px;left:10px;right:10px;gap:4px}
+#fit{padding:10px}
+.group button{padding:8px}
+footer{gap:8px;justify-content:space-around;padding:10px 5px;font-size:11px}
+#axis{width:82px;height:82px;bottom:3px;left:5px}
+}
+@media(pointer:coarse){footer .mouse{display:none}}
+@media(pointer:fine){footer .touch{display:none}}
+
+#library{display:flex;gap:12px;align-items:center;margin-left:18px;min-width:0}
+#library label{font:600 11px var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+select{font:600 13px 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:white;border:1px solid var(--line);border-radius:7px;padding:8px;cursor:pointer;min-width:0}
+#part{max-width:35vw;width:320px}
+#fit{margin:0;padding:10px}
+#view{margin-left:auto}
+#history{display:grid;gap:3px}
+#history button{border:0;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;justify-content:start;overflow-wrap:anywhere;padding:8px 10px}
+#history button b{font:12px var(--mono);color:#51646e}
+#history button svg{opacity:0}
+#history button[aria-pressed=true]{background:#fcf0e8;color:#993b15}
+#history button[aria-pressed=true] b{color:#a23a10}
+#history button[aria-pressed=true] svg{opacity:1}
+#history button.future{font-weight:400;color:#768791}
+#current{color:#526772;font:12px var(--mono);margin-left:auto}
+#desc{margin:13px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
+#ids{font:12px/1.6 var(--mono);color:#3f5a66;overflow-wrap:anywhere;margin-top:8px}
+#ids:empty{display:none}
+h1{font-size:22px;margin:6px 0 0}
+h2{display:flex;align-items:center}
+.block{padding:18px 0}
+@media(max-height:830px){.block{padding:12px 0}dl{gap:8px}#metrics{margin-bottom:8px}#desc{margin-top:8px}#history button{padding:7px 10px}}
+#metrics{margin-bottom:15px}
+#measure{font-size:12px;color:var(--muted);line-height:1.5}
+#export{width:100%;margin-bottom:12px}
+#home{margin-left:0}
+footer{font-size:12px}
+@media(max-width:980px){header small,#library label{display:none}#library{margin-left:6px}}
+@media(max-width:650px){
+body{grid-template-rows:100px 1fr}
+header{flex-wrap:wrap;align-content:center}
+#library{order:4;flex-basis:100%;margin:0}
+#part{max-width:none;width:100%;height:36px}
+#library label{display:block}
+#open,#mobile{padding:8px 10px}
+.group button{font-size:12px;padding:8px 6px}
+#view{font-size:12px;padding:7px 3px;max-width:85px}
+#fit{padding:9px}
+#fit span{display:none}
+footer{font-size:11px}
+}
+@media(max-width:355px){#view{width:67px}.group button{font-size:11px;padding:7px 4px}}
+
+main{grid-template-columns:minmax(0,1fr) 342px}
+aside{padding:0 18px}
+.block{padding:15px 0}
+#history{position:relative;max-height:210px;overflow-y:auto}
+#history button{grid-template-columns:23px minmax(0,1fr) minmax(0,1fr);gap:5px;padding:7px}
+#history button span:last-child{text-align:right;font:12px var(--mono);color:inherit}
+#head{display:flex;justify-content:space-between;align-items:center}
+#status{font:600 12px 'Segoe UI',sans-serif;color:#087551;display:flex;align-items:center;gap:6px}
+#status:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#status[data-kind=busy]{color:#9b570d}
+#status[data-kind=error]{color:#b03616}
+#message{color:#9d381b;background:#fff4ed;padding:9px;margin-top:9px;font-size:13px;border-radius:5px;max-height:100px;overflow:auto;overflow-wrap:anywhere}
+#message:empty{display:none}
+#desc{margin-top:8px;font-size:12px}
+h1{font-size:20px;letter-spacing:-.45px}
+h2{margin-bottom:10px}
+.rowaction{margin-left:auto;background:transparent;border:none;padding:3px;font-weight:600;color:#9f3f17;font-size:12px}
+button:disabled{cursor:default;opacity:.45}
+button[hidden]{display:none}
+#fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+#fields label,#pitch label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:12px}
+input[type=number],#fields select{width:100%;min-width:0;font:14px var(--mono);border:1px solid #cbd6da;border-radius:6px;background:#f9fbfb;color:var(--ink);padding:7px 8px}
+input[type=number]:disabled{background:#ecf1f3;color:#6d7b82}
+input[type=number]:invalid{border-color:#b34a21}
+#pitch{margin-top:13px}
+#pitch label{flex-direction:row;gap:6px;align-items:center}
+#pitch input{margin-left:auto;width:calc(50% - 6px)}
+#reset{margin:0}
+#manage{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+#measure{margin-top:8px;display:block}
+#ids{font-size:12px;margin:0 0 10px}
+#metrics{margin-bottom:5px}
+#export{margin:15px 0 0}
+dialog{width:min(740px,94vw);border:0;border-radius:12px;padding:20px;color:inherit;box-shadow:0 10px 50px #182c3333}
+dialog::backdrop{background:#1a303959}
+textarea{width:100%;resize:vertical;min-height:120px;height:56vh;tab-size:2;color:inherit;background:#f7f9fa;border:1px solid var(--line);border-radius:6px;font:13px/1.5 var(--mono);padding:12px;white-space:pre}
+dialog h2{font-size:18px}
+dialog p{color:var(--muted)}
+dialog .row{justify-content:flex-end;margin-top:12px}
+#apply,#save{background:var(--ink);color:white;border-color:var(--ink)}
+#open{background:white;color:inherit;border-color:var(--line)}
+#open:hover{background:#f3f6f7}
+#syntax{max-height:100px;overflow:auto;overflow-wrap:anywhere;color:#a23614}
+#stage.stale canvas{opacity:.52}
+#notice{max-width:90%;font-size:12px}
+@media(max-width:810px){main{display:block}aside{width:min(342px,96vw)}}
+@media(max-width:650px){#open,#save,#mobile{padding:8px;font-size:12px}#open svg{display:none}header b{font-size:19px}}
+@media(max-width:385px){header>svg{display:none}#open,#save,#mobile{padding:7px 5px}}
+.span-all,.section-tabs{grid-column:1 / -1;line-height:1.45}
+.section-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;background:#edf2f3;border-radius:8px}
+.section-tabs button{min-width:0;display:grid;gap:2px;padding:7px 3px;border-color:transparent;background:transparent}
+.section-tabs strong{font-size:13px;font-weight:600}
+.section-tabs small{color:inherit;font-weight:400;font-size:11px;overflow-wrap:anywhere}
+.section-tabs button:hover{background:#fff}
+.section-tabs button[aria-pressed=true]{background:var(--ink);color:white}
+#fields small{font-size:12px}
+#stepfile,#contact{flex:1}
+#exportmsg[data-error=true]{color:#9b3714;background:#fff2eb;padding:9px;border-radius:6px;line-height:1.5}
+#rollback{margin-top:8px;width:100%}
+#desc:empty{display:none}
+#library{gap:8px}#part{width:min(25vw,292px)}
+#newPart{white-space:nowrap;padding:8px 10px}
+#newPart strong{font-size:16px;line-height:1}
+#choose{width:min(408px,95vw)}
+#choose p{font-size:13px;margin:8px 0 16px}
+#choose .options{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#choose .options button{justify-content:flex-start;padding:13px}
+#choose .options svg{color:#446678}
+#choose .options button:hover{color:#9f3f17;background:#fcf0e8;border-color:#dfad93}
+#history{max-height:157px}
+#history button{grid-template-columns:20px minmax(0,1.2fr) minmax(0,1fr);padding:6px 8px;font-size:12px}
+#history button span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#historyTitle{margin-bottom:8px;gap:7px}
+#historyTitle .group{box-shadow:none;border:0;padding:0;gap:2px}
+#historyTitle .group button{padding:5px 6px;border:1px solid var(--line);border-radius:5px}
+#historyTitle svg{display:block}
+#current{margin:0 auto 0 0;font-size:11px}
+#desc{margin:6px 0 0}
+#final{white-space:nowrap;flex-shrink:0;margin-top:5px}
+#actions{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#actions h2{font-weight:600;font-size:12px;gap:8px;margin-bottom:7px}
+#target{font:12px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#append{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#append button{background:var(--ink);border-color:var(--ink);color:white;padding:7px 15px}
+#append button:hover{background:#395763}
+#actions select{font-size:12px;padding:7px}
+#profileChoice{margin-top:7px;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+#profileChoice select{padding:6px;font-weight:500;flex:1}
+#profileChoice[hidden]{display:none}
+#tip{margin-top:6px;line-height:1.4;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#tip:empty{display:none}
+#delete{border:0;background:none;margin-left:auto;padding:2px 0 2px 5px;font-size:11px;color:#95462c;white-space:nowrap}
+#delete:hover:not(:disabled){text-decoration:underline}
+#fields details{grid-column:1/-1}
+#fields details summary{cursor:pointer;font-size:12px;font-weight:600;padding:3px 0}
+#fields .offsets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:7px}
+#fields .offsets input{font-size:13px}
+#fields .offsets label{min-width:0}
+#fields details .datum{flex-direction:row;align-items:center;justify-content:space-between;margin-top:7px}
+#fields .datum select{width:59%;padding:5px;font:13px 'Segoe UI',sans-serif}
+#fields details small{display:block;margin-top:7px;line-height:1.45}
+#ids{overflow-wrap:anywhere}
+#details{scrollbar-gutter:stable}
+#details .block{padding:12px 0}
+#details .block:first-child{padding:15px 0 10px}
+@media(max-width:650px){#part{flex:1;max-width:none}#newPart{padding:7px 10px}#library label{display:none}}
+@media(max-width:400px){#historyTitle{gap:4px}#historyTitle .group button{padding:5px 4px}}
+#lod{position:absolute;left:17px;top:69px;gap:7px;color:#294553;background:#fbfdfde8;border-color:#c2d1d4;font:12px var(--mono);padding:7px 10px;box-shadow:0 2px 6px #2435370d}
+#lod[hidden]{display:none}
+#axis{background:radial-gradient(circle,#f7fafbae 0 54%,transparent 72%)}
+#scale{background:#fbfdfde6;padding:5px 8px 7px;box-sizing:content-box;border-radius:5px}
+#lod:before{content:"";height:7px;width:7px;border-radius:50%;background:#88979d}
+#lod[aria-pressed=true]:before{background:#11815d}
+#lod[data-state=working]:before{background:var(--accent)}
+#lod:hover{background:#fff;border-color:#839aa1}
+@media(max-width:810px){#lod{top:57px;left:10px;font-size:11px;padding:6px 8px}}
+</style>
+</head>
+<body>
+<header>
+<svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true"><path fill="#dc5725" d="M1 8L15 0l14 8-7 4-7-4-7 4v16l-7-4z"/><path fill="#192c34" d="M10 14l5-3 5 3-5 3v5l14-8v7l-19 11z"/></svg>
+<b>Garnet</b><small>Live modeler</small>
+<div id="library"><label for="part">Part</label><select id="part"></select><button id="newPart"><strong>+</strong> New</button></div>
+<button id="open"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1 13V3h5l2 2h5v2M1 13l2-6h12l-2 6z"/></svg>Import JSON</button>
+<button id="save" disabled>Save JSON</button><input id="file" type="file" accept=".json,application/json" hidden>
+<button id="mobile" aria-expanded="false" aria-controls="details">Edit</button>
+</header>
+<main>
+<article>
+<section id="stage">
+<canvas tabindex="0" aria-label="3D model. Arrow keys orbit, plus and minus zoom, F fits."></canvas>
+<div class="row tools">
+<div class="group" role="group" aria-label="Display style">
+<button data-mode="0" aria-pressed="true">Studio</button>
+<button data-mode="1" aria-pressed="false">Facets</button>
+<button data-mode="2" aria-pressed="false">Wireframe</button>
+</div>
+<select id="view" aria-label="View orientation">
+<option value="orbit" disabled>Free orbit</option>
+<option value="-67,38" selected>Home</option>
+<option value="-45,35.26439">Isometric</option>
+<option value="-90,90">Top</option>
+<option value="-90,0">Front</option>
+<option value="0,0">Right</option>
+<option value="90,0">Back</option>
+<option value="180,0">Left</option>
+<option value="-90,-90">Bottom</option>
+</select>
+<button id="fit" title="Fit model (F)" aria-label="Fit model"><svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none"><path d="M1 6V1H6M10 1h5v5m0 4v5h-5M6 15H1v-5"/></svg><span>Fit</span></button>
+</div>
+<button id="lod" hidden aria-pressed="true" aria-label="Adaptive display detail"></button>
+<svg id="axis" viewBox="-50 -50 100 100" aria-hidden="true"></svg><div id="scale"></div>
+<div hidden id="notice" role="status"></div>
+</section>
+<footer>
+<span class="mouse"><b>Drag</b> Orbit</span><span class="mouse"><b>Shift + drag</b> Pan</span><span class="mouse"><b>Scroll</b> Zoom</span>
+<span class="touch"><b>Drag</b> Orbit</span><span class="touch"><b>Two fingers</b> Pan &amp; zoom</span>
+</footer>
+</article>
+<aside id="details">
+<div class="block">
+<div id="head"><div class="label">Local build</div><div id="status" data-kind="busy" role="status">Connecting</div></div>
+<h1 id="name"></h1>
+<div class="group" style="margin-top:10px;display:inline-flex" role="group" aria-label="Mesh source">
+<button id="quick" aria-pressed="true">Preview</button><button id="fair" aria-pressed="false">Refine</button><button id="smooth" aria-pressed="false">CAD surface</button>
+</div><div id="message" role="alert"></div><button id="align" hidden>Find alternate seams</button><div id="proposal" hidden><p id="changeNote"></p><button id="accept">Apply alignment</button></div>
+</div>
+<div class="block">
+<h2 id="historyTitle">Build history <span id="current"></span>
+<span class="group">
+<button id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M6 2L2 6l4 4M3 6h6a4 4 0 0 1 0 8H7"/></svg></button>
+<button id="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M10 2l4 4-4 4m3-4H7a4 4 0 0 0 0 8h2"/></svg></button>
+</span></h2>
+<div id="history"></div>
+<div class="row"><p id="desc"></p><button class="rowaction" id="final" hidden>Show final</button></div>
+<div id="actions" hidden>
+<h2>Add to <span id="target"></span><button id="delete" title="Remove the last feature">Remove last</button></h2>
+<div id="append"><select id="operation" aria-label="New operation"></select><button id="add">+ Add</button></div>
+<label id="profileChoice" hidden>Profile<select id="link" aria-label="Profile for new feature"></select></label>
+<div id="tip"></div>
+</div>
+</div>
+<div class="block"><h2>Parameters <small style="margin-left:auto">mm</small></h2>
+<div id="ids"></div><div id="fields"></div>
+<div id="pitch"></div>
+<div id="manage"><button id="edit" disabled>Edit JSON</button><button id="reset" disabled>Reset part</button></div>
+</div>
+<div class="block"><h2>Mesh measurements</h2><dl id="metrics">
+<dt>Volume</dt><dd id="vol">-</dd><dt>Area</dt><dd id="area">-</dd>
+<dt>Extents</dt><dd id="ext">-</dd><dt>Source triangles</dt><dd id="faces">-</dd>
+<dt id="shellLabel" hidden>Shells</dt><dd id="shells" hidden></dd>
+</dl><small id="measure">Extents follow X, Y, Z. Finer mesh pitch increases build time.</small>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:15px"><button id="export" style="margin:0" disabled>Save triangle OBJ</button><button id="stlfile" disabled>Save checked STL</button></div>
+<div style="display:flex;gap:8px;margin-top:10px"><button id="contact" disabled>Check blends</button><button id="stepfile" disabled>Save STEP</button></div>
+<small role="status" id="exportmsg" style="display:block;margin-top:8px;overflow-wrap:anywhere">STEP export uses Open Cascade and checks the result on readback.</small><button id="rollback" hidden>Restore previous build</button></div>
+</aside>
+</main>
+<dialog id="choose">
+<h2>Start a part</h2>
+<p>Choose the base solid. Your other parts stay in the part menu.</p>
+<div class="options">
+<button data-solid="box"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5m-10 5v10"/></svg>Box</button>
+<button data-solid="circle"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="12" cy="6" rx="8" ry="4"/><path d="M4 6v12a8 4 0 0 0 16 0V6"/></svg>Cylinder</button>
+<button data-solid="custom"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="4" width="20" height="16" rx="5"/><path d="M2 10a5 5 0 0 0 5 5h10a5 5 0 0 0 5-5"/></svg>Sketch</button>
+<button data-solid="transition"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="12" cy="5" rx="10" ry="3"/><path d="M2 5c0 8 5 6 5 14a5 2 0 0 0 10 0c0-8 5-6 5-14"/></svg>Transition</button>
+<button data-solid="sphere"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="10"/></svg>Sphere</button>
+<button data-solid="spline"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 9C11-9 13 21 22 5v9C13 30 11 1 2 18z"/></svg>S-profile</button>
+</div>
+<div class="row"><button id="cancelNew">Cancel</button></div>
+</dialog>
+<dialog id="source">
+<h2>Feature history</h2>
+<p>Edit the full model definition. Set <code>stop</code> to 0 to show every feature.</p>
+<textarea id="raw" spellcheck="false" aria-label="History JSON"></textarea>
+<div id="syntax" role="alert"></div>
+<div class="row"><button id="cancel">Cancel</button><button id="apply">Apply &amp; build</button></div>
+</dialog>
+<script>
+'use strict';
+const parts = [];
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas');
+const gl=canvas.getContext('webgl2',{antialias:false,alpha:true,depth:false});
+function notice(text){$('notice').textContent=text;$('notice').hidden=!text}
+function fail(text){notice(text);throw Error(text)}
+if(!gl)fail('This viewer requires WebGL 2. Enable hardware acceleration or use a WebGL 2 browser.');
+function program(vertex,fragment){
+  const p=gl.createProgram();
+  for(const [type,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const s=gl.createShader(type);
+    gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+code);
+    gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(s));
+    gl.attachShader(p,s);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+  return p;
+}
+const surface=program(`
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+uniform mat3 camera;
+uniform vec2 scale,pan;
+out vec3 N,P,bary;
+void main(){
+  N=camera*normal;
+  P=camera*position;
+  bary=vec3(0.);bary[gl_VertexID%3]=1.;
+  gl_Position=vec4(P.xy*scale+pan,-.98*P.z,1.);
+}`,`
+in vec3 N,P,bary;
+uniform int mode;
+out vec4 color;
+void main(){
+  vec3 flatN=normalize(cross(dFdx(P),dFdy(P)));
+  vec3 n=mode==1?flatN:normalize(N);
+  if(n.z<0.)n=-n;
+  vec3 L=normalize(vec3(-.43,.83,.52));
+  vec3 H=normalize(vec3(-.45,.72,1.03));
+  float ambient=.5+.5*n.y;
+  float diffuse=max(0.,dot(n,L));
+  float spec=pow(max(0.,dot(n,H)),26.);
+  float rim=pow(1.-abs(n.z),3.);
+  vec3 col=vec3(.135,.23,.30)+vec3(.24,.265,.27)*ambient+diffuse*vec3(.34,.37,.385);
+  col+=spec*.23+rim*vec3(.11,.15,.17);
+  col+=vec3(.24,.21,.17)*pow(max(0.,dot(n,normalize(vec3(.75,.54,.34)))),12.);
+  if(mode==2){
+    vec3 w=fwidth(bary);
+    vec3 m=smoothstep(vec3(0.),w*1.05,bary);
+    col=mix(vec3(.08,.15,.21),mix(col,vec3(.85,.93,.96),.46),min(m.x,min(m.y,m.z)));
+  }
+  color=vec4(col,1.);
+}`);
+const finish=program(`
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+}`,`
+in vec2 uv;
+uniform highp sampler2D image,depthMap;
+uniform vec2 pixel;
+uniform float size;
+out vec4 color;
+void main(){
+  vec4 base=texture(image,uv);
+  if(base.a==0.){color=vec4(0.);return;}
+  float d=texture(depthMap,uv).r;
+  float outline=0.;
+  float occ=0.;
+  for(int i=0;i<8;i++){
+    float a=float(i)*.785398;
+    vec2 v=vec2(sin(a),cos(a))*pixel;
+    float edge=texture(depthMap,uv+v*1.25).r-d;
+    outline=max(outline,smoothstep(2.,10.,edge*size));
+    float delta=(d-texture(depthMap,uv+v*(5.+float(i%3)*3.)).r)*size;
+    occ+=smoothstep(1.5,8.,delta)*(1.-smoothstep(15.,55.,delta));
+  }
+  color=vec4(base.rgb*(1.-.27*outline-.036*occ),1.);
+}`);
+const buffer=gl.createBuffer(),fbo=gl.createFramebuffer(),image=gl.createTexture(),depth=gl.createTexture();
+function target(tex,internal,format,type,slot){
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,internal,canvas.width,canvas.height,0,format,type,null);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);
+}
+function resize(){
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  target(image,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.COLOR_ATTACHMENT0);
+  target(depth,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.DEPTH_ATTACHMENT);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)fail('Framebuffer unavailable.');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const cross=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function obj(text){
+  const xyz=[],tri=[];
+  for(const line of text.split('\n')){
+    const [tag,...args]=line.split('#',1)[0].trim().split(/\s+/);
+    if(tag==='v'&&args.length===3)xyz.push(...args.map(Number));
+    else if(tag==='f'&&args.length===3){
+      for(const ref of args){
+        const v=Number(ref.split('/')[0]);
+        if(!Number.isInteger(v)||!v||Math.abs(v)>xyz.length/3)throw Error('Invalid OBJ index.');
+        tri.push(v<0?xyz.length/3+v:v-1);
+      }
+    }else if(!['','vn','vt','g','o','s','mtllib','usemtl'].includes(tag))throw Error('Load a triangle OBJ. Quads and polygons need triangulation first.');
+  }
+  return {xyz:new Float32Array(xyz),tri:new Uint32Array(tri)};
+}
+
+
+/*GARNET_LOD*/
+const detailLayer=garnetDetail(gl,buffer,$('lod'),draw);
+function prepare({xyz,tri,cadMids}){
+  const np=xyz.length/3,nt=tri.length/3;
+  if(!np||!nt||np>1200000||nt>1600000)throw Error('Mesh is empty or exceeds the viewer limit.');
+  const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+  for(let i=0;i<xyz.length;i++){
+    const x=xyz[i],j=i%3;
+    if(!Number.isFinite(x)||Math.abs(x)>1e8)throw Error('Invalid coordinate.');
+    lo[j]=Math.min(lo[j],x);hi[j]=Math.max(hi[j],x);
+  }
+  const ext=sub(hi,lo),center=lo.map((x,i)=>x+ext[i]/2),r=Math.hypot(...ext)/2;
+  if(!r)throw Error('Degenerate mesh.');
+  const points=new Float32Array(xyz.length);
+  for(let i=0;i<xyz.length;i++)points[i]=(xyz[i]-center[i%3])/r;
+  // Store a linked list of incident corners at each vertex. Average by corner
+  // angle, skipping faces beyond the crease threshold. Mesh coordinates stay fixed.
+  const first=new Int32Array(np).fill(-1),link=new Int32Array(tri.length);
+  const normal=new Float32Array(tri.length),angle=new Float32Array(tri.length);
+  let area=0,volume=0;
+  for(let i=0;i<tri.length;i+=3){
+    const a=tri[i]*3,b=tri[i+1]*3,c=tri[i+2]*3;
+    if(Math.max(a,b,c)>=xyz.length)throw Error('Mesh index out of range.');
+    const ux=xyz[b]-xyz[a],uy=xyz[b+1]-xyz[a+1],uz=xyz[b+2]-xyz[a+2];
+    const vx=xyz[c]-xyz[a],vy=xyz[c+1]-xyz[a+1],vz=xyz[c+2]-xyz[a+2];
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+    const len=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(len===0)continue;
+    area+=len*.5;
+    volume+=((xyz[a]-center[0])*nx+(xyz[a+1]-center[1])*ny+(xyz[a+2]-center[2])*nz)/6;
+    normal[i]=nx/len;normal[i+1]=ny/len;normal[i+2]=nz/len;
+    const uv=ux*vx+uy*vy+uz*vz;
+    angle[i]=Math.atan2(len,uv);
+    angle[i+1]=Math.atan2(len,ux*ux+uy*uy+uz*uz-uv);
+    angle[i+2]=Math.PI-angle[i]-angle[i+1];
+    for(let j=i;j<i+3;j++){link[j]=first[tri[j]];first[tri[j]]=j}
+  }
+  if(!area)throw Error('Degenerate mesh.');
+  const data=new Float32Array(tri.length*6);
+  for(let j=0;j<tri.length;j++){
+    const v=tri[j],k=j*6,f=j-j%3;
+    let x=0,y=0,z=0,hops=0;
+    for(let p=first[v];p>=0&&hops++<96;p=link[p]){
+      const b=p-p%3;
+      if(normal[b]*normal[f]+normal[b+1]*normal[f+1]+normal[b+2]*normal[f+2]<.766)continue;
+      x+=angle[p]*normal[b];y+=angle[p]*normal[b+1];z+=angle[p]*normal[b+2];
+    }
+    const m=Math.sqrt(x*x+y*y+z*z);
+    data[k]=points[v*3];data[k+1]=points[v*3+1];data[k+2]=points[v*3+2];
+    data[k+3]=m?x/m:normal[f];data[k+4]=m?y/m:normal[f+1];data[k+5]=m?z/m:normal[f+2];
+  }
+  // Smooth the display normals across similarly oriented neighbors only.
+  // Original positions and indices still drive facets, dimensions and OBJ export.
+  const filtered=new Float32Array(xyz.length);
+  for(let i=0;i<np;i++){
+    const start=first[i];
+    if(start<0)continue;
+    const base=start*6+3;
+    const nx=data[base],ny=data[base+1],nz=data[base+2];
+    let x=nx*2,y=ny*2,z=nz*2,hops=0,seam=false;
+    for(let p=start;p>=0&&hops++<96;p=link[p]){
+      const k=p*6+3;
+      if(nx*data[k]+ny*data[k+1]+nz*data[k+2]<.998){seam=true;break}
+      const t=(p%3===2?p-2:p+1)*6+3;
+      const weight=Math.max(0,(nx*data[t]+ny*data[t+1]+nz*data[t+2]-.90)*10);
+      x+=data[t]*weight;y+=data[t+1]*weight;z+=data[t+2]*weight;
+    }
+    if(seam)continue;
+    const m=Math.sqrt(x*x+y*y+z*z);
+    if(m){filtered[3*i]=x/m;filtered[3*i+1]=y/m;filtered[3*i+2]=z/m}
+  }
+  for(let j=0;j<tri.length;j++){
+    const v=tri[j]*3,k=j*6+3;
+    if(filtered[v]||filtered[v+1]||filtered[v+2]){
+      data[k]=filtered[v];data[k+1]=filtered[v+1];data[k+2]=filtered[v+2];
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+  detailLayer.install({data,tri,normal,first,link,cadMids,center,r});
+  $('lod').hidden=false;
+  return {xyz,tri,points,r,ext,area,volume,np,nt};
+}
+let model,mode=0,yaw=-67,pitch=38,zoom=1,dx=0,dy=0,fitScale=1,frame;
+const deg=Math.PI/180;
+function camera(){
+  const a=yaw*deg,b=pitch*deg;
+  const eye=[Math.cos(a)*Math.cos(b),Math.sin(a)*Math.cos(b),Math.sin(b)];
+  const right=[-Math.sin(a),Math.cos(a),0];
+  return {right,up:cross(eye,right),eye};
+}
+function fit(){
+  if(!model)return;
+  const {right,up}=camera(),p=model.points;
+  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+  for(let j=0;j<p.length;j+=3){
+    const x=p[j]*right[0]+p[j+1]*right[1]+p[j+2]*right[2];
+    const y=p[j]*up[0]+p[j+1]*up[1]+p[j+2]*up[2];
+    xmin=Math.min(x,xmin);xmax=Math.max(x,xmax);
+    ymin=Math.min(y,ymin);ymax=Math.max(y,ymax);
+  }
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  fitScale=Math.min(w*.78/(xmax-xmin),Math.max(h*.4,h-164)*.9/(ymax-ymin));
+  dx=-(xmin+xmax)*fitScale/2;dy=(ymin+ymax)*fitScale/2;zoom=1;
+  draw();
+}
+function draw(){if(!frame)frame=requestAnimationFrame(paint)}
+function paint(){
+  frame=0;
+  if(!model)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(Math.max(1.6,devicePixelRatio),2.5,Math.sqrt(3200000/(w*h))),s=fitScale*zoom;
+  const width=Math.round(w*dpr),height=Math.round(h*dpr);
+  if(canvas.width!==width||canvas.height!==height||!initialized){
+    canvas.width=width;canvas.height=height;resize();initialized=true;
+  }
+  const {right,up,eye}=camera();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0,0,0,0);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(surface);
+  const loc=name=>gl.getUniformLocation(surface,name);
+  gl.uniformMatrix3fv(loc('camera'),false,[right[0],up[0],eye[0],right[1],up[1],eye[1],right[2],up[2],eye[2]]);
+  gl.uniform1i(loc('mode'),mode);
+  gl.uniform2f(loc('scale'),s*2/w,s*2/h);
+  gl.uniform2f(loc('pan'),dx*2/w,-dy*2/h);
+  const displayTriangles=detailLayer.bind(right,up,s,dx,dy,w,h,zoom);
+  gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+  gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+  gl.drawArrays(gl.TRIANGLES,0,displayTriangles*3);
+  gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.useProgram(finish);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,image);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,depth);
+  gl.uniform1i(gl.getUniformLocation(finish,'image'),0);
+  gl.uniform1i(gl.getUniformLocation(finish,'depthMap'),1);
+  gl.uniform2f(gl.getUniformLocation(finish,'pixel'),1/w,1/h);
+  gl.uniform1f(gl.getUniformLocation(finish,'size'),2*s);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  const axes=[0,1,2].sort((a,b)=>eye[a]-eye[b]).filter(i=>Math.abs(eye[i])<.995);
+  $('axis').innerHTML=axes.map(i=>{
+    const x=right[i],y=-up[i],color=['#c04621','#12805f','#286cb7'][i];
+    return '<g fill="'+color+'"><path stroke="'+color+'" stroke-width="2" d="M0 0L'+(x*31)+' '+(y*31)+'"/>'+
+      '<text x="'+x*42+'" y="'+y*42+'" dominant-baseline="middle" text-anchor="middle" font-family="monospace" font-size="14" font-weight="bold">'+'XYZ'[i]+'</text></g>';
+  }).join('')+'<circle r="3" fill="#192c34"/>';
+  const target=Math.min(115,w*.34)*model.r/s;
+  const decade=10**Math.floor(Math.log10(target));
+  const mm=([5,2,1].find(x=>x*decade<=target)??1)*decade;
+  $('scale').textContent=Number(mm.toPrecision(2))+' mm';
+  $('scale').style.width=mm*s/model.r+'px';
+}
+const fmt=x=>x.toLocaleString('en-US',{maximumFractionDigits:3});
+let initialized=false,active=0,step=0,historyData,controller,timer,revision=0,refit=true;
+const slot=$('part');
+// Lower and upper sections each own their parameters. Keep hidden values
+// (including user-supplied spans) when switching the active profile.
+const sectionKinds={circle:'Circle',ellipse:'Ellipse',box:'Rectangle',rounded:'Rounded rectangle',spline:'S-curve',organic:'Organic',custom:'Custom spans'};
+const organicDefaults={lobes:.15,skew:.06,square:-.02};
+const customSections=new WeakSet();
+const radii=new WeakMap();
+const sectionTabs=new WeakMap();
+function loftActive(){return historyData?.features[0]?.kind==='loft'}
+function sectionEditor(host,f){
+  const tabs=document.createElement('div');
+  tabs.className='section-tabs';
+  const single=f.kind==='custom';
+  const side=single?'section':sectionTabs.get(f)||'lower';
+  for(const key of single?[]:['lower','upper']){
+    const button=document.createElement('button');
+    button.setAttribute('aria-pressed',String(side===key));
+    const label=document.createElement('strong'),detail=document.createElement('small');
+    label.textContent=key==='lower'?'Lower':'Upper';
+    detail.textContent=sectionKinds[f[key].kind];
+    button.append(label,detail);
+    button.onclick=()=>{sectionTabs.set(f,key);controls();if($('status').dataset.kind==='error')schedule(0)};
+    tabs.append(button);
+  }
+  if(!single)host.append(tabs);
+  const section=f[side];
+  if(section.kind==='custom'||section.spans?.length)customSections.add(section);
+  const label=document.createElement('label'),picker=document.createElement('select');
+  label.className='span-all';label.textContent=single?'Sketch':side==='lower'?'Lower profile':'Upper profile';
+  picker.name='kind';
+  for(const [key,name] of Object.entries(sectionKinds)){
+    if(key==='custom'&&!customSections.has(section))continue;
+    picker.add(new Option(name,key));
+  }
+  picker.value=section.kind;
+  picker.onchange=()=>{
+    remember();
+    if(section.kind==='rounded'||section.kind==='spline')radii.set(section,section.radius??0);
+    if(section.kind==='circle'&&section.radius>0)section.length=2*section.radius;
+    section.kind=picker.value;
+    section.radius=section.kind==='rounded'||section.kind==='spline'?(radii.get(section)??0):0;
+    section.seam=0;
+    if(section.kind!=='custom'){
+      if(!(section.length>0))section.length=40;
+      if(!(section.width>0))section.width=section.length;
+    }
+    if(section.kind==='rounded'&&!(section.radius>0))section.radius=Math.min(section.length,section.width)/8;
+    if(section.kind==='spline'&&!section.amplitude)section.amplitude=section.length*.5;
+    if(section.kind==='organic'){
+      for(const [k,value] of Object.entries(organicDefaults))section[k]??=value;
+    }
+    if(!single&&(f.lower.kind==='organic'||f.upper.kind==='organic'))f.lower.seam=f.upper.seam=0;
+    controls();refit=true;schedule(0);
+  };
+  label.append(picker);host.append(label);
+  const kind=section.kind;
+  const add=(key,title,locked=false)=>numeric(host,section,key,title,locked);
+  if(kind!=='custom'){
+    if(kind==='circle'&&section.radius>0)add('radius','Circle radius');
+    else add('length',kind==='circle'?'Diameter':'Length');
+    if(kind!=='circle')add('width','Width');
+    if(kind==='rounded'||kind==='spline')add('radius','Corner radius');
+    if(kind==='spline')add('amplitude','Amplitude');
+    if(kind==='organic'){
+      add('lobes','Lobes');add('skew','Skew');add('square','Squareness');
+    }
+  }else helper(host,'Edit the custom spans in the JSON definition.');
+  add('dx','X offset');add('dy','Y offset');
+  const organic=single?section.kind==='organic':f.lower.kind==='organic'||f.upper.kind==='organic';
+  add('seam','Seam index',organic);
+  if(organic)helper(host,'Organic coefficients are dimensionless. The seam starts at zero.');
+}
+function helper(host,text){
+  const note=document.createElement('small');
+  note.className='span-all';note.textContent=text;
+  host.append(note);
+}
+
+function validate(h){
+  if(!h||!Array.isArray(h.features)||!h.features.length||h.features.length>128)
+    throw Error('Expected a history with 1 to 128 features.');
+  if(h.stop!==undefined&&(!Number.isInteger(h.stop)||h.stop<0||h.stop>h.features.length))
+    throw Error('Stop must be zero or a valid feature count.');
+  if(h.pitch!==undefined&&!Number.isFinite(h.pitch))throw Error('Pitch must be numeric.');
+  for(const f of h.features){
+    if(!f||typeof f.id!=='string'||!f.id||typeof f.op!=='string')
+      throw Error('Each feature needs an ID and operation.');
+    for(const k of ['kind','anchor','face','profile','edge'])
+      if(k in f&&typeof f[k]!=='string')throw Error(f.id+' needs a string for '+k+'.');
+    if(f.kind==='loft'||f.kind==='transition'||(f.kind==='custom'&&f.section?.kind)){
+      if(f.kind==='loft'&&(h.features.length!==1||f.op!=='base'))throw Error('A loft needs one base feature.');
+      for(const side of f.kind==='custom'?['section']:['lower','upper']){
+        const section=f[side];
+        if(!section||typeof section!=='object'||!Object.hasOwn(sectionKinds,section.kind))
+          throw Error('Choose a valid '+side+' profile.');
+        for(const k of ['length','width','radius','amplitude','lobes','skew','square','dx','dy','seam'])
+          if(k in section&&!Number.isFinite(section[k]))throw Error('The '+side+' profile needs a number for '+k+'.');
+        if(section.seam!==undefined&&(!Number.isInteger(section.seam)||section.seam<0))throw Error('Seam indices must be nonnegative integers.');
+      }
+    }
+    if(f.spans!==undefined&&!Array.isArray(f.spans))throw Error('Expected a list of spans.');
+    if(f.at!==undefined&&(!f.at||typeof f.at!=='object'||Array.isArray(f.at)))throw Error('Expected a placement vector.');
+    for(const k of ['length','width','height','rim','blend','amplitude','chamfer','corner','neck','collar','profile_scale'])
+      if(k in f&&!Number.isFinite(f[k]))throw Error(f.id+' needs a number for '+k+'.');
+  }
+  return h;
+}
+function state(kind,label,error=''){
+  $('status').dataset.kind=kind;$('status').textContent=label;
+  $('message').textContent=error;
+  $('align').hidden=!(kind==='error' && loftActive() && /LoftError/i.test(error));
+  $('align').disabled=false;
+  $('proposal').hidden=true;
+  $('stage').classList.toggle('stale',kind!=='ok');
+  for(const key of ['export','contact','stepfile','stlfile']) $(key).disabled=kind!=='ok';
+  if(historyData){
+    if(kind==='ok')operationMenu(true);else $('add').disabled=true;
+  }
+  $('contact').hidden=loftActive();
+  $('contact').disabled=kind!=='ok'||loftActive();
+  $('rollback').hidden=true;
+  $('exportmsg').dataset.error='false';
+  if(kind!=='ok') $('exportmsg').textContent='STEP export uses Open Cascade and checks the result on readback.';
+  if(kind!=='ok'){
+    for(const key of ['vol','ext','faces','area'])$(key).textContent='-';
+    $('shells').hidden=$('shellLabel').hidden=true;
+  }
+  notice(kind==='error'?(model?'Showing the previous mesh. ':'')+error.slice(0,125):
+    kind==='busy'&&!model?'Building mesh…':'');
+}
+$('align').onclick=async()=>{
+  const ticket=revision;
+  $('align').disabled=true;
+  $('message').textContent='Checking alternate profile alignments…';
+  try{
+    const response=await fetch('/align',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(historyData)});
+    const text=await response.text();
+    if(ticket!==revision)return;
+    if(!response.ok)throw Error(text);
+    const result=JSON.parse(text),f=result.proposal.features[0];
+    $('message').textContent='An alternate alignment passed the mesh and polygon checks.';
+    $('align').hidden=true;
+    $('changeNote').textContent=result.spans?
+      'Replace the two sections with '+result.spans+' matched custom spans each? This changes the wall. Sampled end error '+result.error.toExponential(2)+' mm.':
+      'Use lower seam '+f.lower.seam+' and upper seam '+f.upper.seam+'? This changes the wall between the same end profiles.';
+    $('proposal').hidden=false;
+    $('accept').onclick=()=>{
+      if(ticket!==revision)return;
+      remember();parts[active].history=validate(result.proposal);activate(active);
+    };
+  }catch(e){if(ticket===revision){$('message').textContent=e.message;$('align').disabled=false}}
+};
+$('quick').onclick=()=>schedule(0,false);
+$('smooth').onclick=()=>schedule(0,true);
+$('fair').onclick=()=>schedule(0,false,true);
+function surfaceMesh(buffer){
+  const [np,nt]=new Uint32Array(buffer,0,2);
+  const end=8+12*(np+nt);
+  if(buffer.byteLength!==end&&buffer.byteLength!==end+nt*36)throw Error('Invalid CAD mesh data.');
+  return {xyz:new Float32Array(buffer,8,3*np),tri:new Uint32Array(buffer,8+12*np,3*nt),
+    cadMids:buffer.byteLength>end?new Float32Array(buffer,end,9*nt):null};
+}
+function schedule(delay=260,surface=false,fair=false){
+  $('fair').hidden=loftActive();
+  $('fair').setAttribute('aria-pressed',String(fair));
+  $('quick').setAttribute('aria-pressed',String(!surface&&!fair));
+  $('smooth').setAttribute('aria-pressed',String(surface));
+  $('stlfile').textContent=surface?'Save CAD STL':fair?'Save refined STL':'Save checked STL';
+  $('measure').textContent=surface?'Curvature-adapted CAD triangles. Editing switches back to the Blood preview.':fair?'Blood mesh with vertex relaxation and projection. The pitch still limits detail.':'Blood preview. Detail below the grid spacing may disappear.';
+  clearTimeout(timer);
+  if(controller)controller.abort();
+  const ticket=++revision;
+  const invalid=$('details').querySelector('input:invalid');
+  $('save').disabled=!!invalid;
+  if(invalid){
+    const tip=invalid.name==='seam'?'Seam index must be a nonnegative integer.':invalid.getAttribute('aria-label')+' needs a valid number.';
+    state('error','Check input',tip);return;
+  }
+  for(const feature of historyData.features.slice(0,step+1)){
+    for(const side of ['lower','upper','section']){
+      const s=feature[side];
+      if(s?.kind!=='organic')continue;
+      const sum=4*Math.abs(s.lobes??0)+3*Math.abs(s.skew??0)+5*Math.abs(s.square??0);
+      if(sum>=1){
+        state('error','Check shape','Reduce the '+side+' profile coefficients. 4 × |lobes| + 3 × |skew| + 5 × |squareness| must be below 1.');return;
+      }
+    }
+  }
+  state('busy',surface?'Meshing CAD…':'Rebuilding');
+  const payload=JSON.stringify(historyData);
+  if(new TextEncoder().encode(payload).length>200000){state('error','Input too large','A build accepts up to 200,000 bytes of compact JSON.');return}
+  timer=setTimeout(async()=>{
+    const start=performance.now();
+    controller=new AbortController();
+    try{
+      const res=await fetch(surface?'/surface':fair?'/refine':'/mesh',{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal:controller.signal});
+      if(!res.ok)throw Error((await res.text()).trim().slice(0,600)||'The kernel could not build this history.');
+      const bytes=surface?await res.arrayBuffer():await res.text();
+      if(ticket!==revision)return;
+      const next=prepare(surface?surfaceMesh(bytes):obj(bytes));
+      next.surface=surface;next.fair=fair;
+      const first=!model;
+      model=next;
+      const record=parts[active];
+      if(record.lastBuild!==payload){
+        record.previousBuild=record.lastBuild;
+        record.lastBuild=payload;
+      }
+      const reported=res.headers.get('X-Garnet-Volume'),shells=res.headers.get('X-Garnet-Shells');
+      $('vol').textContent=fmt(reported!==null&&Number.isFinite(+reported)?+reported:Math.abs(model.volume))+' mm³';
+      $('area').textContent=fmt(model.area)+' mm²';
+      $('ext').textContent=model.ext.map(fmt).join(' × ')+' mm';
+      $('faces').textContent=fmt(model.nt);
+      $('shells').hidden=$('shellLabel').hidden=shells===null;
+      $('shells').textContent=shells||'';
+      state('ok',(surface?'CAD · ':fair?'Refined · ':'Built · ')+Math.round(performance.now()-start).toLocaleString()+' ms');
+      if(Number(shells)>1)notice('Multiple shells detected. Reduce the pitch to check for sampling artifacts.');
+      if(refit||first)fit();else draw();
+      refit=false;
+    }catch(err){
+      if(ticket===revision&&err.name!=='AbortError')state('error','Build failed',err.message);
+    }
+  },delay);
+}
+function numeric(parent,source,key,label,locked=false,onEdit){
+  let saved=false;
+  const wrap=document.createElement('label'),input=document.createElement('input');
+  wrap.textContent=label;input.type='number';input.name=key;
+  input.required=true;input.disabled=locked;
+  input.setAttribute('aria-label',label);
+  input.step=key==='seam'?'1':'any';input.title='Use the arrow keys to adjust. Hold Shift for larger steps.';
+  input.value=source[key]??(['pitch','profile_scale'].includes(key)?1:['neck','collar'].includes(key)?10:0);
+  if(key==='seam'){input.min='0';input.title='Zero-based starting span, counterclockwise.'}
+  if(key==='pitch'){input.min='0.01';input.max='100'}
+  if(key==='profile_scale')input.min='0.000001';
+  input.oninput=()=>{
+    if(input.validity.valid&&Number.isFinite(input.valueAsNumber)){
+      if(!saved){remember();saved=true}
+      source[key]=input.valueAsNumber;
+      if(onEdit)onEdit();
+    }
+    schedule();
+  };
+  input.onblur=()=>{saved=false};
+  input.onkeydown=e=>{
+    if(e.key==='Enter'){schedule(0);return}
+    if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+    e.preventDefault();
+    const increment=key==='pitch' ? .05 : Object.hasOwn(organicDefaults,key) ? .01 :
+      ['length','width','height','amplitude','seam','neck','collar'].includes(key) ? 1 : .1;
+    const value=Number(input.value)+(e.key==='ArrowUp'?1:-1)*increment*(e.shiftKey?10:1);
+    input.value=Number(value.toFixed(8));input.oninput();
+  };
+  wrap.append(input);parent.append(wrap);
+}
+const kinds={transition:'Transition',custom:'Custom',corner:'Planar fillet',loft:'Loft',box:'Box',spline:'S-curve',circle:'Cylinder',sphere:'Sphere',rim:'Rim fillet',seam:'Seam blend',chamfer:'Chamfer'};
+function profile(f){
+  if(!f.profile)return f;
+  let source=f,scale=1;
+  for(let i=0;i<128&&source.profile;i++){
+    const owner=historyData.features.find(x=>x.id===source.profile);
+    if(!owner||owner===source)break;
+    scale*=source.profile_scale??1;
+    if(owner.kind==='transition'){
+      return {kind:'custom',section:owner[source.port==='lower'?'lower':'upper'],scale};
+    }
+    source=owner;
+  }
+  return {...source,scale,length:(source.length||0)*scale,width:(source.width||0)*scale,
+    amplitude:(source.amplitude||0)*scale,corner:(source.corner||0)*scale};
+}
+// Keep an independent undo journal for each in-memory part. Previewing a
+// stage changes stop only. Appending always retains the complete feature list.
+function journalButtons(){
+  const record=parts[active];
+  $('undo').disabled=!record?.undo.length;
+  $('redo').disabled=!record?.redo.length;
+}
+function remember(){
+  const record=parts[active];
+  if(!record)return;
+  record.undo.push(JSON.stringify(historyData));
+  if(record.undo.length>32)record.undo.shift();
+  record.redo.length=0;
+  journalButtons();
+}
+function restore(from,to){
+  const record=parts[active];
+  if(!record?.[from].length)return;
+  record[to].push(JSON.stringify(historyData));
+  record.history=historyData=JSON.parse(record[from].pop());
+  select((historyData.stop||historyData.features.length)-1);
+}
+$('undo').onclick=()=>restore('undo','redo');
+$('redo').onclick=()=>restore('redo','undo');
+$('newPart').onclick=()=>$('choose').showModal();
+$('cancelNew').onclick=()=>$('choose').close();
+document.querySelectorAll('[data-solid]').forEach(button=>button.onclick=()=>{
+  const kind=button.dataset.solid;
+  const spec={
+    box:{length:84,width:56,height:24},
+    circle:{length:48,height:25},
+    sphere:{length:50},
+    custom:{section:{kind:'rounded',length:60,width:36,radius:6},height:18},
+    transition:{lower:{kind:'circle',length:34},upper:{kind:'ellipse',length:62,width:46},height:40,neck:10,collar:10},
+    spline:{length:80,width:20,amplitude:50,height:14}
+  }[kind];
+  let n=1;
+  const name=button.textContent.trim();
+  while(parts.some(p=>p.title===name+' '+n))n++;
+  register({title:name+' '+n,history:{pitch:kind==='spline' ? .55 : .7,stop:0,
+    features:[{id:'base',op:'base',kind,...spec}]}});
+  $('choose').close();activate(parts.length-1);
+});
+function uniqueID(stem){
+  const ids=new Set(historyData.features.map(f=>f.id));
+  if(!ids.has(stem))return stem;
+  let i=2;
+  while(ids.has(stem+'-'+i))i++;
+  return stem+'-'+i;
+}
+// Resolve the selected tool plus any finishes applied later in the history.
+// A modifier owns no geometry and targets its named solid.
+function outlineBounds(section,fallback){
+  const s=section||{};
+  let length=s.kind==='circle'&&s.radius>0?2*s.radius:s.length||fallback;
+  let width=s.kind==='circle'?length:s.width||fallback;
+  let x=s.dx||0,y=s.dy||0;
+  if(s.kind==='custom'&&Array.isArray(s.spans)){
+    let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity;
+    for(const span of s.spans){
+      if(!Array.isArray(span?.points))continue;
+      for(const q of span.points){
+        if(!Number.isFinite(q?.x)||!Number.isFinite(q?.y))continue;
+        a=Math.min(a,q.x);b=Math.max(b,q.x);
+        c=Math.min(c,q.y);d=Math.max(d,q.y);
+      }
+    }
+    if(a<b&&c<d){length=b-a;width=d-c;x+=(a+b)/2;y+=(c+d)/2}
+  }
+  return {length,width,offset:[x,y]};
+}
+function effective(item){
+  const fs=historyData.features;
+  const f=item.op==='finish'?fs.find(t=>t.id===item.anchor):item;
+  if(!f||f.op==='finish')return null;
+  const p=profile(f),t={...f,kind:p.kind||'box',length:p.length,width:p.width,amplitude:p.amplitude};
+  if(t.profile&&!t.corner)t.corner=p.corner||0;
+  for(const mod of fs){
+    if(mod.op!=='finish'||mod.anchor!==t.id)continue;
+    if(mod.kind==='rim'){t.rim=mod.rim;t.edge=mod.edge}
+    if(mod.kind==='seam')t.blend=mod.blend;
+    if(mod.kind==='chamfer')t.chamfer=mod.chamfer;
+    if(mod.kind==='corner')t.corner=mod.corner;
+  }
+  if(t.kind==='custom'||t.kind==='transition'){
+    if(t.kind==='transition')t.height+=(t.neck??10)+(t.collar??10);
+    const section=t.kind==='transition'?t.upper:(p.section?.kind?p.section:{kind:'custom',spans:p.spans});
+    const bounds=outlineBounds(section,t.height),scale=p.scale??1;
+    t.length=bounds.length*scale;t.width=bounds.width*scale;
+    t.offset=bounds.offset.map(x=>x*scale);
+  }
+  if(t.kind==='circle'||t.kind==='sphere')t.width=t.length;
+  if(t.kind==='sphere')t.height=t.length;
+  return t;
+}
+const names={
+  boss:'Boss on top',bore:'Bore from top',angled:'Boss on chamfer',
+  rim:'Rim fillet',seam:'Seam blend',chamfer:'Chamfer box',corner:'Planar fillet'
+};
+const extrusion=op=>['boss','bore','angled'].includes(op);
+function operationMenu(keep=false){
+  journalButtons();
+  const actions=$('actions'),picker=$('operation'),links=$('link');
+  actions.hidden=loftActive();
+  if(actions.hidden)return;
+  const fs=historyData.features,current=fs[step],target=effective(current);
+  $('target').textContent=target?.id||'-';
+  $('target').title=target?.id||'';
+  $('delete').disabled=fs.length<=1;
+  $('delete').title=fs.length>1?'Remove last feature · '+fs.at(-1).id:'Keep the base solid';
+  const previous=keep?picker.value:'',linked=keep?links.value:'';
+  picker.replaceChildren();links.replaceChildren();
+  if(!target){$('add').disabled=true;$('profileChoice').hidden=true;$('tip').textContent='Choose a valid solid in the history.';return}
+  const available=[];
+  if(target.op!=='cut'){
+    if(target.chamfer>0&&current.kind==='chamfer')available.push('angled');
+    available.push('boss','bore');
+    if(target.chamfer>0&&current.kind!=='chamfer')available.push('angled');
+  }
+  if(!['sphere','transition'].includes(target.kind)&&!target.chamfer)available.push('rim');
+  if(target.op!=='base')available.push('seam');
+  if(target.kind==='box'&&!target.rim)available.push('chamfer');
+  if(target.kind==='spline')available.push('corner');
+  for(const action of available){
+    const change=(action==='seam'?target.blend:target[action])>0;
+    picker.add(new Option((change?'Change · ':'')+names[action],action));
+  }
+  if(available.includes(previous))picker.value=previous;
+  links.add(new Option('New circle',''));
+  links.add(new Option('New rectangle','@rectangle'));
+  links.add(new Option('New sketch','@sketch'));
+  links.add(new Option('New transition','@transition'));
+  for(const [i,f] of fs.entries()){
+    if(f.op==='finish')continue;
+    const k=profile(f).kind||'box';
+    if(k==='transition'){
+      for(const port of ['upper','lower'])links.add(new Option('Reuse · '+f.id+' / '+port,i+':'+port));
+      continue;
+    }
+    if(!['circle','box','spline','custom'].includes(k))continue;
+    links.add(new Option('Reuse · '+f.id+' ('+kinds[k]+')',String(i)));
+  }
+  if([...links.options].some(o=>o.value===linked))links.value=linked;
+  updateChoice();
+}
+function updateChoice(){
+  if(!historyData||loftActive())return;
+  const fs=historyData.features,t=effective(fs[step]),op=$('operation').value;
+  $('profileChoice').hidden=!extrusion(op);
+  $('add').disabled=!t||!op||fs.length>=128||$('status').dataset.kind!=='ok';
+  const tips=[];
+  if(fs.length>=128)tips.push('This history has reached 128 features.');
+  else if(step+1<fs.length)tips.push('Appends after '+fs.at(-1).id+' and keeps every stage.');
+  if(t?.op==='cut')tips.push('Select a base or join to add a boss or bore.');
+  if(t?.kind==='box'&&t.rim>0)tips.push('Clear the rim radius to chamfer this box.');
+  if(extrusion(op)&&$('link').selectedIndex>=4)tips.push('Profile dimensions stay linked.');
+  if(op==='bore'&&$('link').value)tips.push('The chosen profile cuts into the top.');
+  $('tip').textContent=tips.join(' ');
+}
+$('operation').onchange=updateChoice;
+$('link').onchange=updateChoice;
+const mm=x=>Math.round(x*1000)/1000;
+// Search a short list of local attachment sites on the datum. This is a
+// placement heuristic for new features. The kernel evaluates the result.
+function site(t,face,radius){
+  const others=historyData.features.filter(f=>f.op!=='finish'&&f.anchor===t.id&&f.face===face);
+  if(t.offset)return t.offset;
+  if(!others.length||face!=='top'||t.kind==='sphere')return [0,0];
+  const candidates=[[0,0]];
+  const margin=radius+(t.rim||0);
+  const x=t.length/2-margin,y=t.width/2-margin;
+  if(x>0){
+    const right=Math.max(0,x-(t.chamfer||0));
+    for(const offset of [right*.84,-x*.84]){
+      const u=2*offset/t.length;
+      candidates.push([offset,t.kind==='spline' ? .75*(t.amplitude||0)*(u*u*u-u):0]);
+    }
+  }
+  if(y>0)candidates.push([0,y*.84],[0,-y*.84]);
+  let result=candidates[0],best=-Infinity;
+  for(const [x,y] of candidates){
+    let clearance=Infinity;
+    for(const other of others){
+      const child=effective(other);
+      const gap=Math.hypot(x-(other.at?.x||0),y-(other.at?.y||0))-Math.max(child.length,child.width)/2-radius;
+      clearance=Math.min(clearance,gap);
+    }
+    if(clearance>best){result=[x,y];best=clearance}
+  }
+  return result.map(mm);
+}
+function makeFeature(action,t){
+  const id=uniqueID(action),anchor=t.id;
+  const span=Math.min(t.length,t.width),stock=Math.min(t.width,t.length,t.height);
+  const pitch=historyData.pitch||1;
+  const finish={id,anchor,op:'finish',kind:action};
+  const size=(value,limit)=>mm(Math.max(.001,Math.min(value,limit)));
+  if(action==='rim')return {...finish,rim:size(t.rim?t.rim*.75:stock*.12,stock*.3),edge:t.rim?t.edge||'both':'top'};
+  if(action==='chamfer')return {...finish,chamfer:size(t.chamfer?t.chamfer*.8:stock*.4,Math.min(t.height,t.length)*.7)};
+  if(action==='corner')return {...finish,corner:size(t.corner?t.corner*.75:span*.07,span*.2)};
+  if(action==='seam')return {...finish,blend:size(t.blend?t.blend*.75:stock*.1,span*.25)};
+  const angled=action==='angled',bore=action==='bore';
+  const face=angled?'chamfer':'top';
+  const slope=t.kind==='spline'?1.5*Math.abs(t.amplitude||0)/t.length:0;
+  const spanAtDatum=angled?Math.min(t.chamfer*Math.SQRT2,t.width):Math.min(t.length,t.width/Math.hypot(1,slope));
+  const diameter=size(Math.max(pitch*5,spanAtDatum*(angled ? .64 : bore ? .28 : .44)),spanAtDatum*.76);
+  const feature={id,op:bore?'cut':'join',kind:'circle',anchor,face};
+  const selected=$('link').value;
+  let radius=diameter/2,shift=[0,0];
+  if(selected==='@transition'){
+    feature.kind='transition';
+    feature.lower={kind:'circle',length:diameter};
+    feature.upper={kind:'ellipse',length:diameter,width:mm(diameter*.72)};
+  }else if(selected==='@sketch'){
+    feature.kind='custom';
+    feature.section={kind:'rounded',length:diameter,width:mm(diameter*.72),radius:mm(diameter*.16)};
+  }else if(selected==='@rectangle'){
+    feature.kind='box';feature.length=diameter;feature.width=mm(diameter*.7);
+  }else if(selected!==''){
+    const [index,port]=selected.split(':');
+    const owner=historyData.features[Number(index)];
+    const linked=effective(owner);
+    feature.profile=owner.id;
+    feature.kind=port?'custom':linked.kind;
+    feature.profile_scale=1;
+    if(port)feature.port=port;
+    const bounds=port?outlineBounds(owner[port],diameter):linked;
+    radius=Math.max(bounds.length,bounds.width)/2;
+    shift=bounds.offset||[0,0];
+  }else feature.length=diameter;
+  const [x,y]=site(t,face,radius).map((v,i)=>mm(v-shift[i]));
+  const bite=Math.min(t.height*.2,Math.max(pitch*1.7,diameter*.12));
+  if(bore){
+    const depth=t.height*.65;
+    feature.height=mm(depth+bite);
+    feature.at={x,y,z:mm((bite-depth)/2)};
+  }else{
+    const overlap=angled?Math.min(t.chamfer*.25,bite):bite;
+    const rise=Math.max(diameter*.68,pitch*5);
+    feature.height=mm(rise+overlap);
+    feature.at={x,y,z:mm((rise-overlap)/2)};
+  }
+  if(feature.kind==='transition'){
+    feature.neck=feature.collar=mm(feature.height*.23);
+    feature.height=mm(feature.height-feature.neck-feature.collar);
+  }
+  return feature;
+}
+$('add').onclick=()=>{
+  const target=effective(historyData.features[step]);
+  if($('add').disabled||!target||loftActive())return;
+  const item=makeFeature($('operation').value,target);
+  remember();
+  historyData.features.push(item);
+  select(historyData.features.length-1);
+};
+$('delete').onclick=()=>{
+  if(historyData.features.length<=1||loftActive())return;
+  remember();historyData.features.pop();select(historyData.features.length-1);
+};
+function offsets(host,f){
+  const panel=document.createElement('details'),head=document.createElement('summary'),row=document.createElement('div');
+  head.textContent='Position · '+(f.anchor?'local offsets':'world coordinates');
+  row.className='offsets';
+  panel.append(head);host.append(panel);
+  const owner=f.anchor&&historyData.features.find(item=>item.id===f.anchor);
+  if(owner){
+    const target=effective(owner),label=document.createElement('label'),faces=document.createElement('select');
+    const options=['center','top','bottom'];
+    if(target&&!['custom','transition'].includes(target.kind))options.push('front','back','left','right');
+    if(target?.chamfer>0)options.push('chamfer');
+    label.textContent='Anchor datum';label.className='datum';faces.name='face';
+    for(const name of options)faces.add(new Option(name[0].toUpperCase()+name.slice(1),name));
+    faces.value=f.face||'center';
+    faces.onchange=()=>{remember();f.face=faces.value;controls();refit=true;schedule(0)};
+    label.append(faces);panel.append(label);
+  }
+  panel.append(row);
+  const at=f.at||{x:0,y:0,z:0};
+  for(const key of ['x','y','z'])numeric(row,at,key,key.toUpperCase(),false,()=>{f.at=at});
+  panel.open=!!f.anchor;
+}
+
+function controls(){
+  const fs=historyData.features,f=fs[step],source=profile(f);
+  $('name').textContent=parts[active].title;
+  $('current').textContent=(step+1)+' / '+fs.length;
+  const scroll=$('history').scrollTop;
+  $('history').replaceChildren();
+  fs.forEach((item,j)=>{
+    const b=document.createElement('button'),label=document.createElement('b'),name=document.createElement('span'),id=document.createElement('span');
+    label.textContent=String(j+1).padStart(2,'0');
+    const kind=profile(item).kind||'box';
+    name.textContent=({cut:'Cut · ',join:'Join · '}[item.op]||'')+(Object.hasOwn(kinds,kind)?kinds[kind]:kind);
+    id.textContent=item.id;
+    b.append(label,name,id);b.setAttribute('aria-pressed',String(j===step));
+    if(j>step)b.className='future';
+    b.onclick=()=>select(j);
+    $('history').appendChild(b);
+  });
+  $('history').scrollTop=scroll;
+  const selected=$('history').children[step];
+  if(selected.offsetTop>$('history').scrollTop+$('history').clientHeight-selected.offsetHeight||selected.offsetTop<$('history').scrollTop)
+    $('history').scrollTop=selected.offsetTop-$('history').clientHeight/2;
+  $('desc').textContent=step+1===fs.length?'Select a feature to edit that stage.':'Previewing an earlier stage.';
+  $('final').hidden=step+1===fs.length;
+  operationMenu();
+  const host=$('fields');
+  host.replaceChildren();$('pitch').replaceChildren();
+  const links=['ID '+f.id];
+  if(f.anchor)links.push('On '+f.anchor+(f.op==='finish'?'':' / '+(f.face||'center')));
+  if(f.profile)links.push('Profile from '+f.profile);
+  $('ids').textContent=links.join(' · ');
+  const kind=source.kind||'box';
+  const add=(key,label)=>numeric(host,f,key,label);
+  if(kind==='loft'||kind==='transition'){
+    if(kind==='loft')$('desc').textContent='Edit either section to reshape the transition.';
+    add('height',kind==='transition'?'Transition height':'Height');numeric(host,historyData,'pitch','Mesh pitch');
+    add('neck','Neck');add('collar','Collar');
+    if(kind==='transition'){
+      const total=document.createElement('small');
+      total.className='span-all';
+      const report=()=>total.textContent='Total height '+fmt((f.neck??10)+f.height+(f.collar??10))+' mm including neck and collar.';
+      host.querySelectorAll('input').forEach(input=>input.addEventListener('input',report));
+      report();host.append(total);
+      if(f.op!=='base')add('blend','Seam blend');
+      offsets(host,f);
+    }
+    sectionEditor(host,f);
+    $('edit').disabled=$('reset').disabled=false;
+    return;
+  }
+  if(f.profile){
+    add('profile_scale','Profile scale ×');
+    const owner=fs.find(t=>t.id===f.profile);
+    if(owner?.kind==='transition'){
+      const label=document.createElement('label'),pick=document.createElement('select');
+      label.textContent='Linked port';
+      pick.name='port';
+      for(const port of ['upper','lower'])pick.add(new Option(port==='upper'?'Upper':'Lower',port));
+      pick.value=f.port||'upper';
+      pick.onchange=()=>{remember();f.port=pick.value;controls();schedule(0)};
+      label.append(pick);host.append(label);
+    }
+  }
+  if(kind==='custom'){
+    add('height','Height');
+    if(!f.profile&&f.section?.kind)sectionEditor(host,f);
+    else if(!f.profile)helper(host,'Edit the sketch spans in JSON. Custom datums are center, top and bottom.');
+    else helper(host,'The sketch follows its source profile.');
+  }else if(f.op!=='finish'){
+    const round=kind==='sphere'||kind==='circle';
+    numeric(host,source,'length',round?'Diameter':'Length',!!f.profile);
+    if(!round)numeric(host,source,'width','Width',!!f.profile);
+    if(kind==='spline')numeric(host,source,'amplitude','Amplitude',!!f.profile);
+    if(kind!=='sphere')add('height','Height');
+    if(kind==='spline')numeric(host,source,'corner','Planar corner',!!f.profile);
+  }
+  const base=f.op!=='finish';
+  if(!base&&kind==='corner')add('corner','Planar corner');
+  if(base?kind!=='sphere':kind==='rim'){
+    add('rim','Rim radius');
+    const select=document.createElement('select'),label=document.createElement('label');
+    label.textContent='Rim edges';
+    for(const edge of ['both','top','bottom'])select.add(new Option(edge[0].toUpperCase()+edge.slice(1),edge));
+    select.value=f.edge||'both';
+    select.onchange=()=>{remember();f.edge=select.value;schedule(0)};
+    label.appendChild(select);host.appendChild(label);
+  }
+  if(base?kind==='box':kind==='chamfer')add('chamfer','Chamfer');
+  if(base?f.op!=='base':kind==='seam')add('blend','Seam blend');
+  if(base&&kind==='spline')helper(host,'Planar corner controls the S-profile fillet in STEP. The mesh preview can differ.');
+  if(base&&f.op!=='base')offsets(host,f);
+  if(f.profile){
+    host.querySelector('[name=profile_scale]').addEventListener('input',()=>{
+      const resolved=profile(f);
+      host.querySelectorAll('input:disabled').forEach(input=>input.value=mm(resolved[input.name]??0));
+    });
+  }
+  numeric($('pitch'),historyData,'pitch','Mesh pitch');
+  $('edit').disabled=$('reset').disabled=false;
+}
+function select(n){
+  step=n;
+  historyData.stop=n+1===historyData.features.length?0:n+1;
+  controls();refit=true;schedule(0);
+}
+$('final').onclick=()=>select(historyData.features.length-1);
+function activate(index){
+  active=index;slot.value=String(index);
+  if(parts[index].key)window.history.replaceState(null,'','#'+parts[index].key);
+  historyData=parts[index].history;
+  step=(historyData.stop||historyData.features.length)-1;
+  yaw=-67;pitch=38;$('view').value='-67,38';
+  controls();$('details').scrollTop=0;refit=true;details(false);schedule(0,parts[index].key==='duct' && JSON.stringify(historyData)===JSON.stringify(parts[index].original));
+}
+function register(part){
+  validate(part.history);
+  part.original=structuredClone(part.history);
+  part.undo=[];part.redo=[];
+  slot.add(new Option(part.title,parts.length));parts.push(part);
+}
+slot.onchange=()=>activate(Number(slot.value));
+$('reset').onclick=()=>{
+  const record=parts[active];
+  remember();record.history=structuredClone(record.original);activate(active);
+};
+$('edit').onclick=()=>{
+  $('raw').value=JSON.stringify(historyData,null,2);$('syntax').textContent='';
+  $('source').showModal();$('raw').scrollTop=0;
+};
+$('cancel').onclick=()=>$('source').close();
+$('apply').onclick=()=>{
+  try{
+    const next=validate(JSON.parse($('raw').value));
+    remember();parts[active].history=next;
+    $('source').close();activate(active);
+  }catch(e){$('syntax').textContent=e.message}
+};
+function download(blob,name){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=parts[active].title.replace(/[^a-z0-9_-]+/gi,'-')+name;
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+async function requestFile(mode){
+  const stamp=revision,status=$('exportmsg');
+  const buttons=['stepfile','stlfile','contact'].map($);
+  buttons.forEach(btn=>btn.disabled=true);
+  $('rollback').hidden=true;
+  status.dataset.error='false';
+  status.textContent={step:'Building and checking STEP…',stl:'Building and checking STL…',contacts:'Checking blend bands…'}[mode];
+  try{
+    const res=await fetch('/'+(mode==='stl'&&model.fair?'fair_stl':mode),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(historyData)});
+    if(stamp!==revision)return;
+    if(!res.ok)throw Error((await res.text()).trim().slice(0,460)||'Export failed');
+    const warning=res.headers.get('X-Garnet-Warning');
+    if(mode==='step'||mode==='stl'){
+      const bytes=await res.arrayBuffer();
+      if(stamp!==revision)return;
+      if(!bytes.byteLength)throw Error('The server returned an empty file.');
+      download(new Blob([bytes],{type:'model/'+mode}),'.'+mode);
+      status.textContent=mode==='step'?'STEP readback passed.':'Checked STL saved.';
+    }else{
+      const info=await res.json(),hits=info.candidates;
+      if(stamp!==revision)return;
+      const labels=hits.slice(0,3).map(p=>p.first+' / '+p.second+' near ('+[p.witness.x,p.witness.y,p.witness.z].map(x=>x.toFixed(1)).join(', ')+')');
+      status.textContent=hits.length+' candidate pairs on the mesh. '+labels.join(' · ')+'. Sampled proximity only. See the JSON report for all locations.';
+      download(new Blob([JSON.stringify(info,null,2)],{type:'application/json'}),'-contacts.json');
+    }
+    if(warning){
+      status.dataset.error='true';
+      status.textContent+=' '+warning;
+    }
+  }catch(error){
+    if(stamp===revision){
+      status.dataset.error='true';
+      if(mode==='step'||mode==='stl'){
+        const rollback=parts[active].previousBuild;
+        $('rollback').hidden=!rollback;
+        status.textContent=mode.toUpperCase()+' export failed. '+(mode==='step'?'Try checked STL, save the OBJ preview or ':'Save the OBJ preview or ')+(rollback?'restore the previous build':'reset the part')+' and try again. '+error.message;
+      }else status.textContent=error.message;
+    }
+  }finally{
+    if(stamp===revision)buttons.forEach(btn=>btn.disabled=btn.id==='contact'&&loftActive());
+  }
+}
+function saveSurfaceSTL(){
+  const {xyz,tri,nt}=model;
+  const buf=new ArrayBuffer(84+50*nt), view=new DataView(buf);
+  view.setUint32(80,nt,true);
+  for(let i=0;i<nt;i++){
+    const at=k=>xyz.subarray(3*tri[3*i+k],3*tri[3*i+k]+3);
+    const a=at(0),b=at(1),c=at(2),n=cross(sub(b,a),sub(c,a)),length=Math.hypot(...n);
+    let pos=84+i*50;
+    for(const p of [n.map(v=>v/length),a,b,c])for(const v of p){view.setFloat32(pos,v,true);pos+=4}
+  }
+  download(new Blob([buf],{type:'model/stl'}),'-cad.stl');
+  $('exportmsg').textContent='Saved the displayed CAD surface in millimetres.';
+}
+$('stlfile').onclick=()=>model?.surface?saveSurfaceSTL():requestFile('stl');
+$('rollback').onclick=()=>{
+  const record=parts[active];
+  if(!record.previousBuild)return;
+  remember();record.history=JSON.parse(record.previousBuild);
+  activate(active);
+};
+$('contact').onclick=()=>{if(!loftActive())requestFile('contacts')};
+$('stepfile').onclick=()=>requestFile('step');
+$('save').onclick=()=>download(new Blob([JSON.stringify(historyData,null,2)+'\n'],{type:'application/json'}),'.json');
+function details(on){$('details').classList.toggle('active',on);$('mobile').setAttribute('aria-expanded',String(on))}
+$('mobile').onclick=()=>details(!$('details').classList.contains('active'));
+$('fit').onclick=fit;
+$('view').onchange=()=>{[yaw,pitch]=$('view').value.split(',').map(Number);fit()};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+  mode=Number(b.dataset.mode);
+  document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  draw();
+});
+function orbit(x,y){
+  if(!x&&!y)return;
+  $('view').value='orbit';yaw=(yaw-x*.36)%360;pitch=Math.max(-90,Math.min(90,pitch+y*.36));draw();
+}
+function magnify(n,x,y){
+  $('view').value='orbit';
+  const rect=canvas.getBoundingClientRect(),u=x-rect.left-rect.width/2,v=y-rect.top-rect.height/2;
+  const next=Math.min(1024,Math.max(.03,zoom*n));
+  dx=u+(dx-u)*next/zoom;dy=v+(dy-v)*next/zoom;zoom=next;draw();
+}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onwheel=e=>{
+  e.preventDefault();
+  magnify(Math.exp(-Math.sign(e.deltaY)*Math.min(.24,Math.abs(e.deltaY)*(e.deltaMode ? .04 : .0018))),e.clientX,e.clientY);
+};
+const pointers=new Map();
+canvas.onpointerdown=e=>{
+  details(false);canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+};
+canvas.onpointermove=e=>{
+  const prev=pointers.get(e.pointerId);if(!prev)return;
+  const x=e.clientX,y=e.clientY,u=x-prev[0],v=y-prev[1];
+  pointers.set(e.pointerId,[x,y]);
+  if(pointers.size===2){
+    const [a,b]=Array.from(pointers).find(([id])=>id!==e.pointerId)[1];
+    const start=Math.hypot(prev[0]-a,prev[1]-b);
+    dx+=u/2;dy+=v/2;
+    if(start>1)magnify(Math.hypot(x-a,y-b)/start,(x+a)/2,(y+b)/2);
+  }else if(e.shiftKey||e.buttons&6){$('view').value='orbit';dx+=u;dy+=v;draw()}
+  else orbit(u,v);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+document.onkeydown=e=>{
+  if($('choose').open)return;
+  if((e.ctrlKey||e.metaKey)&&!['INPUT','TEXTAREA'].includes(e.target.tagName)&&!$('source').open){
+    const key=e.key.toLowerCase();
+    if(key==='z'||key==='y'){e.preventDefault();$(key==='y'||e.shiftKey?'redo':'undo').click();return}
+  }
+  if(e.ctrlKey||e.metaKey||e.altKey||['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||$('source').open)return;
+  if(e.key==='Escape'){details(false);if($('status').dataset.kind==='ok')notice('')}
+  if(e.key.toLowerCase()==='f')fit();
+  if(e.key==='Home'){$('view').value='-67,38';$('view').onchange()}
+  if(e.key==='ArrowLeft')orbit(-20,0);
+  if(e.key==='ArrowRight')orbit(20,0);
+  if(e.key==='ArrowUp')orbit(0,20);
+  if(e.key==='ArrowDown')orbit(0,-20);
+  if(['+','=','-'].includes(e.key)){
+    const rect=canvas.getBoundingClientRect();
+    magnify(e.key==='-' ? .8 : 1.25,rect.left+rect.width/2,rect.top+rect.height/2);
+  }
+};
+async function read(file){
+  if(!file)return;
+  try{
+    if(file.size>1024*1024)throw Error('Choose a JSON file up to 1 MiB.');
+    const history=validate(JSON.parse(await file.text()));
+    register({title:file.name.replace(/\.json$/i,''),history});
+    activate(parts.length-1);
+  }catch(e){notice('Import failed. '+e.message);$('message').textContent='Import failed. '+e.message}
+}
+$('export').onclick=()=>{
+  if(!model)return;
+  const chunks=['# Garnet triangle mesh, mm\n'],p=model.xyz,t=model.tri;
+  for(const arr of [p,t]){
+    let block='';
+    for(let k=0;k<arr.length;k+=3){
+      block+=arr===p?'v '+p[k]+' '+p[k+1]+' '+p[k+2]+'\n':'f '+(t[k]+1)+' '+(t[k+1]+1)+' '+(t[k+2]+1)+'\n';
+      if(block.length>128000){chunks.push(block);block=''}
+    }
+    chunks.push(block);
+  }
+  download(new Blob(chunks,{type:'text/plain'}),'-'+(step+1)+'.obj');
+};
+$('open').onclick=()=>$('file').click();
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''};
+document.ondragover=e=>{e.preventDefault();$('stage').classList.add('drag')};
+document.ondragleave=e=>{if(!e.relatedTarget)$('stage').classList.remove('drag')};
+document.ondrop=e=>{e.preventDefault();$('stage').classList.remove('drag');read(e.dataTransfer.files[0])};
+new ResizeObserver(fit).observe(canvas);
+async function load(){
+  try{
+    if(!['localhost','127.0.0.1','[::1]'].includes(location.hostname))
+      throw Error('Open this editor using the local Garnet server.');
+    const res=await fetch('/examples',{cache:'no-store'});
+    if(!res.ok)throw Error('Failed to load Garnet examples.');
+    const list=await res.json();
+    for(const part of list)register(part);
+    if(parts.length)activate(Math.max(0,parts.findIndex(p=>p.key===location.hash.slice(1))));else state('error','No examples','Import a JSON history to begin.');
+  }catch(e){state('error','Cannot load',e.message)}
+}
+window.addEventListener('hashchange',()=>{const i=parts.findIndex(p=>p.key===location.hash.slice(1));if(i>=0)activate(i)});
+load();
+</script>
+</body>
+</html>

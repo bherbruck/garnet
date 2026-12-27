@@ -1,0 +1,132 @@
+namespace garnet
+
+// A constructive part keeps analytic membership for every cutter and
+// addition. New measures are computed only for supported contact types.
+priv enum ApAtom { Thread(ApThread), Solid(PrimitivePatch), Profile(AdSource) }
+priv struct ApTerm { shape:ApAtom, add:bool }
+pub struct AdPart { priv terms:Vec<ApTerm>, priv volume:f64, priv area:f64 }
+
+priv fn ap_term(mut part:AdPart,shape:ApAtom,add:bool,dv:f64,da:f64) fails {RectError} {
+    if dv<=0.0 || !(part.area+da>0.0) || (!add && dv>=part.volume) || !std.f64.is_finite(dv+da) {fail .Unsupported}
+    part.terms.push(ApTerm{shape:shape.clone(),add})
+    part.volume+=if add {dv} else {-dv}
+    part.area+=da
+}
+
+priv fn ap_stock(a:WireSolid) -> AdPart fails {RectError} {
+    if a is .Feature(p) {return p.clone()}
+    let p=AdPart{terms:[],volume:0.0,area:0.0}
+    if a is .Change(.Gear(group)) && group.mate is .Some(other) {
+        if !group.discs.is_empty() || !group.drills.is_empty() || group.bore!=0.0 {fail .Unsupported}
+        let s=group.stock
+        ap_term(mut p,.Profile(.Extruded(s.clone())),true,s.volume,s.area)?
+        ap_group(mut p,other)?
+    } else if a is .Pair(t) && t.op==.Union && t.blend==0.0 && t.bevel==0.0 && t.overlap==0.0 {
+        ap_term(mut p,.Solid(t.a),true,t.a.volume,t.a.area)?
+        ap_term(mut p,.Solid(t.b),true,t.b.volume,t.area-t.a.area)?
+    } else if a is .Rect(s) && s.cells.len()>1 {
+        let q=poly_from_rect(s)?
+        ap_term(mut p,.Profile(.Faceted(move q)),true,s.volume(),s.area())?
+    } else if a is .Poly(s) {
+        let m=pp_mass(s)
+        ap_term(mut p,.Profile(.Faceted(s.clone())),true,m.v,m.area)?
+    } else if (try patch(a)) is .Ok(t) {
+        ap_term(mut p,.Solid(t),true,t.volume,t.area)?
+    } else {
+        let s=ap_profile(a)?
+        ap_term(mut p,.Profile(.Extruded(s.clone())),true,s.volume,s.area)?
+    }
+    move p
+}
+
+priv fn ap_profile(a:WireSolid) -> SweptBody fails {RectError} {
+    if a is .Blend(.Prism(p)) {
+        let .Swept(s)=swx_prism(p)? else {fail .Unsupported}
+        return s.clone()
+    }
+    if a is .Blend(.Extended(.Turn(s))) {return s.clone()}
+    let .Swept(s)=a else {fail .Unsupported}
+    if s.clip is .Some(_) || s.zone is .Some(_) || s.pipe is .Some(_) || s.interrupted is .Some(_) ||
+       s.tangent_bore is .Some(_) || s.turned is .Some(_) || s.joint is .Some(_) || !s.lips.is_empty() {fail .Unsupported}
+    if (s.mode=="extrude" && s.height>0.0 && s.scale==1.0) ||
+       (s.mode=="revolve" && std.f64.abs(s.angle-2.0*std.f64.PI)<1e-11) {return s.clone()}
+    fail .Unsupported
+}
+
+priv fn ap_inside(s:ApAtom,p:XYZ) -> str fails {RectError} {
+    if s is .Thread(t) {return ap_thread_position(t,p)?}
+    if s is .Profile(a) {return ad_source_position(a,p)?}
+    let .Solid(a)=s else {fail .Unsupported}
+    let d=patch_distance(a,p)
+    if d< -1e-7 {"in"} else if d>1e-7 {"out"} else {"on"}
+}
+
+priv fn ap_query(s:AdPart,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="check" {
+        if s.terms.is_empty() || !s.terms[0].add || s.volume<=0.0 || s.area<=0.0 ||
+           !std.f64.is_finite(s.volume+s.area) {return r#"["invalid feature sequence"]"#}
+        return "[]"
+    }
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="volume" {return std.json.encode(s.volume)}
+    if cmd=="classify" {
+        let out:Vec<str>=[]
+        for p in points {out.push(ap_position(s,p)?)}
+        return std.json.encode(out)
+    }
+    fail .Unsupported
+}
+
+priv fn ap_boolean(a:WireSolid,b:WireSolid,cmd:str) -> AdPart fails {RectError} {
+    if cmd=="intersection" {
+        if a is .Swept(s) {return ap_thread(s,patch(b)?)?}
+        fail .Unsupported
+    }
+    if a is .Round(_) && (b is .Round(_) || b is .Rect(_)) {fail .Unsupported}
+    let p=ap_stock(a)?
+    if p.terms[0].shape is .Profile(.Extruded(s)) && s.mode=="revolve" {
+        let turn=s.clone()
+        if cmd=="union" && b is .Swept(t) && t.mode=="extrude" && t.profile.len()==2 {
+            ap_grip(mut p,turn,t)?
+        } else if cmd=="union" && b is .Swept(u) && u.helix is .Some(_) {
+            ap_fasten(mut p,turn,ap_helical_cut(u)?)?
+        } else if cmd=="union" && b is .Swept(thread) && thread.mode=="sweep_path" {
+            ap_fasten(mut p,turn,ap_clip_turn(thread)?)?
+        } else if cmd=="union" && b is .Feature(q) && q.terms.len()==1 && q.terms[0].shape is .Thread(t) {
+            ap_fasten(mut p,turn,t)?
+        } else if cmd=="union" && b is .Swept(t) && t.mode=="revolve" {
+            ap_ring_add(mut p,turn,ap_profile(b)?)?
+        } else if cmd=="union" && b is .Poly(trim) {
+            ap_bridge(mut p,turn,trim)?
+        } else if b is .Poly(r) && cmd=="difference" {ap_rim_cut(mut p,turn,r)?}
+        else {ap_shaft(mut p,turn,b,cmd)?}
+        return move p
+    }
+    if p.terms[0].shape is .Solid(disk) && disk.kind==2 {
+        let stock=disk
+        ap_wheel(mut p,stock,b,cmd)?
+        return move p
+    }
+    if p.terms.len()==3 && cmd=="difference" && b is .Round(_) {
+        if (try ap_blind(mut p,patch(b)?)) is .Ok(_) {return move p}
+    }
+    if cmd=="union" && p.terms[0].shape is .Solid(block) && block.kind==0 {
+        ap_post(mut p,ap_profile(b)?)?
+    } else if b is .Rect(_) && cmd=="difference" && p.terms[0].shape is .Profile(.Extruded(s)) {
+        let t=s.clone()
+        ap_fork(mut p,t,patch(b)?)?
+    } else if b is .Round(_) && cmd=="union" && p.terms[0].shape is .Profile(.Extruded(s)) {
+        let t=s.clone()
+        ap_stem(mut p,t,patch(b)?)?
+    } else if cmd=="union" {
+        ap_group(mut p,ap_profile(b)?)?
+    } else if b is .Feature(tools) {
+        ap_pocket(mut p,tools)?
+    } else {
+        let drills:Vec<PrimitivePatch>=[]
+        ad_members(mut drills,b)?
+        if drills.is_empty() {fail .Unsupported}
+        for d in drills {ap_drill(mut p,d)?}
+    }
+    move p
+}

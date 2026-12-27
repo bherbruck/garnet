@@ -1,0 +1,74 @@
+namespace garnet
+
+priv fn ch_incline_base(s:PolySolid,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    if s.vertices.len()<8 || edges.len()!=4 {fail .Unsupported}
+    let lo=s.vertices[0]
+    let hi=lo
+    for v in s.vertices {lo=rx_min(lo,v);hi=rx_max(hi,v)}
+    let x=0.5*(hi.x-lo.x)
+    let y=0.5*(hi.y-lo.y)
+    if x<=r || y<=r {fail .Unsupported}
+    let floor=rx_zero()
+    for v in s.vertices {
+        if std.f64.abs(v.z-lo.z)<1e-8 {floor=v;break}
+    }
+    let sign=if std.f64.abs(floor.x-lo.x)<1e-8 {1.0f64} else {-1.0}
+    let h=pp_mass(s).v/(4.0*x*y)
+    let slope=sign*(hi.z-lo.z-h)/x
+    if std.f64.abs(slope)<1e-9 || std.f64.abs(slope)>=0.5 || h-std.f64.abs(slope)*x<2.0*r {fail .Unsupported}
+    let f=rb_origin_frame()
+    f.origin=XYZ {x:lo.x+x,y:lo.y+y,z:hi.z-h}
+    for v in s.vertices {
+        let q=pr_local(f,v)
+        if q.z<slope*q.x-1e-8 {fail .Unsupported}
+    }
+    let used=Vec.filled<bool>(4,false)
+    for p in edges {
+        let q=pr_local(f,p)
+        if std.f64.abs(std.f64.abs(q.x)-x)>1e-7 || std.f64.abs(std.f64.abs(q.y)-y)>1e-7 ||
+           q.z<=slope*q.x || q.z>=h {fail .Unsupported}
+        let k=(if q.x>0.0 {1u64} else {0u64})+(if q.y>0.0 {2u64} else {0u64})
+        if used[k] {fail .Unsupported}
+        used[k]=true
+    }
+    .Change(.Swell(.{f,x,y,h,slope:0.0,r,tilt:slope}))
+}
+
+priv fn ch_incline_gap(s:ChSwell,p:XYZ) -> f64 {
+    let a=s.x-s.r
+    let b=s.y-s.r
+    let m=s.tilt
+    let x=std.num.clamp(p.x,-a,a)
+    let d=std.num.max(0.0,std.f64.abs(p.y)-b)
+    if !s.low {
+        let radius=std.f64.hypot(x-p.x,d)
+        return std.num.max(radius-s.r,(m*p.x-p.z)/std.f64.hypot(1.0,m))
+    }
+    let k=s.r*std.f64.hypot(1.0,m)
+    if p.z<k+m*x {x=std.num.clamp((p.x+m*(p.z-k))/(1.0+m*m),-a,a)}
+    rx_len(.{x:x-p.x,y:d,z:std.num.max(0.0,k+m*x-p.z)})-s.r
+}
+
+// Integrate the clipped parallel body. Each pair of opposite angles
+// at the ends of the inclined floor sums to pi, so the edge curvature
+// remains simple even at high inclinations.
+priv fn ch_incline_mass(s:ChSwell) -> ChStrip {
+    let r=s.r
+    let length=2.0*(s.x-r)
+    let width=2.0*(s.y-r)
+    let perimeter=2.0*(length+width)
+    let base=length*width
+    let diagonal=std.f64.hypot(1.0,s.tilt)
+    let face=base+r*perimeter+std.f64.PI*r*r
+    if !s.low {
+        return .{vol:face*s.h,area:face*(1.0+diagonal)+s.h*(perimeter+2.0*std.f64.PI*r)}
+    }
+    let h=s.h-r*diagonal
+    let area=base*(1.0+diagonal)+h*perimeter
+    let curvature=std.f64.PI*(h+width+0.5*length*(1.0+diagonal))
+    let upper=std.f64.PI*r*r*0.5
+    let volume=h*base+r*area+r*r*curvature+4.0*std.f64.PI*r*r*r/3.0
+    let surface=area+2.0*r*curvature+4.0*std.f64.PI*r*r
+    .{vol:volume-r*base-upper*perimeter/2.0-2.0*std.f64.PI*r*r*r/3.0,
+      area:surface+face-base-std.f64.HALF_PI*r*perimeter-2.0*std.f64.PI*r*r}
+}

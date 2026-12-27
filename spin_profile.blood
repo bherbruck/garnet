@@ -1,0 +1,120 @@
+namespace garnet
+
+// A rotational band is a meridian from the bottom pole or circular rim
+// to the top pole or rim. Each span is a rational quadratic. The two
+// endpoint weights are one. All coordinates are local to the turn.
+@derive(Copy)
+priv struct SpinArc {p:XYZ,q:XYZ,r:XYZ,w:f64}
+
+priv fn spin_bezier(e:SpinArc,t:f64) -> XYZ {
+    let u=1.0-t
+    let w=2.0*t*u*e.w
+    rx_scale(rx_add(rx_add(rx_scale(e.p,u*u),rx_scale(e.q,w)),rx_scale(e.r,t*t)),1.0/(u*u+w+t*t))
+}
+
+// Reparameterize the restricted curve from one endpoint to the other
+// by normalizing the homogeneous weights in a geometric progression.
+priv fn spin_sub(e:SpinArc,a:f64,b:f64) -> SpinArc {
+    let x=1.0-a
+    let y=1.0-b
+    let h=e.w*(a*y+x*b)
+    let w=x*y+h+a*b
+    let wa=x*x+2.0*e.w*x*a+a*a
+    let wb=y*y+2.0*e.w*y*b+b*b
+    let q=rx_scale(rx_add(rx_add(rx_scale(e.p,x*y),rx_scale(e.q,h)),rx_scale(e.r,a*b)),1.0/w)
+    .{p:spin_bezier(e,a),q,r:spin_bezier(e,b),w:w/std.f64.sqrt(wa*wb)}
+}
+priv fn spin_profile(s:SweptBody) -> Vec<SpinArc> fails {RectError} {
+    if s.profile.len()!=1 || s.mode!="revolve" || !direct_near(s.angle,2.0*std.f64.PI) {fail .Unsupported}
+    let raw:Vec<SpinArc>=[]
+    for e in s.profile[0] {
+        if e.conic is .Some(k) {
+            raw.push(.{p:sw_xy(k.a)?,q:sw_xy(k.apex)?,r:sw_xy(k.b)?,w:k.w})
+        } else if e.arc is .Some(k) {
+            let n=std.f64.ceil(std.f64.abs(k.sweep)/std.f64.HALF_PI).to_u64()
+            let w=std.f64.cos(0.5*k.sweep/n.to_f64())
+            let c=sw_xy(k.center)?
+            for i in 0..n {
+                let p=sw_jet(e,0,i.to_f64()/n.to_f64())?.p
+                let m=sw_jet(e,0,(i.to_f64()+0.5)/n.to_f64())?.p
+                let r=sw_jet(e,0,(i+1).to_f64()/n.to_f64())?.p
+                let q=rx_add(c,rx_scale(rx_sub(m,c),1.0/w))
+                raw.push(.{p,q,r,w})
+            }
+        } else if e.line.len()==2 {
+            let a=sw_xy(e.line[0])?
+            let b=sw_xy(e.line[1])?
+            if std.f64.abs(a.x)+std.f64.abs(b.x)<1e-10 || (a.y==b.y && (a.x==0.0 || b.x==0.0)) {continue}
+            raw.push(.{p:a,q:rx_scale(rx_add(a,b),0.5),r:b,w:1.0})
+        } else {fail .Unsupported}
+    }
+    if raw.is_empty() {fail .Unsupported}
+    let k=0u64
+    for i in 0..raw.len() {
+        let prev=raw[(i+raw.len()-1)%raw.len()].r
+        if rx_len(rx_sub(raw[i].p,prev))>1e-8 {k=i}
+    }
+    let out:Vec<SpinArc>=[]
+    for i in 0..raw.len() {
+        let v=raw[(k+i)%raw.len()]
+        if i>0 && rx_len(rx_sub(v.p,out[i-1].r))>1e-7 {fail .Unsupported}
+        if std.f64.abs(v.p.x)<1e-12 {v.p.x=0.0}
+        if std.f64.abs(v.r.x)<1e-12 {v.r.x=0.0}
+        if v.q.x< -1e-10 {fail .Unsupported}
+        out.push(v)
+    }
+    if out[0].p.y>=out[out.len()-1].r.y {fail .Unsupported}
+    out
+}
+
+priv fn spin_clipped(src:[SpinArc],z:f64,above:bool) -> Vec<SpinArc> fails {RectError} {
+    let result:Vec<SpinArc>=[]
+    for e in src {
+        let a=e.p.y-z
+        let b=e.w*(e.q.y-z)
+        let c=e.r.y-z
+        let d=a-2.0*b+c
+        let k=b-a
+        let roots:Vec<f64>=[0.0,1.0]
+        if std.f64.abs(d)<1e-14 {
+            if std.f64.abs(k)>1e-14 {
+                let u= -0.5*a/k
+                if u>1e-12 && u<1.0-1e-12 {roots.push(u)}
+            }
+        } else if k*k>a*d {
+            let q=std.f64.sqrt(k*k-a*d)
+            let m=if k<0.0 {-k+q} else {-k-q}
+            for u in [m/d,a/m] {if u>1e-12 && u<1.0-1e-12 {roots.push(u)}}
+        }
+        roots.sort_by{(x:f64,y:f64) -> Ordering => if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+        for i in 1..roots.len() {
+            let u=roots[i-1]
+            let v=roots[i]
+            if v-u<1e-14 || (spin_bezier(e,0.5*(u+v)).y>z)!=above {continue}
+            let piece=spin_sub(e,u,v)
+            if u>0.0 {piece.p.y=z}
+            if v<1.0 {piece.r.y=z}
+            if !result.is_empty() && rx_len(rx_sub(result[result.len()-1].r,piece.p))>1e-7 {fail .Unsupported}
+            result.push(piece)
+        }
+    }
+    if result.is_empty() {fail .Unsupported}
+    result
+}
+
+priv fn spin_meridian(curve:[SpinArc]) -> Vec<SwEdge> {
+    let ring:Vec<SwEdge>=[]
+    for e in curve {
+        ring.push(.{conic:.Some(.{a:[e.p.x,e.p.y],apex:[e.q.x,e.q.y],b:[e.r.x,e.r.y],w:e.w})})
+    }
+    let a=curve[0].p
+    let b=curve[curve.len()-1].r
+    if direct_near(a.y,b.y) {ring.push(ed_line(b,a))}
+    else {
+        if b.x>0.0 {ring.push(ed_line(b,de_xy(0.0,b.y)))}
+        ring.push(ed_line(de_xy(0.0,b.y),de_xy(0.0,a.y)))
+        if a.x>0.0 {ring.push(ed_line(de_xy(0.0,a.y),a))}
+    }
+    ring
+}
+

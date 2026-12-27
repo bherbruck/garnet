@@ -1,0 +1,260 @@
+namespace garnet
+
+/// A straight extrusion with an optional pocket through one or both lids.
+pub struct ChTray {
+    pub f:Placement,pub h:f64,pub outer:Vec<garnet.revolution.Node>,
+    pub inner:Vec<garnet.revolution.Node>=[],
+    pub hole:Vec<garnet.revolution.Node>=[],pub post:Vec<garnet.revolution.Node>=[],
+    pub lo:f64=0.0,pub hi:f64=0.0,pub rim:f64=0.0,pub inside_rim:f64=0.0
+}
+
+priv fn ch_from_rect(s:RectBody) -> ChTray fails {RectError} {
+    if s.cells.is_empty() || s.cells.len()>1024 {fail .Unsupported}
+    let z=s.cells[0].lo.z
+    let w=s.cells[0].hi.z
+    let f=rb_frame(s.frame) ?? fail .Unsupported
+    for c in s.cells {if c.lo.z!=z || c.hi.z!=w {fail .Unsupported}}
+    let nodes:Vec<XYZ>=[]
+    let next:Map<u64,u64>=Map.new()
+    let first=0u64
+    let count=0u64
+    for p in s.points() {nodes.push(rb_local(f,rx_sub(p,f.origin)))}
+    let eps=std.num.min(1e-8,(w-z)*0.01)
+    for q in s.quads() {
+        let ids=[q.a,q.b,q.c,q.d]
+        for k in 0..4 {
+            let i=ids[k]
+            let j=ids[(k+1)%4]
+            if std.f64.abs(nodes[i].z-z)<eps && std.f64.abs(nodes[j].z-z)<eps &&
+               std.f64.abs(nodes[ids[(k+2)%4]].z-w)<eps {
+                next.insert(i,j)
+                first=i
+                count+=1
+            }
+        }
+    }
+    let p:Vec<garnet.revolution.Node>=[]
+    let cur=first
+    for k in 0..count {
+        let j=next.lookup(cur) ?? fail .Unsupported
+        let t=next.lookup(j) ?? fail .Unsupported
+        if std.f64.abs(hull_normal(nodes[cur],nodes[j],nodes[t]).z)>1e-12 {
+            p.push(garnet.revolution.node(nodes[j].x,nodes[j].y))
+        }
+        cur=j
+        if cur==first && k+1<count {fail .Unsupported}
+    }
+    if p.len()<3 || cur!=first {fail .Unsupported}
+    f.origin=rx_add(f.origin,rx_scale(f.z,z))
+    .{f,h:w-z,outer:move p}
+}
+
+priv fn ch_loop_area(p:[garnet.revolution.Node]) -> f64 {
+    let area=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        area+=a.r*b.z-b.r*a.z
+        if a.arc!=0 {
+            let r=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+            let angle=ch_angle(a,b)
+            area+=r*r*(angle-std.f64.sin(angle))
+        }
+    }
+    0.5*area
+}
+
+priv fn ch_loop_length(p:[garnet.revolution.Node]) -> f64 {
+    let length=0.0
+    for k in 0..p.len() {length+=ch_eval(p[k],p[(k+1)%p.len()],0.0).speed}
+    length
+}
+
+priv fn ch_loop_gap(p:[garnet.revolution.Node],x:f64,y:f64) -> f64 {
+    let d:f64=1e300
+    for k in 0..p.len() {
+        let q=ch_near(p[k],p[(k+1)%p.len()],x,y)
+        d=std.num.min(d,std.f64.hypot(q.r-x,q.z-y))
+    }
+    if ch_inside(p,x,y) {-d} else {d}
+}
+
+priv fn ch_parallel(p:[XYZ],radii:[f64],d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    let n=p.len()
+    if n<3 || n!=radii.len() {fail .Invalid}
+    for i in 0..n {
+        let prev=p[(i+n-1)%n]
+        let a=p[i]
+        let next=p[(i+1)%n]
+        let u=rb_unit(rx_sub(a,prev))?
+        let v=rb_unit(rx_sub(next,a))?
+        let t=rx_cross(u,v).z
+        let den=1.0+rx_dot(u,v)
+        if den<=1e-12 || radii[i]<0.0 {fail .Unsupported}
+        let normal=pr_xy(u.y,-u.x)
+        let moved=rx_add(a,rx_scale(rx_add(normal,pr_xy(v.y,-v.x)),d/den))
+        let convex=t>0.0
+        let r=if convex {radii[i]+d} else {radii[i]-d}
+        if r>1e-12 {
+            let setback=r*std.f64.abs(t)/den
+            let start=rx_sub(moved,rx_scale(u,setback))
+            let end=rx_add(moved,rx_scale(v,setback))
+            let center=rx_add(start,rx_scale(normal,if convex {-r} else {r}))
+            path.push(garnet.revolution.arc(start.x,start.y,center.x,center.y,if convex {1} else {-1}))
+            path.push(garnet.revolution.node(end.x,end.y))
+        } else {path.push(garnet.revolution.node(moved.x,moved.y))}
+    }
+    let result:Vec<garnet.revolution.Node>=[]
+    for k in 0..path.len() {
+        let a=path[k]
+        let b=path[(k+1)%path.len()]
+        if std.f64.hypot(b.r-a.r,b.z-a.z)>1e-11 {result.push(a)}
+    }
+    if result.len()<2 || ch_loop_area(result)<=0.0 {fail .Invalid}
+    result
+}
+
+priv fn ch_nodes(p:[garnet.revolution.Node]) -> Vec<XYZ> fails {RectError} {
+    let out:Vec<XYZ>=[]
+    for a in p {if a.arc!=0 {fail .Unsupported};out.push(pr_xy(a.r,a.z))}
+    out
+}
+
+priv fn ch_tray_make(move tray:ChTray,p:[XYZ],radii:[f64],points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    tray.lo=d
+    tray.hi=tray.h-d
+    if points.is_empty() {fail .Unsupported}
+    for point in points {
+        let q=rb_local(tray.f,rx_sub(point,tray.f.origin))
+        if std.f64.abs(q.z)<=1e-6 {tray.lo=0.0}
+        else if std.f64.abs(q.z-tray.h)<=1e-6 {tray.hi=tray.h}
+        else {fail .Unsupported}
+    }
+    if tray.hi<=tray.lo {fail .Invalid}
+    let inside=ch_parallel(p,radii,-d)?
+    if ch_loop_area(inside)>=ch_loop_area(tray.outer) {fail .Invalid}
+    for q in inside {
+        if ch_loop_gap(tray.outer,q.r,q.z)>=0.0 {fail .Unsupported}
+    }
+    tray.inner=move inside
+    .Change(.Tray(move tray))
+}
+
+priv fn ch_tray_transform(s:ChTray,matrix:[Vec<f64>]) -> ChTray fails {RectError} {
+    let marker=round_transform(round_make("sphere",s.f,1.0,0.0)?,matrix)?
+    let m=wire_transform(matrix)?
+    let flip=rx_det(m)<0.0
+    let result=ChTray {f:marker.frame,h:s.h*marker.r,lo:s.lo*marker.r,hi:s.hi*marker.r,outer:[]}
+    // An orientation reversal can be absorbed in the extrusion direction.
+    if flip && s.rim>0.0 {fail .Unsupported}
+    if flip {
+        result.f.y=rx_scale(result.f.y,-1.0)
+        result.f.origin=rx_add(result.f.origin,rx_scale(result.f.z,result.h))
+        result.f.z=rx_scale(result.f.z,-1.0)
+        result.lo=(s.h-s.hi)*marker.r
+        result.hi=(s.h-s.lo)*marker.r
+    }
+    let k=marker.r
+    result.rim=s.rim*k
+    result.inside_rim=s.inside_rim*k
+    for p in s.outer {result.outer.push(.{r:p.r*k,z:p.z*k,cr:p.cr*k,cz:p.cz*k,arc:p.arc})}
+    for p in s.inner {result.inner.push(.{r:p.r*k,z:p.z*k,cr:p.cr*k,cz:p.cz*k,arc:p.arc})}
+    for p in s.hole {result.hole.push(.{r:p.r*k,z:p.z*k,cr:p.cr*k,cz:p.cz*k,arc:p.arc})}
+    for p in s.post {result.post.push(.{r:p.r*k,z:p.z*k,cr:p.cr*k,cz:p.cz*k,arc:p.arc})}
+    result
+}
+
+priv fn ch_straight(p:[garnet.revolution.Node],lo:f64,hi:f64) -> garnet.revolution.StraightWall {
+    let low:Vec<garnet.revolution.Node>=[]
+    for n in p {low.push(n)}
+    .{high:low.clone(),low:move low,z0:lo,z1:hi}
+}
+
+priv fn ch_tray_step(s:ChTray) -> str fails {RectError} {
+    if s.rim>0.0 {return ch_rolled_step(s)?}
+    let outer=ch_straight(s.outer,0.0,s.h)
+    if !s.hole.is_empty() {
+        let pocket=ch_straight(s.inner,s.lo,s.hi)
+        let hole=ch_straight(s.hole,0.0,if s.post.is_empty() {s.lo} else {s.h})
+        let post=ch_straight(s.post,s.lo,s.hi)
+        return garnet.revolution.wall_bored(rs_vec(s.f.origin),rs_vec(s.f.z),rs_vec(s.f.x),outer,pocket,hole,post) ?? fail .Failed
+    }
+    let inner:Option<garnet.revolution.StraightWall>=if s.inner.is_empty() {.None} else {.Some(ch_straight(s.inner,s.lo,s.hi))}
+    garnet.revolution.wall_solid(rs_vec(s.f.origin),rs_vec(s.f.z),rs_vec(s.f.x),outer,inner) ?? fail .Failed
+}
+
+priv fn ch_tray_label(s:ChTray,p:XYZ) -> str {
+    let q=rb_local(s.f,rx_sub(p,s.f.origin))
+    let outside=ch_loop_gap(s.outer,q.x,q.y)
+    if s.rim>0.0 {outside+=rim_trim(true,s.rim,std.num.max(0.0,q.z))}
+    let distance=std.num.max(outside,std.num.max(-q.z,q.z-s.h))
+    if !s.hole.is_empty() {distance=std.num.max(distance,-ch_loop_gap(s.hole,q.x,q.y))}
+    if !s.inner.is_empty() {
+        let tool=ch_loop_gap(s.inner,q.x,q.y)
+        if s.inside_rim>0.0 {tool+=rim_trim(true,s.inside_rim,std.num.max(0.0,q.z-s.lo))}
+        if !s.post.is_empty() {tool=std.num.max(tool,-ch_loop_gap(s.post,q.x,q.y))}
+        // A cavity opening reaches through the cap; its virtual end
+        // disk is not part of the remaining boundary.
+        if s.lo>0.0 {tool=std.num.max(tool,s.lo-q.z)}
+        if s.hi<s.h {tool=std.num.max(tool,q.z-s.hi)}
+        distance=std.num.max(distance,-tool)
+    }
+    if std.f64.abs(distance)<=1.01e-7 {"on"} else if distance<0.0 {"in"} else {"out"}
+}
+
+priv fn ch_tray_query(s:ChTray,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let a=ch_loop_area(s.outer)-ch_loop_area(s.hole)
+    let b=ch_loop_area(s.inner)-(if s.post.is_empty() {ch_loop_area(s.hole)} else {ch_loop_area(s.post)})
+    let first=ch_cap_correction(s.outer,s.rim)
+    let second=ch_cap_correction(s.inner,s.inside_rim)
+    let v=s.h*a-(s.hi-s.lo)*b+first.vol-second.vol
+    if !(a>b && v>0.0) {fail .Failed}
+    let through=s.lo==0.0 && s.hi==s.h && !s.inner.is_empty()
+    match cmd {
+        "centroid" | "inertia" => ch_moments(s,0.0,cmd)?
+        "volume" => std.json.encode(v)
+        "area" => {
+            let closed=s.lo>0.0 && s.hi<s.h
+            let ends=if through {2.0*(a-b)} else if closed {2.0*(a+b)} else {2.0*a}
+            let tool=s.hi-s.lo
+            let bore=if s.post.is_empty() {s.h-tool} else {s.h}
+            std.json.encode(ends+first.area+second.area+s.h*ch_loop_length(s.outer)+tool*(ch_loop_length(s.inner)+ch_loop_length(s.post))+bore*ch_loop_length(s.hole))
+        }
+        "check" => {let _=ch_tray_step(s)?; "[]"}
+        "betti" => if through && !s.hole.is_empty() {"[2,2,0]"} else if through || !s.hole.is_empty() {"[1,1,0]"} else {"[1,0,0]"}
+        "classify" => {
+            let labels:Vec<str>=[]
+            for p in points {labels.push(ch_tray_label(s,p))}
+            std.json.encode(labels)
+        }
+        "mesh" => {
+            let t=hr_tray(.Change(.Tray(s.clone())))?
+            std.json.encode(ht_mesh(t,tol)?)
+        }
+        "write_step" => std.json.encode(ch_tray_step(s)?)
+        "section_area" => {
+            if s.rim>0.0 {fail .Unsupported}
+            if points.len()!=2 {fail .Invalid}
+            if rx_len(rx_cross(s.f.z,rb_unit(points[1])?))>1e-10 {fail .Unsupported}
+            let z=rx_dot(s.f.z,rx_sub(points[0],s.f.origin))
+            if z<0.0 || z>s.h {return "0"}
+            let cavity=(z>s.lo || s.lo==0.0) && (z<s.hi || s.hi==s.h)
+            std.json.encode(if cavity {a-b} else {a})
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn ch_perforated(f:Placement,w:f64,l:f64,h:f64,x:f64,y:f64,r:f64,d:f64,low:bool,high:bool)
+    -> ChTray fails {RectError} {
+    let lo=if low {0.0} else {d}
+    let hi=if high {h} else {h-d}
+    if lo>=hi || w<=2.0*d || l<=2.0*d {fail .Invalid}
+    let hole=ch_circle(x,y,r)
+    let radius=if low || high {r+d} else {r}
+    if x-radius<=d || x+radius>=w-d || y-radius<=d || y+radius>=l-d {fail .Unsupported}
+    let post:Vec<garnet.revolution.Node>=if low || high {ch_circle(x,y,radius)} else {[]}
+    .{f,h,outer:ch_rectangle(0.0,0.0,w,l),inner:ch_rectangle(d,d,w-d,l-d),hole:move hole,post:move post,lo,hi}
+}
+

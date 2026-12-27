@@ -1,0 +1,166 @@
+namespace garnet
+
+// Transfer the trimmed complex using shared line and circle edges, including
+// the seams at which the cross section changes. A second use must be opposite
+// to the first. Flooding by shared edges distinguishes disconnected solids.
+@derive(Copy)
+priv struct AzLink {a:u64,b:u64,mid:XYZ,id:u64,face:u64,sense:bool,used:bool=false}
+priv struct AzWriter {
+    w:BxWriter, points:Vec<XYZ>=[],vertices:Vec<u64>=[],edges:Vec<AzLink>=[],
+    faces:Vec<u64>=[],groups:Vec<u64>=[]
+}
+
+priv fn az_node(mut w:AzWriter,p:XYZ) -> u64 {
+    let i=pp_id(mut w.points,p,1.0e-10)
+    if i==w.vertices.len() {w.vertices.push(bxw_vertex(mut w.w,p))}
+    w.vertices[i]
+}
+
+priv fn az_start(mut w:AzWriter) {
+    w.groups.push(w.faces.len())
+}
+
+priv fn az_link(mut w:AzWriter,p:XYZ,q:XYZ,curve:Option<AzEdge>,sense:bool) -> u64 fails {RectError} {
+    let a=az_node(mut w,p)
+    let b=az_node(mut w,q)
+    if a==b {fail .Unsupported}
+    let mid=if curve is .Some(e) {XYZ{z:p.z,..az_at(e,0.5)}} else {rx_scale(rx_add(p,q),0.5)}
+    let face=w.faces.len()
+    for i in 0..w.edges.len() {
+        let edge=w.edges[i]
+        if edge.a!=a || edge.b!=b || rx_len(rx_sub(edge.mid,mid))>1e-10 {continue}
+        if edge.used || edge.sense==sense {fail .Failed}
+        w.edges[i].used=true
+        let first=w.groups[edge.face]
+        let second=w.groups[face]
+        if first!=second {for k in 0..w.groups.len() {if w.groups[k]==second {w.groups[k]=first}}}
+        return bxw_add(mut w.w,"ORIENTED_EDGE('',*,*,#${edge.id},${bx_flag(sense)})")
+    }
+    let line=if curve is .Some(e) && e.r>0.0 {
+        bxw_circle(mut w.w,XYZ{z:p.z,..e.c},rb_origin_frame().z,rb_origin_frame().x,e.r)
+    } else {bxw_line(mut w.w,p,rb_unit(rx_sub(q,p))?)}
+    let id=bxw_edge(mut w.w,a,b,line)
+    w.edges.push(.{a,b,mid,id,face,sense})
+    bxw_add(mut w.w,"ORIENTED_EDGE('',*,*,#$id,${bx_flag(sense)})")
+}
+
+priv fn az_flat(mut w:AzWriter,e:AzEdge,z:f64,sense:bool) -> u64 fails {RectError} {
+    az_link(mut w,.{z,..e.a},.{z,..e.b},.Some(e),sense)?
+}
+
+priv fn az_post(mut w:AzWriter,p:XYZ,lo:f64,hi:f64,forward:bool) -> u64 fails {RectError} {
+    az_link(mut w,.{z:lo,..p},.{z:hi,..p},.None,forward)?
+}
+
+priv fn az_wall(mut w:AzWriter,e:AzEdge,lo:f64,hi:f64,forward:bool) fails {RectError} {
+    az_start(mut w)
+    let bottom=az_flat(mut w,e,lo,forward)?
+    let post=az_post(mut w,if forward {e.b} else {e.a},lo,hi,true)?
+    let top=az_flat(mut w,e,hi,!forward)?
+    let back=az_post(mut w,if forward {e.a} else {e.b},lo,hi,false)?
+    let outer=bxw_bound(mut w.w,[bottom,post,top,back],true)
+    let f=rb_origin_frame()
+    let surface=if e.r>0.0 {
+        let axis=bxw_ax(mut w.w,e.c,f.z,f.x)
+        bxw_add(mut w.w,"CYLINDRICAL_SURFACE('',#$axis,${placed_real(e.r)})")
+    } else {
+        let d=rb_unit(rx_sub(e.b,e.a))?
+        bxw_plane(mut w.w,e.a,rx_cross(d,f.z),d)
+    }
+    let face=bxw_face(mut w.w,outer,0,surface,forward)
+    w.faces.push(face)
+}
+
+priv struct AzLoop {chain:Vec<AzUse>,area:f64}
+
+priv fn az_loops(edges:[AzEdge],uses:[AzUse]) -> Vec<AzLoop> fails {RectError} {
+    let seen=Vec.filled<bool>(uses.len(),false)
+    let out:Vec<AzLoop>=[]
+    for i in 0..uses.len() {
+        if seen[i] {continue}
+        let path:Vec<AzUse>=[]
+        let head=uses[i]
+        let first=if head.forward {edges[head.edge].a} else {edges[head.edge].b}
+        let next=i
+        loop {
+            if next==uses.len() || seen[next] {fail .Failed}
+            seen[next]=true
+            let u=uses[next]
+            path.push(u)
+            let last=if u.forward {edges[u.edge].b} else {edges[u.edge].a}
+            if rx_len(rx_sub(first,last))<1e-10 {break}
+            next=uses.len()
+            for j in 0..uses.len() {
+                if seen[j] {continue}
+                let candidate=uses[j]
+                let point=if candidate.forward {edges[candidate.edge].a} else {edges[candidate.edge].b}
+                if rx_len(rx_sub(point,last))<1e-10 {
+                    if next!=uses.len() {fail .Unsupported}
+                    next=j
+                }
+            }
+        }
+        let area=az_plan_area(edges,path)
+        if area==0.0 {fail .Failed}
+        out.push(.{chain:move path,area})
+    }
+    out
+}
+
+priv fn az_ring(mut w:AzWriter,edges:[AzEdge],ring:AzLoop,z:f64,top:bool) -> u64 fails {RectError} {
+    let ids:Vec<u64>=[]
+    for i in 0..ring.chain.len() {
+        let u=ring.chain[if top {i} else {ring.chain.len()-1-i}]
+        ids.push(az_flat(mut w,edges[u.edge],z,u.forward==top)?)
+    }
+    bxw_bound(mut w.w,ids,ring.area>0.0)
+}
+
+priv fn az_cap(mut w:AzWriter,edges:[AzEdge],uses:[AzUse],z:f64,top:bool) fails {RectError} {
+    let loops=az_loops(edges,uses)?
+    let outer:u64=0
+    for ring in loops {if ring.area>0.0 {outer+=1}}
+    if outer!=loops.len() && outer!=1 {fail .Unsupported}
+    for ring in loops {
+        if ring.area<0.0 {continue}
+        az_start(mut w)
+        let ids:Vec<u64>=[az_ring(mut w,edges,ring,z,top)?]
+        for h in loops {if h.area<0.0 {ids.push(az_ring(mut w,edges,h,z,top)?)}}
+        let f=rb_origin_frame()
+        let plane=bxw_plane(mut w.w,XYZ{x:0.0,y:0.0,z},if top {f.z} else {rx_scale(f.z,-1.0)},f.x)
+        let face=bxw_add(mut w.w,"ADVANCED_FACE('',(${bx_refs(ids)}),#$plane,.T.)")
+        w.faces.push(face)
+    }
+}
+
+priv fn az_step(s:AzStock) -> str fails {RectError} {
+    if rx_det(s.f)<0.0 {fail .Unsupported}
+    let leaves=az_leaves(s)
+    let z=az_levels(leaves)
+    let edges=az_profile(leaves)
+    let w=AzWriter{w:BxWriter{text:step_preamble(),placement:.Some(s.f)}}
+    for k in 0..z.len() {
+        let a=az_between(z,k)
+        let b=az_between(z,k+1)
+        az_cap(mut w,edges,az_boundary(s,edges,AzCut{lo:a,hi:b,cap:true}),z[k],true)?
+        az_cap(mut w,edges,az_boundary(s,edges,AzCut{lo:b,hi:a,cap:true}),z[k],false)?
+        if k==0 {continue}
+        for u in az_boundary(s,edges,AzCut{lo:a,hi:a}) {
+            az_wall(mut w,edges[u.edge],z[k-1],z[k],u.forward)?
+        }
+    }
+    if w.faces.is_empty() {fail .Unsupported}
+    for e in w.edges {if !e.used {fail .Failed}}
+    let bodies:Vec<u64>=[]
+    for i in 0..w.groups.len() {
+        if w.groups[i]!=i {continue}
+        let faces:Vec<u64>=[]
+        for j in 0..w.groups.len() {if w.groups[j]==i {faces.push(w.faces[j])}}
+        bodies.push(bxw_solid(mut w.w,faces,0))
+    }
+    let name=if bodies.len()>1 {"Prismatic solids"} else {""}
+    w.w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('$name',(${bx_refs(bodies)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.w.text
+}
+
+

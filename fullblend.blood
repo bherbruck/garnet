@@ -1,0 +1,118 @@
+namespace garnet
+
+/// Uniform edge blend of an orthogonal box. The origin is its centre.
+/// The half extents of the inset box are independent of blend type.
+/// A round adds a Euclidean ball, a flat-corner bevel an octahedron.
+@derive(Copy)
+pub struct FullBlend {pub f:Placement, pub core:XYZ, pub r:f64, pub round:bool}
+
+priv fn fb_abs(v:XYZ) -> XYZ {
+    .{x:std.f64.abs(v.x),y:std.f64.abs(v.y),z:std.f64.abs(v.z)}
+}
+priv fn fb_sign(x:f64) -> f64 {if x<0.0 {-1.0} else {1.0}}
+priv fn fb_sum(v:XYZ) -> f64 {v.x+v.y+v.z}
+priv fn fb_ones(x:f64) -> XYZ {.{x,y:x,z:x}}
+
+// Each point names one relative-interior edge. The two fixed axis
+// signs and the remaining axis yield twelve distinct slots.
+priv fn fb_edges(f:Placement,h:XYZ,edges:[XYZ]) fails {RectError} {
+    if edges.len()!=12 {fail .Unsupported}
+    let used=Vec.filled(12,false)
+    for p in edges {
+        let v=rb_local(f,rx_sub(p,f.origin))
+        let axis=3u64
+        let bits=0u64
+        for i in 0..3 {
+            let x=rx_at(v,i)
+            let d=rx_at(h,i)-std.f64.abs(x)
+            if !(d>= -1e-7) {fail .Invalid}
+            if d>1e-7 {
+                if axis!=3 {fail .Invalid}
+                axis=i
+            } else {bits=2*bits+(if x>0.0 {1u64} else {0u64})}
+        }
+        if axis==3 || used[4*axis+bits] {fail .Invalid}
+        used[4*axis+bits]=true
+    }
+}
+
+pub fn full_blend(s:RectBody,cmd:str,edges:[XYZ],value:f64) -> FullBlend fails {RectError} {
+    if !(value>0.0 && std.f64.is_finite(value)) {fail .Invalid}
+    if s.cells.len()!=1 || (cmd!="fillet" && cmd!="chamfer") {fail .Unsupported}
+    let c=s.cells[0]
+    let mid=rx_scale(rx_add(c.lo,c.hi),0.5)
+    let f=s.frame
+    f.origin=rx_world(s.frame,mid)
+    let size=rx_scale(rx_sub(c.hi,c.lo),0.5)
+    let h=XYZ{x:rx_len(f.x)*size.x,y:rx_len(f.y)*size.y,z:rx_len(f.z)*size.z}
+    f.x=rb_unit(f.x)?
+    f.y=rb_unit(f.y)?
+    f.z=rb_unit(f.z)?
+    if rx_det(f)<0.0 {f.z=rx_scale(f.z,-1.0)}
+    f=rb_frame(f) ?? fail .Unsupported
+    fb_edges(f,h,edges)?
+    let shortest=std.num.min(h.x,std.num.min(h.y,h.z))
+    if value>shortest+1e-12*shortest {
+        if cmd=="chamfer" && value<=2.0*shortest {fail .Unsupported}
+        fail .Invalid
+    }
+    .{f,core:rx_max(rx_zero(),rx_sub(h,fb_ones(value))),r:value,round:cmd=="fillet"}
+}
+
+@derive(Copy)
+priv struct FbMass {vol:f64,area:f64,mom:XYZ}
+
+// Split by which coordinates are outside the inset box. Each region is
+// an interval product times an n-ball or cross polytope. Summing signs
+// makes every off-diagonal central moment zero in the placement basis.
+priv fn fb_mass(s:FullBlend) -> FbMass {
+    let m=FbMass {vol:0.0,area:0.0,mom:rx_zero()}
+    let h=rx_array(s.core)
+    let r=s.r
+    let pi=std.f64.PI
+    let co=if s.round {[1.0f64,2.0,pi,4.0*pi/3.0]} else {[1.0f64,2.0,2.0,4.0/3.0]}
+    let mean=[0.0f64,0.5,4.0/(3.0*pi),0.375]
+    let second:Vec<f64>=Vec.filled(3,0.0)
+    for k in 0..8 {
+        let active=[k%2,(k/2)%2,k/4]
+        let n=active[0]+active[1]+active[2]
+        let d=n.to_f64()
+        let volume=co[n]
+        for i in 0..3 {volume*=if active[i]==1 {r} else {2.0*h[i]}}
+        m.vol+=volume
+        m.area+=d*volume/r*(if s.round {1.0} else {std.f64.sqrt(d)})
+        let mu=if s.round {r*mean[n]} else {r/(d+1.0)}
+        let sq=if s.round {r*r/(d+2.0)} else {2.0*r*r/((d+1.0)*(d+2.0))}
+        for i in 0..3 {
+            let a=h[i]
+            second[i]+=volume*(if active[i]==1 {a*a+2.0*a*mu+sq} else {a*a/3.0})
+        }
+    }
+    m.mom=.{x:second[1]+second[2],y:second[0]+second[2],z:second[0]+second[1]}
+    m
+}
+
+priv fn fb_inertia(f:Placement,m:XYZ) -> Vec<Vec<f64>> {
+    let out:Vec<Vec<f64>>=[]
+    for i in 0..3 {
+        let row:Vec<f64>=[]
+        for j in 0..3 {
+            row.push(m.x*rx_at(f.x,i)*rx_at(f.x,j)+m.y*rx_at(f.y,i)*rx_at(f.y,j)+m.z*rx_at(f.z,i)*rx_at(f.z,j))
+        }
+        out.push(move row)
+    }
+    out
+}
+
+priv fn fb_bounds(s:FullBlend) -> Vec<Vec<f64>> {
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    for i in 0..3 {
+        let v=fb_abs(.{x:rx_at(s.f.x,i),y:rx_at(s.f.y,i),z:rx_at(s.f.z,i)})
+        let extent=rx_dot(v,s.core)+s.r*(if s.round {1.0} else {std.num.max(v.x,std.num.max(v.y,v.z))})
+        lo.push(rx_at(s.f.origin,i)-extent)
+        hi.push(rx_at(s.f.origin,i)+extent)
+    }
+    [move lo,move hi]
+}
+

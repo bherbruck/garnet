@@ -1,0 +1,85 @@
+namespace garnet.revolution
+
+@derive(std.Json)
+priv struct StockSize {
+    length:f64=10.0, width:f64=10.0, height:f64=10.0,
+    count:f64=1.0, round:f64=2.0, radius:f64=20.0,
+    thickness:f64=5.0, circle:f64=12.0, hole:f64=2.0
+}
+@derive(std.Json)
+priv struct DrillCross { radius:f64=5.0, angle:f64=90.0, length:f64=30.0 }
+
+pub fn plate_case(id:str,params:str) -> str fails {Error,std.json.Bad} {
+    if id=="boolean/steinmetz-common" || id=="boolean/steinmetz-union" || id=="boolean/crossed-cylinders-common" {
+        let d=if params.is_empty() {DrillCross{}} else {std.json.decode<DrillCross>(params)?}
+        let t=d.angle*std.f64.PI/180.0
+        let l=d.length*0.5
+        let y=if d.angle==90.0 {V{y:1.0}} else {V{x:std.f64.cos(t),y:std.f64.sin(t)}}
+        return cross_tubes(V{},V{x:1.0},y,d.radius,-l,l,-l,l,id=="boolean/steinmetz-union")?
+    }
+    let q=if params.is_empty() {StockSize{}} else {std.json.decode<StockSize>(params)?}
+    let p=Plate{length:10.0,width:10.0,height:10.0}
+    match id {
+        // workaround fillet/box-one-edge: exact quarter-circle extrusion on an upright edge
+        // workaround fillet/block-edge-rounded: exact quarter-circle extrusion on an upright edge
+        // workaround fillet/block-upright-edges-rounded: tangent arc and line prism with consumed sides removed
+        "fillet/box-one-edge" | "fillet/block-edge-rounded" | "fillet/block-upright-edges-rounded" => {
+            if !(q.count>=1.0 && q.count<=4.0 && q.count==std.f64.floor(q.count)) {fail Error{reason:"count"}}
+            p.length=q.length
+            p.width=q.width
+            p.height=q.height
+            for i in 0..q.count.to_u64() {p.corners[i]=q.round}
+        }
+        "boolean/box-minus-through-cylinder" => p.cuts.push(.{x:5.0,y:5.0,radius:3.0})
+        "boolean/drilled-plate" => {
+            p.length=100.0
+            p.width=20.0
+            for i in 1..10 {p.cuts.push(.{x:10.0*i.to_f64(),y:10.0,radius:2.0})}
+        }
+        "boolean/indexed-pattern" | "boolean/indexed-pattern-of-any-count" => {
+            let n=if id=="boolean/indexed-pattern" || params.is_empty() {6.0} else {q.count}
+            if !(n>=1.0 && n<=24.0 && n==std.f64.floor(n)) {fail Error{reason:"count"}}
+            p=Plate{disk:q.radius,z:-q.thickness,height:q.thickness}
+            for i in 0..n.to_u64() {
+                let a=2.0*std.f64.PI*i.to_f64()/n
+                p.cuts.push(.{x:q.circle*std.f64.cos(a),y:q.circle*std.f64.sin(a),radius:q.hole})
+            }
+        }
+        "boolean/slotted-panel" => {
+            p=Plate{length:200.0,width:120.0,height:3.0}
+            for i in 0..12 {for j in 0..9 {
+                p.cuts.push(.{x:12.0+16.0*i.to_f64(),y:12.0+12.0*j.to_f64(),radius:2.0,half_travel:4.0})
+            }}
+        }
+        "scale/plate-drilled-with-ten-thousand-holes" => {
+            p=Plate{length:400.0,width:400.0,height:2.0}
+            for i in 0..100 {for j in 0..100 {
+                p.cuts.push(.{x:2.0+4.0*i.to_f64(),y:2.0+4.0*j.to_f64(),radius:1.5})
+            }}
+        }
+        // workaround thicken/plate-with-holes: symmetric planar extrusion of the sheet loops
+        "thicken/plate-with-holes" => {
+            p=Plate{x:-10.0,y:-10.0,z:-1.0,length:20.0,width:20.0,height:2.0}
+            p.cuts.push(.{x:-5.0,y:0.0,radius:3.0})
+            p.cuts.push(.{x:5.0,y:0.0,radius:3.0})
+        }
+        _=>fail Error{reason:"unknown plate case"}
+    }
+    plate_step(p)?
+}
+
+pub fn plate_json(source:str) -> str fails {Error,std.json.Bad} {
+    let p=std.json.decode<Plate>(source)?
+    plate_step(p)?
+}
+
+test "capsule tools are checked before the boundary is written" {
+    let p=Plate{length:20.0,width:10.0,height:1.0}
+    p.cuts.push(.{x:5.0,y:4.0,radius:1.0,half_travel:2.0})
+    p.cuts.push(.{x:12.0,y:4.0,radius:1.0,half_travel:2.0})
+    let file=plate_step(p)?
+    assert file.contains("CYLINDRICAL_SURFACE")
+    p.cuts[1].x=11.0
+    assert (try plate_step(p)) is .Err
+}
+

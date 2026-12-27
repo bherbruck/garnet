@@ -1,0 +1,122 @@
+namespace garnet.revolution
+
+// Native feature construction tools for the NIST Combined Test Cases.
+// All points below are generated in model units. A cap collects the
+// boundary loops left by the stock operations before it is sewn.
+priv struct CtcCap {z:f64,up:bool,holes:Vec<u64>=[]}
+
+priv fn ctc_hole(mut s:PatchShell,mut w:Writer,mut cap:CtcCap,points:[V]) fails {Error} {
+    let path:Vec<V>=[]
+    for p in points {path.push(z_at(p,cap.z))}
+    let ids=patch_loop(mut s,mut w,path,V{z:if cap.up {-1.0} else {1.0}})?
+    cap.holes.push(bound_loop(mut w,ids,false))
+}
+
+priv fn ctc_close(mut s:PatchShell,mut w:Writer,cap:CtcCap,points:[V]) fails {Error} {
+    let path:Vec<V>=[]
+    for p in points {path.push(z_at(p,cap.z))}
+    let n=V{z:if cap.up {1.0} else {-1.0}}
+    let ids=patch_loop(mut s,mut w,path,n)?
+    let rings:Vec<u64>=[bound_loop(mut w,ids,true)]
+    for id in cap.holes {rings.push(id)}
+    close_rectangle(mut s,mut w,rings,V{z:cap.z},V{x:1.0},n)?
+}
+
+priv fn ctc_ring(c:V,r:f64) -> Vec<V> {
+    [V{x:c.x+r,y:c.y,z:c.z},V{x:c.x,y:c.y+r,z:c.z},V{x:c.x-r,y:c.y,z:c.z},V{x:c.x,y:c.y-r,z:c.z}]
+}
+
+priv fn ctc_bore(mut s:PatchShell,mut w:Writer,mut base:CtcCap,mut top:CtcCap,c:V,r:f64) fails {Error} {
+    let p=ctc_ring(c,r)
+    for i in 0..4 {z_strip(mut s,mut w,c,p[i],p[(i+1)%4],base.z,top.z,false)?}
+    ctc_hole(mut s,mut w,mut base,p)?
+    ctc_hole(mut s,mut w,mut top,p)?
+}
+
+/// Slot specified by the rectangle of corner centers. With a zero
+/// lateral span the end arcs join to give a standard obround.
+priv fn ctc_slot(mut s:PatchShell,mut w:Writer,mut base:CtcCap,mut top:CtcCap,lo:V,hi:V,r:f64) fails {Error} {
+    let centers:[V;4]=[lo,V{x:hi.x,y:lo.y},hi,V{x:lo.x,y:hi.y}]
+    let path:Vec<V>=[]
+    let dirs=ctc_ring(V{},r)
+    for i in 0..4 {
+        let c=centers[i]
+        let a=addv(c,dirs[(i+2)%4])
+        let b=addv(c,dirs[(i+3)%4])
+        let k=addv(centers[(i+1)%4],dirs[(i+3)%4])
+        z_strip(mut s,mut w,c,a,b,base.z,top.z,false)?
+        path.push(a)
+        if b.x!=k.x || b.y!=k.y {
+            path.push(b)
+            z_flat(mut s,mut w,b,k,base.z,top.z,mul(dirs[(i+3)%4],-1.0))?
+        }
+    }
+    ctc_hole(mut s,mut w,mut base,path)?
+    ctc_hole(mut s,mut w,mut top,path)?
+}
+
+/// Blind drill with a finite cylindrical land and conical drill point.
+/// Its input frame has axial direction into the workpiece.
+priv fn ctc_blind(mut s:PatchShell,mut w:Writer,o:V,axis:V,x:V,r:f64,length:f64,
+                  angle:f64) -> u64 fails {Error} {
+    let y=cross(axis,x)
+    let center=addv(o,mul(axis,length))
+    let tip=addv(center,mul(axis,r/std.f64.tan(angle)))
+    let shank=round_tube_face(mut w,o,axis,x,r)
+    let cone=conic_generator(mut w,center,mul(axis,-1.0),x,r,angle)
+    let rim:Vec<V>=[]
+    let back:Vec<V>=[]
+    for v in [x,y,mul(x,-1.0),mul(y,-1.0)] {
+        rim.push(addv(o,mul(v,r)))
+        back.push(addv(center,mul(v,r)))
+    }
+    for i in 0..4 {
+        let j=(i+1)%4
+        let n=vminus(mul(o,2.0),addv(rim[i],rim[j]))
+        register_minor(mut s,mut w,o,rim[i],rim[j])?
+        register_minor(mut s,mut w,center,back[i],back[j])?
+        patch_face(mut s,mut w,[rim[i],rim[j],back[j],back[i]],n,shank,false)?
+        patch_face(mut s,mut w,[back[i],back[j],tip],n,cone,false)?
+    }
+    let oriented=patch_loop(mut s,mut w,rim,axis)?
+    bound_loop(mut w,oriented,false)
+}
+
+priv fn ctc_diagonal(mut s:PatchShell,mut w:Writer,a:V,corner:V,b:V) {
+    let ids:[u64;3]=[w.point(a),w.point(corner),w.point(b)]
+    let curve=spline_edge(mut w,ids,"1.,0.7071067811865476,1.",bezier_basis(3))
+    add_curve(mut s,mut w,a,b,curve)
+}
+
+/// Boss with a constant-radius base blend and a 45-degree top chamfer.
+/// Radius refers to the inscribed circle, matching across-flats sizes.
+priv fn ctc_hex(mut s:PatchShell,mut w:Writer,mut plate:CtcCap,r:f64,h:f64,blend:f64,bevel:f64) fails {Error} {
+    let d=1.0/std.f64.sqrt(3.0)
+    let vertices:[V;6]=[V{x:1.0,y:-d},V{x:1.0,y:d},V{y:2.0*d},V{x:-1.0,y:d},V{x:-1.0,y:-d},V{y:-2.0*d}]
+    let bottom:Vec<V>=[]
+    let lip:Vec<V>=[]
+    let top:Vec<V>=[]
+    let level=plate.z+blend
+    let band=plate.z+h-bevel
+    for v in vertices {
+        let p=z_at(mul(v,r+blend),plate.z)
+        let q=z_at(mul(v,r),level)
+        ctc_diagonal(mut s,mut w,p,z_at(q,plate.z),q)
+        bottom.push(p)
+        lip.push(q)
+        top.push(z_at(mul(v,r-bevel),plate.z+h))
+    }
+    let z=V{z:1.0}
+    for i in 0..6 {
+        let j=(i+1)%6
+        let tangent=unit(vminus(lip[j],lip[i]))?
+        let n=cross(tangent,z)
+        let support=round_tube_face(mut w,z_at(bottom[i],level),tangent,z,blend)
+        patch_face(mut s,mut w,[bottom[i],bottom[j],lip[j],lip[i]],z,support,false)?
+        z_flat(mut s,mut w,lip[i],lip[j],level,band,n)?
+        flat_face(mut s,mut w,[z_at(lip[i],band),z_at(lip[j],band),top[j],top[i]],addv(n,z))?
+    }
+    flat_face(mut s,mut w,top,z)?
+    ctc_hole(mut s,mut w,mut plate,bottom)?
+}
+

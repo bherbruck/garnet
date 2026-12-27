@@ -1,0 +1,93 @@
+namespace garnet.revolution
+
+// Intersect a front-edge treatment and a vertical pierce by splitting
+// the mouth on the tangent line of the treatment. Keep one continuous
+// trimmed face from end to end across the front of the hole.
+priv fn ec_box(mut s:PatchShell,mut w:Writer,t:f64,bore:[V],mouth:[V]) fails {Error} {
+    let a=V{}
+    let b=V{x:40.0}
+    let c=V{x:40.0,y:30.0}
+    let d=V{y:30.0}
+    let p=V{z:20.0-t}
+    let q=V{x:40.0,z:p.z}
+    let r=V{x:40.0,y:t,z:20.0}
+    let l=V{y:t,z:20.0}
+    let h=V{x:40.0,y:30.0,z:20.0}
+    let k=V{y:30.0,z:20.0}
+    tb_plane(mut s,mut w,[a,b,q,p])?
+    tb_plane(mut s,mut w,[b,c,h,r,q])?
+    tb_plane(mut s,mut w,[c,d,k,h])?
+    tb_plane(mut s,mut w,[d,a,p,l,k])?
+    sp_end(mut s,mut w,[a,b,c,d],bore,false)?
+    let top:Vec<V>=[l]
+    for x in mouth {top.push(x)}
+    top.push(r)
+    top.push(h)
+    top.push(k)
+    sp_end(mut s,mut w,top,[],true)?
+}
+
+priv fn ec_hole(t:f64,z:f64) -> V {
+    V{x:20.0+4.0*std.f64.cos(t),y:6.0+4.0*std.f64.sin(t),z}
+}
+
+priv fn ec_chamfer() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let pi=std.f64.PI
+    let alpha=std.f64.asin(0.25)
+    let t:[f64;5]=[-alpha,0.5*pi,pi+alpha,1.5*pi,2.0*pi-alpha]
+    let bore:Vec<V>=[]
+    for j in 0..4 {
+        bore.push(ec_hole(t[j],0.0))
+        sp_patch(mut s,mut w,2,1,false) { u,v =>
+            let p=ec_hole(sp_blend(t[j],t[j+1],u),0.0)
+            V{x:p.x,y:p.y,z:v*std.num.min(20.0,15.0+p.y)}
+        }?
+    }
+    let left=ec_hole(t[2],20.0)
+    let right=ec_hole(t[0],20.0)
+    tb_plane(mut s,mut w,[V{z:15.0},V{x:40.0,z:15.0},V{x:40.0,y:5.0,z:20.0},
+        right,ec_hole(t[3],17.0),left,V{y:5.0,z:20.0}])?
+    ec_box(mut s,mut w,5.0,bore,[left,ec_hole(t[1],20.0),right])?
+    seal_shell(move w,s)?
+}
+
+priv fn ec_round_position(x:f64,t:f64) -> V {
+    V{x,y:6.0-6.0*std.f64.cos(t),z:14.0+6.0*std.f64.sin(t)}
+}
+
+priv fn ec_round() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let h=std.f64.HALF_PI
+    let t=std.f64.acos(2.0/3.0)
+    let xs:[f64;8]=[0.0,40.0,40.0,24.0,24.0,16.0,16.0,0.0]
+    let angle:[f64;8]=[0.0,0.0,h,h,t,t,h,h]
+    let ring:Vec<u64>=[]
+    for i in 0..8 {
+        let j=(i+1)%8
+        let a=ec_round_position(xs[i],angle[i])
+        let b=ec_round_position(xs[j],angle[j])
+        if xs[i]==xs[j] {
+            let cp=tb_curve { u => ec_round_position(xs[i],sp_blend(angle[i],angle[j],u)) }
+            sp_use(mut s,mut w,mut ring,cp,bezier_basis(11),true)?
+        } else {sp_link(mut s,mut w,mut ring,a,b,[],bezier_basis(2),true)?}
+    }
+    let axis=w.frame(V{y:6.0,z:14.0},V{x:1.0},V{y:1.0})
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$axis,6.)")
+    s.faces.push(w.face(ring,surface,true))
+    let walls:[V;6]=[ec_round_position(16.0,t),ec_round_position(24.0,t),ec_round_position(24.0,h),
+        V{x:24.0,y:10.0,z:20.0},V{x:16.0,y:10.0,z:20.0},ec_round_position(16.0,h)]
+    let bore=sd_level(walls,0.0)
+    for i in 0..6 {
+        let j=(i+1)%6
+        tb_plane(mut s,mut w,[bore[j],bore[i],walls[i],walls[j]])?
+    }
+    ec_box(mut s,mut w,6.0,bore,[walls[5],walls[4],walls[3],walls[2]])?
+    seal_shell(move w,s)?
+}
+
+pub fn crossed_rim(round:bool) -> str fails {Error} {
+    if round {ec_round()?} else {ec_chamfer()?}
+}

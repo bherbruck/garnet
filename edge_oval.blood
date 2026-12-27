@@ -1,0 +1,76 @@
+namespace garnet
+
+// The outer parallels of a smooth strictly convex outline have
+// length L+2*pi*x, by total turning. Sweeping a corner section
+// therefore uses just its area and first moment. The sign of its
+// displacement changes for a hole, but its skin changes identically.
+@derive(Copy)
+priv struct XgOval {f:Placement,box:Brick,oval:DeOval,top:f64,hole:bool,r:f64,round:bool}
+
+priv fn xg_oval(s:SweptBody,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    let .Some(clip)=s.clip else {fail .Unsupported}
+    if s.mode!="extrude" || s.profile.len()!=1 || !s.lips.is_empty() {fail .Unsupported}
+    for edge in s.profile[0] {if edge.conic is .None {fail .Unsupported}}
+    let e=de_common_oval(s.profile[0])?
+    let b=clip.shape
+    let hole=clip.op=="difference" && clip.reverse
+    if hole {
+        if b.lo.z< -1e-9 || b.hi.z>s.height+1e-9 {fail .Unsupported}
+    } else if clip.op!="union" || std.f64.abs(b.hi.z)>1e-9 {fail .Unsupported}
+    let q=pr_local(s.frame,p)
+    if std.f64.abs(q.z-b.hi.z)>1e-7 ||
+       std.f64.abs(std.f64.hypot((q.x-e.c.x)/e.a,(q.y-e.c.y)/e.b)-1.0)*std.num.min(e.a,e.b)>1e-7 {fail .Unsupported}
+    let size=rx_sub(b.hi,b.lo)
+    let h=if hole {size.z} else {s.height}
+    if r>=h || e.c.x-e.a-r<=b.lo.x || e.c.x+e.a+r>=b.hi.x ||
+       e.c.y-e.b-r<=b.lo.y || e.c.y+e.b+r>=b.hi.y {fail .Unsupported}
+    let pi=std.f64.PI
+    let a=pi*e.a*e.b
+    let l=s.section.perimeter
+    if std.f64.abs(s.section.area-a)>1e-9*a {fail .Unsupported}
+    let section=r*r*(if round {1.0-pi*0.25} else {0.5})
+    let moment=r*r*r*(if round {5.0/6.0-pi*0.25} else {1.0/6.0})
+    let new_skin=if round {r*l*pi*0.5+2.0*pi*r*r*(pi*0.5-1.0)}
+                 else {1.4142135623730951*r*(l+pi*r)}
+    let change=section*l+2.0*pi*moment
+    let volume=size.x*size.y*size.z+(if hole {-1.0} else {1.0})*(a*h+change)
+    let area=2.0*(size.x*size.y+size.z*(size.x+size.y))+l*h-
+        (if hole {2.0*a} else {0.0})+new_skin-r*(2.0*l+pi*r)
+    .{volume,area,shape:.Oval(.{f:s.frame,box:b,oval:e,top:s.height,hole,r,round})}
+}
+
+// The contact on an exterior ellipse satisfies
+// X_i = q_i*a_i²/(a_i²+lambda), lambda>=0. The level equation
+// decreases strictly, so the nearest contact is unique. For interior
+// samples the blend cannot enter the outline; only the sign matters.
+priv fn xg_offset(e:DeOval,p:XYZ) -> f64 {
+    let x=std.f64.abs(p.x-e.c.x)
+    let y=std.f64.abs(p.y-e.c.y)
+    let rho=std.f64.hypot(x/e.a,y/e.b)
+    if rho<=1.0 {return (rho-1.0)*std.num.min(e.a,e.b)}
+    let lo=0.0f64
+    let hi=std.f64.hypot(x*e.a,y*e.b)
+    for _ in 0..54 {
+        let u=(lo+hi)*0.5
+        let a=x*e.a/(e.a*e.a+u)
+        let b=y*e.b/(e.b*e.b+u)
+        if a*a+b*b>1.0 {lo=u} else {hi=u}
+    }
+    hi*std.f64.hypot(x/(e.a*e.a+hi),y/(e.b*e.b+hi))
+}
+
+priv fn xg_oval_distance(s:XgOval,p:XYZ) -> f64 {
+    let q=pr_local(s.f,p)
+    let b=s.box
+    let dx=std.num.max(b.lo.x-q.x,q.x-b.hi.x)
+    let dy=std.num.max(b.lo.y-q.y,q.y-b.hi.y)
+    let outer=std.num.max(b.lo.z-q.z,std.num.max(dx,dy))
+    let d=xg_offset(s.oval,q)
+    let z=(if s.hole {-1.0} else {1.0})*(q.z-b.hi.z)
+    let gap=std.num.min(d,z)
+    if d>= -1e-7 && z>= -1e-7 && d<s.r && z<s.r {
+        gap=if s.round {s.r-std.f64.hypot(s.r-d,s.r-z)} else {(d+z-s.r)/1.4142135623730951}
+    }
+    let face=if s.hole {-gap} else {std.num.max(gap,q.z-s.top)}
+    std.num.max(outer,face)
+}

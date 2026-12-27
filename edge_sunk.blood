@@ -1,0 +1,148 @@
+namespace garnet
+
+// A post intersecting a wall whose generators run parallel to the
+// post. At fixed elevation z, v=c*y-s*z measures signed distance from
+// the wall face. The cylinder therefore has the same disk in (x,v)
+// at every height, even when its footprint on the floor is elliptic.
+@derive(Copy)
+priv struct XnBody {
+    f:Placement,hole:bool,s:f64,c:f64,half:f64,height:f64,front:f64,back:f64,
+    floor:f64,width:f64,radius:f64=0.0,gap:f64=0.0,cap:f64=0.0,r:f64=0.0
+}
+
+priv fn xn_segment(r:f64,d:f64) -> f64 {
+    r*r*(std.f64.PI*0.5+std.f64.asin(d/r))+d*pm_width(r,d)
+}
+priv fn xn_sharp(g:XnBody) -> XgBody {
+    let w=2.0*g.half
+    let h=g.height
+    let y=g.front+g.back
+    let c=g.c
+    let s=g.s
+    let volume=w*(y*g.floor+g.width*h)
+    let area=2.0*(y*w+(w+y)*g.floor+(w/c+g.width)*h)
+    if g.radius>0.0 {
+        let r=g.radius
+        let d=g.gap
+        let span=pm_width(r,d)
+        let base=xn_segment(r,d)
+        let turn=std.f64.PI+2.0*std.f64.asin(d/r)
+        if g.hole {
+            let end=h*(g.front+0.5*h*s/c)
+            volume=w*end-h*base/c
+            area=2.0*end+w*(2.0*g.front+h*s/c+h+h/c)-2.0*base/c+h*(r*turn-2.0*span)/c
+        } else {
+            // Integrate the oblique cap height cap-s*(v+gap) on
+            // the exposed circular segment and along its arc.
+            volume+=(g.cap*base+(2.0/3.0)*s*span*span*span)/c
+            area+=base*(1.0-1.0/c)+(r*turn*g.cap+2.0*s*r*span-2.0*span*(g.cap-s*d))/c
+        }
+    }
+    .{shape:.Sunk(g),area,volume}
+}
+
+priv fn xn_join(g:XnBody,tool:PrimitivePatch) -> XgBody fails {RectError} {
+    if g.radius!=0.0 || tool.kind!=2 {fail .Unsupported}
+    let k=rb_local(g.f,tool.f.z)
+    if std.f64.abs(k.x)+std.f64.abs(k.y-g.s)+std.f64.abs(k.z-g.c)>1e-10 {fail .Unsupported}
+    let q=pr_local(g.f,tool.f.origin)
+    let d=g.s*q.z-g.c*q.y
+    let r=tool.r
+    let cap=q.z+tool.h*g.c
+    let shift=r*std.f64.abs(g.s)
+    if !(std.f64.abs(q.x)<1e-8 && r<g.half && d>0.0 && d<r && q.z+shift<0.0) {fail .Unsupported}
+    if g.hole {
+        if cap-shift<=g.height || d+r>=g.c*g.front+std.num.min(0.0,g.height*g.s) {fail .Unsupported}
+    } else if r-d>=g.c*g.width || q.z-shift<= -g.floor || cap+shift>=g.height || cap<=shift ||
+              d+r>=g.c*g.front {fail .Unsupported}
+    xn_sharp(XnBody{gap:d,radius:r,cap,..g})
+}
+
+priv fn xn_rect_rib(box:RectBody) -> XnBody fails {RectError} {
+    if box.cells.len()<2 || box.cells.len()>96 {fail .Unsupported}
+    let empty:Vec<Brick>=[]
+    let x=rx_levels(box.cells,empty,0)
+    let y=rx_levels(box.cells,empty,1)
+    let z=rx_levels(box.cells,empty,2)
+    if x.len()!=2 || y.len()!=4 || z.len()<3 {fail .Unsupported}
+    let bits=rx_marks(box.cells,x,y,z,3*(z.len()-1))?
+    let index=0u64
+    for k in 0..z.len()-1 {
+        if !bits[3*k+1] || bits[3*k]!=bits[3*k+2] {fail .Unsupported}
+        if bits[3*k] {
+            if index!=0 {fail .Unsupported}
+        } else if index==0 {
+            if k==0 {fail .Unsupported}
+            index=k
+        }
+    }
+    if index==0 {fail .Unsupported}
+    let origin=rx_world(box.frame,.{x:0.5*(x[0]+x[1]),y:y[1],z:z[index]})
+    .{f:Placement{origin,..box.frame},hole:false,s:0.0,c:1.0,half:(x[1]-x[0])*0.5,
+      height:z[z.len()-1]-z[index],front:y[1]-y[0],back:y[3]-y[1],floor:z[index]-z[0],width:y[2]-y[1]}
+}
+
+priv fn xn_support(wall:WireSolid,plate:Option<PrimitivePatch>) -> XnBody fails {RectError} {
+    let f=rb_origin_frame()
+    let w=0.0f64
+    let a=rx_zero()
+    let b=rx_zero()
+    let d=rx_zero()
+    let e=rx_zero()
+    if wall is .Blend(.Prism(pr)) {
+        if pr.polygon.len()!=4 {fail .Unsupported}
+        for size in pr.treatments {if size!=0.0 {fail .Unsupported}}
+        f=pr.f
+        w=pr.h
+        a=pr.polygon[0]
+        b=pr.polygon[1]
+        d=pr.polygon[2]
+        e=pr.polygon[3]
+    } else if wall is .Rect(box) {
+        if box.cells.len()!=1 || plate is .Some(_) {fail .Unsupported}
+        let t=box.cells[0]
+        f=Placement{origin:rx_add(box.frame.origin,rx_scale(box.frame.z,t.lo.z)),..box.frame}
+        w=t.hi.z-t.lo.z
+        a=pr_xy(t.lo.x,t.lo.y)
+        b=pr_xy(t.hi.x,t.lo.y)
+        d=pr_xy(t.hi.x,t.hi.y)
+        e=pr_xy(t.lo.x,t.hi.y)
+    } else {fail .Unsupported}
+    let hole=plate is .None
+    if a.y!=b.y || d.y!=e.y || a.x>=b.x || d.y<=a.y || e.x>=d.x {fail .Unsupported}
+    let tilt=if hole {(d.x-b.x)/(d.y-a.y)} else {(e.x-a.x)/(d.y-a.y)}
+    if std.f64.abs(tilt)>0.4 {fail .Unsupported}
+    let c=1.0/std.f64.hypot(1.0,tilt)
+    let s=tilt*c
+    let width=b.x-a.x
+    let side=if hole {b.x} else {a.x-tilt*a.y}
+    let base=if hole {a.y} else {0.0}
+    let height=d.y-base
+    let frame=Placement{origin:rx_world(f,.{x:side,y:base,z:w*0.5}),x:f.z,y:f.x,z:f.y}
+    if plate is .Some(block) {
+        if block.kind!=0 || a.y>=0.0 || d.y<=0.0 || std.f64.abs(d.x-e.x-width)>1e-10 ||
+           rx_len(rx_sub(block.f.z,frame.z))+rx_len(rx_sub(block.f.x,frame.x))>1e-10 {fail .Unsupported}
+        let low=pr_local(frame,rx_world(block.f,block.lo))
+        let high=pr_local(frame,rx_world(block.f,block.hi))
+        if std.f64.abs(high.z)+std.f64.abs(low.x+w*0.5)+std.f64.abs(high.x-w*0.5)>1e-8 ||
+           low.z>=a.y || low.y>=std.num.min(0.0,a.x-side) || high.y<=std.num.max(width,b.x-side) {fail .Unsupported}
+        return .{f:frame,hole,s,c,half:w*0.5,height,front:-low.y,back:high.y,floor:-low.z,width}
+    }
+    if e.x!=a.x {fail .Unsupported}
+    .{f:frame,hole,s,c,half:w*0.5,height,front:width,back:0.0,floor:0.0,width:0.0}
+}
+priv fn xn_boolean(a:WireSolid,b:WireSolid,cmd:str) -> XgBody fails {RectError} {
+    if cmd=="difference" && a is .Blend(.Prism(pr)) && b is .Round(_) {
+        if (try xh_stock(pr,patch(b)?)) is .Ok(drilled) {return move drilled}
+    }
+    if cmd=="union" && a is .Rect(_) && b is .Blend(.Prism(_)) {
+        return xn_sharp(xn_support(b,.Some(patch(a)?))?)
+    }
+    if !(b is .Round(_)) {fail .Unsupported}
+    if cmd=="union" {
+        if a is .EdgeRoll(body) && body.shape is .Sunk(base) {return xn_join(base,patch(b)?)?}
+        if a is .Rect(box) {return xn_join(xn_rect_rib(box)?,patch(b)?)?}
+    }
+    if cmd=="difference" {return xn_join(xn_support(a,.None)?,patch(b)?)?}
+    fail .Unsupported
+}

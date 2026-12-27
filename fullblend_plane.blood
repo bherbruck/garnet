@@ -1,0 +1,120 @@
+namespace garnet
+
+// If every Bernstein control lies on the same plane, construct the
+// blend on the two exact planes, cutting each end at its oblique face.
+pub struct PlaneTrim {
+    deck:HeightBlock,n:XYZ,m:XYZ,axis:XYZ,c:XYZ,w:XYZ,r:f64,
+    round:bool,area:f64,volume:f64
+}
+
+priv fn fh_plane(s:HeightBlock,edge:XYZ,r:f64,round:bool) -> BlendBody fails {RectError} {
+    if s.u.len()!=8 || s.v.len()!=8 {fail .Unsupported}
+    let z=s.net[0][0]
+    let u=s.net[3][0]-z
+    let v=s.net[0][3]-z
+    let low=z
+    for i in 0..4 {
+        for j in 0..4 {
+            if std.f64.abs(s.net[i][j]-z-(u*i.to_f64()+v*j.to_f64())/3.0)>1e-11 {fail .Unsupported}
+            low=std.num.min(low,s.net[i][j])
+        }
+    }
+    let x=rb_unit(s.f.x)?
+    let y=rb_unit(s.f.y)?
+    let w=rx_len(s.f.x)
+    let h=rx_len(s.f.y)
+    let a=rx_sub(edge,s.f.origin)
+    let q=rx_dot(a,x)
+    let p=rx_dot(a,y)
+    if std.f64.abs(rx_dot(a,s.f.z)-z-u*q/w-v*p/h)>1e-7 || std.f64.abs(rx_dot(x,y))>1e-12 {fail .Unsupported}
+    let along=q>1e-7 && q<w-1e-7
+    if (!along && !(p>1e-7 && p<h-1e-7)) ||
+       (along && std.num.min(std.f64.abs(p),std.f64.abs(h-p))>1e-7) ||
+       (!along && std.num.min(std.f64.abs(q),std.f64.abs(w-q))>1e-7) {fail .Unsupported}
+    let n=if along {rx_scale(y,fb_sign(p-h/2.0))} else {rx_scale(x,fb_sign(q-w/2.0))}
+    let m=rb_unit(rx_sub(s.f.z,rx_add(rx_scale(x,u/w),rx_scale(y,v/h))))?
+    let axis=rb_unit(rx_cross(n,m))?
+    let cosine=std.f64.abs(rx_dot(axis,if along {x} else {y}))
+    let length=(if along {w} else {h})/cosine
+    let k=rx_dot(m,n)
+    let angle=std.f64.acos(k)
+    let half=angle*0.5
+    let t=if round {std.f64.tan(half)} else {1.0}
+    if !(r>0.0 && r*t/cosine<std.num.min(low,if along {h} else {w})) {fail .Unsupported}
+    let cut=if round {r*r*(t-half)} else {0.5*r*r*std.f64.sin(angle)}
+    let face=if round {r*angle} else {2.0*r*std.f64.cos(half)}
+    let c=rx_sub(edge,rx_scale(rx_add(n,m),r/(1.0+k)))
+    let point=rx_sub(edge,rx_scale(rb_unit(rx_add(m,n))?,r*std.f64.sin(half)))
+    let area=s.area+(face-2.0*r*t)*length-2.0*cut/cosine
+    let volume=s.moments.v-cut*length
+    .Extended(.Plane(.{deck:s.clone(),n,m,axis,c,w:point,r,round,area,volume}))
+}
+
+priv fn fh_plane_query(s:PlaneTrim,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "write_step"=>std.json.encode(fh_step(s)?)
+        "centroid" | "inertia"=>ss_moment_result(fh_trim_moments(s)?,cmd)?
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "betti"=>"[1,0,0]"
+        "check"=>{
+            if !(s.area>0.0 && s.volume>0.0 && std.f64.is_finite(s.area+s.volume)) {fail .Failed}
+            "[]"
+        }
+        "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {
+                let gap=slab_gap(s.deck,p)
+                if s.round {
+                    let q=rx_sub(p,s.c)
+                    let t=rx_dot(q,s.n)
+                    let u=rx_dot(q,s.m)
+                    let k=rx_dot(s.n,s.m)
+                    if t>=k*u && u>=k*t {gap=std.num.max(gap,rx_len(rx_cross(q,s.axis))-s.r)}
+                } else {gap=std.num.max(gap,rx_dot(rx_sub(p,s.w),rb_unit(rx_add(s.n,s.m))?))}
+                out.push(if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+
+
+// The strip removed from the deck is a parallel extrusion between
+// oblique end cuts. Integrate its normal section as a fan from the
+// sharp edge and project each generator back to the stock end planes.
+priv fn fh_trim_moments(s:PlaneTrim) -> Moments fails {RectError} {
+    let f=s.deck.f
+    let result=s.deck.moments.clone()
+    let x=rx_cross(f.z,s.n)
+    let width=std.f64.abs(rx_dot(f.x,x))+std.f64.abs(rx_dot(f.y,x))
+    let length=width/std.f64.abs(rx_dot(x,s.axis))
+    let middle=rx_add(f.origin,rx_scale(rx_add(f.x,f.y),0.5))
+    let k=rx_dot(s.n,s.m)
+    let angle=std.f64.acos(k)
+    let e=rx_add(s.c,rx_scale(rx_add(s.n,s.m),s.r/(1.0+k)))
+    let u=rb_unit(rx_sub(s.m,rx_scale(s.n,k)))?
+    let v=rb_unit(rx_sub(s.n,rx_scale(s.m,k)))?
+    for i in 0..16 {
+        let g=pr_gauss(i)
+        let offset=rx_scale(sw_mix(u,v,g[0]),-s.r)
+        let tangent=rx_scale(rx_sub(u,v),s.r)
+        if s.round {
+            let a=angle*g[0]
+            let dx=std.f64.cos(a)
+            let dy=std.f64.sin(a)
+            offset=rx_add(rx_sub(s.c,e),rx_scale(rx_add(rx_scale(s.n,dx),rx_scale(u,dy)),s.r))
+            tangent=rx_scale(rx_sub(rx_scale(u,dx),rx_scale(s.n,dy)),s.r*angle)
+        }
+        let da=rx_len(rx_cross(offset,tangent))*g[1]
+        for t in [0.21132486540518713f64,0.7886751345948129] {
+            let p=rx_add(e,rx_scale(offset,t))
+            let center=rx_add(p,rx_scale(s.axis,rx_dot(rx_sub(middle,p),x)/rx_dot(s.axis,x)))
+            let vol= -0.5*t*length*da
+            lump(mut result,center,vol)
+            dyad(mut result,s.axis,vol*length*length/12.0)
+        }
+    }
+    result
+}

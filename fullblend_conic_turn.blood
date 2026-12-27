@@ -1,0 +1,85 @@
+namespace garnet
+
+// Trim a straight meridian and an adjacent rational conic directly in
+// their generating plane. Rolling contact is the first intersection of
+// the line and conic normal offsets. A chamfer uses Euclidean chords.
+priv fn gc_center(edge:SwEdge,t:f64,r:f64) -> XYZ fails {RectError} {
+    let j=sw_jet(edge,0,t)?
+    rx_add(j.p,rx_scale(sk_turn(rb_unit(j.t)?),r))
+}
+
+priv fn gc_body(s:SweptBody,point:XYZ,d1:f64,d2:f64,round:bool) -> BlendBody fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 || !direct_near(s.angle,std.f64.PI*2.0) {fail .Unsupported}
+    if !(d1>0.0 && d2>0.0) {fail .Invalid}
+    let p=pr_local(s.frame,point)
+    let q=pr_xy(std.f64.hypot(p.x,p.y),p.z)
+    let path=s.profile[0].view_of()
+    let k=path.len()
+    for i in 1..path.len() {
+        if path[i].conic is .None || path[i-1].line.len()!=2 {continue}
+        if rx_len(rx_sub(q,sw_xy(path[i-1].line[1])?))<1.01e-7 {k=i;break}
+    }
+    if k==path.len() {fail .Unsupported}
+    let .Some(c)=path[k].conic else {fail .Unsupported}
+    let raw=SpinArc {p:sw_xy(c.a)?,q:sw_xy(c.apex)?,r:sw_xy(c.b)?,w:c.w}
+    let corner=sw_xy(path[k-1].line[1])?
+    let a=sw_xy(path[k-1].line[0])?
+    let u=rb_unit(rx_sub(corner,a))?
+    let n=sk_turn(u)
+    if rx_dot(n,sw_jet(path[k],0,0.0)?.t)<=0.0 {fail .Unsupported}
+    let lo=0.0
+    let hi=1.0
+    let found=false
+    for i in 1..65 {
+        let t=i.to_f64()/64.0
+        let gap=if round {rx_dot(n,rx_sub(gc_center(path[k],t,d1)?,corner))-d1}
+            else {rx_len(rx_sub(spin_bezier(raw,t),corner))-d2}
+        if gap>=0.0 {hi=t;found=true;break}
+        lo=t
+    }
+    if !found {fail .Unsupported}
+    for _ in 0..52 {
+        let t=0.5*(lo+hi)
+        let gap=if round {rx_dot(n,rx_sub(gc_center(path[k],t,d1)?,corner))-d1}
+            else {rx_len(rx_sub(spin_bezier(raw,t),corner))-d2}
+        if gap>=0.0 {hi=t} else {lo=t}
+    }
+    let t=0.5*(lo+hi)
+    let tail=spin_sub(raw,t,1.0)
+    if std.f64.abs(tail.r.x)<1e-12 {tail.r.x=0.0}
+    let end=tail.p
+    let start=rx_sub(corner,rx_scale(u,d1))
+    let joint=SpinArc{p:start,q:rx_scale(rx_add(start,end),0.5),r:end,w:1.0}
+    if round {
+        let center=gc_center(path[k],t,d1)?
+        start=rx_sub(center,rx_scale(n,d1))
+        let v=rx_scale(rx_sub(end,center),1.0/d1)
+        let denom=1.0-rx_dot(n,v)
+        if denom<1e-12 {fail .Unsupported}
+        let middle=rx_add(center,rx_scale(rx_sub(v,n),d1/denom))
+        joint=.{p:start,q:middle,r:end,w:std.f64.sqrt(denom/2.0)}
+    }
+    if rx_dot(u,rx_sub(start,a))<=0.0 || rx_dot(u,rx_sub(corner,start))<=0.0 {fail .Unsupported}
+    let input=spin_profile(s)?
+    let out:Vec<SpinArc>=[]
+    let inserted=false
+    for e in input {
+        if rx_len(rx_sub(e.p,raw.p))<1e-8 && rx_len(rx_sub(e.r,raw.r))<1e-8 {
+            out.push(joint)
+            out.push(tail)
+            inserted=true
+        } else if rx_len(rx_sub(e.r,corner))<1e-8 {
+            out.push(.{p:e.p,q:rx_scale(rx_add(e.p,start),0.5),r:start,w:1.0})
+        } else {out.push(e)}
+    }
+    if !inserted {fail .Unsupported}
+    .Extended(.Meridian(SpinShape {bands:[spin_band(s.frame,move out)?]}))
+}
+priv fn gc_transform(s:SpinShape,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let out:Vec<SpinArc>=[]
+    for e in s.bands[0].curve {
+        out.push(.{p:rx_scale(e.p,k),q:rx_scale(e.q,k),r:rx_scale(e.r,k),w:e.w})
+    }
+    let f=ss_place(map,s.bands[0].f,k)
+    .Extended(.Meridian(SpinShape {bands:[spin_band(f,move out)?]}))
+}

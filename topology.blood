@@ -1,0 +1,167 @@
+namespace garnet
+
+/// Combinatorial boundary invariants. Each closed component, including a
+/// cavity wall, counts as a separate shell.
+@derive(Copy, Eq, Show)
+pub struct Topology {
+    pub edges: u64,
+    pub shells: u64,
+    pub euler: i64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum TopologyError {
+    InvalidIndex { face: u64, vertex: u64 },
+    RepeatedVertex { face: u64 },
+    DuplicateDirection { source: u64, target: u64 },
+    OpenEdge { source: u64, target: u64 },
+    SplitFan { vertex: u64 },
+    IsolatedVertex,
+}
+
+@derive(Copy, Eq, Hash)
+priv struct HalfEdge { source: u64, target: u64 }
+
+priv fn Quad.corner(q: Quad, i: u64) -> u64 {
+    match i % 4 {
+        0 => q.a,
+        1 => q.b,
+        2 => q.c,
+        _ => q.d,
+    }
+}
+
+// The four outgoing half-edges on face f have ids 4*f through 4*f+3.
+priv fn next_corner(h: u64) -> u64 {
+    if h % 4 == 3 { h - 3 } else { h + 1 }
+}
+
+priv fn pair_edges(vertex_count: u64, faces: [Quad]) -> Vec<u64> fails { TopologyError } {
+    let index: Map<HalfEdge, u64> = Map.new()
+    for f in 0..faces.len() {
+        let q = faces[f]
+        if q.a == q.b || q.a == q.c || q.a == q.d || q.b == q.c || q.b == q.d || q.c == q.d {
+            fail .RepeatedVertex { face: f }
+        }
+        for i in 0..4 {
+            let source = q.corner(i)
+            let target = q.corner(i + 1)
+            if source >= vertex_count { fail .InvalidIndex { face: f, vertex: source } }
+            let edge = HalfEdge { source, target }
+            if index.contains(edge) { fail .DuplicateDirection { source, target } }
+            index.insert(edge, f * 4 + i)
+        }
+    }
+
+    let twins: Vec<u64> = Vec.with_capacity(faces.len() * 4)
+    for q in faces {
+        for i in 0..4 {
+            let source = q.corner(i)
+            let target = q.corner(i + 1)
+            let reverse = HalfEdge { source: target, target: source }
+            let .Some(twin) = index.lookup(reverse) else { fail .OpenEdge { source, target } }
+            twins.push(twin)
+        }
+    }
+    twins
+}
+
+// Both twin and next are permutations. Their composition partitions outgoing
+// corners into cyclic fans at each vertex. A second cycle means a pinch,
+// which edge pairing alone cannot detect.
+priv fn audit_fans(vertex_count: u64, faces: [Quad], twins: [u64]) fails { TopologyError } {
+    if vertex_count > twins.len() { fail .IsolatedVertex }
+    let used = Vec.filled(vertex_count, false)
+    let seen = Vec.filled(twins.len(), false)
+    let count: u64 = 0
+    for start in 0..twins.len() {
+        if seen[start] { continue }
+        let vertex = faces[start / 4].corner(start)
+        if used[vertex] { fail .SplitFan { vertex } }
+        used[vertex] = true
+        count += 1
+        let h = start
+        while !seen[h] {
+            seen[h] = true
+            h = next_corner(twins[h])
+        }
+    }
+    if count != vertex_count { fail .IsolatedVertex }
+}
+
+priv fn count_shells(twins: [u64]) -> u64 {
+    let count: u64 = 0
+    let seen = Vec.filled(twins.len() / 4, false)
+    let pending: Vec<u64> = []
+    for start in 0..seen.len() {
+        if seen[start] { continue }
+        count += 1
+        pending.clear()
+        pending.push(start)
+        seen[start] = true
+        let cursor: u64 = 0
+        while cursor < pending.len() {
+            let f = pending[cursor]
+            cursor += 1
+            for i in 0..4 {
+                let neighbor = twins[4 * f + i] / 4
+                if !seen[neighbor] {
+                    pending.push(neighbor)
+                    seen[neighbor] = true
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Check indexed, closed, consistently oriented 2-manifold topology.
+/// Positions, intersections and the global winding of each component are
+/// geometric properties and must be established by the caller.
+pub fn audit(vertex_count: u64, faces: [Quad]) -> Topology fails { TopologyError } {
+    let twins = pair_edges(vertex_count, faces)?
+    audit_fans(vertex_count, faces, twins)?
+    // Each of the four half-edges per face has exactly one opposite.
+    Topology {
+        edges: twins.len() / 2,
+        shells: count_shells(twins),
+        euler: vertex_count.to_i64() - faces.len().to_i64(),
+    }
+}
+
+test "boundary audit rejects open edges, repeated corners and invalid indices" {
+    let q = Quad { a: 0, b: 1, c: 2, d: 3 }
+    let patch: Vec<Quad> = [q]
+    assert (try audit(4, patch)) is .Err(.OpenEdge { .. })
+    assert (try audit(3, patch)) is .Err(.InvalidIndex { .. })
+    patch.push(q)
+    assert (try audit(4, patch)) is .Err(.DuplicateDirection { .. })
+    patch[0] = Quad { c: 0, ..q }
+    assert (try audit(4, patch)) is .Err(.RepeatedVertex { .. })
+}
+
+test "boundary audit distinguishes disjoint shells from a single-vertex pinch" {
+    let mesh: Vec<Quad> = []
+    assert audit(0, mesh)? == Topology { edges: 0, shells: 0, euler: 0 }
+    assert (try audit(std.u64.MAX, mesh)) is .Err(.IsolatedVertex)
+    for s in 0..2 {
+        let k = s * 8
+        mesh.push(.{ a: k, b: k + 3, c: k + 2, d: k + 1 })
+        mesh.push(.{ a: k + 4, b: k + 5, c: k + 6, d: k + 7 })
+        for i in 0..4 {
+            let a = k + i
+            let b = k + (i + 1) % 4
+            mesh.push(.{ a, b, c: b + 4, d: a + 4 })
+        }
+    }
+    assert audit(16, mesh)? == Topology { edges: 24, shells: 2, euler: 4 }
+    assert (try audit(17, mesh)) is .Err(.IsolatedVertex)
+    // Weld only vertex 15 to vertex 0. Every edge still has two sides.
+    for q in mut mesh {
+        if q.a == 15 { q.a = 0 }
+        if q.b == 15 { q.b = 0 }
+        if q.c == 15 { q.c = 0 }
+        if q.d == 15 { q.d = 0 }
+    }
+    assert (try audit(15, mesh)) is .Err(.SplitFan { vertex: 0 })
+}

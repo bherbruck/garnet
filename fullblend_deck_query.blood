@@ -1,0 +1,92 @@
+namespace garnet
+
+priv fn fj_edges(s:RimDeck,edges:[XYZ],face:Option<XYZ>,round:bool,d1:f64,d2:f64) -> BlendBody fails {RectError} {
+    let rims=s.rims.clone()
+    let deck=s.deck.clone()
+    for edge in edges {
+        let q=pr_local(deck.f,edge)
+        let p=pr_xy(q.x,q.y)
+        if std.f64.abs(q.z-fk_top(deck,q.x,q.y).z)>1.01e-7 {fail .Unsupported}
+        let wall=d1
+        let top=d2
+        if face is .Some(w) {
+            let v=pr_local(deck.f,w)
+            if std.f64.abs(v.z-fk_top(deck,v.x,v.y).z)<1e-7 {wall=d2;top=d1}
+        }
+        if std.f64.abs(q.y)<1e-7 {
+            if deck.r>0.0 {fail .Unsupported}
+            let .Extended(.Knot(body))=fk_two(deck.s,deck.h,false,edge,top,wall,round)? else {fail .Failed}
+            deck=move body
+            continue
+        }
+        let found=false
+        for i in 0..rims.len() {
+            let b=rims[i]
+            if std.f64.abs(rx_len(rx_sub(p,b.c))-b.r)>1e-7 {continue}
+            if b.wall>0.0 || found {fail .Unsupported}
+            rims[i]=.{wall,top,round,..b}
+            found=true
+        }
+        if !found {fail .Unsupported}
+    }
+    fj_build(move deck,move rims)?
+}
+
+// For classification invert the blend's projected graph. Parameter
+// updates are clipped to the strip, so the exterior retains the deck.
+priv fn fj_gap(s:KnotBlend,b:FjRim,p:XYZ,gap:f64) -> f64 fails {RectError} {
+    let v=rx_sub(p,b.c)
+    let r=std.f64.hypot(v.x,v.y)
+    let d=r-b.r
+    let wall=if b.boss {std.num.max(d,p.z-b.h)} else {-d}
+    if d<0.0 || b.wall==0.0 {
+        if b.boss {return std.num.min(gap,std.num.max(-p.z,wall))}
+        return std.num.max(gap,wall)
+    }
+    if d>=2.0*b.top {return gap}
+    let phi=std.f64.atan2(v.y,v.x)
+    let t=std.num.min(1.0,d/b.top)
+    if b.round {t=std.f64.sqrt(t)}
+    let eps=1e-5
+    for _ in 0..20 {
+        let q=fj_station(s,b,phi)?
+        let u=fj_jet(q,t,b.wall)
+        let delta=rx_sub(p,u.p)
+        if std.f64.hypot(delta.x,delta.y)<1e-9 {return std.num.max(-p.z,delta.z)}
+        let a=fj_jet(fj_station(s,b,phi+eps)?,t,b.wall)
+        let tangent=rx_scale(rx_sub(a.p,u.p),1.0/eps)
+        let det=rx_cross(u.dt,tangent).z
+        if std.f64.abs(det)<1e-11 {return gap}
+        let dt=rx_cross(delta,tangent).z/det
+        let da=rx_cross(u.dt,delta).z/det
+        if t==1.0 && dt>0.0 && std.f64.abs(da)<1e-6 {return gap}
+        t=std.num.clamp(t+dt,1e-8,1.0)
+        phi+=da
+    }
+    if t==1.0 {return gap}
+    fail .Failed
+}
+
+priv fn fj_query(s:RimDeck,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>{
+            if !(s.volume>0.0 && s.area>0.0 && std.f64.is_finite(s.volume+s.area)) {fail .Failed}
+            "[]"
+        }
+        "betti"=>"[1,1,0]"
+        "classify"=>{
+            let items:Vec<str>=[]
+            for point in points {
+                let p=pr_local(s.deck.f,point)
+                let gap=if s.deck.r==0.0 {slab_gap(s.deck.s,point)} else {fk_pick(s.deck,point)?.gap}
+                for b in s.rims {gap=fj_gap(s.deck,b,p,gap)?}
+                items.push(if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(items)
+        }
+        _=>fail .Unsupported
+    }
+}
+

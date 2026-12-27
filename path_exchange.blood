@@ -1,0 +1,159 @@
+namespace garnet
+
+// AP214. The swept boundary is a manifold B-rep. A Boolean with a
+// primitive uses a CSG_SOLID whose BOOLEAN_RESULT references the two
+// independently closed solid_model operands. Consumers limited to trimmed B-reps may
+// import the free-standing sweep but cannot evaluate the CSG tree.
+priv fn pt_axes(f:Placement) -> Placement {
+    let scale=1.0/rx_len(f.x)
+    let x=rx_scale(f.x,scale)
+    let y=rx_scale(f.y,scale)
+    .{origin:f.origin,x,y,z:rx_cross(x,y)}
+}
+priv fn pt_axis(mut w:SwcFile,f:Placement) -> u64 {
+    let p=w.point(f.origin)
+    let x=w.put("DIRECTION('',${placed_triple(f.x)})")
+    let z=w.put("DIRECTION('',${placed_triple(f.z)})")
+    w.put("AXIS2_PLACEMENT_3D('',#$p,#$z,#$x)")
+}
+
+priv struct PtKnots {multiplicities:str,values:str}
+
+priv fn pt_knots(count:u64) -> PtKnots {
+    let multiplicities="(9"
+    let values="(0."
+    for i in 1..count {
+        multiplicities.push(",8")
+        values.push(",${placed_real(i.to_f64())}")
+    }
+    multiplicities.push(",9)")
+    values.push(",${placed_real(count.to_f64())})")
+    .{multiplicities,values}
+}
+
+priv fn pt_control_ids(mut w:SwcFile,tracks:[PathTrack],p:XYZ) -> Vec<u64> {
+    let row:Vec<u64>=[]
+    for t in tracks {
+        let start=if row.is_empty() {0u64} else {1u64}
+        for k in start..9 {
+            let d=rx_add(rx_scale(t.x[k],p.x),rx_scale(t.y[k],p.y))
+            row.push(w.point(rx_add(t.o[k],d)))
+        }
+    }
+    row
+}
+
+priv fn pt_cap_curve(mut w:SwcFile,a:u64,b:u64,c:u64,weight:f64) -> u64 {
+    let q=placed_real(weight)
+    w.put("(BOUNDED_CURVE() B_SPLINE_CURVE(2,(#$a,#$b,#$c),.UNSPECIFIED.,.F.,.F.) B_SPLINE_CURVE_WITH_KNOTS((3,3),(0.,1.),.UNSPECIFIED.) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE((1.,$q,1.)) REPRESENTATION_ITEM(''))")
+}
+
+priv fn pt_weight_string(count:u64,v:f64) -> str {
+    let q=placed_real(v)
+    let s=q.clone()
+    for j in 1..count {s.push(",$q")}
+    s
+}
+
+priv fn pt_side_surface(mut w:SwcFile,a:[u64],b:[u64],c:[u64],weight:f64,knots:PtKnots,closed:str) -> u64 {
+    let grid="((${swc_refs(a)}),(${swc_refs(b)}),(${swc_refs(c)}))"
+    let u=pt_weight_string(a.len(),1.0)
+    let v=pt_weight_string(a.len(),weight)
+    let weights="(($u),($v),($u))"
+    w.put("(BOUNDED_SURFACE() B_SPLINE_SURFACE(2,8,$grid,.UNSPECIFIED.,.F.,$closed,.F.) B_SPLINE_SURFACE_WITH_KNOTS((3,3),${knots.multiplicities},(0.,1.),${knots.values},.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE($weights) REPRESENTATION_ITEM('') SURFACE())")
+}
+
+// A complete turn can collapse a longitudinal rail to a single pole.
+// The control rows must be constant along its entire parameter range.
+// In this case both incident profile edges use one pole vertex. A
+// profile segment on the axis has no swept area, hence no side face.
+priv fn pt_fixed(tracks:[PathTrack],p:XYZ) -> bool {
+    let origin=rx_world(pt_frame(tracks[0],0.0),p)
+    for row in tracks {
+        for i in 0..9 {
+            let d=rx_add(rx_scale(row.x[i],p.x),rx_scale(row.y[i],p.y))
+            if rx_len(rx_sub(rx_add(row.o[i],d),origin))>1e-10 {return false}
+        }
+    }
+    true
+}
+
+priv fn pt_brep(mut w:SwcFile,pipe:PathPipe) -> u64 {
+    let tracks=pipe.tracks.view_of()
+    let n=pipe.edges.len()
+    let closed=pt_closed(tracks)
+    let flag=if closed {".T."} else {".F."}
+    let last=8*tracks.len()
+    let knots=pt_knots(tracks.len())
+    let rails:Vec<Vec<u64>>=[]
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    let paths:Vec<u64>=[]
+    for edge in pipe.edges {
+        let ids=pt_control_ids(mut w,tracks,edge.a)
+        let fixed=closed && pt_fixed(tracks,edge.a)
+        let c=if fixed {0u64} else {w.put("B_SPLINE_CURVE_WITH_KNOTS('',8,(${swc_refs(ids)}),.UNSPECIFIED.,$flag,.F.,${knots.multiplicities},${knots.values},.UNSPECIFIED.)")}
+        let a=w.put("VERTEX_POINT('',#${ids[0]})")
+        let b=if closed {a} else {w.put("VERTEX_POINT('',#${ids[last]})")}
+        paths.push(if fixed {0u64} else {w.edge(a,b,c)})
+        lo.push(a)
+        hi.push(b)
+        rails.push(move ids)
+    }
+    let faces:Vec<u64>=[]
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        let q=pipe.edges[i]
+        if paths[i]==0 && paths[j]==0 && pt_fixed(tracks,q.b) {continue}
+        let mid=pt_control_ids(mut w,tracks,q.b)
+        let u=pt_cap_curve(mut w,rails[i][0],mid[0],rails[j][0],q.w)
+        let a=w.edge(lo[i],lo[j],u)
+        let b=if closed {a} else {
+            let v=pt_cap_curve(mut w,rails[i][last],mid[last],rails[j][last],q.w)
+            let b=w.edge(hi[i],hi[j],v)
+            bottom.push(w.oriented(a,false))
+            top.push(w.oriented(b,true))
+            b
+        }
+        let surface=pt_side_surface(mut w,rails[i],mid,rails[j],q.w,knots,flag)
+        let ring:Vec<u64>=[w.oriented(a,true)]
+        if paths[j]!=0 {ring.push(w.oriented(paths[j],true))}
+        ring.push(w.oriented(b,false))
+        if paths[i]!=0 {ring.push(w.oriented(paths[i],false))}
+        faces.push(w.face(ring,surface,true))
+    }
+    if !closed {
+        sew_reverse(mut bottom)
+        let start=pt_axis(mut w,pt_axes(pt_frame(tracks[0],0.0)))
+        let finish=pt_axis(mut w,pt_axes(pt_frame(tracks[tracks.len()-1],1.0)))
+        let floor=w.put("PLANE('',#$start)")
+        let ceiling=w.put("PLANE('',#$finish)")
+        faces.push(w.face(bottom,floor,false))
+        faces.push(w.face(top,ceiling,true))
+    }
+    let shell=w.put("CLOSED_SHELL('',(${swc_refs(faces)}))")
+    w.put("MANIFOLD_SOLID_BREP('',#$shell)")
+}
+
+priv fn pt_step(pipe:PathPipe) -> str fails {RectError} {
+    for e in pipe.edges {if e.third is .Some(_) {fail .Unsupported}}
+    let w=SwcFile{data:step_preamble().replace("Orthogonal solid","Spline sweep")}
+    let a=pt_brep(mut w,pipe)
+    let axis=if pt_closed(pipe.tracks) {",#${pt_axis(mut w,pt_axes(pt_frame(pipe.tracks[0],0.0)))}"} else {""}
+    if pipe.clip is .Some(c) {
+        let b=pt_brep_primitive(mut w,c)?
+        let op=if pipe.op=="union" {"UNION"} else if pipe.op=="intersection" {"INTERSECTION"} else {"DIFFERENCE"}
+        let x=if pipe.reverse {b} else {a}
+        let y=if pipe.reverse {a} else {b}
+        let result=w.put("BOOLEAN_RESULT('',.$op.,#$x,#$y)")
+        let root=w.put("CSG_SOLID('',#$result)")
+        w.data.push("#24=CSG_SHAPE_REPRESENTATION('',(#$root$axis),#14);\n")
+    } else {
+        w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$a$axis),#14);\n")
+    }
+    w.data.push("ENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+

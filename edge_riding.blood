@@ -1,0 +1,189 @@
+namespace garnet
+
+// Transition from a wall contact to the lower lip of an oblique
+// cylindrical opening. In local coordinates the floor is z=0 and
+// the vertical wall is swept from B(t) in the XY plane. An open wall
+// is the graph x=b*y*(L-y). A drum uses arc length t about its axis.
+@derive(Copy,std.Eq)
+priv enum XgMode { Block, Rib, Room, Tub, Drum, Tower }
+@derive(Copy)
+priv struct XgWall {
+    mode:XgMode, f:Placement, length:f64, height:f64, depth:f64, bow:f64=0.0,
+    drum:f64=0.0, tool:PrimitivePatch, origin:XYZ, axis:XYZ,
+    stock:Option<PrimitivePatch> = .None, r:f64=0.0
+}
+priv fn xg_grow(g:XgWall) -> bool {g.mode==.Rib || g.mode==.Tub || g.mode==.Tower}
+priv fn xg_out(g:XgWall) -> f64 {if g.mode==.Tower {1.0} else {-1.0}}
+priv fn xg_curve(g:XgWall,t:f64) -> XYZ {
+    if g.drum>0.0 {
+        let angle=t/g.drum
+        return pr_xy(g.drum*std.f64.cos(angle),g.drum*std.f64.sin(angle))
+    }
+    pr_xy(g.bow*t*(g.length-t),t)
+}
+priv fn xg_delta(g:XgWall,t:f64) -> f64 {
+    let q=rx_sub(XYZ{z:g.r,..xg_curve(g,t)},g.origin)
+    rx_len(rx_cross(q,g.axis))-g.tool.r
+}
+
+@derive(Copy)
+priv struct XgJet { c:XYZ,w:XYZ,d:XYZ,rate:f64,cosine:f64,area:f64 }
+priv fn xg_perp(v:XYZ) -> XYZ {pr_xy(-v.y,v.x)}
+
+// A center C on z=r touches Q=(B(t),z(t)) on the rim if |C-Q|=r
+// and (C-Q)·Q'=0. This fixes both components along the horizontal
+// tangent and normal. Differentiate these constraints to get C' and
+// the signed angular speed of the horizontal contact direction W.
+priv fn xg_jet(g:XgWall,t:f64) -> XgJet fails {RectError} {
+    let b=xg_curve(g,t)
+    let first=if g.drum>0.0 {rx_scale(xg_perp(b),1.0/g.drum)} else {pr_xy(g.bow*(g.length-2.0*t),1.0)}
+    let second=if g.drum>0.0 {rx_scale(b,-1.0/(g.drum*g.drum))} else {pr_xy(-2.0*g.bow,0.0)}
+    let speed=rx_len(first)
+    let tangent=rx_scale(first,1.0/speed)
+    let normal=pr_xy(tangent.y,-tangent.x)
+    let turn=rx_dot(normal,second)/speed
+    let side=xg_out(g)
+    let z=g.r
+    let dz=0.0
+    let ddz=0.0
+    if xg_delta(g,t)<0.0 {
+        let k=g.axis
+        let p=rx_sub(b,g.origin)
+        let a=1.0-k.z*k.z
+        let d=rx_sub(p,rx_scale(k,rx_dot(p,k)))
+        let root=std.f64.sqrt(d.z*d.z-a*(rx_dot(d,d)-g.tool.r*g.tool.r))
+        z=(-d.z-root)/a
+        if !(z>0.0 && z<g.r && root>1e-10) {fail .Unsupported}
+        let q=XYZ{z:p.z+z,..p}
+        let m=rx_sub(q,rx_scale(k,rx_dot(q,k)))
+        dz=rx_dot(m,first)/root
+        let ds=rx_cross(XYZ{z:dz,..first},k)
+        ddz=(rx_dot(ds,ds)+rx_dot(m,second))/root
+    }
+    let u=(z-g.r)*dz/speed
+    let h=std.f64.sqrt(z*(2.0*g.r-z))
+    let v=side*pm_width(h,u)
+    if !(std.f64.abs(v)>g.r*1e-8) {fail .Unsupported}
+    let du=(dz*dz+(z-g.r)*ddz-u*rx_dot(second,tangent))/speed
+    let dv=((g.r-z)*dz-u*du)/v
+    let offset=rx_add(rx_scale(tangent,u),rx_scale(normal,v))
+    let c=rx_add(b,offset)
+    let d=rx_add(rx_scale(tangent,speed+du-turn*v),rx_scale(normal,dv+turn*u))
+    let w=rx_scale(offset,1.0/h)
+    let rate=rx_dot(xg_perp(w),rx_sub(d,first))/h
+    // Horizontal ribbon between the two lower contact lines, plus
+    // the strip taken from the wall up to the lip or ordinary contact.
+    let floor=0.5*side*rx_cross(offset,rx_add(first,d)).z
+    let area=floor+speed*z
+    if !(rx_dot(xg_perp(w),d)*side>0.0 && floor>0.0) {fail .Unsupported}
+    .{c,w,d,rate,cosine:(g.r-z)/g.r,area}
+}
+
+// The spandrel has zero flux on the original floor and wall for
+// F=(0,0,z). Its new skin P=C-r*(W*sin(phi)+Z*cos(phi)) therefore
+// gives both the volume swept and the replacement area in one pass.
+priv fn xg_strip(g:XgWall,t:f64) -> XYZ fails {RectError} {
+    let jet=xg_jet(g,t)?
+    let h=0.5*std.f64.acos(jet.cosine)
+    let v=0.0f64
+    let area= -jet.area
+    let speed=rx_len(jet.d)
+    let turn=xg_out(g)*g.r*jet.rate
+    for i in 0..8 {
+        let angle=h*(1.0+slab_nodes(i))
+        let c=std.f64.cos(angle)
+        let width=speed-turn*std.f64.sin(angle)
+        if width<=0.0 {fail .Unsupported}
+        let da=width*g.r*h*slab_weight(i)
+        area+=da
+        v+=da*c*g.r*(1.0-c)
+    }
+    .{x:v,y:area,z:0.0}
+}
+
+priv fn xg_ride(s:XgBody,p:XYZ,r:f64) -> XgBody fails {RectError} {
+    let .Wall(original)=s.shape else {fail .Unsupported}
+    if original.r!=0.0 {fail .Unsupported}
+    let g=XgWall{r,..original}
+    let edge=pr_local(g.f,p)
+    if std.f64.abs(edge.z)>1e-7 || r>=g.height || r>=g.depth {fail .Unsupported}
+    if g.drum>0.0 {
+        if std.f64.abs(rx_len(edge)-g.drum)>1e-7 {fail .Unsupported}
+    } else if edge.y<=0.0 || edge.y>=g.length || std.f64.abs(edge.x-xg_curve(g,edge.y).x)>1e-7 {fail .Unsupported}
+    let intervals:Vec<f64>=[0.0]
+    let riding=xg_delta(g,0.0)<0.0
+    let turns=0u64
+    for i in 1..=128 {
+        let hi=g.length*i.to_f64()/128.0
+        let lo=intervals[intervals.len()-1]
+        if (xg_delta(g,hi)<0.0)!=riding {
+            let a=lo
+            let b=hi
+            for _ in 0..54 {
+                let mid=0.5*(a+b)
+                if (xg_delta(g,mid)<0.0)==riding {a=mid} else {b=mid}
+            }
+            intervals.push(0.5*(a+b))
+            riding= !riding
+            turns+=1
+        }
+        intervals.push(hi)
+    }
+    if turns!=(if g.drum>0.0 {4} else {2}) {fail .Unsupported}
+    let v=0.0f64
+    let area=s.area
+    for i in 1..intervals.len() {
+        let lo=intervals[i-1]
+        let h=(intervals[i]-lo)*0.5
+        if h<1e-14 {continue}
+        for j in 0..8 {
+            let t=lo+h*(1.0+slab_nodes(j))
+            let w=h*slab_weight(j)
+            let q=xg_strip(g,t)?
+            v+=w*q.x
+            area+=w*q.y
+        }
+    }
+    if g.drum==0.0 {
+        let caps=2.0*r*r*(1.0-std.f64.PI/4.0)
+        area+=if g.mode==.Rib {caps} else {-caps}
+    }
+    let volume=s.volume+(if xg_grow(g) {v} else {-v})
+    if !(v>0.0 && volume>0.0 && area>0.0) {fail .Unsupported}
+    .{volume,area,shape:.Wall(g)}
+}
+
+priv fn xg_spandrel(g:XgWall,p:XYZ,d:f64) -> f64 fails {RectError} {
+    let r=g.r
+    if r==0.0 || p.z< -1e-7 || p.z>=r+1e-7 {return d}
+    let side=xg_out(g)
+    let t=if g.drum>0.0 {g.drum*std.f64.atan2(p.y,p.x)} else {p.y}
+    if g.drum>0.0 {
+        let a=side*(std.f64.hypot(p.x,p.y)-g.drum)
+        if a< -1e-7 || a>r+1e-7 {return d}
+    } else {
+        if p.y<0.0 || p.y>g.length {return d}
+        let a=xg_curve(g,t).x-p.x
+        if a< -1e-7 || a>2.0*r+1e-7 {return d}
+    }
+    // The nearest center lies in a section square to the spine.
+    for _ in 0..12 {
+        let q=xg_jet(g,t)?
+        let delta=rx_sub(p,q.c)
+        let f=rx_dot(delta,xg_perp(q.w))
+        let b=rx_dot(q.d,xg_perp(q.w))+q.rate*rx_dot(delta,q.w)
+        if std.f64.abs(b)<1e-10 {return d}
+        let step=f/b
+        t+=step
+        if std.f64.abs(step)<1e-12 {break}
+    }
+    if g.drum==0.0 && (t< -1e-7 || t>g.length+1e-7) {return d}
+    let q=xg_jet(g,t)?
+    let delta=rx_sub(q.c,p)
+    let l=rx_dot(delta,q.w)
+    if l< -1e-7 || l>r*pm_width(1.0,q.cosine)+1e-7 {return d}
+    let distance=std.f64.hypot(l,r-p.z)-r
+    let result=if xg_grow(g) {-distance} else {distance}
+    if g.drum==0.0 && (t<1e-7 || t>g.length-1e-7) {return std.num.max(0.0,result)}
+    result
+}

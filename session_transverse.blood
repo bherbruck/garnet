@@ -1,0 +1,162 @@
+namespace garnet
+
+/// Parallel cylindrical holes in a rectangular plate crossed by a
+/// transverse bar. All cross sections perpendicular to local Y consist of
+/// rectangles. Their endpoints follow circular arcs in X or in Z.
+@derive(Copy)
+priv struct TpAxis { x0:f64,x1:f64,y:f64,z:f64,r:f64 }
+
+priv fn tp_from(a:BoredPlate,t:RoundBody,cmd:str,flip:bool) -> TiledPlate fails {RectError} {
+    if !a.cut || t.kind!=2 || t.inner!=0.0 {fail .Unsupported}
+    let b=bore_basis(a.stock,a.tools[0],true)?
+    if rx_det(b.f)<0.0 {fail .Unsupported}
+    if rx_len(rx_cross(b.f.y,t.frame.z))<1e-11 {
+        let f=b.f
+        let origin=rx_add(f.origin,rx_scale(f.x,b.w))
+        b=.{w:b.d,d:b.w,h:b.h,f:Placement{origin,x:f.y,y:rx_scale(f.x,-1.0),z:f.z}}
+    }
+    if rx_len(rx_cross(b.f.x,t.frame.z))>1e-11 {fail .Unsupported}
+    let c=pr_local(b.f,t.frame.origin)
+    let start=if rx_dot(b.f.x,t.frame.z)>0.0 {c.x} else {c.x-t.h}
+    let d:Vec<BoreDisk>=[]
+    for h in a.tools {d.push(bore_disk(b,h,true)?)}
+    let axis=TpAxis {x0:start,x1:start+t.h,y:c.y,z:c.z,r:t.r}
+    let op:Op=if cmd=="union" {.Union} else if cmd=="difference" {.Cut} else {.Common}
+    tp_build(b,d,axis,op,flip)?
+}
+
+priv fn tp_build(b:BoreBasis,disks:[BoreDisk],t:TpAxis,op:Op,flip:bool) -> TiledPlate fails {RectError} {
+    if t.x0>=0.0 || t.x1<=b.w || t.y<=t.r || t.z<=t.r || t.y+t.r>=b.d || t.z+t.r>=b.h {fail .Unsupported}
+    let list:Vec<BoreDisk>=[]
+    for c in disks {list.push(c)}
+    list.sort_by { (a:BoreDisk,d:BoreDisk) -> Ordering =>
+        if a.x<d.x {.Less} else if a.x>d.x {.Greater} else {.Equal}
+    }
+    let x=0.0
+    for d in list {
+        if d.x-d.r<=x || d.x+d.r>=b.w || d.y<=d.r || d.y+d.r>=b.d {fail .Unsupported}
+        x=d.x+d.r
+    }
+    let s=TiledPlate{base:b,disks:move list,block:dp_stock(b),op,flip,beam:.Some(t),
+                     boundary:PolySolid{vertices:[],facets:[]},mass:moments(b.f.origin),area:0.0}
+    tp_measures(mut s,t)
+    if !(s.area>0.0 && s.mass.v>0.0 && std.f64.is_finite(s.area+s.mass.v)) {fail .Failed}
+    move s
+}
+
+priv fn tp_levels(s:TiledPlate,t:TpAxis) -> Vec<f64> {
+    let y:Vec<f64>=[0.0,s.base.d,t.y-t.r,t.y,t.y+t.r]
+    for d in s.disks {y.push(d.y-d.r);y.push(d.y);y.push(d.y+d.r)}
+    ly_levels(mut y,1e-10)
+}
+
+priv fn tp_root(r:f64,h:f64) -> f64 {
+    if std.f64.abs(h)>=r {0.0} else {std.f64.sqrt((r-h)*(r+h))}
+}
+
+priv fn tp_strip(mut m:Moments,f:Placement,y:f64,z:f64,h:f64,x:f64,width:f64,w:f64) {
+    let dv=h*width*w
+    lump(mut m,rx_world(f,XYZ{x,y,z}),dv)
+    dyad(mut m,f.x,dv*width*width/12.0)
+    dyad(mut m,f.z,dv*h*h/12.0)
+}
+
+// On each event interval use y = mid - half*cos(theta). Its Jacobian
+// cancels endpoint roots in both cylinder area measures. The auxiliary
+// strips subtracted below cannot overlap by construction.
+priv fn tp_measures(mut s:TiledPlate,t:TpAxis) {
+    let b=s.base
+    let f=b.f
+    let levels=tp_levels(s,t)
+    let inside=2.0*std.f64.PI*t.r*t.r
+    let barrel=0.0
+    let common=moments(f.origin)
+    for k in 1..levels.len() {
+        let a=levels[k-1]
+        let end=levels[k]
+        let half=0.5*(end-a)
+        if std.f64.abs(a+half-t.y)>=t.r {continue}
+        for i in 0..64 {
+            let step=std.f64.PI/16.0
+            let u=step*(2.0*(i/8).to_f64()+1.0+slab_nodes(i%8))
+            let y=a+half*(1.0-std.f64.cos(u))
+            let w=step*slab_weight(i%8)*half*std.f64.sin(u)
+            let dz=tp_root(t.r,y-t.y)
+            if dz<=0.0 {continue}
+            let clear=b.w
+            tp_strip(mut common,f,y,t.z,2.0*dz,b.w/2.0,b.w,w)
+            for d in s.disks {
+                let dx=tp_root(d.r,y-d.y)
+                if dx<=0.0 {continue}
+                clear-=2.0*dx
+                tp_strip(mut common,f,y,t.z,2.0*dz,d.x,2.0*dx,-w)
+                inside+=4.0*dz*d.r*w/dx
+            }
+            barrel+=2.0*t.r*clear*w/dz
+        }
+    }
+    let m=moments(f.origin)
+    let area=0.0
+    if s.op==.Common {area=inside+barrel;sj_extend(mut m,common,1.0)}
+    else {
+        sj_extend(mut m,common,-1.0)
+        if s.op==.Union || !s.flip {
+            let v=b.w*b.d*b.h
+            lump(mut m,rx_world(f,XYZ{x:b.w*0.5,y:b.d*0.5,z:b.h*0.5}),v)
+            dyad(mut m,f.x,v*b.w*b.w/12.0)
+            dyad(mut m,f.y,v*b.d*b.d/12.0)
+            dyad(mut m,f.z,v*b.h*b.h/12.0)
+            area+=2.0*(b.w*b.d+b.d*b.h+b.h*b.w)
+            for d in s.disks {
+                let center=rx_world(f,XYZ{x:d.x,y:d.y,z:b.h*0.5})
+                let hole=std.f64.PI*d.r*d.r*b.h
+                add_disk(mut m,center,f.z,d.r*d.r,-hole)
+                dyad(mut m,f.z,-hole*b.h*b.h/12.0)
+                area+=2.0*std.f64.PI*d.r*(b.h-d.r)
+            }
+        }
+        if s.op==.Union || s.flip {
+            let h=t.x1-t.x0
+            let center=rx_world(f,XYZ{x:t.x0+h*0.5,y:t.y,z:t.z})
+            let v=std.f64.PI*t.r*t.r*h
+            add_disk(mut m,center,f.x,t.r*t.r,v)
+            dyad(mut m,f.x,v*h*h/12.0)
+            area+=2.0*std.f64.PI*t.r*(h+t.r)
+        }
+        if s.op==.Union {area-=inside+barrel}
+        else if s.flip {area+=inside-barrel}
+        else {area+=barrel-inside}
+    }
+    s.mass=move m
+    s.area=area
+}
+
+priv fn tp_rod(s:TiledPlate,t:TpAxis) -> PrimitivePatch {
+    let f=s.base.f
+    let origin=rx_world(f,XYZ{x:t.x0,y:t.y,z:t.z})
+    PrimitivePatch {f:Placement{origin,x:f.y,y:f.z,z:f.x},kind:2,r:t.r,top:t.r,h:t.x1-t.x0,
+                    lo:rx_zero(),hi:rx_zero(),volume:0.0,area:0.0}
+}
+
+priv fn tp_area(s:TiledPlate,t:TpAxis,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let n=rb_unit(normal)?
+    let a=dp_as_box(s.base.f,dp_stock(s.base))
+    let b=tp_rod(s,t)
+    let plate=px_single(a,o,n)?
+    let beam=px_single(b,o,n)?
+    let common=px_common(a,b,o,n)?
+    for d in s.disks {
+        let cyl=dp_cylinder(s,d)
+        plate-=px_single(cyl,o,n)?
+        common-=px_common(cyl,b,o,n)?
+    }
+    let v=if s.op==.Union {plate+beam-common} else if s.op==.Common {common}
+        else if s.flip {beam-common} else {plate-common}
+    std.num.max(0.0,v)
+}
+
+priv fn tp_separation(a:BoredPlate,t:RoundBody,cmd:str) -> str fails {RectError} {
+    let q=tp_from(a,t,"intersection",false)?
+    if cmd=="distance" {return "0.0"}
+    std.json.encode(RbContact {gap:0.0,volume:q.mass.v})
+}

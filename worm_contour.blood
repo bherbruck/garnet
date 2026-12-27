@@ -1,0 +1,127 @@
+namespace garnet
+
+// Face-by-face contouring of a sampled gear envelope. Adjacent cubes
+// traverse their common face oppositely, but make the same bilinear
+// saddle decision there. Shared lattice-edge keys weld their vertices.
+// Unlike a diagonal split, this treats the axial directions alike.
+priv struct XqContour {
+    nx:u64,plane:u64,origin:garnet.field.V,h:f64,
+    ids:Map<u64,u64>,mesh:garnet.field.Mesh
+}
+priv fn xq_edge(i:u64,j:u64) -> u64 {
+    let a=std.num.min(i,j)
+    let n=std.num.max(i,j)-a
+    3*a+if n==1 {0} else if n==2 {1} else {2}
+}
+priv fn xq_vertex(mut out:XqContour,s:[f64],cell:[u64;8],edge:u64) -> u64 {
+    let low=cell[edge/3]
+    let axis=edge%3
+    let id=3*low+axis
+    if out.ids.lookup(id) is .Some(index) {return index}
+    let high=low+if axis==0 {1} else if axis==1 {out.nx} else {out.plane}
+    let t=s[low]/(s[low]-s[high])
+    let p=garnet.field.V{
+        x:out.origin.x+out.h*((low%out.nx).to_f64()+if axis==0 {t} else {0.0}),
+        y:out.origin.y+out.h*((low%out.plane/out.nx).to_f64()+if axis==1 {t} else {0.0}),
+        z:out.origin.z+out.h*((low/out.plane).to_f64()+if axis==2 {t} else {0.0})}
+    let index=out.mesh.points.len()
+    out.mesh.points.push(p)
+    out.ids.insert(id,index)
+    index
+}
+priv fn xq_dist(a:garnet.field.V,b:garnet.field.V) -> f64 {
+    let x=b.x-a.x
+    let y=b.y-a.y
+    let z=b.z-a.z
+    x*x+y*y+z*z
+}
+priv fn xq_fan(mut out:XqContour,ring:[u64;12],n:u64) fails {RectError} {
+    let a=ring[0]
+    let b=ring[1]
+    let c=ring[2]
+    if n<3 {fail .Failed}
+    if n==3 {out.mesh.triangles.push(.{a,b,c});return}
+    if n==4 {
+        let d=ring[3]
+        let ac=xq_dist(out.mesh.points[a],out.mesh.points[c])
+        let bd=xq_dist(out.mesh.points[b],out.mesh.points[d])
+        if ac<=bd {
+            out.mesh.triangles.push(.{a,b,c})
+            out.mesh.triangles.push(.{a,b:c,c:d})
+        } else {
+            out.mesh.triangles.push(.{a,b,c:d})
+            out.mesh.triangles.push(.{a:b,b:c,c:d})
+        }
+        return
+    }
+    // All remaining edges are on the cell boundary. A fan from a
+    // strictly interior point never lays a diagonal along a shared face.
+    let p=rx_zero()
+    for i in 0..n {
+        let v=out.mesh.points[ring[i]]
+        p=rx_add(p,XYZ{x:v.x,y:v.y,z:v.z})
+    }
+    let q=rx_scale(p,1.0/n.to_f64())
+    let center=out.mesh.points.len()
+    out.mesh.points.push(.{x:q.x,y:q.y,z:q.z})
+    for i in 0..n {out.mesh.triangles.push(.{a:ring[i],b:ring[(i+1)%n],c:center})}
+}
+priv fn xq_cell(mut out:XqContour,s:[f64],cell:[u64;8]) fails {RectError} {
+    let sides=[[0u64,2,3,1],[4u64,5,7,6],[0u64,4,6,2],[1u64,3,7,5],[0u64,1,5,4],[2u64,6,7,3]]
+    let next=[24u64;24]
+    for face in sides {
+        for i in 0..4 {
+            let a=face[i]
+            let b=face[(i+1)%4]
+            if s[cell[a]]<0.0 || s[cell[b]]>=0.0 {continue}
+            let c=face[(i+2)%4]
+            let d=face[(i+3)%4]
+            let bc=s[cell[c]]>=0.0
+            let da=s[cell[d]]<0.0
+            if bc && da {
+                let inside=s[cell[b]]*s[cell[d]]
+                let outside=s[cell[a]]*s[cell[c]]
+                if inside>outside {bc=false} else {da=false}
+            }
+            next[xq_edge(a,b)]=if bc {xq_edge(b,c)} else if da {xq_edge(d,a)} else {xq_edge(c,d)}
+        }
+    }
+    let ring=[0u64;12]
+    for first in 0..24 {
+        if next[first]==24 {continue}
+        let e=first
+        let n=0u64
+        loop {
+            if n>=12 || e>=24 {fail .Failed}
+            ring[n]=xq_vertex(mut out,s,cell,e)
+            n+=1
+            let target=next[e]
+            next[e]=24
+            if target==first {break}
+            e=target
+        }
+        xq_fan(mut out,ring,n)?
+    }
+}
+priv fn xq_boundary(s:[f64],nx:u64,ny:u64,nz:u64,origin:garnet.field.V,h:f64)
+    -> garnet.field.Mesh fails {RectError} {
+    let m=nx*ny
+    let out=XqContour{nx,plane:m,origin,h,ids:Map.new(),mesh:.{points:[],triangles:[]}}
+    for z in 0..nz-1 {
+        for y in 0..ny-1 {
+            let j=z*m+y*nx
+            for x in 0..nx-1 {
+                let a=j+x
+                let b=a+nx
+                let c=a+m
+                let d=b+m
+                let inside=s[a]<0.0
+                if (s[a+1]<0.0)==inside && (s[b]<0.0)==inside && (s[b+1]<0.0)==inside &&
+                   (s[c]<0.0)==inside && (s[c+1]<0.0)==inside && (s[d]<0.0)==inside &&
+                   (s[d+1]<0.0)==inside {continue}
+                xq_cell(mut out,s,[a,a+1,b,b+1,c,c+1,d,d+1])?
+            }
+        }
+    }
+    out.mesh
+}

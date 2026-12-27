@@ -1,0 +1,329 @@
+namespace garnet
+
+// Two spherical sectors with the same centre and radius. Their directions
+// on the unit sphere are bounded by intersecting small circles.
+@derive(Copy)
+priv struct SwCap {n:XYZ,h:f64}
+@derive(Copy)
+priv struct SwSmall {z:XYZ,x:XYZ,y:XYZ,h:f64,s:f64,a:f64,span:f64}
+priv struct SwSector {o:XYZ,r:f64,arcs:Vec<SwSmall>,a:SwCap,b:SwCap,op:str,m:Moments,area:f64}
+priv fn swsc_profile(x:SweptBody) -> bool {
+    if x.mode!="revolve" || x.zone is .Some(_) || std.f64.abs(x.angle-2.0*std.f64.PI)>1e-10 ||
+       x.profile.len()!=1 || x.profile[0].len()!=3 {return false}
+    let ring=x.profile[0].view_of()
+    let .Some(arc)=ring[1].arc else {return false}
+    if arc.sweep<=0.0 || arc.sweep>std.f64.PI*0.5+1e-10 || std.f64.abs(arc.sweep+arc.start-std.f64.PI*0.5)>1e-10 {return false}
+    if arc.center.len()!=2 || std.f64.hypot(arc.center[0],arc.center[1])>1e-10 {return false}
+    if ring[0].line.len()!=2 || ring[2].line.len()!=2 {return false}
+    std.f64.hypot(ring[0].line[0][0],ring[0].line[0][1])<1e-10 && std.f64.hypot(ring[2].line[1][0],ring[2].line[1][1])<1e-10
+}
+priv fn swsc_pair(a:WireSolid,b:WireSolid) -> bool {
+    if a is .Swept(u) && b is .Swept(v) {
+        return swsc_profile(u) && swsc_profile(v) && rx_len(rx_cross(u.frame.z,v.frame.z))>1e-10 &&
+               rx_len(rx_sub(u.frame.origin,v.frame.origin))<1e-10
+    }
+    false
+}
+priv fn swsc_theta(x:f64) -> f64 {std.f64.acos(std.num.clamp(x,-1.0,1.0))}
+priv fn swsc_arc(a:SwCap,b:SwCap) -> SwSmall fails {RectError} {
+    let c=rx_dot(a.n,b.n)
+    let x=rb_unit(rx_sub(b.n,rx_scale(a.n,c)))?
+    let y=rx_cross(a.n,x)
+    let s=std.f64.sqrt(1.0-a.h*a.h)
+    let k=(b.h-a.h*c)/(s*rx_dot(x,b.n))
+    if !(k> -1.0 && k<1.0) {fail .Unsupported}
+    let t=swsc_theta(k)
+    .{z:a.n,x,y,h:a.h,s,a:-t,span:2.0*t}
+}
+priv fn swsc_jet(c:SwSmall,t:f64) -> SwJet {
+    let x=rx_scale(c.x,c.s)
+    let y=rx_scale(c.y,c.s)
+    let a=std.f64.cos(t)
+    let b=std.f64.sin(t)
+    .{p:rx_add(rx_scale(c.z,c.h),rx_add(rx_scale(x,a),rx_scale(y,b))),t:rx_sub(rx_scale(y,a),rx_scale(x,b))}
+}
+priv fn swsc_make(o:XYZ,r:f64,a:SwCap,b:SwCap,op:str) -> SwSector fails {RectError} {
+    if !(r>0.0 && a.h>= -1e-10 && b.h>= -1e-10 && a.h<1.0 && b.h<1.0) {fail .Unsupported}
+    let x=swsc_arc(a,b)?
+    let y=swsc_arc(b,a)?
+    let turn=2.0*std.f64.PI
+    // Gauss-Bonnet on the spherical lens. The two vertex exterior
+    // angles are equal. On a small circle k_g ds = cos(alpha) dt.
+    let angle=swsc_theta((rx_dot(a.n,b.n)-a.h*b.h)/(x.s*y.s))
+    let omega=turn-2.0*angle-x.h*x.span-y.h*y.span
+    if op=="union" || op=="difference" {
+        omega=turn*(1.0-a.h)-omega
+        x.a= -x.a
+        x.span=turn-x.span
+        if op=="union" {
+            omega+=turn*(1.0-b.h)
+            y.a= -y.a
+            y.span=turn-y.span
+        } else {y.a= -y.a; y.span= -y.span}
+    }
+    let area=r*r*(omega+0.5*(x.s*x.span+y.s*std.f64.abs(y.span)))
+    let m=moments(o)
+    m.v=omega*r*r*r/3.0
+    for i in 0..3 {m.second[i*4]=m.v*r*r/5.0}
+    // Surface divergence on the unit sphere gives the first two
+    // directional moments from boundary integrals only. Radial factors
+    // are R^4/4 and R^5/5 after integrating over the common cone apex.
+    for arc in [x,y] {
+        let w=arc.span/192.0
+        for k in 0..96 {
+            for sign in [-1.0f64,1.0] {
+                let j=swsc_jet(arc,arc.a+w*(2.0*k.to_f64()+1.0+sign/std.f64.sqrt(3.0)))
+                let v=rx_cross(j.p,j.t)
+                m.first=rx_add(m.first,rx_scale(v,w*r*r*r*r/8.0))
+                for u in 0..3 {for v0 in 0..3 {
+                    m.second[u*3+v0]+=w*r*r*r*r*r*(rx_at(v,u)*rx_at(j.p,v0)+rx_at(v,v0)*rx_at(j.p,u))/30.0
+                }}
+            }
+        }
+    }
+    .{o,r,arcs:[x,y],a,b,op:op.clone(),m:move m,area}
+}
+priv fn swsc_solid(move c:SwSector) -> WireSolid {
+    let v=c.m.v
+    let area=c.area
+    .Swept(SweptBody{frame:swc_identity(),mode:"spherical_sectors",section:.{low:rx_zero(),high:rx_zero()},
+        profile:[],height:0.0,rise:0.0,scale:1.0,angle:0.0,volume:v,area,sector:.Some(move c)})
+}
+priv fn swsc_combine(x:SweptBody,y:SweptBody,op:str) -> WireSolid fails {RectError} {
+    let .Some(a)=x.profile[0][1].arc else {fail .Unsupported}
+    let .Some(b)=y.profile[0][1].arc else {fail .Unsupported}
+    if std.f64.abs(a.radius-b.radius)>1e-10 {fail .Unsupported}
+    swsc_solid(swsc_make(x.frame.origin,a.radius,.{n:x.frame.z,h:std.f64.cos(a.sweep)},.{n:y.frame.z,h:std.f64.cos(b.sweep)},op)?)
+}
+priv fn swsc_where(s:SwSector,d:XYZ) -> str {
+    let len=rx_len(d)
+    if len>s.r+1e-7 {return "out"}
+    let a=rx_dot(s.a.n,d)-len*s.a.h
+    let b=rx_dot(s.b.n,d)-len*s.b.h
+    let q=if s.op=="union" {std.num.max(a,b)} else {std.num.min(a,if s.op=="difference" {-b} else {b})}
+    if q< -1e-7 {"out"} else if q<=1e-7 || len>s.r-1e-7 {"on"} else {"in"}
+}
+priv fn swsc_add_roots(mut cuts:Vec<f64>,a:f64,b:f64,c:f64) {
+    let d=b*b-a*c
+    if d<0.0 {return}
+    let k=if b>0.0 {-b-std.f64.sqrt(d)} else {-b+std.f64.sqrt(d)}
+    if std.f64.abs(a)>1e-14 {cuts.push(k/a)}
+    if k!=0.0 {cuts.push(c/k)}
+}
+priv fn swsc_hits(s:SwSector,p:XYZ,d:XYZ) -> Vec<f64> {
+    let cuts:Vec<f64>=[]
+    swsc_add_roots(mut cuts,1.0,rx_dot(p,d),rx_dot(p,p)-s.r*s.r)
+    for q in [s.a,s.b] {
+        let a=rx_dot(q.n,d)
+        let b=rx_dot(q.n,p)
+        if std.f64.abs(q.h)<1e-12 {
+            if std.f64.abs(a)>1e-15 {cuts.push(-b/a)}
+            continue
+        }
+        let h=q.h*q.h
+        swsc_add_roots(mut cuts,a*a-h,a*b-h*rx_dot(p,d),b*b-h*rx_dot(p,p))
+    }
+    cuts.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    let out:Vec<f64>=[]
+    for t in cuts {
+        if t>=0.0 && (out.is_empty() || t>out[out.len()-1]+1e-7) && swsc_where(s,rx_add(p,rx_scale(d,t)))=="on" {out.push(t)}
+    }
+    out
+}
+// Intersect three unit-sphere halfspaces and radially project their
+// surviving arcs onto n dot x = h. Green's theorem contributes
+// h^2 n dot (p cross dp) / (2 (n dot p)^2) on the projected contour.
+priv fn swsc_sections(s:SwSector,n:XYZ,d:f64) -> f64 fails {RectError} {
+    if s.op!="intersection" {fail .Unsupported}
+    if d>=s.r {return 0.0}
+    let caps=[s.a,s.b,SwCap{n,h:d/s.r}]
+    let area=0.0
+    let turn=2.0*std.f64.PI
+    for j in 0..3 {
+        let c=caps[j]
+        let k=if std.f64.abs(c.n.x)<0.9 {pr_xy(1.0,0.0)} else {pr_xy(0.0,1.0)}
+        let x=rb_unit(rx_cross(k,c.n))?
+        let y=rx_cross(c.n,x)
+        let r=std.f64.sqrt(1.0-c.h*c.h)
+        let circle=SwSmall {z:c.n,x,y,h:c.h,s:r,a:0.0,span:turn}
+        let cuts:Vec<f64>=[0.0,turn]
+        for i in 0..3 {
+            if i==j {continue}
+            let other=caps[i]
+            let a=rx_dot(other.n,x)
+            let b=rx_dot(other.n,y)
+            let ab=r*std.f64.hypot(a,b)
+            let g=other.h-rx_dot(c.n,other.n)*c.h
+            if std.f64.abs(g)>=ab {continue}
+            let t=swsc_theta(g/ab)
+            let u=std.f64.atan2(b,a)
+            for q in [u-t,u+t] {cuts.push(if q<0.0 {q+turn} else {q})}
+        }
+        cuts.sort_by {(a:f64,b:f64)->Ordering=>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+        for i in 1..cuts.len() {
+            let u=cuts[i-1]
+            let v=cuts[i]
+            let q=swsc_jet(circle,0.5*(u+v)).p
+            let inside=true
+            for test_cap in caps {if rx_dot(q,test_cap.n)<test_cap.h-1e-12 {inside=false}}
+            if !inside {continue}
+            if j==2 {area+=0.5*s.r*s.r*r*r*(v-u);continue}
+            if d<1e-11 {continue}
+            let dt=(v-u)/128.0
+            for step in 0..128 {
+                let a=swsc_jet(circle,u+dt*(step.to_f64()+0.5))
+                let f=d/rx_dot(n,a.p)
+                area+=0.5*f*f*rx_dot(n,rx_cross(a.p,a.t))*dt
+            }
+        }
+    }
+    std.num.max(0.0,area)
+}
+priv fn swsc_mesh(s:SwSector,tol:f64) -> RbMesh fails {RectError} {
+    if s.op=="difference" || !(tol>0.0) {fail .Unsupported}
+    let estimate=std.f64.ceil(2.0*std.f64.sqrt(s.r/tol))
+    if estimate>1024.0 {fail .Unsupported}
+    let n=std.num.max(estimate.to_u64(),5u64)
+    let ring:Vec<XYZ>=[]
+    for arc in s.arcs {
+        let k=std.num.max(3u64,std.f64.ceil(arc.span*n.to_f64()).to_u64())
+        for j in 0..k {ring.push(swsc_jet(arc,arc.a+arc.span*j.to_f64()/k.to_f64()).p)}
+    }
+    let center=rb_unit(rx_add(ring[0],swsc_jet(s.arcs[0],s.arcs[0].a+s.arcs[0].span).p))?
+    let mesh=RbMesh{positions:[rx_array(s.o),rx_array(rx_add(s.o,rx_scale(center,s.r)))],triangles:[]}
+    let m=ring.len()
+    for j in 1..n+1 {
+        let start=mesh.positions.len()
+        for i in 0..m {
+            let q=rb_unit(sw_mix(center,ring[i],j.to_f64()/n.to_f64()))?
+            mesh.positions.push(rx_array(rx_add(s.o,rx_scale(q,s.r))))
+            let a=start+i
+            let b=start+(i+1)%m
+            if j==1 {mesh.triangles.push([1,a,b])}
+            else {mesh.triangles.push([a-m,a,b]);mesh.triangles.push([a-m,b,b-m])}
+            if j==n {mesh.triangles.push([0,b,a])}
+        }
+    }
+    mesh
+}
+priv fn swsc_query(s:SwSector,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.m.v)
+        "area"=>std.json.encode(s.area)
+        "centroid" | "inertia"=>sw_mass_query(s.m,cmd)
+        "classify"=>{
+            let row:Vec<str>=[]
+            for p in points {row.push(swsc_where(s,rx_sub(p,s.o)))}
+            std.json.encode(row)
+        }
+        "section_area"=>{
+            let n=rb_unit(points[1])?
+            let d=rx_dot(n,rx_sub(points[0],s.o))
+            std.json.encode(swsc_sections(s,if d<0.0 {rx_scale(n,-1.0)} else {n},std.f64.abs(d))?)
+        }
+        "mesh"=>std.json.encode(swsc_mesh(s,tol)?)
+        "raycast"=>std.json.encode(swsc_hits(s,rx_sub(points[0],s.o),rb_unit(points[1])?))
+        "write_step"=>std.json.encode(swsc_step(s)?)
+        "check"=>if s.m.v>0.0 && s.area>0.0 {"[]"} else {fail .Invalid}
+        _=>fail .Unsupported
+    }
+}
+priv fn swsc_axis(mut w:SwcFile,p:XYZ,z:XYZ,x:XYZ) -> u64 {
+    let o=w.point(p)
+    let n=w.put("DIRECTION('',${placed_triple(z)})")
+    let axis=w.put("DIRECTION('',${placed_triple(x)})")
+    w.put("AXIS2_PLACEMENT_3D('',#$o,#$n,#$axis)")
+}
+priv fn swsc_step(s:SwSector) -> str fails {RectError} {
+    if s.op=="difference" {fail .Unsupported}
+    let w=SwcFile {data:step_preamble().replace("Orthogonal solid","Spherical sectors")}
+    let cp=w.point(s.o)
+    let tip=w.put("VERTEX_POINT('',#$cp)")
+    let vertices:Vec<u64>=[]
+    let radial:Vec<u64>=[]
+    for arc in s.arcs {
+        let q=swsc_jet(arc,arc.a).p
+        let p=w.point(rx_add(s.o,rx_scale(q,s.r)))
+        let v=w.put("VERTEX_POINT('',#$p)")
+        vertices.push(v)
+        let dir=w.put("DIRECTION('',${placed_triple(q)})")
+        let vec=w.put("VECTOR('',#$dir,1.)")
+        let curve=w.put("LINE('',#$cp,#$vec)")
+        radial.push(w.edge(tip,v,curve))
+    }
+    let faces:Vec<u64>=[]
+    let boundary:Vec<u64>=[]
+    for i in 0..2 {
+        let arc=s.arcs[i]
+        let j=1-i
+        let x=if s.op=="union" {arc.x} else {rx_scale(arc.x,-1.0)}
+        let axis=swsc_axis(mut w,rx_add(s.o,rx_scale(arc.z,s.r*arc.h)),arc.z,x)
+        let circle=w.put("CIRCLE('',#$axis,${placed_real(s.r*arc.s)})")
+        // Subdivide long circular trims to keep each projected p-curve
+        // well conditioned around the poles of the spherical face.
+        let n=std.num.max(1u64,std.f64.ceil(arc.span*8.0/std.f64.PI).to_u64())
+        let parts:Vec<u64>=[]
+        let a=vertices[i]
+        for k in 1..n+1 {
+            let b=vertices[j]
+            if k<n {
+                let q=swsc_jet(arc,arc.a+arc.span*k.to_f64()/n.to_f64()).p
+                let p=w.point(rx_add(s.o,rx_scale(q,s.r)))
+                b=w.put("VERTEX_POINT('',#$p)")
+            }
+            let edge=w.edge(a,b,circle)
+            boundary.push(w.oriented(edge,true))
+            parts.push(edge)
+            a=b
+        }
+        let line:Vec<u64>=[]
+        line.push(w.oriented(radial[j],true))
+        for k in 0..n {line.push(w.oriented(parts[n-k-1],false))}
+        line.push(w.oriented(radial[i],false))
+        let frame=swsc_axis(mut w,s.o,arc.z,x)
+        let cone=arc.h>1e-10
+        let face=if cone {w.put("CONICAL_SURFACE('',#$frame,0.,${placed_real(swsc_theta(arc.h))})")} else {w.put("PLANE('',#$frame)")}
+        faces.push(w.face(line,face,cone))
+    }
+    let mid=rb_unit(rx_add(s.a.n,s.b.n))?
+    let axis=swsc_axis(mut w,s.o,s.arcs[0].y,rx_scale(mid,-1.0))
+    let sphere=w.put("SPHERICAL_SURFACE('',#$axis,${placed_real(s.r)})")
+    faces.push(w.face(boundary,sphere,true))
+    let shell=w.put("CLOSED_SHELL('',(${swc_refs(faces)}))")
+    let solid=w.put("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+priv fn swsc_decode(source:str) -> WireSolid fails {RectError} {
+    let file=parse_step(source) ?? fail .Invalid
+    let uses:Vec<EdgeUse>=[]
+    let report=inspect_records(file,mut uses,true) ?? fail .Unsupported
+    if report.faces!=3 || report.shells!=1 || report.solids!=1 {fail .Unsupported}
+    let seen:Set<u64>=Set.new()
+    let caps:Vec<SwCap>=[]
+    let r=0.0
+    let o=rx_zero()
+    for edge in uses {
+        if !seen.insert(edge.surface) {continue}
+        let .Some(e)=file.get_view(edge.surface) else {fail .Unsupported}
+        if e.refs.len()!=1 {fail .Unsupported}
+        let f=ar_frame(file,e.refs[0])?
+        if e.kind=="SPHERICAL_SURFACE" {
+            r=ar_radius(e,1)?
+            o=f.origin
+        } else if e.kind=="CONICAL_SURFACE" {caps.push(.{n:f.z,h:std.f64.cos(ar_radius(e,1)?)})}
+        else if e.kind=="PLANE" {caps.push(.{n:f.z,h:0.0})}
+        else {fail .Unsupported}
+    }
+    if caps.len()!=2 || r<=0.0 {fail .Unsupported}
+    for op in ["union","intersection"] {
+        let s=swsc_make(o,r,caps[0],caps[1],op)?
+        if ar_matches(file,swsc_step(s)?) {return swsc_solid(move s)}
+    }
+    fail .Unsupported
+}
+pub fn sw_sector_read(source:str) -> Option<WireSolid> {
+    if (try swsc_decode(source)) is .Ok(x) {return .Some(move x)}
+    .None
+}
+

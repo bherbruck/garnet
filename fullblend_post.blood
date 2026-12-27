@@ -1,0 +1,197 @@
+namespace garnet
+
+// A wall of a post and the spherical support below it are surfaces of
+// revolution about the wall normal through the centre of the ball.
+// In this frame the wall lies at x0, the post on its positive side.
+@derive(Copy)
+priv struct FootBand {
+    f:Placement,curve:BlendArc,lo:f64,hi:f64,index:u64,r:f64
+}
+pub struct PostBlend {post:XpPost,bands:Vec<FootBand>,volume:f64,area:f64}
+
+priv fn pf_frame(post:XpPost,i:u64) -> Placement {
+    let x=if i%2==0 {post.f.x} else {post.f.y}
+    if i>=2 {x=rx_scale(x,-1.0)}
+    .{origin:post.f.origin,x,y:rx_cross(post.f.z,x),z:post.f.z}
+}
+
+priv fn pf_contact(post:XpPost,p:XYZ,size:f64,cmd:str,rho:f64) -> FootBand fails {RectError} {
+    let radius=post.r
+    if !(size>0.0 && size<radius) {fail .Invalid}
+    if std.f64.abs(rx_len(rx_sub(p,post.f.origin))-radius)>1e-7 {fail .Unsupported}
+    for i in 0..4 {
+        let f=pf_frame(post,i)
+        let point=pr_local(f,p)
+        let x=if i<2 {rx_at(post.lo,i)} else {-rx_at(post.hi,i-2)}
+        if std.f64.abs(point.x-x)>1e-7 || point.z<=post.lo.z {continue}
+        let a=rx_dot(f.y,rx_vector(post.f,post.lo))
+        let b=rx_dot(f.y,rx_vector(post.f,post.hi))
+        let lo=std.num.min(a,b)
+        let hi=std.num.max(a,b)
+        if point.y<=lo || point.y>=hi {continue}
+        let sphere=rx_zero()
+        let wall=rx_zero()
+        let weight=0.0
+        let edge=pm_width(radius,x)
+        if cmd=="chamfer" || cmd=="chamfer_distances" || cmd=="fillet_conic" {
+            let theta=std.f64.atan2(edge,x)+2.0*std.f64.asin(size/(2.0*radius))
+            sphere=pr_xy(radius*std.f64.cos(theta),radius*std.f64.sin(theta))
+            wall=pr_xy(x,edge+size)
+            if cmd=="fillet_conic" {
+                if !(rho>0.0 && rho<1.0) {fail .Invalid}
+                weight=rho/(1.0-rho)
+            }
+        } else {
+            let height=pm_width(radius+size,x-size)
+            sphere=pr_xy((x-size)*radius/(radius+size),height*radius/(radius+size))
+            wall=pr_xy(x,height)
+            weight=std.f64.sqrt(0.5*(1.0-sphere.x/radius))
+        }
+        if sphere.x>=x || wall.y>=post.hi.z || std.num.max(-lo,hi)>=sphere.y {fail .Unsupported}
+        let apex=pr_xy(x,(radius*radius-x*sphere.x)/sphere.y)
+        let curve=BlendArc {a:sphere,b:wall,c:apex,w:weight}
+        if cmd=="fillet_g2" {
+            let d=size*(radius+x)/edge
+            let e=pr_xy(x,edge)
+            let triangle=BlendArc {a:rx_add(e,rx_scale(pr_xy(-edge,x),d/radius)),b:pr_xy(x,edge+d),c:e,w:weight}
+            curve.w=sm_g2(triangle,rho)?
+        }
+        return .{f,curve,lo,hi,index:i,r:radius}
+    }
+    fail .Unsupported
+}
+
+// In the plane of constant x, the strip fills the region between
+// two circles up to the two side planes. Integrate y analytically
+// before the smooth one-dimensional quadrature along the meridian.
+priv fn pf_strip(s:f64,y:f64) -> f64 {
+    0.5*(y*pm_width(s,y)+s*s*std.f64.asin(y/s))
+}
+priv fn pf_area(s:f64,b:FootBand) -> f64 {pf_strip(s,b.hi)-pf_strip(s,b.lo)}
+priv fn pf_angle(s:f64,b:FootBand) -> f64 {std.f64.asin(b.hi/s)-std.f64.asin(b.lo/s)}
+
+priv fn pf_measure(b:FootBand) -> Vec<f64> {
+    let volume=0.0
+    let area=pf_area(pm_width(b.r,b.curve.b.x),b)-pf_area(b.curve.b.y,b)
+    for k in 0..2 {
+        for i in 0..16 {
+            let q=pr_gauss(i)
+            let jet=pf_jet(b.curve,0.5*(k.to_f64()+q[0]))
+            let w=0.5*q[1]
+            let x=jet.p.x
+            let s=jet.p.y
+            let a=pm_width(b.r,x)
+            let dx=jet.v.x*w
+            volume+=dx*(pf_area(s,b)-pf_area(a,b))
+            area+=w*s*pf_angle(s,b)*rx_len(jet.v)-dx*b.r*pf_angle(a,b)
+            area+=dx*(pm_width(s,b.lo)-pm_width(a,b.lo)+pm_width(s,b.hi)-pm_width(a,b.hi))
+        }
+    }
+    [volume,area]
+}
+
+priv fn pf_make(s:PairBody,cmd:str,picks:[XYZ],values:[f64],rho:f64) -> BlendBody fails {RectError} {
+    if s.op!=.Union || picks.is_empty() || picks.len()>4 || values.len()!=picks.len() {fail .Unsupported}
+    let .Some(post)=xp_post(s.a,s.b) else {fail .Unsupported}
+    let bands:Vec<FootBand>=[]
+    let volume=s.volume
+    let area=s.area
+    for i in 0..picks.len() {
+        let b=pf_contact(post,picks[i],values[i],cmd,rho)?
+        for earlier in bands {
+            if earlier.index==b.index {fail .Invalid}
+            if earlier.index%2!=b.index%2 {
+                if cmd!="fillet" && cmd!="fillet_radii" {fail .Unsupported}
+                let ab=pf_corner(b,earlier)?
+                let ba=pf_corner(earlier,b)?
+                volume+=ab[0]+ba[0]
+                area+=ab[1]+ba[1]
+            }
+        }
+        let change=pf_measure(b)
+        volume+=change[0]
+        area+=change[1]
+        bands.push(b)
+    }
+    .Extended(.Post(.{post,bands:move bands,volume,area}))
+}
+
+// For non-planar G2 sections, use the order-two barycentric law but
+// interpolate between the sphere and the chord instead of the two
+// tangent rays. The normal departure from either support is fourth
+// order and the curve stays between the ball contacts and the chord.
+priv fn pf_jet(c:BlendArc,t:f64) -> BlendJet {
+    if c.w>=0.0 {return sm_jet(c,t)}
+    let u=sm_alpha(t,c.w)
+    let v=sm_alpha(1.0-t,c.w)
+    let h=1.0-u.p
+    let x=c.a.x+h*(c.b.x-c.a.x)
+    let dx= -u.v*(c.b.x-c.a.x)
+    let base=pm_width(rx_len(c.a),x)
+    let derivative= -dx*x/base
+    let line=c.a.y+h*(c.b.y-c.a.y)
+    let slope= -u.v*(c.b.y-c.a.y)
+    let factor=if h>0.0 {v.p/h} else {0.0}
+    let df=if h>0.0 {(factor*u.v-v.v)/h} else {0.0}
+    let height=base+factor*(line-base)
+    let dy=derivative+factor*(slope-derivative)+df*(line-base)
+    .{p:pr_xy(x,height),v:pr_xy(dx,dy),a:rx_zero()}
+}
+
+priv fn pf_value(c:BlendArc,x:f64) -> f64 {
+    if c.w<0.0 {
+        let lo=0.0
+        let hi=1.0
+        for _ in 0..44 {
+            let t=0.5*(lo+hi)
+            if pf_jet(c,t).p.x<x {lo=t} else {hi=t}
+        }
+        return pf_jet(c,0.5*(lo+hi)).p.y
+    }
+    if c.w==0.0 {return c.a.y+(c.b.y-c.a.y)*(x-c.a.x)/(c.b.x-c.a.x)}
+    // Both tangent intersection and wall contact lie on x=x0.
+    // Solve in u=t/(1-t); the quadratic is u²+2wu=(x-xa)/(x0-x).
+    if x<=c.a.x {return c.a.y}
+    if x>=c.b.x {return c.b.y}
+    let q=(x-c.a.x)/(c.b.x-x)
+    let u=q/(std.f64.sqrt(q+c.w*c.w)+c.w)
+    sm_jet(c,u/(1.0+u)).p.y
+}
+
+priv fn pf_location(s:PostBlend,p:XYZ) -> str {
+    let q=pr_local(s.post.f,p)
+    let gap=std.num.min(rx_len(q)-s.post.r,vc_max(rx_max(rx_sub(s.post.lo,q),rx_sub(q,s.post.hi))))
+    if q.z>0.0 {
+        for i in 0..s.bands.len() {
+            let a=s.bands[i]
+            for j in 0..i {
+                let b=s.bands[j]
+                if a.index%2!=b.index%2 {gap=std.num.min(gap,pf_corner_gap(a,b,p))}
+            }
+        }
+        for b in s.bands {
+            let u=pr_local(b.f,p)
+            if u.x<b.curve.a.x || u.x>b.curve.b.x+1e-7 || u.y<b.lo-1e-7 || u.y>b.hi+1e-7 {continue}
+            let d=std.f64.hypot(u.y,u.z)-pf_value(b.curve,u.x)
+            let fill=std.num.max(d,std.num.max(b.lo-u.y,u.y-b.hi))
+            gap=std.num.min(gap,fill)
+        }
+    }
+    if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"}
+}
+priv fn pf_query(s:PostBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume" => std.json.encode(s.volume)
+        "area" => std.json.encode(s.area)
+        "check" => {
+            if !(s.volume>0.0 && s.area>0.0 && std.f64.is_finite(s.volume+s.area)) {fail .Failed}
+            "[]"
+        }
+        "classify" => {
+            let data:Vec<str>=[]
+            for p in points {data.push(pf_location(s,p))}
+            std.json.encode(data)
+        }
+        _ => fail .Unsupported
+    }
+}

@@ -1,0 +1,68 @@
+namespace garnet
+
+// A cut entirely on the discarded side of a later edge treatment
+// cannot alter its boundary. Prove containment in the removed wedge
+// using support of a parallel bore disk, or the deepest corner of a
+// rectangular void. The final extrusion then has no interior loop.
+priv fn xg_consumed(s:WireSolid,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    let f=rb_origin_frame()
+    let size=rx_zero()
+    let center=rx_zero()
+    let half=rx_zero()
+    let radius=0.0
+    let direction=rx_zero()
+    if s is .Pair(a) {
+        if a.op!=.Cut || a.a.kind!=0 || a.b.kind!=2 || a.blend!=0.0 {fail .Unsupported}
+        f=Placement{origin:rx_world(a.a.f,a.a.lo),..a.a.f}
+        size=rx_sub(a.a.hi,a.a.lo)
+        center=pr_local(f,a.b.f.origin)
+        radius=a.b.r
+        direction=rb_local(f,a.b.f.z)
+    } else if s is .Rect(b) {
+        if b.cells.len()<6 || b.cells.len()>26 {fail .Unsupported}
+        let empty:Vec<Brick>=[]
+        let x=rx_levels(b.cells,empty,0)
+        let y=rx_levels(b.cells,empty,1)
+        let z=rx_levels(b.cells,empty,2)
+        if x.len()!=4 || y.len()!=4 || z.len()!=4 {fail .Unsupported}
+        let bits=rx_marks(b.cells,x,y,z,27)?
+        for i in 0..27 {if bits[i]==(i==13) {fail .Unsupported}}
+        f=Placement{origin:rx_world(b.frame,.{x:x[0],y:y[0],z:z[0]}),..b.frame}
+        size=.{x:x[3]-x[0],y:y[3]-y[0],z:z[3]-z[0]}
+        half=rx_scale(.{x:x[2]-x[1],y:y[2]-y[1],z:z[2]-z[1]},0.5)
+        center=rx_add(half,.{x:x[1]-x[0],y:y[1]-y[0],z:z[1]-z[0]})
+    } else {fail .Unsupported}
+    let edge=pr_local(f,p)
+    for i in 0..3 {
+        let l=rx_at(size,i)
+        let t=rx_at(edge,i)
+        if !(t>1e-7 && t<l-1e-7) {continue}
+        if radius>0.0 && rx_len(rx_cross(direction,bx_axis(rb_origin_frame(),i)))>1e-13 {fail .Unsupported}
+        let j=(i+1)%3
+        let k=(i+2)%3
+        let w=rx_at(size,j)
+        let h=rx_at(size,k)
+        let y=rx_at(edge,j)
+        let z=rx_at(edge,k)
+        if std.num.min(std.f64.abs(y),std.f64.abs(w-y))>1e-7 ||
+           std.num.min(std.f64.abs(z),std.f64.abs(h-z))>1e-7 || r>=w || r>=h {continue}
+        let hi=y>w*0.5
+        let end=z>h*0.5
+        let u=(if hi {w-rx_at(center,j)} else {rx_at(center,j)})+rx_at(half,j)
+        let v=(if end {h-rx_at(center,k)} else {rx_at(center,k)})+rx_at(half,k)
+        if u+radius>=r || v+radius>=r || u<=radius || v<=radius {continue}
+        let gap=if round {std.f64.hypot(r-u,r-v)-r} else {(r-u-v)/1.4142135623730951}
+        if gap<=radius+1e-8 {continue}
+        let ey=rx_scale(bx_axis(f,j),if hi {-1.0} else {1.0})
+        let ez=rx_scale(bx_axis(f,k),if end {-1.0} else {1.0})
+        let ex=rx_cross(ey,ez)
+        let delta=rx_add(rx_scale(ex,l),rx_add(rx_scale(ey,w),rx_scale(ez,h)))
+        let mid=rx_world(f,rx_scale(size,0.5))
+        let base=Placement{origin:rx_sub(mid,rx_scale(delta,0.5)),x:ex,y:ey,z:ez}
+        let stock=XgStock{f:base,size:.{x:l,y:w,z:h},center:rx_zero(),half:rx_zero(),circle:false}
+        let cap=r*r*(if round {1.0-std.f64.PI*0.25} else {0.5})
+        let length=2.0*(w+h-r)+r*(if round {std.f64.PI*0.5} else {1.4142135623730951})
+        return .{shape:.Mouth(.{stock,size:r,round}),volume:l*(w*h-cap),area:l*length+2.0*(w*h-cap)}
+    }
+    fail .Unsupported
+}

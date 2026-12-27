@@ -1,0 +1,350 @@
+namespace garnet
+
+pub fn ar_xyz(file:Map<u64,StepEntity>, id:u64, kind:str) -> XYZ fails {RectError} {
+    let v=triple(file,id,kind) ?? fail .Invalid
+    .{x:v[0],y:v[1],z:v[2]}
+}
+
+pub fn ar_frame(file:Map<u64,StepEntity>, id:u64) -> Placement fails {RectError} {
+    let axis=require_entity(file,id,"AXIS2_PLACEMENT_3D",3) ?? fail .Unsupported
+    let origin=ar_xyz(file,axis.refs[0],"CARTESIAN_POINT")?
+    let x=ar_xyz(file,axis.refs[2],"DIRECTION")?
+    let z=ar_xyz(file,axis.refs[1],"DIRECTION")?
+    rb_frame(.{origin,x,y:rx_cross(z,x),z})?
+}
+
+priv fn ar_digit(c:u8) -> bool { c>='0' && c<='9' }
+priv fn ar_number(c:u8) -> bool { ar_digit(c) || c=='+' || c=='-' }
+priv fn ar_end(s:str, start:u64) -> u64 {
+    let i=start
+    while i<s.len() && s.byte(i)!=',' && s.byte(i)!=')' {i+=1}
+    i
+}
+
+// The name of a representation item carries no geometric information.
+priv fn ar_skip_name(s:str) -> u64 {
+    if !s.starts_with("('") {return 0}
+    let i=2u64
+    while i<s.len() {
+        if s.byte(i)==39 {
+            if i+1==s.len() || s.byte(i+1)!=39 {return i+1}
+            i+=1
+        }
+        i+=1
+    }
+    0
+}
+
+// Check every non-reference parameter. Floating comparisons allow only
+// noise from reconstructing and renormalizing the frames and arc radii.
+priv fn ar_parameters(a:str,b:str) -> bool {
+    if a==b {return true}
+    let i=ar_skip_name(a)
+    let j=ar_skip_name(b)
+    while i<a.len() && j<b.len() {
+        let c=a.byte(i)
+        let d=b.byte(j)
+        if c=='#' && d=='#' {
+            i+=1
+            j+=1
+            while i<a.len() && ar_digit(a.byte(i)) {i+=1}
+            while j<b.len() && ar_digit(b.byte(j)) {j+=1}
+        } else if ar_number(c) && ar_number(d) && i>0 && (a.byte(i-1)==',' || a.byte(i-1)=='(') {
+            let u=ar_end(a,i)
+            let v=ar_end(b,j)
+            let x=step_number(a[i..u],0) ?? return false
+            let y=step_number(b[j..v],0) ?? return false
+            if std.f64.abs(x-y)>1e-11+2e-14*std.f64.abs(y) {return false}
+            i=u
+            j=v
+        } else {
+            if c!=d {return false}
+            i+=1
+            j+=1
+        }
+    }
+    i==a.len() && j==b.len()
+}
+
+priv fn ar_root(file:Map<u64,StepEntity>) -> u64 {
+    let root=0u64
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {return 0}
+        if e.kind=="ADVANCED_BREP_SHAPE_REPRESENTATION" {
+            if root!=0 {return 0}
+            root=id
+        } else if e.kind.ends_with("SHAPE_REPRESENTATION") {return 0}
+    }
+    root
+}
+
+@derive(Copy)
+priv struct ArLink { a:u64,b:u64 }
+
+// Ordered graph isomorphism, rooted at the shape representation. The
+// bijection checks shared vertices/edges as well as every analytic support,
+// trim, orientation and context. Instance numbers and header are immaterial.
+pub fn ar_matches(entities:Map<u64,StepEntity>, generated:str) -> bool {
+    let other=parse_step(generated) ?? return false
+    let root=ar_root(entities)
+    let expected=ar_root(other)
+    ar_equal(entities,other,root,expected)
+}
+
+priv fn ar_equal(entities:Map<u64,StepEntity>,other:Map<u64,StepEntity>,root:u64,expected:u64) -> bool {
+    if root==0 || expected==0 {return false}
+    let queue:Vec<ArLink>=[.{a:root,b:expected}]
+    let seen:Map<u64,u64>=Map.new()
+    let used:Set<u64>=Set.new()
+    let index=0u64
+    while index<queue.len() {
+        let pair=queue[index]
+        index+=1
+        if seen.lookup(pair.a) is .Some(id) {
+            if id!=pair.b {return false}
+            continue
+        }
+        if !used.insert(pair.b) {return false}
+        seen.insert(pair.a,pair.b)
+        let .Some(a)=entities.get_view(pair.a) else {return false}
+        let .Some(b)=other.get_view(pair.b) else {return false}
+        if a.kind!=b.kind || a.refs.len()!=b.refs.len() || !ar_parameters(a.args,b.args) {return false}
+        for k in 0..a.refs.len() {queue.push(.{a:a.refs[k],b:b.refs[k]})}
+    }
+    true
+}
+
+priv fn ar_radius(e:StepEntity,from_end:u64) -> f64 fails {RectError} {
+    let fields=e.args[0..e.args.len()-1].clone().split(",")
+    if fields.len()<from_end+2 {fail .Unsupported}
+    step_number(fields[fields.len()-from_end],0) ?? fail .Invalid
+}
+
+priv fn ar_round(file:Map<u64,StepEntity>,s:RoundBody) -> WireSolid fails {RectError} {
+    let generated=round_step(s) ?? fail .Unsupported
+    if !ar_matches(file,generated) {fail .Unsupported}
+    .Round(s)
+}
+
+// On the first trimmed spherical patch, a pole outside the opposite
+// support indicates union; a pole inside indicates intersection. A reversed
+// patch or the reversed shell of a fully enclosed void denotes subtraction.
+priv fn ar_balls(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> WireSolid fails {RectError} {
+    let balls:Vec<RoundBody>=[]
+    let seen:Set<u64>=Set.new()
+    let cut=report.solids==1 && report.shells==2
+    for edge in uses {
+        if !seen.insert(edge.surface) {continue}
+        let s=require_entity(file,edge.surface,"SPHERICAL_SURFACE",1) ?? fail .Unsupported
+        let .Some(face)=file.get_view(edge.face) else {fail .Invalid}
+        if face.sense is .Some(false) {cut=true}
+        let f=ar_frame(file,s.refs[0])?
+        let r=ar_radius(s,1)?
+        let known=false
+        for b in balls {
+            if b.r==r && rx_len(rx_sub(b.frame.origin,f.origin))==0.0 {known=true}
+        }
+        if !known {balls.push(round_make("sphere",f,r,0.0)?)}
+        if balls.len()>2 {fail .Unsupported}
+    }
+    if balls.len()==1 {return ar_round(file,balls[0])?}
+    if balls.len()!=2 {fail .Unsupported}
+    let residual=0.0
+    for edge in uses {
+        if edge.surface!=uses[0].surface {continue}
+        let p=ar_xyz(file,edge.start,"CARTESIAN_POINT")?
+        let delta=rx_len(rx_sub(p,balls[1].frame.origin))-balls[1].r
+        if std.f64.abs(delta)>std.f64.abs(residual) {residual=delta}
+    }
+    let cmd=if cut {"difference"} else if residual<0.0 {"intersection"} else {"union"}
+    for i in 0..2 {
+        let pair=crossed(.Round(balls[i]),.Round(balls[1-i]),cmd) ?? continue
+        let generated=pair_step(pair) ?? continue
+        if ar_matches(file,generated) {return .Pair(pair)}
+    }
+    fail .Unsupported
+}
+
+// Axial extent and end radii of a straight generator. A plane gives
+// the positive axis even on a narrowing cone whose STEP axis is reversed.
+priv fn ar_straight(file:Map<u64,StepEntity>,uses:[EdgeUse]) -> WireSolid fails {RectError} {
+    let wall=0u64
+    let plane=0u64
+    let inside=0.0
+    for edge in uses {
+        let .Some(s)=file.get_view(edge.surface) else {fail .Invalid}
+        let .Some(face)=file.get_view(edge.face) else {fail .Invalid}
+        if s.refs.len()!=1 {fail .Unsupported}
+        if s.kind=="PLANE" {
+            plane=s.refs[0]
+        } else if s.kind=="CYLINDRICAL_SURFACE" || s.kind=="CONICAL_SURFACE" {
+            if face.sense is .Some(true) {
+                if wall!=0 && wall!=edge.surface {fail .Unsupported}
+                wall=edge.surface
+            } else {inside=ar_radius(s,1)?}
+        } else {fail .Unsupported}
+    }
+    let .Some(surface)=file.get_view(wall) else {fail .Unsupported}
+    if plane==0 {fail .Unsupported}
+    let f=ar_frame(file,plane)?
+    f.origin=ar_frame(file,surface.refs[0])?.origin
+    let h=0.0
+    let top=0.0
+    for edge in uses {
+        if edge.surface!=wall {continue}
+        let p=ar_xyz(file,edge.start,"CARTESIAN_POINT")?
+        let d=rx_sub(p,f.origin)
+        let z=rx_dot(d,f.z)
+        if z>h {
+            h=z
+            top=rx_len(rx_cross(d,f.z))
+        }
+    }
+    if h<=0.0 {fail .Unsupported}
+    if surface.kind=="CONICAL_SURFACE" {
+        let bottom=ar_radius(surface,2)?
+        if top<1e-12 {top=0.0}
+        return ar_round(file,round_cone(f,bottom,top,h)?)?
+    }
+    let cylinder=round_make("cylinder",f,ar_radius(surface,1)?,h)?
+    if inside<0.0 || inside>=cylinder.r {fail .Unsupported}
+    cylinder.inner=inside
+    ar_round(file,cylinder)?
+}
+
+/// Recover mm solids with the supported ordered revolution topology.
+/// No match is inferred merely from the presence or count of a surface.
+pub fn read_analytic_step(text:str) -> WireSolid fails {RectError} {
+    let file=parse_step(text) ?? fail .Invalid
+    let csg=false
+    let path_candidate=false
+    let tessellated=false
+    let boundary=false
+    let assembly=false
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {fail .Invalid}
+        if e.kind=="NEXT_ASSEMBLY_USAGE_OCCURRENCE" {assembly=true}
+        if e.kind=="MANIFOLD_SOLID_BREP" {boundary=true}
+        if e.kind=="CSG_SHAPE_REPRESENTATION" || e.kind=="BOOLEAN_RESULT" {csg=true}
+        if e.kind=="" && e.args.contains("B_SPLINE_SURFACE(2,8,") {path_candidate=true}
+        if e.kind=="TESSELLATED_SOLID" {tessellated=true}
+        for ref in e.refs {
+            if !file.contains(ref) {fail .Invalid}
+        }
+    }
+    let scale=length_scale(file) ?? 0.0
+    if csg && !assembly && scale==1000.0 {
+        if (try ch_read_ring(file)) is .Ok(solid) {return move solid}
+    }
+    if tessellated && !boundary {
+        if scale==1000.0 && (try tr_solid(file)) is .Ok(simple) {return move simple}
+        return tr_complex(file)?
+    }
+    let uses:Vec<EdgeUse>=[]
+    let report=inspect_records(file,mut uses,true) ?? fail .Unsupported
+    sr_guard(file,uses,report)?
+    if csg {
+        if scale!=1000.0 || assembly {fail .Unsupported}
+        return pt_read(file,report)?
+    }
+    if scale==1000.0 && !assembly && path_candidate {
+        if (try pt_read(file,report)) is .Ok(pipe) {return move pipe}
+    }
+    if assembly {return ia_resolve(move file,move uses,report)?}
+    if scale==1000.0 {
+        if report.solids==2 && (try cg_read(file)) is .Ok(pair) {return move pair}
+        if (try ic_read(file,uses,report)) is .Ok(conic) {
+            let mass=ic_measure(conic)
+            return .Imported(.{file:move file,uses:move uses,report,area:mass.area,volume:mass.vol,scale:1.0,conic:.Some(move conic)})
+        }
+        if (try ar_construct(file,uses,report)) is .Ok(part) {return move part}
+    }
+    im_import(move file,move uses,report)?
+}
+
+priv fn ar_construct(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> WireSolid fails {RectError} {
+    if uses.is_empty() {return .Round(sr_poles(file,report)?)}
+    if report.faces==2 && report.shells==1 && report.loops==2 && report.edges==1 {
+        return .Change(sr_dome(file,uses)?)
+    }
+    if (try lathe_import(file,uses,report)) is .Ok(parts) {return move parts}
+    if (try sr_simple(file,uses,report)) is .Ok(simple) {return move simple}
+
+    if (try im_poly(file,uses,report)) is .Ok(poly) {return .Poly(move poly)}
+    if (try sr_rounded(file,uses,report)) is .Ok(s) {return move s}
+    if (try read_extended(file,uses)) is .Ok(ext) {return .Blend(move ext)}
+    if (try xd_read(file,uses)) is .Ok(pair) {return .Pair(pair)}
+    let .Some(root)=file.get_view(ar_root(file)) else {fail .Unsupported}
+    if root.refs.len()!=report.solids+1 {fail .Unsupported}
+    let .Some(s)=file.get_view(uses[0].surface) else {fail .Invalid}
+    if s.kind=="SPHERICAL_SURFACE" {
+        if (try ar_balls(file,uses,report)) is .Ok(balls) {return move balls}
+    }
+    if s.kind=="TOROIDAL_SURFACE" && s.refs.len()==1 {
+        let f=ar_frame(file,s.refs[0])?
+        if (try round_make("torus",f,ar_radius(s,2)?,ar_radius(s,1)?)) is .Ok(torus) {
+            if (try ar_round(file,torus)) is .Ok(ring) {return move ring}
+        }
+    }
+    if (try ar_straight(file,uses)) is .Ok(solid) {return solid}
+    if (try read_strips(file)) is .Ok(bands) {return .Round(bands)}
+    .Change(ch_read_turn(file)?)
+}
+
+test "analytic STEP reads spherical patches and rejects a displaced pole" {
+    let f=bench_frame()
+    let sphere=round_make("sphere",f,5.0,0.0)?
+    let source=round_step(sphere)?
+    let renamed=source.replace("Garnet","new name").replace("#16=","#98765=").replace("#16,","#98765,")
+    let .Round(ball)=read_analytic_step(renamed)? else {assert false; return}
+    assert ball.kind==1 && ball.r==5.0
+    let changed=source.replace("(0.,0.,-5.0)","(0.,0.,-5.5)")
+    assert changed!=source
+    assert (try read_analytic_step(changed)) is .Err(_)
+    f.origin=.{x:3.0,y:2.0,z:1.0}
+    let b=round_make("sphere",f,4.0,0.0)?
+    for cmd in ["union","intersection","difference"] {
+        let pair=crossed(.Round(sphere),.Round(b),cmd)?
+        let .Pair(got)=read_analytic_step(pair_step(pair)?)? else {assert false; return}
+        assert got.op==pair.op && std.f64.abs(got.volume-pair.volume)<1e-10
+    }
+}
+
+test "analytic STEP reads cylinders, tapers and tori" {
+    let f=bench_frame()
+    for shape in [round_make("cylinder",f,3.0,7.0)?,round_cone(f,3.0,2.0,5.0)?,
+                  round_cone(f,0.0,2.0,5.0)?,round_make("torus",f,6.0,1.0)?] {
+        let .Round(got)=read_analytic_step(round_step(shape)?)? else {assert false; return}
+        assert got.kind==shape.kind && got.h==shape.h && got.r==shape.r && got.top==shape.top
+    }
+}
+
+test "analytic STEP distinguishes enclosed voids and disjoint material" {
+    let f=bench_frame()
+    let a=WireSolid.Round(round_make("sphere",f,4.0,0.0)?)
+    for distance in [0.0f64,1.5,10.0] {
+        f.origin.x=distance
+        let b=WireSolid.Round(round_make("sphere",f,2.0,0.0)?)
+        let op=if distance>6.0 {"union"} else {"difference"}
+        let pair=crossed(a,b,op)?
+        let .Pair(got)=read_analytic_step(pair_step(pair)?)? else {assert false; return}
+        assert got.op==pair.op && std.f64.abs(got.volume-pair.volume)<1e-10
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

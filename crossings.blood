@@ -1,0 +1,275 @@
+namespace garnet
+
+/// Two bounded analytic operands. Boundary patches are trimmed by membership
+/// in the other operand. Transverse cylinders integrate clipped analytic sections.
+@derive(Copy)
+priv struct PrimitivePatch {
+    f:Placement, kind:u64, r:f64, h:f64, lo:XYZ, hi:XYZ, volume:f64, area:f64, top:f64=0.0
+}
+@derive(Copy)
+pub struct PairBody {
+    priv a:PrimitivePatch, priv b:PrimitivePatch, priv op:Op,
+    priv volume:f64, priv area:f64, priv overlap:f64=0.0, priv relation:u64=0,
+    priv blend:f64=0.0, priv blend_flip:bool=false, priv bevel:f64=0.0,
+}
+
+// Areas of each operand's skin strictly inside the other. The same-facing
+// and opposed coplanar contacts need separate terms in the area identities.
+@derive(Copy)
+priv struct Overlap {
+    v:f64=0.0, a:f64=0.0, b:f64=0.0, same:f64=0.0, against:f64=0.0
+}
+priv fn patch(s:WireSolid) -> PrimitivePatch fails { RectError } {
+    if s is .Round(q) {
+        if q.inner != 0.0 || q.kind > 4 { fail .Unsupported }
+        let m = rb_mass(q)
+        return .{f:q.frame,kind:q.kind,r:q.r,h:q.h,top:q.top,lo:rx_zero(),hi:rx_zero(),volume:m.vol,area:m.area}
+    }
+    if s is .Rect(q) {
+        if q.cells.len() != 1 { fail .Unsupported }
+        let f = q.frame
+        if std.f64.abs(rx_len(f.x)-1.0)+std.f64.abs(rx_len(f.y)-1.0)+std.f64.abs(rx_len(f.z)-1.0)+
+           std.f64.abs(rx_dot(f.x,f.y))+std.f64.abs(rx_dot(f.x,f.z))+std.f64.abs(rx_dot(f.y,f.z)) > 1e-12 {fail .Unsupported}
+        return .{f,kind:0,r:0.0,h:0.0,lo:q.cells[0].lo,hi:q.cells[0].hi,volume:q.volume(),area:q.area()}
+    }
+    fail .Unsupported
+}
+
+priv fn overlap_spheres(a:PrimitivePatch,b:PrimitivePatch) -> Overlap {
+    let d = rx_len(rx_sub(a.f.origin,b.f.origin))
+    if d >= a.r+b.r { return .{} }
+    if d == 0.0 && a.r == b.r { return .{v:a.volume,same:a.area} }
+    if d+a.r <= b.r { return .{v:a.volume,a:a.area} }
+    if d+b.r <= a.r { return .{v:b.volume,b:b.area} }
+    let h = (a.r+b.r-d)*0.5/d
+    let x = (d+b.r-a.r)*h
+    let y = (d+a.r-b.r)*h
+    .{v:rb_cap3(a.r,x)+rb_cap3(b.r,y),a:2.0*std.f64.PI*a.r*x,b:2.0*std.f64.PI*b.r*y}
+}
+
+priv fn overlap_ball_box(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails { RectError } {
+    let c = rb_local(b.f,rx_sub(a.f.origin,b.f.origin))
+    let r = a.r
+    let v = a.volume
+    let skin = a.area
+    let discs = 0.0
+    let distances:Vec<f64> = []
+    for i in 0..3 {
+        let u = rx_at(c,i)-rx_at(b.lo,i)
+        let w = rx_at(b.hi,i)-rx_at(c,i)
+        if u <= -r || w <= -r { return .{} }
+        distances.push(std.num.min(u,w))
+        for d in [u,w] {
+            if d < r {
+                v -= rb_cap3(r,r-d)
+                skin -= 2.0*std.f64.PI*r*(r-d)
+                discs += std.f64.PI*(r-d)*(r+d)
+            }
+        }
+    }
+    // A pair of intersecting caps would require an extra lens integral.
+    for i in 0..3 {
+        for j in 0..i {
+            if std.f64.hypot(std.num.max(0.0,distances[i]),std.num.max(0.0,distances[j])) < r {fail .Unsupported}
+        }
+    }
+    .{v,a:skin,b:discs}
+}
+
+// Integrate a circular section truncated by any number of disjoint caps.
+// A cap's chord contributes a planar strip to the box boundary.
+priv fn overlap_bar_box(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails { RectError } {
+    let c = rb_local(b.f,rx_sub(a.f.origin,b.f.origin))
+    let axis = rb_local(b.f,a.f.z)
+    let r = a.r
+    let lo = 0.0
+    let hi = 0.0
+    let disk = std.f64.PI*r*r
+    let arc = 2.0*std.f64.PI*r
+    let chord = 0.0
+    let near:Vec<f64> = []
+    for i in 0..3 {
+        let d = rx_at(axis,i)
+        let u = rx_at(c,i)-rx_at(b.lo,i)
+        let w = rx_at(b.hi,i)-rx_at(c,i)
+        if std.f64.abs(d) > 1.0e-12 {
+            if std.f64.abs(std.f64.abs(d)-1.0)>1.0e-12 {fail .Unsupported}
+            lo = if d>0.0 {-u} else {-w}
+            hi = if d>0.0 {w} else {u}
+        } else {
+            if u <= -r || w <= -r { return .{} }
+            near.push(std.num.max(0.0,std.num.min(u,w)))
+            for t in [u,w] {
+                if t < r {
+                    let x = std.f64.sqrt((r-t)*(r+t))
+                    disk -= rb_cap2(r,t)
+                    arc -= 2.0*r*std.f64.atan2(x,t)
+                    chord += 2.0*x
+                }
+            }
+        }
+    }
+    if near.len()!=2 || std.f64.hypot(near[0],near[1]) < r {fail .Unsupported}
+    span_overlap(a.h,lo,hi,disk,arc,chord,0.0)
+}
+
+priv fn span_overlap(h:f64,start:f64,end:f64,disk:f64,arc:f64,chord:f64,wall:f64) -> Overlap {
+    let eps=1.0e-13*(h+std.f64.abs(start)+std.f64.abs(end))
+    let lo=if std.f64.abs(start)<=eps {0.0} else if std.f64.abs(start-h)<=eps {h} else {start}
+    let hi=if std.f64.abs(end)<=eps {0.0} else if std.f64.abs(end-h)<=eps {h} else {end}
+    let length = std.num.min(h,hi)-std.num.max(0.0,lo)
+    if length < 0.0 { return .{} }
+    if length == 0.0 { return .{against:disk} }
+    let x = arc*length
+    let y = chord*length
+    let same = wall*length
+    if lo == 0.0 {same += disk} else if lo < 0.0 {x += disk} else {y += disk}
+    if hi == h {same += disk} else if hi > h {x += disk} else {y += disk}
+    .{v:disk*length,a:x,b:y,same}
+}
+
+priv fn overlap_bars(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails { RectError } {
+    let d = rx_sub(b.f.origin,a.f.origin)
+    let z = rx_dot(d,a.f.z)
+    let u = rx_dot(a.f.z,b.f.z)
+    let sin = rx_len(rx_cross(a.f.z,b.f.z))
+    if sin > 1.0e-12 {
+        // Equal-radius oblique Steinmetz solid, untruncated by either end.
+        if sin<1e-5 {fail .Unsupported}
+        let setup=x_setup(a,b)
+        if a.r!=b.r || setup.bounded || std.f64.abs(setup.gap)>1e-12*a.r {
+            let q=x_integral(setup)
+            return .{v:q.v,a:q.a,b:q.b}
+        }
+        let t = (z-u*rx_dot(d,b.f.z))/(sin*sin)
+        let s = u*t-rx_dot(d,b.f.z)
+        let gap = rx_len(rx_sub(rx_sub(rx_scale(a.f.z,t),d),rx_scale(b.f.z,s)))
+        let extent = a.r*(1.0+std.f64.abs(u))/sin
+        if gap>1e-10 || t<extent || a.h-t<extent || s<extent || b.h-s<extent {fail .Unsupported}
+        let skin = 8.0*a.r*a.r/sin
+        return .{v:2.0*skin*a.r/3.0,a:skin,b:skin}
+    }
+    let end = z+u*b.h
+    let lo = std.num.min(z,end)
+    let hi = std.num.max(z,end)
+    let e = rx_len(rx_cross(d,a.f.z))
+    let x = a.r
+    let y = b.r
+    if e >= x+y-1.0e-14*(x+y) { return .{} }
+    let l = 2.0*std.f64.PI*std.num.min(x,y)
+    let disk = rb_disk_overlap(x,y,e)
+    if e <= std.f64.abs(x-y)+1.0e-14*(x+y) {
+        if x == y {return span_overlap(a.h,lo,hi,disk,0.0,0.0,l)}
+        if x < y {return span_overlap(a.h,lo,hi,disk,l,0.0,0.0)}
+        return span_overlap(a.h,lo,hi,disk,0.0,l,0.0)
+    }
+    let k = (x-y)*(x+y)/e
+    let ax = 0.5*(e+k)
+    let ay = 0.5*(e-k)
+    let half = std.f64.sqrt(std.num.max(0.0,(x-ax)*(x+ax)))
+    span_overlap(a.h,lo,hi,disk,2.0*x*std.f64.atan2(half,ax),2.0*y*std.f64.atan2(half,ay),0.0)
+}
+
+pub fn supports_cross(a:WireSolid,b:WireSolid,cmd:str) -> bool {
+    if cmd!="union" && cmd!="intersection" && cmd!="difference" {return false}
+    if a is .Round(x) {
+        if b is .Round(y) {
+            if x.kind==1 && y.kind==1 { return x.r!=y.r || rx_len(rx_sub(x.frame.origin,y.frame.origin))>0.0 }
+            if x.inner==0.0 && y.inner==0.0 && x.kind<5 && y.kind<5 {
+                if (x.kind==1 || y.kind==1) || (x.kind==3 && y.kind==2) || (x.kind==2 && y.kind==3) {return true}
+                if ((x.kind==4 && y.kind==2) || (x.kind==2 && y.kind==4)) && rx_len(rx_cross(x.frame.z,y.frame.z))>1e-12 {return true}
+                if x.kind==4 && y.kind==4 && rx_len(rx_cross(x.frame.z,y.frame.z))>1e-12 {return true}
+            }
+            if x.kind==2 && y.kind==2 && x.inner==0.0 && y.inner==0.0 {
+                return rx_len(rx_cross(x.frame.z,y.frame.z))>1e-12 ||
+                       rx_len(rx_cross(rx_sub(x.frame.origin,y.frame.origin),x.frame.z))>1e-11
+            }
+        }
+        return b is .Rect(_)
+    }
+    (a is .Rect(_)) && (b is .Round(_))
+}
+
+pub fn crossed(a:WireSolid,b:WireSolid,cmd:str) -> PairBody fails { RectError } {
+    let x = patch(a)?
+    let y = patch(b)?
+    let relation=xr_relation(x,y)
+    let g = if relation==1 {Overlap{}}
+      else if relation==2 {xr_inner(x,y,true)}
+      else if relation==3 {xr_inner(y,x,false)}
+      else if xp_post(x,y) is .Some(post) {
+          let q=xp_integral(post)
+          Overlap{v:q.v,a:if x.kind==1 {q.a} else {q.b},b:if x.kind==1 {q.b} else {q.a}}
+      }
+      else if xd_valid(x,y) {xd_overlap(x,y)?}
+      else if xc_valid(x,y) {xc_overlap(x,y)?}
+      else if x.kind==0 && (y.kind==1 || y.kind==2) {
+        let t = if y.kind==1 {overlap_ball_box(y,x)?} else {overlap_bar_box(y,x)?}
+        Overlap {v:t.v,a:t.b,b:t.a,same:t.same,against:t.against}
+    } else if x.kind==1 && y.kind==0 { overlap_ball_box(x,y)? }
+      else if x.kind==2 && y.kind==0 { overlap_bar_box(x,y)? }
+      else if xtb_valid(x,y) {xtb_overlap(x,y)?}
+      else if xtc_valid(x,y) {xtc_overlap(x,y)?}
+      else if xb_valid(x,y) {xb_overlap(x,y)?}
+      else if xs_valid(x,y) {
+          xs_overlap(x,y) catch {
+              RectError.Unsupported => ss_conic_overlap(x,y)?
+              RectError.Invalid => fail .Invalid
+              RectError.Failed => fail .Failed
+          }
+      }
+      else if x.kind==1 && y.kind==1 { overlap_spheres(x,y) }
+      else if x.kind==2 && y.kind==2 { overlap_bars(x,y)? }
+      else { fail .Unsupported }
+    let op:Op = match cmd { "union"=>.Union, "difference"=>.Cut, "intersection"=>.Common, _=>fail .Unsupported }
+    let volume = if op==.Union {x.volume+y.volume-g.v} else if op==.Cut {x.volume-g.v} else {g.v}
+    let area = if op==.Union {x.area+y.area-g.a-g.b-g.same-2.0*g.against}
+               else if op==.Cut {x.area-g.a-g.same+g.b} else {g.a+g.b+g.same}
+    if relation>=2 && op==.Union {
+        let outer=if relation==2 {y} else {x}
+        volume=outer.volume
+        area=outer.area
+    }
+    // Opposite roundoff in the two cap terms can leave an ulp of skin
+    // after exact containment removes all material.
+    if volume==0.0 && std.f64.abs(area)<=1e-14*(x.area+y.area) {area=0.0}
+    if !std.f64.is_finite(volume+area) || volume<0.0 || area<0.0 || (area==0.0)!=(volume==0.0) {fail .Failed}
+    .{a:x,b:y,op,volume,area,overlap:g.v,relation}
+}
+
+priv fn patch_distance(a:PrimitivePatch,p:XYZ) -> f64 {
+    let q = rb_local(a.f,rx_sub(p,a.f.origin))
+    if a.kind==1 { return rx_len(q)-a.r }
+    if a.kind==2 {return std.num.max(std.f64.hypot(q.x,q.y)-a.r,std.num.max(-q.z,q.z-a.h))}
+    if a.kind>=3 {return xr_signed(a,p)}
+    let m = rx_max(rx_sub(a.lo,q),rx_sub(q,a.hi))
+    std.num.max(m.x,std.num.max(m.y,m.z))
+}
+
+pub fn pair_query(body:PairBody,cmd:str,points:[XYZ]) -> str fails { RectError } {
+    if body.blend>0.0 && (cmd=="section_area" || cmd=="raycast" || cmd=="centroid" || cmd=="inertia") {fail .Unsupported}
+    if cmd=="section_area" {return std.json.encode(pair_section_area(body,points[0],points[1])?)}
+    if cmd=="raycast" {return std.json.encode(pair_ray(body,points[0],points[1])?)}
+    if cmd=="centroid" || cmd=="inertia" {return pair_moments(body,cmd)?}
+    if cmd=="volume" {return std.json.encode(body.volume)}
+    if cmd=="area" {return std.json.encode(body.area)}
+    if cmd=="check" {
+        let a=body.a
+        let b=body.b
+        if !(a.volume>0.0 && b.volume>0.0 && body.volume>=0.0 && body.area>=0.0 &&
+            body.volume <= (a.volume+b.volume)*(1.0+1e-12) && body.area <= (a.area+b.area)*(1.0+1e-12)) {
+            return r#"["inconsistent trimmed boundary measures"]"#
+        }
+        return "[]"
+    }
+    if cmd!="classify" { fail .Unsupported }
+    let out:Vec<str> = []
+    for p in points {
+        let x=patch_distance(body.a,p)
+        let y=patch_distance(body.b,p)
+        let d=if body.op==.Cut {std.num.max(x,-y)} else if body.op==.Union {std.num.min(x,y)} else {std.num.max(x,y)}
+        if body.blend>0.0 {d=xj_distance(xj_body(body)?,p,d)}
+        out.push(if body.volume==0.0 || d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"})
+    }
+    std.json.encode(out)
+}

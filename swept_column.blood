@@ -1,0 +1,179 @@
+namespace garnet
+
+// Parallel extrusions sharing a whole end region. A contained boss
+// merges one common cap, and every through cut removes a disk or a
+// keyed section from both ends. No approximate skin clipping is needed.
+priv struct SwStamp {
+    f:Placement,h:f64,turn:f64=0.0,edges:Vec<Vec<SwEdge>>,p:SwProfile,r:f64=0.0
+}
+priv struct SwColumn {
+    base:SwStamp,hub:Option<SwStamp> = .None,bores:Vec<SwStamp>=[]
+}
+priv fn swd_linear(line:str) -> WireSolid fails {RectError} {
+    let q=std.json.decode<PipeRequest>(line) ?? fail .Invalid
+    if q.profile.is_empty() || q.profile[0].len()<=64 {fail .Unsupported}
+    let f=sw_axis(q.frame)?
+    let path=q.path
+    sw_validate_spline(path,3)?
+    if path.ctrl.len()!=path.degree+1 {fail .Unsupported}
+    let h=path.ctrl[path.degree][2]
+    if !(h>0.0) {fail .Invalid}
+    for j in 0..path.ctrl.len() {
+        let point=wire_vector(path.ctrl[j])?
+        if std.f64.hypot(point.x,point.y)>1e-12 || std.f64.abs(point.z-h*j.to_f64()/path.degree.to_f64())>1e-10 ||
+           path.knots[j]!=path.knots[0] || path.knots[path.ctrl.len()+j]!=path.knots[path.ctrl.len()] {fail .Unsupported}
+    }
+    let p=sw_profile(q.profile,0.0,q.twist/h)?
+    let volume=p.area*h
+    let area=p.torsion*h+2.0*p.area
+    .Swept(SweptBody{frame:f,mode:"axial_twist",height:h,angle:q.twist,rise:0.0,scale:1.0,
+        section:move p,profile:move q.profile,volume,area})
+}
+priv fn swd_stamp(s:SweptBody) -> SwStamp fails {RectError} {
+    if !(s.mode=="extrude" || s.mode=="axial_twist") || s.clip is .Some(_) {fail .Unsupported}
+    let r=0.0
+    for ring in s.profile {
+        for e in ring {
+            if e.arc is .Some(a) {r=std.num.max(r,rx_len(sw_xy(a.center)?)+a.radius)}
+            else if e.conic is .Some(c) {
+                for p in [sw_xy(c.a)?,sw_xy(c.apex)?,sw_xy(c.b)?] {r=std.num.max(r,rx_len(p))}
+            } else if e.spline is .Some(c) {
+                for p in c.ctrl {r=std.num.max(r,rx_len(sw_xy(p)?))}
+            } else {for p in e.line {r=std.num.max(r,rx_len(sw_xy(p)?))}}
+        }
+    }
+    .{f:s.frame,h:s.height,turn:s.angle,edges:s.profile.clone(),p:s.section.clone(),r}
+}
+priv fn swd_cylinder(t:PrimitivePatch) -> SwStamp fails {RectError} {
+    if t.kind!=2 || t.r<=0.0 || t.h<=0.0 {fail .Unsupported}
+    let edges:Vec<Vec<SwEdge>>=[[SwEdge{arc:.Some(.{center:[0.0,0.0],start:0.0,sweep:2.0*std.f64.PI,radius:t.r})}]]
+    let p=sw_profile(edges,0.0,0.0)?
+    .{f:t.f,h:t.h,r:t.r,edges:move edges,p:move p}
+}
+// Rows of positive rational controls give conservative separating
+// halfspaces. Apply the same certificate span-wise to a B-spline.
+priv fn swd_safe(e:SwEdge,q:XYZ,r:f64) -> bool fails {RectError} {
+    if e.arc is .Some(c) {
+        let u=rx_sub(q,sw_xy(c.center)?)
+        let dist=rx_len(u)
+        if std.f64.abs(dist-c.radius)>r {return true}
+        if sw_travel(c,std.f64.atan2(u.y,u.x))<=std.f64.abs(c.sweep) {return false}
+        return rx_len(rx_sub(q,sw_jet(e,0,0.0)?.p))>r && rx_len(rx_sub(q,sw_jet(e,0,1.0)?.p))>r
+    }
+    if e.spline is .Some(s) {
+        for j in s.degree..s.ctrl.len() {
+            let d=rx_sub(sw_mix(sw_xy(s.ctrl[j])?,sw_xy(s.ctrl[j-s.degree])?,0.5),q)
+            let lim=r*rx_len(d)
+            for k in j-s.degree..j+1 {if rx_dot(d,rx_sub(sw_xy(s.ctrl[k])?,q))<=lim {return false}}
+        }
+        return true
+    }
+    let a=rx_sub(sw_jet(e,0,0.0)?.p,q)
+    let b=rx_sub(sw_jet(e,0,1.0)?.p,q)
+    let delta=rx_sub(b,a)
+    let mid=sw_mix(a,b,std.num.clamp(-rx_dot(a,delta)/rx_dot(delta,delta),0.0,1.0))
+    let len=rx_len(mid)
+    if len<=r {return false}
+    if e.conic is .Some(c) {return rx_dot(mid,rx_sub(sw_xy(c.apex)?,q))>r*len}
+    true
+}
+priv fn swd_fits(base:SwStamp,tool:SwStamp) -> bool fails {RectError} {
+    if rx_len(rx_sub(base.f.z,tool.f.z))>1e-9 {return false}
+    let d=pr_local(base.f,tool.f.origin)
+    let q=pr_xy(d.x,d.y)
+    if base.turn!=0.0 && rx_len(q)>1e-10 {return false}
+    if sw_hit_profile(base.edges,base.p,q)?!="in" {return false}
+    for ring in base.edges {for e in ring {if !swd_safe(e,q,tool.r+1e-8)? {return false}}}
+    true
+}
+priv fn swd_cut(mut c:SwColumn,move tool:SwStamp,mut b:SweptBody) fails {RectError} {
+    if tool.turn!=0.0 || tool.edges.len()!=1 || !swd_fits(c.base,tool)? {fail .Unsupported}
+    let f=c.base.f
+    let d=pr_local(f,tool.f.origin)
+    let h=c.base.h
+    if c.hub is .Some(hub) {
+        if swd_fits(hub,tool)? {h+=hub.h}
+        else {
+            let v=pr_local(hub.f,tool.f.origin)
+            if std.f64.hypot(v.x,v.y)<=hub.r+tool.r+1e-8 {fail .Unsupported}
+        }
+    }
+    if d.z>1e-9 || d.z+tool.h<h-1e-9 {fail .Unsupported}
+    for prior in c.bores {
+        let v=pr_local(prior.f,tool.f.origin)
+        if std.f64.hypot(v.x,v.y)<=prior.r+tool.r+1e-8 {fail .Unsupported}
+    }
+    tool.h=h
+    tool.f.origin=rx_sub(tool.f.origin,rx_scale(f.z,d.z))
+    b.volume-=h*tool.p.area
+    b.area+=h*tool.p.perimeter-2.0*tool.p.area
+    c.bores.push(move tool)
+}
+priv fn swd_boolean(s:SweptBody,t:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="union" && cmd!="difference" {fail .Unsupported}
+    let c=if s.column is .Some(a) {a.clone()} else {SwColumn{base:swd_stamp(s)?}}
+    let result=SweptBody {frame:s.frame,mode:"column",height:0.0,angle:0.0,rise:0.0,scale:1.0,
+        section:.{low:rx_zero(),high:rx_zero()},profile:[],volume:s.volume,area:s.area}
+    if cmd=="union" {
+        if c.hub is .Some(_) || !c.bores.is_empty() {fail .Unsupported}
+        let hub=swd_cylinder(patch(t)?)?
+        let z=pr_local(c.base.f,hub.f.origin).z
+        if std.f64.abs(z-c.base.h)>1e-9 || !swd_fits(c.base,hub)? {fail .Unsupported}
+        result.volume+=hub.h*hub.p.area
+        result.area+=hub.h*hub.p.perimeter
+        c.hub=.Some(move hub)
+    } else if t is .Bores(x) {
+        if x.cut {fail .Unsupported}
+        swd_cut(mut c,swd_cylinder(x.stock)?,mut result)?
+        for a in x.tools {swd_cut(mut c,swd_cylinder(a)?,mut result)?}
+    } else if t is .Pair(x) {
+        if x.op!=.Union {fail .Unsupported}
+        swd_cut(mut c,swd_cylinder(x.a)?,mut result)?
+        swd_cut(mut c,swd_cylinder(x.b)?,mut result)?
+    } else if t is .Swept(y) {swd_cut(mut c,swd_stamp(y)?,mut result)?}
+    else {swd_cut(mut c,swd_cylinder(patch(t)?)?,mut result)?}
+    if !(result.volume>0.0 && result.area>0.0) {fail .Unsupported}
+    result.column=.Some(move c)
+    .Swept(move result)
+}
+priv fn swd_point(f:Placement,h:f64,twist:f64,p:XYZ,edges:[Vec<SwEdge>],profile:SwProfile) -> str fails {RectError} {
+    let d=pr_local(f,p)
+    if d.z< -1e-7 || d.z>h+1e-7 {return "out"}
+    let a=twist*d.z/h
+    let s=std.f64.sin(a)
+    let c=std.f64.cos(a)
+    let q=pr_xy(c*d.x+s*d.y,c*d.y-s*d.x)
+    let tag=sw_hit_profile(edges,profile,q)?
+    if tag=="in" && (d.z<1e-7 || d.z>h-1e-7) {"on"} else {tag}
+}
+priv fn swd_inside(c:SwColumn,p:XYZ) -> str fails {RectError} {
+    let b=c.base
+    let tag=swd_point(b.f,b.h,b.turn,p,b.edges,b.p)?
+    if c.hub is .Some(t) {
+        let u=swd_point(t.f,t.h,t.turn,p,t.edges,t.p)?
+        if u=="in" || (u=="on" && tag=="on") {tag="in"}
+        else if u=="on" {tag="on"}
+    }
+    if tag=="out" {return tag}
+    for t in c.bores {
+        let d=pr_local(t.f,p)
+        if d.z< -1e-7 || d.z>t.h+1e-7 || std.f64.hypot(d.x,d.y)>t.r+1e-7 {continue}
+        let q=sw_hit_profile(t.edges,t.p,pr_xy(d.x,d.y))?
+        if q=="in" {return "out"}
+        if q=="on" {return "on"}
+    }
+    tag
+}
+priv fn swd_query(s:SweptBody,c:SwColumn,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "classify"=>{
+            let results:Vec<str>=[]
+            for p in points {results.push(swd_inside(c,p)?)}
+            std.json.encode(results)
+        }
+        "check"=>if s.volume<=0.0 || s.area<=0.0 || c.base.edges.is_empty() {fail .Failed} else {"[]"}
+        _=>fail .Unsupported
+    }
+}

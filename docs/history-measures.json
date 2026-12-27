@@ -1,0 +1,49 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "programs_sha256": "aca057cd7916880bfd65176632da274af2e960667e88d45373237105a77332ed",
+  "timeline_sha256": "3517138efe227ead03a10e0539b616dde1a32c1ca07eb324799fdf38ec04f986",
+  "counts": {
+    "selected": 4809,
+    "rebuilt": 4809,
+    "steps": 47105,
+    "solids": 47135
+  },
+  "partitions": [
+    {
+      "counts": {
+        "selected": 1284,
+        "rebuilt": 1284,
+        "steps": 9174,
+        "solids": 9174
+      },
+      "errors": []
+    },
+    {
+      "counts": {
+        "selected": 1181,
+        "rebuilt": 1181,
+        "steps": 9205,
+        "solids": 9235
+      },
+      "errors": []
+    },
+    {
+      "counts": {
+        "selected": 1175,
+        "rebuilt": 1175,
+        "steps": 16407,
+        "solids": 16407
+      },
+      "errors": []
+    },
+    {
+      "counts": {
+        "selected": 1169,
+        "rebuilt": 1169,
+        "steps": 12319,
+        "solids": 12319
+      },
+      "errors": []
+    }
+  ]
+}

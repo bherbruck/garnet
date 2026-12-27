@@ -1,0 +1,128 @@
+namespace garnet.revolution
+
+/// Revolve a rational quadratic arc about z through a short positive
+/// angle. The middle azimuthal control is the bisector divided by its
+/// weight in xy. Its z coordinate is unchanged.
+priv fn swept_arc(mut w:Writer,p:V,m:V,q:V,weight:f64,angle:f64) -> u64 {
+    let points=""
+    let weights=""
+    let k=std.f64.cos(0.5*angle)
+    for i in 0..3 {
+        let h=if i==1 {k} else {1.0}
+        let row:Vec<u64>=[]
+        for point in [p,m,q] {
+            let a=rotate_flat(point,0.5*i.to_f64()*angle)
+            row.push(w.point(V{x:a.x/h,y:a.y/h,z:a.z}))
+        }
+        if i!=0 {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("(${number(h)},${number(h*weight)},${number(h)})")
+    }
+    net_surface(mut w,points,weights,bezier_basis(3),bezier_basis(3))
+}
+
+/// Sweep a horizontal cylindrical wheel about a vertical line tangent
+/// to its near rim. The near edge contributes the inner radius at each
+/// level, the opposite edge the outer. The top and bottom generators
+/// sweep planar strips. Break the inner face at the axial pinch.
+pub fn tangent_wheel_turn(r:f64,length:f64,angle:f64) -> str fails {Error} {
+    if !(r>0.0 && length>0.0 && angle>0.0 && angle<3.141592653589793) {fail Error{reason:"invalid wheel turn"}}
+    let s=PatchShell{}
+    let w=raised(false)
+    let y=V{y:1.0}
+    let z=V{z:1.0}
+    let c=V{x:r}
+    let d=V{x:r,y:length}
+    let tc=rotate_flat(c,angle)
+    let td=rotate_flat(d,angle)
+    let start=round_tube_face(mut w,c,y,z,r)
+    let stop=round_tube_face(mut w,tc,rotate_flat(y,angle),z,r)
+    let near:Vec<V>=[]
+    let far:Vec<V>=[]
+    for sign in [-1.0f64,1.0] {
+        let h=sign*r
+        let a=z_at(c,h)
+        let b=z_at(d,h)
+        let u=z_at(tc,h)
+        let v=z_at(td,h)
+        ensure_minor(mut s,mut w,V{z:h},a,u)?
+        ensure_minor(mut s,mut w,V{z:h},b,v)?
+        flat_face(mut s,mut w,[a,b,v,u],V{z:sign})?
+        let p=V{}
+        let q=V{x:2.0*r,y:length}
+        let other=V{x:2.0*r}
+        let inner=V{y:length}
+        let tq=rotate_flat(q,angle)
+        let ti=rotate_flat(inner,angle)
+        ensure_minor(mut s,mut w,c,a,p)?
+        ensure_minor(mut s,mut w,c,a,other)?
+        ensure_minor(mut s,mut w,d,b,q)?
+        ensure_minor(mut s,mut w,tc,u,p)?
+        ensure_minor(mut s,mut w,td,v,ti)?
+        ensure_minor(mut s,mut w,td,v,tq)?
+        ensure_minor(mut s,mut w,V{},q,tq)?
+        let small=swept_arc(mut w,p,z_at(p,h),a,std.f64.sqrt(0.5),angle)
+        let large=swept_arc(mut w,q,z_at(q,h),b,std.f64.sqrt(0.5),angle)
+        patch_face(mut s,mut w,[p,a,u],V{z:sign},small,sign<0.0)?
+        patch_face(mut s,mut w,[q,b,v,tq],V{z:sign},large,sign>0.0)?
+        patch_face(mut s,mut w,[a,b,q,other],V{x:1.0},start,true)?
+        patch_face(mut s,mut w,[u,v,ti,p],rotate_flat(V{x:-1.0},angle),stop,true)?
+        near.push(a);far.push(v)
+        near.push(if sign<0.0 {p} else {other})
+        far.push(if sign<0.0 {ti} else {tq})
+    }
+    flat_face(mut s,mut w,near,V{y:-1.0})?
+    flat_face(mut s,mut w,far,rotate_flat(y,angle))?
+    seal_shell(move w,s)?
+}
+
+/// Turn a solid cylinder about an interior perpendicular line. At a
+/// fixed height the radius of its section is s. Each pair of side walls
+/// meets at axial distance s*cot((pi-angle)/2) on the gap bisector.
+/// The two end rims sweep spheres of radius hypot(length,r).
+pub fn transverse_rod_turn(left:f64,right:f64,r:f64,angle:f64) -> str fails {Error} {
+    let half=angle*0.5
+    let offset=r*std.f64.sin(half)/std.f64.cos(half)
+    if !(r>0.0 && angle>0.0 && angle<3.141592653589793 && left>offset && right>offset) {
+        fail Error{reason:"end rim interferes with opposite arm"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let base=round_tube_face(mut w,V{},x,z,r)
+    let end=round_tube_face(mut w,V{},rotate_flat(x,angle),z,r)
+    for sign in [-1.0f64,1.0] {
+        let length=if sign>0.0 {right} else {left}
+        let cap=sphere_surface(mut w,BallSite{p:V{},r:std.f64.sqrt(length*length+r*r)})
+        let l=V{x:sign*offset,y:-sign*r}
+        let m=mul(l,-1.0)
+        let center=V{x:sign*length}
+        let turned=rotate_flat(center,angle)
+        let a=V{x:center.x,y:l.y}
+        let b=rotate_flat(V{x:center.x,y:-l.y},angle)
+        ensure_minor(mut s,mut w,V{},a,b)?
+        for h in [r,-r] {
+            let pole=V{z:h}
+            let p=z_at(center,h)
+            let q=z_at(turned,h)
+            ensure_minor(mut s,mut w,pole,p,q)?
+            ensure_minor(mut s,mut w,center,a,p)?
+            ensure_minor(mut s,mut w,turned,b,q)?
+            for v in [l,m] {
+                if !has_shared_curve(mut s,mut w,v,pole) {
+                    let ids:[u64;3]=[w.point(v),w.point(z_at(v,h)),w.point(pole)]
+                    let ellipse=spline_edge(mut w,ids,"1.,0.7071067811865476,1.",bezier_basis(3))
+                    add_curve(mut s,mut w,v,pole,ellipse)
+                }
+            }
+            flat_face(mut s,mut w,[pole,p,q],pole)?
+            patch_face(mut s,mut w,[a,b,q,p],addv(a,b),cap,true)?
+            patch_face(mut s,mut w,[l,a,p,pole],mul(y,-sign),base,true)?
+            patch_face(mut s,mut w,[m,b,q,pole],rotate_flat(mul(y,sign),angle),end,true)?
+        }
+    }
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,35 @@
+{
+  "sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "v": {
+    "results": {
+      "1e-7": 4955,
+      "refused-as-allowed": 13,
+      "refused-as-required": 249
+    },
+    "checks": {
+      "passed": 85488,
+      "failed": 0,
+      "unrun": {
+        "Q11": 32,
+        "Q13": 20
+      }
+    },
+    "decreased_counts": []
+  },
+  "dev": {
+    "results": {
+      "1e-7": 5019,
+      "refused-as-allowed": 13,
+      "refused-as-required": 249
+    },
+    "checks": {
+      "passed": 87040,
+      "failed": 0,
+      "unrun": {
+        "Q11": 32,
+        "Q13": 20
+      }
+    },
+    "decreased_counts": []
+  }
+}

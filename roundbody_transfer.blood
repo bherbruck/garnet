@@ -1,0 +1,115 @@
+namespace garnet
+
+@derive(Copy)
+priv struct RbStation { r:f64, z:f64 }
+
+// A meridian endpoint is either on a latitude circle (use its exact
+// radius rather than a length reconstructed from world coordinates)
+// or a pole on the axis. The complete generated graph is checked below.
+priv fn rb_station(file:Map<u64,StepEntity>,circles:Map<u64,u64>,f:Placement,v:u64)
+    -> RbStation fails {RectError} {
+    if circles.lookup(v) is .Some(id) {
+        let e=require_entity(file,id,"CIRCLE",1) ?? fail .Unsupported
+        let ax=ar_frame(file,e.refs[0])?
+        if !e.args.ends_with(")") {fail .Unsupported}
+        let r=ar_radius(e,1)?
+        if r<=0.0 {fail .Unsupported}
+        return .{r,z:rx_dot(rx_sub(ax.origin,f.origin),f.z)}
+    }
+    let e=require_entity(file,v,"VERTEX_POINT",1) ?? fail .Unsupported
+    let p=ar_xyz(file,e.refs[0],"CARTESIAN_POINT")?
+    .{r:0.0,z:rx_dot(rx_sub(p,f.origin),f.z)}
+}
+
+// Follow the generator edge on each first-quadrant face. Plane faces
+// supply cap transitions. The ascending wall gives the outside radius,
+// the descending wall gives a bore over the same height intervals.
+priv fn rb_read_shell(mut bands:Vec<RbBand>,file:Map<u64,StepEntity>,circles:Map<u64,u64>,f:Placement,id:u64)
+    fails {RectError} {
+    let solid=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    let .Some(shell)=file.get_view(solid.refs[0]) else {fail .Unsupported}
+    if shell.kind!="CLOSED_SHELL" || shell.refs.len()%4!=0 || shell.refs.len()>80 {fail .Unsupported}
+    let first=bands.len()
+    for i in 0..shell.refs.len()/4 {
+        let face=require_entity(file,shell.refs[i],"ADVANCED_FACE",2) ?? fail .Unsupported
+        let .Some(surface)=file.get_view(face.refs[1]) else {fail .Unsupported}
+        if surface.kind=="PLANE" {continue}
+        if surface.kind!="CONICAL_SURFACE" && surface.kind!="CYLINDRICAL_SURFACE" {fail .Unsupported}
+        let bound=require_entity(file,face.refs[0],"FACE_OUTER_BOUND",1) ?? fail .Unsupported
+        let .Some(ring)=file.get_view(bound.refs[0]) else {fail .Unsupported}
+        if ring.kind!="EDGE_LOOP" || ring.refs.len()<3 {fail .Unsupported}
+        let edge=require_entity(file,ring.refs[ring.refs.len()-1],"ORIENTED_EDGE",1) ?? fail .Unsupported
+        let line=require_entity(file,edge.refs[0],"EDGE_CURVE",3) ?? fail .Unsupported
+        let p=rb_station(file,circles,f,line.refs[0])?
+        let q=rb_station(file,circles,f,line.refs[1])?
+        if p.z<q.z {
+            if bands.len()>=4 || (!bands.is_empty() && bands[bands.len()-1].hi>p.z) {fail .Unsupported}
+            bands.push(.{lo:p.z,hi:q.z,a:p.r,b:q.r})
+        } else {
+            let found=for k in first..bands.len() {
+                if bands[k].lo==q.z && bands[k].hi==p.z {
+                    bands[k].i=q.r
+                    bands[k].j=p.r
+                    break true
+                }
+            } else {false}
+            if !found {fail .Unsupported}
+        }
+    }
+    if bands.len()==first {fail .Unsupported}
+}
+
+/// Import the four-sector analytic shells written by round_step. The
+/// supported subset has at most four axial intervals and no nested shells.
+pub fn read_strips(file:Map<u64,StepEntity>) -> RoundBody fails {RectError} {
+    let .Some(root)=file.get_view(ar_root(file)) else {fail .Unsupported}
+    if root.refs.len()<2 || root.refs.len()>5 {fail .Unsupported}
+    let circles:Map<u64,u64>=Map.new()
+    let axis=0u64
+    for id in file.keys_view() {
+        let .Some(edge)=file.get_view(id) else {continue}
+        if edge.kind!="EDGE_CURVE" || edge.refs.len()!=3 {continue}
+        let curve=edge.refs[2]
+        let .Some(e)=file.get_view(curve) else {fail .Unsupported}
+        if e.kind!="CIRCLE" || e.refs.len()!=1 {continue}
+        circles.insert(edge.refs[0],curve)
+        circles.insert(edge.refs[1],curve)
+        axis=e.refs[0]
+    }
+    if axis==0 {fail .Unsupported}
+    let f=ar_frame(file,axis)?
+    let bands:Vec<RbBand>=Vec.with_capacity(4)
+    for k in 0..root.refs.len()-1 {
+        rb_read_shell(mut bands,file,circles,f,root.refs[k])?
+    }
+    let h=bands[bands.len()-1].hi-bands[0].lo
+    for _ in bands.len()..4 {bands.push(.{})}
+    let s=RoundBody {kind:5,mode:4,frame:f,h,r:bands[0].a,top:bands[0].b,
+                     band0:bands[0],band1:bands[1],band2:bands[2],band3:bands[3]}
+    let points:Vec<XYZ>=[]
+    if round_query(s,"check",points)?!="[]" {fail .Unsupported}
+    let generated=round_step(s) ?? fail .Unsupported
+    if !ar_matches(file,generated) {fail .Unsupported}
+    s
+}
+
+test "STEP meridians preserve the four intervals of crossed stocks and separated shells" {
+    let f=rb_origin_frame()
+    let a=round_cone(f,1.0,9.0,8.0)?
+    for offset in [1.0f64,10.0] {
+        let g=f
+        g.origin=rx_scale(f.z,offset)
+        let b=round_make("cylinder",g,5.0,6.0)?
+        let s=rb_composite(a,b,1)?
+        let source=round_step(s)?
+        let file=parse_step(source)?
+        let t=read_strips(file)?
+        let size:u64=if offset==1.0 {4} else {2}
+        assert rb_bands(t).len()==size
+        assert std.f64.abs(rb_mass(t).vol-rb_mass(s).vol)<1e-10
+        assert std.f64.abs(rb_mass(t).area-rb_mass(s).area)<1e-10
+        assert round_query(t,"betti",[])?==round_query(s,"betti",[])?
+        let broken=source.replace("CONICAL_SURFACE","CYLINDRICAL_SURFACE")
+        assert broken!=source && (try read_strips(parse_step(broken)?)) is .Err(_)
+    }
+}

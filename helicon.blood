@@ -1,0 +1,192 @@
+namespace garnet.revolution
+
+// Helicon face gear. At wheel radius R and height z, put b=10-z,
+// y=30+d and x=sqrt(R^2-y^2). The turning thread covers phases
+// 30*phi in [F-H,F+H], F=x+30*atan2(y,x)+atan2(b,d), H its half
+// tooth width at distance hypot(b,d) from the tool axis. The worm
+// axis meets each horizontal section over |d| <= D. The low phase
+// comes from d=D. The high phase moves from d=-D to an interior
+// stationary point where d(F+H)/dd vanishes.
+// Why these are global extrema: F(d)<F(-d) for d>0 because the
+// derivative pair F'(d)+F'(-d) is negative. H is even. On d=-t
+// the derivative of F+H increases in t from -1/b, since t/x has
+// derivative (R^2-30*y)/x^3>0 and both -b/q^2 and t/q increase,
+// q=hypot(b,t). On d>0 the derivative of F-H has the sign of
+// tan(20 deg) - q/x - b/(d*q). Both subtracted terms are smallest
+// at b=8, R=52. For each integer j=0..9 and d in [j,j+1], bound
+// q/x at j and b/(d*q) at j+1. The least sum exceeds 0.374,
+// above tan(20 deg). Thus the low endpoint is always active.
+//
+// As height rises the interval grows by inclusion: every fixed d
+// on its respective side moves the upper phase up or the lower
+// phase down, and the admissible range of d widens. At fixed b,
+// d(F_R)/dd = R*d/x^3. Hence the low endpoint at D moves faster
+// with R than the high contact at -t with t<=D. These monotone
+// bounds make the two clipping bisections single-root solves.
+priv fn hel_phase(r:f64,b:f64,d:f64,upper:bool) -> f64 {
+    let y=30.0+d
+    let x=std.f64.sqrt((r-y)*(r+y))
+    let h=std.f64.HALF_PI-(std.f64.hypot(b,d)-10.0)*std.f64.tan(std.f64.PI/9.0)
+    x+30.0*std.f64.atan2(y,x)+std.f64.atan2(b,d)+(if upper {h} else {-h})
+}
+
+priv fn hel_slope(r:f64,b:f64,t:f64) -> f64 {
+    let y=30.0-t
+    let x=std.f64.sqrt((r-y)*(r+y))
+    let q=std.f64.hypot(t,b)
+    t/x-b/(q*q)+std.f64.tan(std.f64.PI/9.0)*t/q
+}
+
+priv fn hel_peak(r:f64,b:f64) -> f64 {
+    let lo=0.0
+    let hi=4.0
+    for _ in 0..46 {
+        let d=0.5*(lo+hi)
+        if hel_slope(r,b,d)<0.0 {lo=d} else {hi=d}
+    }
+    hel_phase(r,b,-0.5*(lo+hi),true)
+}
+
+priv fn hel_apex(r:f64) -> f64 {
+    let lo=0.0
+    let hi=4.0
+    for _ in 0..46 {
+        let d=0.5*(lo+hi)
+        let b=std.f64.sqrt(156.25-d*d)
+        if hel_slope(r,b,d)<0.0 {lo=d} else {hi=d}
+    }
+    0.5*(lo+hi)
+}
+
+priv fn hel_low(r:f64,b:f64) -> f64 {hel_phase(r,b,std.f64.sqrt(156.25-b*b),false)+2.0*std.f64.PI}
+
+// Near the bore neighboring turns meet below the gear face. Split
+// the tooth at the radius where the meeting first reaches the blank.
+priv fn hel_split() -> f64 {
+    let lo=40.0
+    let hi=52.0
+    for _ in 0..48 {
+        let r=0.5*(lo+hi)
+        if hel_low(r,8.0)<hel_peak(r,8.0) {lo=r} else {hi=r}
+    }
+    0.5*(lo+hi)
+}
+
+priv fn hel_top(r:f64,split:f64) -> f64 {
+    if r>=split-1e-13 {return 8.0}
+    let lo=8.0
+    let hi=11.0
+    for _ in 0..48 {
+        let b=0.5*(lo+hi)
+        if hel_low(r,b)<hel_peak(r,b) {lo=b} else {hi=b}
+    }
+    0.5*(lo+hi)
+}
+
+@derive(Copy)
+priv struct HelStation {r:f64,apex:f64,b:f64}
+priv fn hel_station(r:f64,split:f64) -> HelStation {
+    .{r,apex:hel_apex(r),b:hel_top(r,split)}
+}
+
+priv fn hel_sample(g:HelStation,face:u64,v:f64) -> V {
+    let r=g.r
+    if face==0 {
+        let l=hel_phase(r,12.5,0.0,false)
+        let u=hel_phase(r,12.5,0.0,true)
+        return sp_point(r,sp_blend(l,u,v)/30.0,-2.5)
+    }
+    if face==1 {
+        let d=g.apex*v
+        let b=std.f64.sqrt(156.25-d*d)
+        return sp_point(r,hel_phase(r,b,-d,true)/30.0,10.0-b)
+    }
+    if face==2 {
+        let b=sp_blend(std.f64.sqrt(156.25-g.apex*g.apex),g.b,v)
+        return sp_point(r,hel_peak(r,b)/30.0,10.0-b)
+    }
+    let d=std.f64.sqrt(156.25-g.b*g.b)*v
+    let b=std.f64.sqrt(156.25-d*d)
+    sp_point(r,(hel_phase(r,b,d,false)+2.0*std.f64.PI)/30.0,10.0-b)
+}
+
+priv fn hel_wall(mut shell:PatchShell,mut w:Writer,g:HelStation,angle:f64,outer:bool) -> V fails {Error} {
+    let a=rotate_flat(hel_sample(g,0,0.0),angle)
+    let b=rotate_flat(hel_sample(g,0,1.0),angle)
+    let c=rotate_flat(hel_sample(g,1,1.0),angle)
+    let d=rotate_flat(hel_sample(g,2,1.0),angle)
+    let e=rotate_flat(hel_sample(g,3,1.0),angle)
+    let f=rotate_flat(hel_sample(g,3,0.0),angle)
+    let p=V{z: -6.0,..a}
+    let q=V{z: -6.0,..f}
+    let points:Vec<V>=[p,q,f,e]
+    if outer {points.push(d)}
+    points.push(c)
+    points.push(b)
+    points.push(a)
+    let n=points.len()
+    let wire:Vec<u64>=[]
+    for i in 0..n {
+        let k=if outer {i} else {n-1-i}
+        sp_link(mut shell,mut w,mut wire,points[k],points[(k+1)%n],[],bezier_basis(2),outer,if k==0 {g.r} else {0.0})?
+    }
+    let axis=w.frame(V{},V{z:1.0},unit(V{x: -p.x,y: -p.y})?)
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(g.r)})")
+    shell.faces.push(w.face(wire,surface,outer))
+    p
+}
+
+priv fn hel_crest(mut shell:PatchShell,mut w:Writer,r:f64,angle:f64) fails {Error} {
+    let a=sp_point(r,angle+hel_peak(r,8.0)/30.0,2.0)
+    let b=sp_point(52.0,angle+hel_peak(52.0,8.0)/30.0,2.0)
+    let c=sp_point(52.0,angle+hel_low(52.0,8.0)/30.0,2.0)
+    let ring:Vec<u64>=[]
+    sp_link(mut shell,mut w,mut ring,a,b,[],bezier_basis(2),true)?
+    sp_link(mut shell,mut w,mut ring,b,c,[],bezier_basis(2),true,52.0)?
+    sp_link(mut shell,mut w,mut ring,c,a,[],bezier_basis(2),true)?
+    shell.faces.push(w.face(ring,plane_at(mut w,a,V{x:1.0},V{z:1.0})?,true))
+}
+
+priv fn hel_wheel() -> str fails {Error} {
+    let w=raised(false)
+    let shell=PatchShell{}
+    let split=hel_split()
+    let limits=[40.0f64,split,52.0]
+    let nets:Vec<Vec<V>>=[]
+    let ns:Vec<u64>=[]
+    let ms:Vec<u64>=[]
+    for j in 0..2 {
+        let a=limits[j]
+        let b=limits[j+1]
+        let n=if j==0 {2u64} else {3u64}
+        let stations:Vec<HelStation>=[]
+        for i in 0..=(10*n) {stations.push(hel_station(sp_blend(a,b,i.to_f64()/(10*n).to_f64()),split))}
+        for k in 0..4 {
+            let m=if k==3 {6u64} else if k==2 {2u64} else {1u64}
+            let net=sp_surface(n,m,{u,v=>hel_sample(stations[(u*(10*n).to_f64()+0.5).to_u64()],k,v)})
+            ns.push(n)
+            ms.push(m)
+            nets.push(move net)
+        }
+    }
+    let base:Vec<V>=[]
+    let bore:Vec<V>=[]
+    let inner=hel_station(40.0,split)
+    let outer=hel_station(52.0,split)
+    for j in 0..30 {
+        let angle=j.to_f64()*std.f64.PI/15.0
+        for k in 0..8 {
+            let net:Vec<V>=[]
+            for p in nets[k] {net.push(rotate_flat(p,angle))}
+            sp_emit(mut shell,mut w,net,ns[k],ms[k],k%4!=3)?
+        }
+        hel_crest(mut shell,mut w,split,angle)?
+    }
+    for j in 0..30 {
+        let angle=j.to_f64()*std.f64.PI/15.0
+        base.push(hel_wall(mut shell,mut w,outer,angle,true)?)
+        bore.push(hel_wall(mut shell,mut w,inner,angle,false)?)
+    }
+    sp_end(mut shell,mut w,base,bore,false)?
+    seal_shell(move w,shell)?
+}

@@ -1,0 +1,84 @@
+namespace garnet.revolution
+
+priv fn gn_point(i:u64,x:f64,y:f64,z:f64) -> V {
+    if i==0 {V{x,y,z}} else if i==1 {V{x:z,y:x,z:y}} else {V{x:y,y:z,z:x}}
+}
+
+// A trihedral recess cut through three faces. The three cylinders and
+// the sphere are internal surfaces, so all have reversed support sense.
+pub fn notch_step(frame:AxisMap,width:V,d:V,r:f64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15,position:.Some(frame)}
+    let s=PatchShell{}
+    let size=[width.x,width.y,width.z]
+    let cut=[d.x,d.y,d.z]
+    let center=addv(d,V{x:r,y:r,z:r})
+    let triangle:Vec<V>=[]
+    for i in 0..3 {
+        let j=(i+1)%3
+        let k=(i+2)%3
+        let axis=gn_point(i,1.0,0.0,0.0)
+        let x=size[i]
+        let y=size[j]
+        let z=size[k]
+        let a=cut[i]+r
+        let b=cut[j]+r
+        let c=cut[k]+r
+        let p=gn_point(i,x,b,cut[k])
+        let q=gn_point(i,x,cut[j],c)
+        let u=gn_point(i,a,b,cut[k])
+        let v=gn_point(i,a,cut[j],c)
+        ensure_minor(mut s,mut w,gn_point(i,x,b,c),p,q)?
+        ensure_minor(mut s,mut w,center,u,v)?
+        let floor=[gn_point(i,0.0,0.0,0.0),gn_point(i,0.0,y,0.0),gn_point(i,0.0,y,z),gn_point(i,0.0,0.0,z)]
+        flat_face(mut s,mut w,floor,mul(axis,-1.0))?
+        let high=[gn_point(i,x,0.0,0.0),gn_point(i,x,y,0.0),gn_point(i,x,y,cut[k]),p,q,
+                  gn_point(i,x,cut[j],z),gn_point(i,x,0.0,z)]
+        flat_face(mut s,mut w,high,axis)?
+        let inner=[gn_point(i,cut[i],b,c),gn_point(i,cut[i],y,c),gn_point(i,cut[i],y,z),gn_point(i,cut[i],b,z)]
+        flat_face(mut s,mut w,inner,axis)?
+        let ax=w.frame(center,axis,gn_point(i,0.0,1.0,0.0))
+        let cylinder=w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+        patch_face(mut s,mut w,[p,q,v,u],gn_point(i,0.0,1.0,1.0),cylinder,false)?
+        triangle.push(u)
+    }
+    let axis=w.frame(center,V{z:1.0},V{x:1.0})
+    let sphere=w.record("SPHERICAL_SURFACE('',#$axis,${number(r)})")
+    patch_face(mut s,mut w,triangle,V{x:1.0,y:1.0,z:1.0},sphere,false)?
+    seal_shell(move w,s)?
+}
+
+// On the end bevel of a D shaft the cone and plane satisfy
+// x^2=(R-d)^2-(Y-d)^2=(R-Y)(R+Y-2d). Taking x as parameter
+// makes both trimming curves exact quadratic Beziers.
+pub fn gn_shaft(radius:f64,flat:f64,height:f64,d:f64) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let s=PatchShell{}
+    let r=radius-d
+    let h=height-d
+    let y=flat-d
+    let a=std.f64.sqrt((radius-flat)*(radius+flat))
+    let b=std.f64.sqrt((r-y)*(r+y))
+    let m=(radius+flat-a*b/(radius-flat))*0.5
+    let lower:Vec<V>=[V{x:a,y:flat},V{y:-radius},V{x:-a,y:flat}]
+    let cap:Vec<V>=[V{x:b,y,z:height},V{y:-r,z:height},V{x:-b,y,z:height}]
+    let waist:Vec<V>=[]
+    for q in lower {waist.push(z_at(q,h))}
+    for i in 0..2 {
+        z_strip(mut s,mut w,V{},lower[i],lower[i+1],0.0,h,true)?
+        ensure_minor(mut s,mut w,V{z:height},cap[i],cap[i+1])?
+        let j=2*i
+        let control=V{x:0.5*(waist[j].x+cap[j].x),y:flat-m,z:h+m}
+        quadrant_trim(mut s,mut w,[waist[j],control,cap[j]],bezier_basis(3))
+    }
+    flat_face(mut s,mut w,lower,V{z:-1.0})?
+    flat_face(mut s,mut w,cap,V{z:1.0})?
+    flat_face(mut s,mut w,[lower[0],lower[2],waist[2],waist[0]],V{y:1.0})?
+    flat_face(mut s,mut w,[waist[0],waist[2],cap[2],cap[0]],V{y:1.0,z:1.0})?
+    let axis=w.frame(V{z:h},V{z:-1.0},V{y:1.0})
+    let cone=w.record("CONICAL_SURFACE('',#$axis,${number(radius)},${number(std.f64.PI/4.0)})")
+    for i in 0..2 {
+        let mid=addv(waist[i],waist[i+1])
+        patch_face(mut s,mut w,[waist[i],waist[i+1],cap[i+1],cap[i]],V{x:mid.x,y:mid.y,z:radius},cone,true)?
+    }
+    seal_shell(move w,s)?
+}

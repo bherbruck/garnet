@@ -1,0 +1,130 @@
+{
+  "pitch": 1.25,
+  "stop": 0,
+  "features": [
+    {
+      "id": "tool1",
+      "kind": "spline",
+      "op": "base",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 2
+      },
+      "axis": {
+        "x": -0.162670038,
+        "y": -0.422286243,
+        "z": 0.891747042
+      },
+      "ref": {
+        "x": 0.876875299,
+        "y": 0.352481028,
+        "z": 0.326874342
+      },
+      "length": 138,
+      "width": 13,
+      "height": 15,
+      "amplitude": 52,
+      "rim": 1.4,
+      "blend": 0,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "tool2",
+      "kind": "box",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": -2
+      },
+      "axis": {
+        "x": 0.172109631,
+        "y": 0.495819208,
+        "z": 0.851200087
+      },
+      "ref": {
+        "x": -0.044733714,
+        "y": 0.867136742,
+        "z": -0.496057221
+      },
+      "length": 138,
+      "width": 10,
+      "height": 16,
+      "amplitude": 0,
+      "rim": 1.4,
+      "blend": 1.15,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "tool3",
+      "kind": "circle",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.21,
+        "y": -0.14,
+        "z": 1
+      },
+      "ref": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "length": 16,
+      "width": 16,
+      "height": 132,
+      "amplitude": 0,
+      "rim": 0,
+      "blend": 1.5,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "tool4",
+      "kind": "box",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": -2
+      },
+      "axis": {
+        "x": -0.192343167,
+        "y": -0.414682567,
+        "z": 0.889405686
+      },
+      "ref": {
+        "x": -0.649074263,
+        "y": -0.625997341,
+        "z": -0.432238279
+      },
+      "length": 138,
+      "width": 11,
+      "height": 16,
+      "amplitude": 0,
+      "rim": 1.4,
+      "blend": 1.85,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    }
+  ]
+}

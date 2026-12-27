@@ -1,0 +1,103 @@
+namespace garnet
+
+// The extrusion runs in local -Y. X points out toward one roof rim,
+// whose tangent line is x=z=0; Z points from the roof toward the post.
+// The supporting convex post can lean independently at every side.
+@derive(Copy)
+priv struct XeBody {
+    f:Placement,span:f64,depth:f64,length:f64,rim:f64,wall:PolyPlane,
+    back:PolyPlane,lo:PolyPlane,hi:PolyPlane,base:PolyPlane,top:PolyPlane,
+    r:f64=0.0,round:bool=true
+}
+priv fn xe_roof(g:XeBody,p:XYZ) -> f64 {
+    let x=std.num.max(p.x,-g.span-p.x)
+    let h=if x>0.0 && p.z> -g.rim {std.f64.hypot(x,p.z+g.rim)-g.rim}
+          else {std.num.max(x-g.rim,p.z)}
+    std.num.max(std.num.max(p.y,-g.length-p.y),std.num.max(h,-g.depth-p.z))
+}
+priv fn xe_offset(s:PolyPlane,p:XYZ) -> f64 {rx_dot(s.n,rx_sub(p,s.p))}
+priv fn xe_base(g:XeBody,p:XYZ) -> f64 {
+    let side=std.num.max(xe_offset(g.wall,p),xe_offset(g.back,p))
+    let ends=std.num.max(xe_offset(g.lo,p),xe_offset(g.hi,p))
+    let bottom=std.num.max(xe_offset(g.base,p),xe_offset(g.top,p))
+    std.num.min(xe_roof(g,p),std.num.max(side,std.num.max(ends,bottom)))
+}
+priv fn xe_clear(g:XeBody) -> XYZ fails {RectError} {
+    let n=g.wall.n
+    let x=rx_dot(n,g.wall.p)/n.x
+    let u=pr_xy(-n.y/n.x,1.0)
+    let a=rx_dot(g.lo.n,u)
+    let b=rx_dot(g.hi.n,u)
+    if a>= -0.5 || b<=0.5 {fail .Unsupported}
+    let low= -xe_offset(g.lo,pr_xy(x,0.0))/a
+    let high= -xe_offset(g.hi,pr_xy(x,0.0))/b
+    if !(low<high) {fail .Unsupported}
+    pr_xy(low,high)
+}
+priv fn xe_stock(s:Prism,post:WireSolid) -> XgBody fails {RectError} {
+    if s.polygon.len()!=4 || s.treatments.len()!=4 {fail .Unsupported}
+    let i=for k in 0..4 {
+        if s.treatments[k]>0.0 && s.treatments[(k+1)%4]>0.0 {break k}
+    } else {fail .Unsupported}
+    let rim=s.treatments[i]
+    if std.f64.abs(s.treatments[(i+1)%4]-rim)>1e-10 || s.treatments[(i+2)%4]!=0.0 ||
+       s.treatments[(i+3)%4]!=0.0 {fail .Unsupported}
+    let a=s.polygon[i]
+    let dx=rx_sub(s.polygon[(i+1)%4],a)
+    let dz=rx_sub(s.polygon[(i+3)%4],a)
+    let span=rx_len(dx)-2.0*rim
+    let depth=rx_len(dz)
+    if !(span>0.0 && depth>rim && std.f64.abs(rx_dot(dx,dz))<1e-9 &&
+         rx_len(rx_sub(s.polygon[(i+2)%4],rx_add(a,rx_add(dx,dz))))<1e-9) {fail .Unsupported}
+    let origin=rx_add(a,rx_scale(rb_unit(dx)?,rim))
+    let f=Placement{origin:rx_world(s.f,origin),x:rx_scale(rx_vector(s.f,rb_unit(dx)?),-1.0),
+        y:rx_scale(s.f.z,-1.0),z:rx_scale(rx_vector(s.f,rb_unit(dz)?),-1.0)}
+    let body=pp_boundary(post)?
+    if body.facets.len()<6 || body.facets.len()>256 {fail .Unsupported}
+    for i in 0..body.vertices.len() {body.vertices[i]=pr_local(f,body.vertices[i])}
+    let planes:Vec<PolyPlane>=[]
+    pp_planes(mut planes,body,1e-8)?
+    if planes.len()!=6 {fail .Unsupported}
+    let wall=planes[0]
+    let back=wall
+    let base=wall
+    let top=wall
+    let lo=wall
+    let hi=wall
+    for side in planes {
+        if side.n.x>0.8 {wall=side}
+        if side.n.x< -0.8 {back=side}
+        if side.n.y>0.8 {hi=side}
+        if side.n.y< -0.8 {lo=side}
+        if side.n.z>0.8 {base=side}
+        if side.n.z< -0.8 {top=side}
+        for p in body.vertices {if xe_offset(side,p)>1e-8 {fail .Unsupported}}
+    }
+    if !(wall.n.x>0.8 && back.n.x< -0.8 && lo.n.y< -0.8 && hi.n.y>0.8 &&
+         base.n.z>0.8 && top.n.z< -0.8) {fail .Unsupported}
+    let g=XeBody{f,span,depth,length:s.h,rim,wall,back,lo,hi,base,top}
+    for p in body.vertices {
+        if p.z<=0.0 && xe_roof(g,p)>=0.0 {fail .Unsupported}
+    }
+    // Clip the convex post at the underside. Its planar cut closes
+    // the exposed post, and the same area disappears from the slab.
+    let cut=poly_split(body,rx_zero(),rb_origin_frame().z)?
+    let m=pp_mass(cut.positive)
+    let footprint=0.0
+    for face in cut.positive.facets {
+        let plane=pp_plane(cut.positive,face)?
+        if plane.n.z> -0.999999999 || std.f64.abs(plane.p.z)>1e-8 {continue}
+        let a=cut.positive.vertices[face[0]]
+        for j in 2..face.len() {
+            let b=cut.positive.vertices[face[j-1]]
+            let c=cut.positive.vertices[face[j]]
+            footprint+=rx_cross(rx_sub(c,a),rx_sub(b,a)).z*0.5
+        }
+        for index in face {
+            let v=cut.positive.vertices[index]
+            if !(v.x<0.0 && v.x> -span && v.y<0.0 && v.y> -s.h) {fail .Unsupported}
+        }
+    }
+    if !(m.v>0.0 && footprint>0.0) {fail .Unsupported}
+    .{shape:.Eave(g),volume:s.area*s.h+m.v,area:2.0*s.area+s.h*s.perimeter+m.area-2.0*footprint}
+}

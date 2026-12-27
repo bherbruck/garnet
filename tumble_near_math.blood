@@ -1,0 +1,115 @@
+namespace garnet.revolution
+
+// Near perpendicular rolls. Use the azimuth U after the first rotation,
+// before the observer rotation, so both ends have the same wire plane.
+// The two center circles are separated there by 0.04*abs(sin(k*pi)).
+priv fn nr_center(q:TmMotion,t:f64) -> V {
+    addv(V{x:2.0,z:1.0},mul(tm_ray(q.k*t),0.02))
+}
+
+priv fn nr_normal(q:TmMotion,u:f64,t:f64) -> V {
+    let a=tm_ray(u)
+    let x=addv(nr_center(q,t),a)
+    let v=vminus(mul(tm_z(vminus(x,V{x:2.0})),q.k),cross(q.axis,x))
+    let n=V{x:v.z,y:-inner3(a,v)}
+    mul(n,1.0/norm(n))
+}
+
+priv fn nr_point(q:TmMotion,sign:f64,u:f64,t:f64,eta:f64) -> V {
+    let n=mul(rotate_flat(nr_normal(q,u,t),eta),q.r*sign)
+    let x=addv(nr_center(q,t),mul(tm_ray(u),1.0+n.x))
+    x.z+=n.y
+    tm_roll(q,x,-t)
+}
+
+priv fn nr_gap(sign:f64) -> f64 {if sign>0.0 {0.0} else {std.f64.PI}}
+
+priv fn nr_moving(q:TmMotion,sign:f64,n:f64,x:f64,d:f64) -> V {
+    nr_point(q,sign,nr_gap(sign)+n*x,n*(q.stop-d),0.0)
+}
+
+// x: signed residual on the opposing torus. y: signed advance into
+// its stationary cap. z: azimuth on the opposing circle.
+priv fn nr_hit(q:TmMotion,sign:f64,n:f64,x:f64,d:f64) -> V {
+    let p=nr_moving(q,sign,n,x,d)
+    let t= -n*q.stop
+    let y=vminus(tm_roll(q,p,t),nr_center(q,t))
+    let u=std.f64.atan2(y.y,y.x)
+    let b=nr_normal(q,u,t)
+    let z=hypot(y.x,y.y)-1.0
+    let along=sign*(b.x*z+b.y*y.z)
+    let across= -n*(b.x*y.z-b.y*z)
+    V{x:hypot(z,y.z)-q.r,y:std.f64.atan2(across,along),z:u}
+}
+
+priv fn nr_corner(q:TmMotion,sign:f64,n:f64) -> V fails {Error} {
+    let x=std.f64.PI
+    let d=0.0
+    let h=1.0e-6
+    for i in 0..14 {
+        let a=nr_hit(q,sign,n,x,d)
+        if std.f64.abs(a.x)<1.0e-14 && std.f64.abs(a.y)<1.0e-12 && d>0.0 {
+            return V{x,y:d,z:a.z}
+        }
+        let b=vminus(nr_hit(q,sign,n,x+h,d),nr_hit(q,sign,n,x-h,d))
+        let c=vminus(nr_hit(q,sign,n,x,d+h),nr_hit(q,sign,n,x,d-h))
+        let det=b.x*c.y-b.y*c.x
+        x-=2.0*h*(a.x*c.y-a.y*c.x)/det
+        d-=2.0*h*(b.x*a.y-b.y*a.x)/det
+    }
+    fail Error{reason:"missing opposite-roll corner"}
+}
+
+priv fn nr_root(q:TmMotion,sign:f64,n:f64,fixed:f64,seed:f64,by_roll:bool) -> f64 fails {Error} {
+    let x=seed
+    let h=1.0e-6
+    for i in 0..22 {
+        let a=if by_roll {nr_hit(q,sign,n,x,fixed)} else {nr_hit(q,sign,n,fixed,x)}
+        if std.f64.abs(a.x)<1.0e-14 {return x}
+        let b=if by_roll {nr_hit(q,sign,n,x+h,fixed)} else {nr_hit(q,sign,n,fixed,x+h)}
+        let c=if by_roll {nr_hit(q,sign,n,x-h,fixed)} else {nr_hit(q,sign,n,fixed,x-h)}
+        x-=2.0*h*a.x/(b.x-c.x)
+    }
+    fail Error{reason:"lost cap intersection"}
+}
+
+// Along the very short sheet-sheet join prescribe the roll on
+// one side, then solve the three remaining parameters in space.
+priv fn nr_bridge(q:TmMotion,sign:f64,p:V,m:V,s:f64) -> V fails {Error} {
+    if s==0.0 {return nr_moving(q,sign,-1.0,m.x,m.y)}
+    if s==1.0 {return nr_moving(q,sign,1.0,p.x,p.y)}
+    let y=m.x
+    let x=p.x
+    let d=(1.0-s)*m.y
+    let h=1.0e-6
+    for i in 0..13 {
+        let a=nr_moving(q,sign,1.0,x,s*p.y)
+        let b=nr_moving(q,sign,-1.0,y,d)
+        let r=vminus(a,b)
+        if norm(r)<1.0e-14 {return a}
+        let du=vminus(nr_moving(q,sign,1.0,x+h,s*p.y),nr_moving(q,sign,1.0,x-h,s*p.y))
+        let dv=vminus(nr_moving(q,sign,-1.0,y-h,d),nr_moving(q,sign,-1.0,y+h,d))
+        let dw=vminus(nr_moving(q,sign,-1.0,y,d-h),nr_moving(q,sign,-1.0,y,d+h))
+        let det=inner3(du,cross(dv,dw))
+        x-=2.0*h*inner3(r,cross(dv,dw))/det
+        y-=2.0*h*inner3(r,cross(dw,du))/det
+        d-=2.0*h*inner3(r,cross(du,dv))/det
+    }
+    fail Error{reason:"opposite sheets missed their common trace"}
+}
+
+priv fn nr_tilt(q:TmMotion,sign:f64,n:f64,x:f64) -> f64 {
+    let u=nr_gap(sign)+n*x
+    let y=nr_normal(q,u,n*q.stop)
+    std.f64.atan2(y.y,y.x)
+}
+
+// The cap-cap join lies on the perpendicular bisector of the
+// two stop circles. Parameterize by meridian angle in that plane.
+priv fn nr_lip(q:TmMotion,sign:f64,angle:f64) -> V {
+    let c=nr_center(q,q.stop)
+    let x=1.0+sign*q.r*std.f64.cos(angle)
+    let p=V{x:c.x+sign*std.f64.sqrt(x*x-c.y*c.y),z:c.z+sign*q.r*std.f64.sin(angle)}
+    tm_roll(q,p,-q.stop)
+}
+

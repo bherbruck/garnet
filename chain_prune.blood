@@ -1,0 +1,50 @@
+namespace garnet
+
+// Projection on any separating direction certifies that no point on
+// surface a can be inside b. A box additionally separates its own
+// boundary from every solid strictly in the interior of the box.
+priv fn cq_outside(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    let inner=a.kind==0
+    for i in 0..3 {
+        let n=bx_axis(a.f,i)
+        let back=rx_scale(n,-1.0)
+        let lo= -ss_support(a,back)
+        let hi=ss_support(a,n)
+        let u= -ss_support(b,back)
+        let v=ss_support(b,n)
+        let delta=1e-10+1e-13*(std.f64.abs(lo)+std.f64.abs(hi)+std.f64.abs(u)+std.f64.abs(v))
+        if u>hi+delta || v<lo-delta {return true}
+        if u<=lo+delta || v>=hi-delta {inner=false}
+    }
+    inner
+}
+
+priv fn cq_skin(mut s:CqSum,nodes:[ChainTerm],k:u64,order:u64) {
+    let active:Vec<ChainTerm>=[]
+    let index=0u64
+    for i in 0..nodes.len() {
+        let t=nodes[i]
+        if i!=k && cq_outside(nodes[k].p,t.p) {
+            // X intersect empty and empty minus X erase the prefix.
+            if t.op==.Common || t.reverse {
+                if i>k {return}
+                active=[]
+            }
+            continue
+        }
+        if i==k {index=active.len()}
+        if active.is_empty() && i>0 {
+            // Rebuild from an empty prefix with a new positive operand.
+            if t.op==.Union || t.reverse {
+                active.push(.{p:t.p,op:.Union})
+            } else if i==k {return}
+        } else {active.push(t)}
+    }
+    if active.len()==1 {
+        full_moments(mut s.mass,nodes[k].p,1.0)
+        s.area+=nodes[k].p.area
+        return
+    }
+    cq_integrate(active,index,mut s,order)
+}
+

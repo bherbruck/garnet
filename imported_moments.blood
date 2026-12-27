@@ -1,0 +1,84 @@
+namespace garnet
+
+// In a coordinate system close to the body, integrate the homogeneous
+// monomials 1, p and p pᵀ. By the divergence theorem their surface fluxes
+// are (p.n) times that monomial divided by 3, 4 or 5 respectively.
+priv fn im_flux(mut m:Moments,p:XYZ,weight:f64) {
+    m.v+=weight/3.0
+    m.first=rx_add(m.first,rx_scale(p,weight*0.25))
+    dyad(mut m,p,weight*0.2)
+}
+
+priv fn im_density(mut out:ImIntegral,s:ImFace,delta:XYZ,d:XYZ) {
+    let origin=rx_sub(s.f.origin,out.mass.refpoint)
+    if s.kind==0 {
+        let rate=rx_dot(rx_cross(delta,d),s.f.z)*rx_dot(origin,s.f.z)
+        // Two-point Gauss rule integrates the radial cubic exactly.
+        for t in [0.21132486540518713f64,0.7886751345948129f64] {
+            im_flux(mut out.mass,rx_add(origin,rx_scale(delta,t)),0.5*t*rate)
+        }
+        return
+    }
+    let axis=if s.kind==3 {out.pole} else {s.f.z}
+    let z=rx_dot(delta,axis)
+    let radial=rx_sub(delta,rx_scale(axis,z))
+    let rho=rx_len(radial)
+    if rho<1e-15 {return}
+    let du=rx_dot(axis,rx_cross(radial,d))/(rho*rho)
+    if du==0.0 {return}
+    let x=rx_scale(radial,1.0/rho)
+    let end=if s.kind==3 {std.f64.atan2(rho,z)}
+            else if s.kind==4 {std.f64.atan2(z,rho-s.r)} else {z}
+    let start=0.0f64
+    if s.kind==4 {
+        start=out.ref
+        if end-start>std.f64.PI {end-=2.0*std.f64.PI}
+        if end-start< -std.f64.PI {end+=2.0*std.f64.PI}
+    } else if s.kind==2 {start= -s.r/s.k}
+    if end==start {return}
+    let half=(end-start)*0.5
+    let mid=(end+start)*0.5
+    for j in 0..4 {
+        for side in [-1.0f64,1.0f64] {
+            let t=mid+side*half*out.nodes[j]
+            let w=du*half*out.weights[j]
+            if s.kind==3 {
+                let sin=std.f64.sin(t)
+                let n=rx_add(rx_scale(x,sin),rx_scale(axis,std.f64.cos(t)))
+                let p=rx_add(origin,rx_scale(n,s.r))
+                im_flux(mut out.mass,p,w*sin*s.r*s.r*rx_dot(p,n))
+            } else if s.kind==4 {
+                let n=rx_add(rx_scale(x,std.f64.cos(t)),rx_scale(axis,std.f64.sin(t)))
+                let p=rx_add(origin,rx_add(rx_scale(x,s.r),rx_scale(n,s.k)))
+                im_flux(mut out.mass,p,-w*s.k*(s.r+s.k*std.f64.cos(t))*rx_dot(p,n))
+            } else {
+                let r=s.r+s.k*t
+                let p=rx_add(origin,rx_add(rx_scale(x,r),rx_scale(axis,t)))
+                let normal=rx_sub(x,rx_scale(axis,s.k))
+                im_flux(mut out.mass,p,-w*r*rx_dot(p,normal))
+            }
+        }
+    }
+}
+
+priv fn im_add_mass(mut total:Moments,part:Moments) {
+    total.v+=part.v
+    total.first=rx_add(total.first,part.first)
+    for i in 0..9 {total.second[i]+=part.second[i]}
+}
+
+priv fn im_result(m:Moments,scale:f64,cmd:str) -> str fails {RectError} {
+    if !(m.v>0.0) {fail .Unsupported}
+    let d=rx_scale(m.first,1.0/m.v)
+    if cmd=="centroid" {return std.json.encode(rx_array(rx_scale(rx_add(m.refpoint,d),scale)))}
+    let q=m.second.clone()
+    let k=scale*scale*scale*scale*scale
+    for i in 0..3 {
+        for j in 0..3 {q[i*3+j]=k*(q[i*3+j]-m.v*rx_at(d,i)*rx_at(d,j))}
+    }
+    let rows:Vec<Vec<f64>>=[
+        [q[4]+q[8],-q[1],-q[2]],[-q[1],q[0]+q[8],-q[5]],[-q[2],-q[5],q[0]+q[4]]
+    ]
+    std.json.encode(rows)
+}
+

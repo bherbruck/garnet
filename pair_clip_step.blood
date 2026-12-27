@@ -1,0 +1,158 @@
+namespace garnet
+
+// A normal-coordinate slab has constant edge incidence. Wall-wall
+// edges are trimmed quartics. Wall-cap intersections are exact circle
+// or ellipse arcs; every remaining transition lies on a straight line.
+priv struct XvGraph {
+    points:Vec<XYZ>=[],ids:Vec<u64>=[],
+    from:Vec<u64>=[],to:Vec<u64>=[],edges:Vec<u64>=[],balance:Vec<i64>=[]
+}
+@derive(Copy)
+priv struct XvPatch { e:XvSegment,a:u64,b:u64,c:u64,d:u64,lo:f64,hi:f64 }
+
+priv fn xv_vertex(mut w:BxWriter,mut g:XvGraph,x:XSeam,v:XYZ) -> u64 {
+    let eps=1e-11*(x.f.ar+x.f.br)
+    for i in 0..g.points.len() {
+        if rx_len(rx_sub(g.points[i],v))<eps {return i}
+    }
+    let id=g.points.len()
+    g.points.push(v)
+    g.ids.push(bxw_vertex(mut w,rx_add(x.p,v)))
+    id
+}
+
+priv fn xv_curve(mut w:BxWriter,x:XSeam,a:XYZ,b:XYZ,i:u64,j:u64,lo:f64,hi:f64) -> u64 fails {RectError} {
+    let f=x.f
+    if i>=4 && j>=4 {return bxw_line(mut w,rx_add(x.p,a),rb_unit(rx_sub(b,a))?)}
+    if i<4 && j<4 {
+        let side_a=if i>=2 {i} else {j}
+        let side_b=if i<2 {i} else {j}
+        let s=if side_a==2 {-1.0} else {1.0}
+        let t=if side_b==0 {1.0} else {-1.0}
+        let start=std.f64.atan2(std.f64.sqrt(std.num.max(0.0,lo-f.lo)),std.f64.sqrt(std.num.max(0.0,f.hi-lo)))
+        let stop=std.f64.atan2(std.f64.sqrt(std.num.max(0.0,hi-f.lo)),std.f64.sqrt(std.num.max(0.0,f.hi-hi)))
+        let p=x_curve(x,s,t,start)
+        let q=x_curve(x,s,t,stop)
+        return x_interval(mut w,XTrim.Skew(x),s,t,p,q,start,stop)?
+    }
+    let face=if i<4 {i} else {j}
+    let cap=if i<4 {j} else {i}
+    let first=xv_first(face)
+    let axis=if first {x.u} else {x.v}
+    let r=if first {f.ar} else {f.br}
+    let p=if first {rx_zero()} else {rx_scale(x.n,f.gap)}
+    let height=if cap==4 {f.alo} else if cap==5 {f.ahi} else if cap==6 {f.blo} else {f.bhi}
+    let coef=if first==xv_first(cap) {1.0} else {f.cosine}
+    if std.f64.abs(coef)<1e-13 {fail .Unsupported}
+    let center=rx_add(p,rx_scale(axis,height/coef))
+    let mid=rx_sub(xv_point(x,i,j,0.5*(lo+hi)),center)
+    let d=rb_unit(rx_sub(mid,rx_scale(x.n,rx_dot(mid,x.n))))?
+    let n=rx_cross(d,x.n)
+    if first==xv_first(cap) {return bxw_circle(mut w,rx_add(x.p,center),n,d,r)}
+    let ax=bxw_ax(mut w,rx_add(x.p,center),n,d)
+    bxw_add(mut w,"ELLIPSE('',#$ax,${placed_real(r/std.f64.abs(coef))},${placed_real(r)})")
+}
+
+priv fn xv_use(mut w:BxWriter,mut g:XvGraph,mut ids:Vec<u64>,x:XSeam,
+               a:u64,b:u64,face:u64,other:u64,lo:f64,hi:f64,up:bool) fails {RectError} {
+    if a==b {return}
+    for i in 0..g.edges.len() {
+        let same=g.from[i]==a && g.to[i]==b
+        if same || (g.from[i]==b && g.to[i]==a) {
+            g.balance[i]+=if same {1} else {-1}
+            bxw_use_edge(mut w,mut ids,g.edges[i],same)
+            return
+        }
+    }
+    let u=if up {a} else {b}
+    let v=if up {b} else {a}
+    let curve=xv_curve(mut w,x,g.points[u],g.points[v],face,other,lo,hi)?
+    let edge=bxw_edge(mut w,g.ids[u],g.ids[v],curve)
+    g.edges.push(edge)
+    g.from.push(u)
+    g.to.push(v)
+    g.balance.push(if up {1} else {-1})
+    bxw_use_edge(mut w,mut ids,edge,up)
+}
+
+// An interval may split in two when a corner of the other rectangle
+// first meets it. Split both uses at that corner before sharing edges.
+priv fn xv_horizontal(mut w:BxWriter,mut g:XvGraph,mut ids:Vec<u64>,x:XSeam,a:u64,b:u64)
+    fails {RectError} {
+    if a==b {return}
+    let start=g.points[a]
+    let d=rx_sub(g.points[b],start)
+    let length=rx_len(d)
+    let dir=rx_scale(d,1.0/length)
+    let eps=1e-11*(x.f.ar+x.f.br)
+    let path:Vec<u64>=[a,b]
+    let params:Vec<f64>=[0.0,length]
+    for i in 0..g.points.len() {
+        let p=rx_sub(g.points[i],start)
+        let u=rx_dot(p,dir)
+        if u<=eps || u>=length-eps || rx_len(rx_cross(dir,p))>eps {continue}
+        let j=path.len()
+        path.push(i)
+        params.push(u)
+        while j>0 && params[j-1]>u {
+            params[j]=params[j-1]
+            path[j]=path[j-1]
+            j-=1
+        }
+        params[j]=u
+        path[j]=i
+    }
+    for j in 1..path.len() {
+        xv_use(mut w,mut g,mut ids,x,path[j-1],path[j],4,5,0.0,0.0,true)?
+    }
+}
+
+priv fn xv_surfaces(mut w:BxWriter,x:XSeam) -> Vec<u64> {
+    let f=x.f
+    let p=rx_add(x.p,rx_scale(x.n,f.gap))
+    let q=bxw_ax(mut w,x.p,x.u,x.n)
+    let r=bxw_ax(mut w,p,x.v,x.n)
+    let a=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$q,${placed_real(f.ar)})")
+    let b=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$r,${placed_real(f.br)})")
+    let faces:Vec<u64>=[b,b,a,a]
+    faces.push(bxw_plane(mut w,rx_add(x.p,rx_scale(x.u,f.alo)),rx_scale(x.u,-1.0),x.n))
+    faces.push(bxw_plane(mut w,rx_add(x.p,rx_scale(x.u,f.ahi)),x.u,x.n))
+    faces.push(bxw_plane(mut w,rx_add(p,rx_scale(x.v,f.blo)),rx_scale(x.v,-1.0),x.n))
+    faces.push(bxw_plane(mut w,rx_add(p,rx_scale(x.v,f.bhi)),x.v,x.n))
+    faces
+}
+
+priv fn xv_step(x:XSeam,common:bool) -> str fails {RectError} {
+    let w=BxWriter{text:step_preamble()}
+    let cuts=xv_events(x.f)
+    let parts:Vec<XvPatch>=[]
+    let g=XvGraph{}
+    let surfaces=xv_surfaces(mut w,x)
+    let faces:Vec<u64>=[]
+    for i in 1..cuts.len() {
+        let lo=cuts[i-1]
+        let hi=cuts[i]
+        let segments=xv_segments(x.f,0.5*(lo+hi),common)
+        for e in segments {
+            let a=xv_vertex(mut w,mut g,x,xv_point(x,e.face,e.a,lo))
+            let b=xv_vertex(mut w,mut g,x,xv_point(x,e.face,e.b,lo))
+            let c=xv_vertex(mut w,mut g,x,xv_point(x,e.face,e.b,hi))
+            let d=xv_vertex(mut w,mut g,x,xv_point(x,e.face,e.a,hi))
+            parts.push(.{e,a,b,c,d,lo,hi})
+        }
+    }
+    for p in parts {
+        let ids:Vec<u64>=[]
+        xv_horizontal(mut w,mut g,mut ids,x,p.a,p.b)?
+        xv_use(mut w,mut g,mut ids,x,p.b,p.c,p.e.face,p.e.b,p.lo,p.hi,true)?
+        xv_horizontal(mut w,mut g,mut ids,x,p.c,p.d)?
+        xv_use(mut w,mut g,mut ids,x,p.d,p.a,p.e.face,p.e.a,p.lo,p.hi,false)?
+        let bound=bxw_bound(mut w,ids,true)
+        faces.push(bxw_face(mut w,bound,0,surfaces[p.e.face],true))
+    }
+    for n in g.balance {if n!=0 {fail .Unsupported}}
+    if faces.is_empty() {fail .Unsupported}
+    let id=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}

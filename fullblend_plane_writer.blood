@@ -1,0 +1,30 @@
+namespace garnet.revolution
+
+// A normal section of the cylinder is a circle. Project its rational
+// quadratic exactly along the axis to obtain each oblique trim.
+pub fn fh_shell(p:[V],center:V,axis:V,x:V,y:V,z:V,n:V,r:f64,weight:f64) -> str fails {Error} {
+    let s=PatchShell{}
+    let w=Writer{data:header(),id:15}
+    if r>0.0 {
+        for k in [0u64,6u64] {
+            let ids:Vec<u64>=[]
+            for i in 3..6 {ids.push(w.point(p[k+i]))}
+            let curve=spline_edge(mut w,ids,"1.,${number(weight)},1.",bezier_basis(3))
+            add_curve(mut s,mut w,p[k+3],p[k+5],curve)
+        }
+    }
+    flat_face(mut s,mut w,[p[0],p[1],p[7],p[6]],mul(z,-1.0))?
+    flat_face(mut s,mut w,[p[3],p[9],p[8],p[2]],n)?
+    flat_face(mut s,mut w,[p[0],p[6],p[11],p[5]],mul(y,-1.0))?
+    flat_face(mut s,mut w,[p[1],p[2],p[8],p[7]],y)?
+    flat_face(mut s,mut w,[p[0],p[1],p[2],p[3],p[5]],mul(x,-1.0))?
+    flat_face(mut s,mut w,[p[6],p[7],p[8],p[9],p[11]],x)?
+    let out=vminus(n,y)
+    if r>0.0 {
+        let f=w.frame(center,axis,n)
+        let cylinder=w.record("CYLINDRICAL_SURFACE('',#$f,${number(r)})")
+        patch_face(mut s,mut w,[p[3],p[5],p[11],p[9]],out,cylinder,true)?
+    } else {flat_face(mut s,mut w,[p[3],p[5],p[11],p[9]],out)?}
+    seal_shell(move w,s)?
+}
+

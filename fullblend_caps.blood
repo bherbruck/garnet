@@ -1,0 +1,228 @@
+namespace garnet
+
+pub enum ExtendedBlend { Elbow(ElbowBlend), Saddle(SaddleBlend), Neck(NeckBlend), Pivot(PivotBlend), Holes(RimDeck), Plane(PlaneTrim), Knot(KnotBlend), Wall(WallBlend), Deck(DeckBlend), Angular(VariableArc), Meridian(SpinShape), Recess(RecessBlend), Post(PostBlend), Ride(RideBlend), Offset(OffsetBlend), Turn(SweptBody), Pocket(PocketBlend), Notch(NotchBlend), Chain(ChainBlend), Ball(BallBlend), Caps(CapBlend), Smooth(SmoothBlend), Variable(VariableBlend), Sketch(CurvePrism), Corner(CornerBlend), Beveled(PolySolid) }
+
+// Signed treatments of a closed tangent chain. Positive is a rolling
+// radius, negative a straight bevel. The side profile is unchanged.
+pub struct CapBlend {shaft:Prism, low:f64, high:f64, bottom:Prism, top:Prism}
+
+priv fn pr_planes(a:Prism,edges:[XYZ],values:[f64],round:bool,low:f64,high:f64)
+    -> Vec<f64> fails {RectError} {
+    let sides:Vec<f64>=[low,high]
+    let full=edges.len()==3*a.polygon.len()
+    let seen=Vec.filled(3*a.polygon.len(),false)
+    let smooth=true
+    for t in a.treatments {if t<=0.0 {smooth=false}}
+    for i in 0..edges.len() {
+        let q=pr_local(a.f,edges[i])
+        let p=pr_xy(q.x,q.y)
+        let end=std.f64.abs(q.z-a.h)<=1e-7
+        let size=if round {values[i]} else {-values[i]}
+        let k=if end {1u64} else {0u64}
+        if !end && std.f64.abs(q.z)>1e-7 {
+            if !full || smooth || !(q.z>0.0 && q.z<a.h) {fail .Unsupported}
+            let idx=pr_vertex(a.polygon,p)?
+            if seen[idx] {fail .Invalid}
+            seen[idx]=true
+            continue
+        }
+        if std.f64.abs(pr_gap(a,p)?)>1e-7 {fail .Unsupported}
+        if !smooth {
+            if !full {fail .Unsupported}
+            let idx=(1+k)*a.polygon.len()+pr_side(a.polygon,p)?
+            if seen[idx] {fail .Invalid}
+            seen[idx]=true
+        }
+        if sides[k]!=0.0 && sides[k]!=size {fail .Unsupported}
+        sides[k]=size
+    }
+    if !smooth {
+        if !round || !full {fail .Unsupported}
+        for b in seen {if !b {fail .Unsupported}}
+        for v in values {if v!=values[0] {fail .Unsupported}}
+    }
+    if std.f64.abs(sides[0])+std.f64.abs(sides[1])>a.h+1e-10 {fail .Invalid}
+    sides
+}
+
+priv fn pr_caps(a:Prism,sides:[f64]) -> BlendBody fails {RectError} {
+    let low=sides[0]
+    let high=sides[1]
+    let r=std.num.max(std.f64.abs(low),std.f64.abs(high))
+    let sizes:Vec<f64>=[]
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    for v in a.treatments {
+        if v<0.0 || (v>0.0 && (v < -low-1e-10 || v < -high-1e-10)) {fail .Unsupported}
+        let w=if v==0.0 {r} else {v}
+        sizes.push(w)
+        lo.push(std.num.max(w,low))
+        hi.push(std.num.max(w,high))
+    }
+    // A tight turn consumes the earlier round on the path of centres.
+    // The swept end still has radius r. Where it leaves a narrower
+    // footprint, the difference is an exposed shoulder at the waist.
+    let shaft=pr_body(a.f,a.h,a.polygon,sizes)?
+    let bottom=pr_body(a.f,a.h,a.polygon,lo)?
+    let top=pr_body(a.f,a.h,a.polygon,hi)?
+    .Extended(.Caps(CapBlend {shaft:move shaft,low,high,bottom:move bottom,top:move top}))
+}
+
+priv fn pr_cap_blend(a:Prism,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let sides=pr_planes(a,edges,values,round,0.0,0.0)?
+    pr_caps(a,sides)?
+}
+priv fn pr_more_caps(a:CapBlend,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    for edge in edges {
+        let p=pr_local(a.shaft.f,edge)
+        if (p.z<a.shaft.h/2.0 && a.low!=0.0) || (p.z>=a.shaft.h/2.0 && a.high!=0.0) {fail .Unsupported}
+    }
+    let sides=pr_planes(a.shaft,edges,values,round,a.low,a.high)?
+    pr_caps(a.shaft,sides)?
+}
+
+// Integrate the parallel section A + P*d + pi*d^2 of each inset face.
+// A quarter circle and a line give different volume and arc-length
+// integrals. These expressions also cover the zero-height waist.
+priv fn pr_cap_mass(s:CapBlend) -> Vec<f64> {
+    let a=s.shaft.area
+    let p=s.shaft.perimeter
+    let h=s.shaft.h-std.f64.abs(s.low)-std.f64.abs(s.high)
+    let volume=a*h
+    let area=p*h
+    let pi=std.f64.PI
+    for k in 0..2 {
+        let t=if k==0 {s.low} else {s.high}
+        let a=if k==0 {s.bottom.area} else {s.top.area}
+        let p=if k==0 {s.bottom.perimeter} else {s.top.perimeter}
+        area+=s.shaft.area-a
+        let r=std.f64.abs(t)
+        let face=a-r*(p-pi*r)
+        let perimeter=p-2.0*pi*r
+        if t>=0.0 {
+            volume+=r*(face+r*(pi*perimeter/4.0+2.0*pi*r/3.0))
+            area+=face+pi*r*(perimeter/2.0+2.0*r)
+        } else {
+            volume+=r*(face+r*(perimeter/2.0+pi*r/3.0))
+            area+=face+std.f64.sqrt(2.0)*r*(perimeter+pi*r)
+        }
+    }
+    [volume,area]
+}
+
+priv fn pr_cap_gap(t:f64,z:f64,d:f64) -> f64 {
+    let r=std.f64.abs(t)
+    if t==0.0 || z>=r {return std.num.max(d,-z)}
+    if t<0.0 {return std.num.max(std.num.max(d,-z),(d+r-z)/std.f64.sqrt(2.0))}
+    if d<= -r {return -z}
+    std.f64.hypot(d+r,z-r)-r
+}
+
+priv fn pr_cap_query(s:CapBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let m=pr_cap_mass(s)
+    if !(m[0]>0.0 && m[1]>0.0 && std.f64.is_finite(m[0]+m[1])) {fail .Failed}
+    match cmd {
+        "write_step" => std.json.encode(cap_transfer(s)?)
+        "volume" => std.json.encode(m[0])
+        "area" => std.json.encode(m[1])
+        "centroid" | "inertia" => pr_mass_reply(s.shaft.f,pr_cap_moments(s),cmd)?
+        "betti" => "[1,0,0]"
+        "check" => "[]"
+        "classify" => {
+            let labels:Vec<str>=[]
+            for p in points {
+                let q=pr_local(s.shaft.f,p)
+                let point=pr_xy(q.x,q.y)
+                let d=pr_gap(s.shaft,point)?
+                let lo=std.f64.abs(s.low)
+                let hi=std.f64.abs(s.high)
+                let dist=d
+                if q.z<=lo+1.01e-7 {
+                    let cap=pr_cap_gap(s.low,q.z,pr_gap(s.bottom,point)?)
+                    dist=std.num.min(cap,std.num.max(d,lo-q.z))
+                }
+                if s.shaft.h-q.z<=hi+1.01e-7 {
+                    let cap=pr_cap_gap(s.high,s.shaft.h-q.z,pr_gap(s.top,point)?)
+                    dist=std.num.min(cap,std.num.max(dist,hi+q.z-s.shaft.h))
+                }
+                labels.push(if dist>1.01e-7 {"out"} else if dist< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(labels)
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn extended_query(s:ExtendedBlend,cmd:str,points:[XYZ],_tol:f64) -> str fails {RectError} {
+    match s {
+        .Elbow(a) => flr_query(a,cmd,points)?
+        .Saddle(a) => sd_query(a,cmd,points)?
+        .Neck(a) => nw_query(a,cmd,points)?
+        .Pivot(p) => pv_query(p,cmd,points)?
+        .Holes(a) => fj_query(a,cmd,points)?
+        .Plane(a) => fh_plane_query(a,cmd,points)?
+        .Knot(k) => fk_query(k,cmd,points)?
+        .Wall(b) => fc_query(b,cmd,points)?
+        .Deck(b) => fh_query(b,cmd,points)?
+        .Ball(b) => ball_query(b,cmd,points)?
+        .Pocket(_) | .Notch(_) => gd_void(s,cmd,points)?
+        .Offset(b) => oc_query(b,cmd,points)?
+        .Post(b) => pf_query(b,cmd,points)?
+        .Recess(b) => rc_query(b,cmd,points)?
+        .Meridian(b) => spin_query(b,cmd,points,_tol)?
+        .Angular(b) => ga_query(b,cmd,points)?
+        .Ride(b) => ride_query(b,cmd,points)?
+        .Turn(b) => swept_query(b,cmd,points,_tol)?
+        .Chain(b) => gd_query(b,cmd,points)?
+        .Corner(c) => if cmd=="mesh" && c.w>0.0 {std.json.encode(fv_mesh(c,_tol)?)} else {vc_query(c,cmd,points)?}
+        .Beveled(b) => poly_query(b,cmd,points,_tol)?
+        .Sketch(c) => sk_query(c,cmd,points)?
+        .Variable(v) => var_query(v,cmd,points)?
+        .Smooth(b) => sm_query(b,cmd,points)?
+        .Caps(c) => pr_cap_query(c,cmd,points)?
+    }
+}
+
+
+
+pub fn extended_transform(s:ExtendedBlend,matrix:[Vec<f64>]) -> BlendBody fails {RectError} {
+    let map=wire_transform(matrix)?
+    let k=ss_scale(map)?
+    match s {
+        .Elbow(solid) => flr_transform(solid,map,k)
+        .Saddle(solid) => sd_transform(solid,map,k)
+        .Neck(solid) => nw_transform(solid,map,k)
+        .Pivot(p) => pv_transform(p,map,k)
+        .Holes(_) | .Plane(_) | .Knot(_) | .Wall(_) | .Deck(_) => fail .Unsupported
+        .Ball(b) => .Extended(.Ball(.{core:b.core.transformed(map)?,r:b.r*k}))
+        .Pocket(_) | .Notch(_) => fail .Unsupported
+        .Offset(b) => oc_transform(b,map,k)?
+        .Post(_) => fail .Unsupported
+        .Recess(c) => rc_transform(c,map,k)?
+        .Meridian(b) => gc_transform(b,map,k)?
+        .Angular(b) => .Extended(.Angular(.{f:ss_place(map,b.f,k),big:k*b.big,h:k*b.h,a:k*b.a,k:k*b.k}))
+        .Ride(_) => fail .Unsupported
+        .Turn(b) => gd_spin(ss_place(map,b.frame,k),gd_turn_profile(b)?,k)?
+        .Chain(b) => gd_transform(b,map,k)?
+        .Corner(c) => {
+            let f=ss_place(map,c.f,k)
+            .Extended(.Corner(.{f,width:rx_scale(c.width,k),rad:rx_scale(c.rad,k),core:c.core*k,extent:c.extent*k,w:c.w}))
+        }
+        .Beveled(b) => .Extended(.Beveled(b.transformed(map)?))
+        .Sketch(c) => sk_transform(c,map,k)?
+        .Variable(v) => {
+            let p=ss_prism(v.prism,map)?
+            let start=if rx_det(map)<0.0 {v.end} else {v.start}
+            let end=if rx_det(map)<0.0 {v.start} else {v.end}
+            .Extended(.Variable(var_build(p,v.index,k*start,k*end)?))
+        }
+        .Smooth(b) => sm_transform(b,map,k)?
+        .Caps(p) => {
+            if p.shaft.polygon.is_empty() {return ga_transform(p,map,k)?}
+            let shaft=ss_prism(p.shaft,map)?
+            let low=if rx_det(map)<0.0 {p.high} else {p.low}
+            let high=if rx_det(map)<0.0 {p.low} else {p.high}
+            pr_caps(shaft,[low*k,high*k])?
+        }
+    }
+}

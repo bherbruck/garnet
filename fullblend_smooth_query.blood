@@ -1,0 +1,105 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SmoothPick {gap:f64,n:XYZ,k:f64,crease:bool=false}
+
+priv fn sm_sample(t:BlendJet,q:XYZ) -> SmoothPick {
+    let s=rx_len(t.v)
+    let n=pr_xy(t.v.y/s,-t.v.x/s)
+    .{gap:rx_dot(rx_sub(q,t.p),n),n,k:rx_cross(t.v,t.a).z/(s*s*s)}
+}
+
+priv fn sm_better(a:SmoothPick,b:SmoothPick) -> SmoothPick {
+    if b.gap>a.gap+1e-11 {return b}
+    if b.gap<a.gap-1e-11 {return a}
+    let chosen=if b.gap>a.gap {b} else {a}
+    if a.crease || b.crease || rx_len(rx_sub(a.n,b.n))>1e-6 {chosen.crease=true}
+    chosen
+}
+
+priv fn sm_side(g:BlendArc,q:XYZ) -> SmoothPick {
+    let a=sm_jet(g,0.0)
+    let first=sm_sample(a,q)
+    if g.w==0.0 {return first}
+    let b=sm_jet(g,1.0)
+    let best=sm_better(first,sm_sample(b,q))
+    if rx_dot(rx_sub(q,a.p),a.v)<=0.0 || rx_dot(rx_sub(q,b.p),b.v)>=0.0 {return best}
+    let lo=0.0
+    let hi=1.0
+    for _ in 0..46 {
+        let t=0.5*(lo+hi)
+        let j=sm_jet(g,t)
+        if rx_dot(rx_sub(q,j.p),j.v)>0.0 {lo=t} else {hi=t}
+    }
+    sm_better(best,sm_sample(sm_jet(g,(lo+hi)*0.5),q))
+}
+
+priv fn sm_pick(s:SmoothBlend,p:XYZ) -> SmoothPick {
+    let q=pr_local(s.f,p)
+    let local=pr_xy(q.x,q.y)
+    let best=SmoothPick {gap:if q.z<s.h*0.5 {-q.z} else {q.z-s.h},
+                         n:.{x:0.0,y:0.0,z:if q.z<s.h*0.5 {-1.0} else {1.0}},k:0.0}
+    for g in s.path {best=sm_better(best,sm_side(g,local))}
+    best
+}
+
+priv fn sm_query(s:SmoothBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(s.area)
+        "volume" => std.json.encode(s.m.v)
+        "centroid" | "inertia" => pr_mass_reply(s.f,s.m,cmd)?
+        "check" => {
+            for i in 0..s.path.len() {
+                let g=s.path[i]
+                if rx_len(rx_sub(g.b,s.path[(i+1)%s.path.len()].a))>1e-8 {return r#"["open section"]"#}
+            }
+            "[]"
+        }
+        "betti" => "[1,0,0]"
+        "classify" | "curvature" | "normal" => {
+            let result:Vec<str>=[]
+            for p in points {
+                let foot=sm_pick(s,p)
+                let e=foot.gap
+                let answer=if cmd=="classify" {
+                    if e>1.01e-7 {r#""out""#} else if e< -1.01e-7 {r#""in""#} else {r#""on""#}
+                } else if foot.crease {"null"}
+                else if cmd=="curvature" {"[${foot.k},0.0]"}
+                else if std.f64.abs(e)>1.01e-7 {"null"}
+                else {std.json.encode(rx_array(rx_vector(s.f,foot.n)))}
+                result.push(answer.clone())
+            }
+            let words=std.text.join(result,",")
+            "[$words]"
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn sm_transform(s:SmoothBlend,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let f=ss_place(map,s.f,k)
+    if rx_det(f)<0.0 {
+        f.origin=rx_add(f.origin,rx_scale(f.z,k*s.h))
+        f.z=rx_scale(f.z,-1.0)
+    }
+    let path:Vec<BlendArc>=[]
+    for g in s.path {path.push(.{a:rx_scale(g.a,k),b:rx_scale(g.b,k),c:rx_scale(g.c,k),w:g.w})}
+    .Extended(.Smooth(sm_body(f,s.h*k,move path)?))
+}
+
+test "curvature-controlled sections meet flat faces and carry the requested center radius" {
+    let g=BlendArc{a:pr_xy(3.0,0.0),c:rx_zero(),b:pr_xy(0.0,3.0),w:0.0}
+    g.w=sm_g2(g,2.4)?
+    for t in [0.0f64,1.0] {
+        let j=sm_jet(g,t)
+        assert std.f64.abs(sm_sample(j,j.p).k)<1e-10
+    }
+    let mid=sm_jet(g,0.5)
+    assert std.f64.abs(std.f64.abs(sm_sample(mid,mid.p).k)-1.0/2.4)<1e-10
+    g.w=std.f64.sqrt(0.5)
+    for t in [0.0f64,0.3,0.5,0.75,1.0] {
+        let j=sm_jet(g,t)
+        assert std.f64.abs(std.f64.abs(sm_sample(j,j.p).k)-1.0/3.0)<1e-10
+    }
+}
+

@@ -1,0 +1,200 @@
+namespace garnet
+
+// A clamped cubic segment, in the plane of a section. Knot spans of
+// degrees 1 through 3 are degree elevated by matching endpoint jets.
+@derive(Copy)
+priv struct SwCubic {a:XYZ,b:XYZ,c:XYZ,d:XYZ}
+@derive(Copy)
+priv struct SwWall {curve:SwCubic,lo:f64,hi:f64}
+priv struct SwWalls {source:Option<FcLens> = .None,walls:Vec<SwWall>,mass:Moments,area:f64}
+priv fn swc_reverse(c:SwCubic) -> SwCubic {.{a:c.d,b:c.c,c:c.b,d:c.a}}
+priv fn swc_at(c:SwCubic,t:f64) -> SwJet {
+    let a=sw_mix(c.a,c.b,t)
+    let b=sw_mix(c.b,c.c,t)
+    let d=sw_mix(c.c,c.d,t)
+    let p=sw_mix(a,b,t)
+    let q=sw_mix(b,d,t)
+    .{p:sw_mix(p,q,t),t:rx_scale(rx_sub(q,p),3.0)}
+}
+priv fn swc_restrict(c:SwCubic,u:f64,v:f64) -> SwCubic {
+    let a=swc_at(c,u)
+    let b=swc_at(c,v)
+    let h=(v-u)/3.0
+    .{a:a.p,b:rx_add(a.p,rx_scale(a.t,h)),c:rx_sub(b.p,rx_scale(b.t,h)),d:b.p}
+}
+priv fn swc_planar(f:Placement,q:XYZ) -> XYZ {
+    let p=rx_world(f,q)
+    .{x:p.x,y:p.y,z:0.0}
+}
+priv fn swc_curves(body:SweptBody,f:Placement) -> Vec<SwCubic> fails {RectError} {
+    if body.mode!="extrude" || body.clip is .Some(_) || body.profile.len()!=1 {fail .Unsupported}
+    let ring:Vec<SwCubic>=[]
+    for e in body.profile[0] {
+        if e.spline is .Some(s) {
+            if s.degree>3 {fail .Unsupported}
+            for i in s.degree..s.ctrl.len() {
+                let u=s.knots[i]
+                let v=s.knots[i+1]
+                if u==v {continue}
+                let x=sw_curve(s,i,u)
+                let y=sw_curve(s,i,v)
+                let h=(v-u)/3.0
+                ring.push(.{a:swc_planar(f,x.p),b:swc_planar(f,rx_add(x.p,rx_scale(x.t,h))),
+                            c:swc_planar(f,rx_sub(y.p,rx_scale(y.t,h))),d:swc_planar(f,y.p)})
+            }
+        } else if e.conic is .Some(c) {
+            swc_conic(mut ring,swc_planar(f,sw_xy(c.a)?),swc_planar(f,sw_xy(c.apex)?),swc_planar(f,sw_xy(c.b)?),c.w)?
+        } else if e.line.len()==2 {
+            let a=swc_planar(f,sw_xy(e.line[0])?)
+            let d=swc_planar(f,sw_xy(e.line[1])?)
+            ring.push(.{a,b:sw_mix(a,d,1.0/3.0),c:sw_mix(a,d,2.0/3.0),d})
+        } else {fail .Unsupported}
+    }
+    if ring.len()<2 || ring.len()>128 {fail .Unsupported}
+    ring
+}
+priv fn swc_extrema(a:f64,b:f64,c:f64,d:f64) -> Vec<f64> {
+    let x=b-a
+    let y=c-b
+    let z=d-c
+    let q=x-2.0*y+z
+    let u=y-x
+    let disc=u*u-q*x
+    let roots:Vec<f64>=[0.0]
+    if disc>0.0 {
+        let det=std.f64.sqrt(disc)
+        let k=if u>=0.0 {-u-det} else {-u+det}
+        let r=if q==0.0 {2.0} else {k/q}
+        let t=x/k
+        let lo=std.num.min(r,t)
+        let hi=std.num.max(r,t)
+        if lo>0.0 && lo<1.0 {roots.push(lo)}
+        if hi>0.0 && hi<1.0 {roots.push(hi)}
+    }
+    roots.push(1.0)
+    roots
+}
+// Cast only over y-monotone intervals. Each half-open interval contributes
+// at most one crossing, regardless of the chord approximation.
+priv fn swc_count(c:SwCubic,p:XYZ) -> i64 {
+    if (c.a.y>p.y && c.b.y>p.y && c.c.y>p.y && c.d.y>p.y) ||
+       (c.a.y<=p.y && c.b.y<=p.y && c.c.y<=p.y && c.d.y<=p.y) ||
+       (c.a.x<p.x && c.b.x<p.x && c.c.x<p.x && c.d.x<p.x) {return 0}
+    let roots=swc_extrema(c.a.y,c.b.y,c.c.y,c.d.y)
+    let count=0i64
+    for j in 1..roots.len() {
+        let lo=roots[j-1]
+        let hi=roots[j]
+        let a=swc_at(c,lo).p
+        let b=swc_at(c,hi).p
+        if (a.y>p.y)==(b.y>p.y) {continue}
+        for k in 0..44 {
+            let t=0.5*(lo+hi)
+            if (swc_at(c,t).p.y>p.y)==(a.y>p.y) {lo=t} else {hi=t}
+        }
+        if swc_at(c,(lo+hi)*0.5).p.x>p.x {count+=if b.y>a.y {1} else {-1}}
+    }
+    count
+}
+priv fn swc_member(curves:[SwCubic],p:XYZ) -> bool {
+    let n=0i64
+    for c in curves {n+=swc_count(c,p)}
+    n!=0
+}
+
+// Newton on two scalar parameters, seeded from a pair of nearby chords.
+// Parameters may cross a spline knot during refinement.
+priv fn swc_param(curves:[SwCubic],t:f64) -> SwJet {
+    let n=curves.len().to_f64()
+    let u=t-n*std.f64.floor(t/n)
+    let i=std.num.min(u.to_u64(),curves.len()-1)
+    swc_at(curves[i],u-i.to_f64())
+}
+priv fn swc_root(a:[SwCubic],b:[SwCubic],u0:f64,v0:f64) -> Option<XYZ> {
+    let u=u0
+    let v=v0
+    for k in 0..24 {
+        let x=swc_param(a,u)
+        let y=swc_param(b,v)
+        let gap=rx_sub(y.p,x.p)
+        let det=rx_cross(x.t,y.t).z
+        if std.f64.abs(det)<1e-17 {return .None}
+        let du=rx_cross(gap,y.t).z/det
+        let dv=rx_cross(gap,x.t).z/det
+        if rx_len(gap)<1e-12 && std.f64.abs(du)+std.f64.abs(dv)<1e-8 {
+            return .Some(.{x:u,y:v,z:0.0})
+        }
+        if std.f64.abs(du)+std.f64.abs(dv)>0.7 {return .None}
+        u+=du
+        v+=dv
+    }
+    .None
+}
+priv fn swc_add_cut(mut cuts:Vec<f64>,u:f64,n:u64) {
+    let t=u-n.to_f64()*std.f64.floor(u/n.to_f64())
+    if t<1e-8 || n.to_f64()-t<1e-8 {return}
+    for v in cuts {if std.f64.abs(v-t)<1e-8 {return}}
+    cuts.push(t)
+}
+priv fn swc_chords(s:[SwCubic],n:u64) -> Vec<XYZ> {
+    let out:Vec<XYZ>=[]
+    for c in s {for i in 0..n {out.push(swc_at(c,i.to_f64()/n.to_f64()).p)}}
+    out
+}
+priv fn swc_split(a:[SwCubic],b:[SwCubic],mut ca:Vec<f64>,mut cb:Vec<f64>) {
+    let n=24u64
+    let x=swc_chords(a,n)
+    let y=swc_chords(b,n)
+    for i in 0..x.len() {
+        let p=x[i]
+        let q=x[(i+1)%x.len()]
+        let edge=rx_sub(q,p)
+        for j in 0..y.len() {
+            let c=y[j]
+            let d=y[(j+1)%y.len()]
+            if !sw_crosses(p,q,c,d) {continue}
+            let other=rx_sub(d,c)
+            let det=rx_cross(edge,other).z
+            if det==0.0 {continue}
+            let t=(i.to_f64()+rx_cross(rx_sub(c,p),other).z/det)/n.to_f64()
+            let v=(j.to_f64()+rx_cross(rx_sub(c,p),edge).z/det)/n.to_f64()
+            if swc_root(a,b,t,v) is .Some(r) {
+                swc_add_cut(mut ca,r.x,a.len())
+                swc_add_cut(mut cb,r.y,b.len())
+            }
+        }
+    }
+}
+@derive(Copy)
+priv struct SwSeg {curve:SwCubic,first:bool,inside:bool}
+priv fn swc_parts(mut result:Vec<SwSeg>,a:[SwCubic],b:[SwCubic],cuts:[f64],first:bool) {
+    let split:Vec<f64>=[]
+    for i in 0..a.len()+1 {split.push(i.to_f64())}
+    for t in cuts {split.push(t)}
+    split.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    for i in 1..split.len() {
+        let s=split[i-1]
+        let e=split[i]
+        if e<=s+1e-12 {continue}
+        let k=s.to_u64()
+        let curve=swc_restrict(a[k],s-k.to_f64(),e-k.to_f64())
+        let inside=swc_member(b,swc_at(curve,0.5).p)
+        result.push(.{curve,first,inside})
+    }
+}
+priv fn swc_boundary(parts:[SwSeg],low:f64,high:f64,cmd:str,mut walls:Vec<SwWall>) {
+    if high<=low {return}
+    for s in parts {
+        let active=match cmd {
+            "a"=>s.first
+            "b"=> !s.first
+            "intersection"=>s.inside
+            "union"=> !s.inside
+            _=>s.inside!=s.first
+        }
+        if !active {continue}
+        let c=if cmd=="difference" && !s.first {swc_reverse(s.curve)} else {s.curve}
+        walls.push(.{curve:c,lo:low,hi:high})
+    }
+}
+

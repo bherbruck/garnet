@@ -1,0 +1,62 @@
+namespace garnet
+
+// For a wall at x=x0 let its rounded meridian have radius S(x).
+// At (x,y), its height squared above the centre plane is S(x)^2-y^2.
+// The other wall contributes T(y)^2-x^2. Their order is thus the order
+// of the two radial distances from the sphere centre. Along either
+// circular blend that distance increases from the point of tangency.
+priv fn pf_limit(c:BlendArc,d2:f64) -> f64 {
+    if d2>=rx_square(c.b) {return 1.0}
+    if d2<=rx_square(c.a) {return 0.0}
+    let lo=0.0
+    let hi=1.0
+    for _ in 0..47 {
+        let t=0.5*(lo+hi)
+        if rx_square(sm_jet(c,t).p)<d2 {lo=t} else {hi=t}
+    }
+    0.5*(lo+hi)
+}
+
+// Integrate the half of a miter governed by the first wall's meridian.
+// The inner integration is analytic, including the sphere subtraction.
+// Trim the end face of the first wall back to the adjoining crown.
+priv fn pf_corner(a:FootBand,b:FootBand) -> Vec<f64> fails {RectError} {
+    let y=b.curve.b.x
+    let max2=rx_square(b.curve.b)
+    let last=pf_limit(a.curve,max2)
+    let volume=0.0
+    let area=0.0
+    for piece in 0..2 {
+        let start=if piece==0 {0.0} else {last}
+        let length=if piece==0 {last} else {1.0-last}
+        if length<=0.0 {continue}
+        for k in 0..16 {
+            let g=pr_gauss(k)
+            let q=sm_jet(a.curve,start+g[0]*length)
+            let x=q.p.x
+            let s=q.p.y
+            let base=pm_width(a.r,x)
+            let w=length*g[1]
+            let dx=w*q.v.x
+            let cap=if piece==0 {s} else {std.f64.sqrt(max2-x*x)}
+            area-=dx*(pm_width(cap,y)-pm_width(base,y))
+            if piece!=0 {continue}
+            let limit=pf_limit(b.curve,rx_square(q.p))
+            let low=sm_jet(b.curve,limit).p.x
+            if std.num.max(std.f64.abs(low),std.f64.abs(y))>=base {fail .Unsupported}
+            volume+=dx*(pf_strip(s,y)-pf_strip(s,low)-pf_strip(base,y)+pf_strip(base,low))
+            area+=w*rx_len(q.v)*s*(std.f64.asin(y/s)-std.f64.asin(low/s))
+            area-=dx*a.r*(std.f64.asin(y/base)-std.f64.asin(low/base))
+        }
+    }
+    [volume,area]
+}
+
+priv fn pf_corner_gap(a:FootBand,b:FootBand,p:XYZ) -> f64 {
+    let x=pr_local(a.f,p)
+    let y=pr_local(b.f,p)
+    if x.x<a.curve.a.x || x.x>a.curve.b.x+1e-7 || y.x<b.curve.a.x || y.x>b.curve.b.x+1e-7 {return 1e300}
+    let u=std.f64.hypot(x.y,x.z)-pf_value(a.curve,x.x)
+    let v=std.f64.hypot(y.y,y.z)-pf_value(b.curve,y.x)
+    std.num.max(u,v)
+}

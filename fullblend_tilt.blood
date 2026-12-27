@@ -1,0 +1,111 @@
+namespace garnet
+
+// The post may lean away from the deck normal. Parameterize the hole
+// in the deck by its orthogonal projection onto the post section. The
+// surface density in these coordinates is 1/|normal · post_axis|.
+priv fn fh_foot(a:HeightBlock,f:Placement,p:XYZ,h:f64) -> XYZ fails {RectError} {
+    let base=rx_sub(rx_world(f,p),a.f.origin)
+    let ax=rx_scale(a.f.x,1.0/rx_square(a.f.x))
+    let ay=rx_scale(a.f.y,1.0/rx_square(a.f.y))
+    let t=0.5*h
+    for _ in 0..16 {
+        let v=rx_add(base,rx_scale(f.z,t))
+        let x=rx_dot(v,ax)
+        let y=rx_dot(v,ay)
+        if x< -1e-10 || x>1.0+1e-10 || y< -1e-10 || y>1.0+1e-10 {fail .Unsupported}
+        let q=slab_at(a,x,y)
+        let gap=rx_dot(v,a.f.z)-q.z
+        let n=rx_sub(rx_sub(a.f.z,rx_scale(ax,q.du)),rx_scale(ay,q.dv))
+        let scale=rx_dot(n,f.z)
+        if !(scale>1e-4) {fail .Unsupported}
+        if std.f64.abs(gap)<1e-12 {
+            if !(t>0.0 && t<h) {fail .Unsupported}
+            return pr_xy(t,rx_len(n)/scale)
+        }
+        t-=gap/scale
+    }
+    fail .Unsupported
+}
+
+priv fn fh_swept(a:HeightBlock,move p:CurvePrism) -> BlendBody fails {RectError} {
+    let f=p.f
+    let m=moments(f.origin)
+    let area=a.area
+    sj_extend(mut m,a.moments,1.0)
+    let pole=rx_zero()
+    for e in p.path {pole=rx_add(pole,e.a)}
+    pole=rx_scale(pole,1.0/p.path.len().to_f64())
+    for e in p.path {
+        let ds=if e.sense==0.0 {rx_len(rx_sub(e.b,e.a))} else {sk_sweep(e)*sk_radius(e)}
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            let edge=sk_point(e,g[0])
+            let u=rx_sub(edge,pole)
+            let width=g[1]*ds*rx_cross(u,sk_tangent(e,edge)?).z
+            if width<=0.0 {fail .Unsupported}
+            area+=g[1]*ds*(p.h-fh_foot(a,f,edge,p.h)?.x)
+            for j in 0..16 {
+                let r=pr_gauss(j)
+                let xy=rx_add(pole,rx_scale(u,r[0]))
+                let hit=fh_foot(a,f,xy,p.h)?
+                let da=width*r[0]*r[1]
+                area+=da*(1.0-hit.y)
+                let h=p.h-hit.x
+                let center=rx_world(f,.{z:p.h-0.5*h,..xy})
+                lump(mut m,center,da*h)
+                dyad(mut m,f.z,da*h*h*h/12.0)
+            }
+        }
+    }
+    .Extended(.Deck(.{deck:a.clone(),post:move p,boss:true,area,m:move m}))
+}
+
+priv fn fh_union(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="union" {fail .Unsupported}
+    let .Slab(s)=a else {fail .Unsupported}
+    let .Rect(box)=b else {fail .Unsupported}
+    let f=rb_frame(box.frame)?
+    if rx_dot(s.f.z,f.z)<=0.1 || rx_len(rx_cross(s.f.z,f.z))<1e-10 {fail .Unsupported}
+    if s.u.len()!=8 || s.v.len()!=8 || std.f64.abs(rx_dot(s.f.x,s.f.y))>1e-10 {fail .Unsupported}
+    let t=ss_whole_box(box)?
+    let h=t.hi.z-t.lo.z
+    let local=Placement{origin:rx_add(f.origin,rx_scale(f.z,t.lo.z)),..f}
+    let path=rc_lines(t)
+    let lo=1e300
+    let hi= -1e300
+    let slope_x=0.0
+    let slope_y=0.0
+    for i in 0..4 {
+        for j in 0..4 {
+            let z=s.net[i][j]
+            lo=std.num.min(lo,z)
+            hi=std.num.max(hi,z)
+            if i>0 {slope_x=std.num.max(slope_x,3.0*std.f64.abs(z-s.net[i-1][j])/rx_len(s.f.x))}
+            if j>0 {slope_y=std.num.max(slope_y,3.0*std.f64.abs(z-s.net[i][j-1])/rx_len(s.f.y))}
+        }
+    }
+    if rx_dot(f.z,s.f.z)<=std.f64.hypot(slope_x,slope_y)*rx_len(rx_cross(f.z,s.f.z)) {fail .Unsupported}
+    for e in path {
+        for z in [0.0f64,h] {
+            let q=rx_sub(rx_world(local,.{z,..e.a}),s.f.origin)
+            let x=rx_dot(q,s.f.x)/rx_square(s.f.x)
+            let y=rx_dot(q,s.f.y)/rx_square(s.f.y)
+            let height=rx_dot(q,s.f.z)
+            if x<=0.0 || x>=1.0 || y<=0.0 || y>=1.0 {fail .Unsupported}
+            if (z==0.0 && !(height>0.0 && height<lo)) || (z==h && height<=hi) {fail .Unsupported}
+        }
+    }
+    .Blend(fh_swept(s,sk_build(local,h,move path)?)?)
+}
+
+priv fn fh_more(s:DeckBlend,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    if !s.boss {fail .Unsupported}
+    let f=s.post.f
+    for edge in edges {
+        let q=pr_local(f,edge)
+        if q.z<=fh_foot(s.deck,f,pr_xy(q.x,q.y),s.post.h)?.x {fail .Unsupported}
+    }
+    let .Extended(.Sketch(p))=sk_cut(f,s.post.h,s.post.path,edges,values,round)? else {fail .Unsupported}
+    fh_swept(s.deck,move p)?
+}
+

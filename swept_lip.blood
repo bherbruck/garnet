@@ -1,0 +1,256 @@
+namespace garnet
+
+// End treatments on smooth periodic profiles swept by uniform scaling.
+// The strip has canonical parameter t along the projected edge and v
+// from plane to side. All distances use local Euclidean length.
+@derive(Copy)
+priv struct SwLip {h:f64,u:f64,k:f64,r:f64,d:f64,round:bool,conv:f64=1.0}
+@derive(Copy)
+priv struct SwContacts {p:XYZ,s:XYZ,c:XYZ,n:XYZ,beta:f64,tau:f64}
+priv fn swlt_at(a:SwSpline,t:f64) -> SwJet {
+    let l=a.knots[a.degree]
+    let h=a.knots[a.ctrl.len()]
+    let x=t-(h-l)*std.f64.floor((t-l)/(h-l))
+    let i=a.degree
+    while i+1<a.ctrl.len() && a.knots[i+1]<=x {i+=1}
+    sw_curve(a,i,x)
+}
+priv fn swlt_eval(a:SwSpline,f:SwLip,t:f64) -> SwContacts fails {RectError} {
+    let e=swlt_at(a,t)
+    let tangent=rb_unit(e.t)?
+    let n=XYZ{x:tangent.y,y:-tangent.x,z:0.0}
+    let nz= -f.k*rx_dot(n,e.p)
+    if f.round {
+        // The normal offset of a ruling meets the offset plane at a
+        // known elevation, even when the ruling is not perpendicular
+        // to the edge. Its centre generates a circular arc strip.
+        let out=rb_unit(.{x:n.x,y:n.y,z:nz})?
+        let z=f.h-f.u*f.r+f.conv*f.r*out.z
+        let s=rx_scale(e.p,1.0+f.k*z)
+        s.z=z
+        let c=rx_sub(s,rx_scale(out,f.r*f.conv))
+        return .{c,s,p:XYZ{x:c.x,y:c.y,z:f.h},n,beta:std.f64.acos(f.u*f.conv*out.z),tau:t}
+    }
+    let rim=rx_scale(e.p,1.0+f.k*f.h)
+    rim.z=f.h
+    let p=rx_sub(rim,rx_scale(n,f.r*f.conv))
+    // Newton solve for the side contact in the plane normal to the rim.
+    // Unknowns are the ruling and the elevation. The two constraints
+    // fix the squared setback and eliminate tangent displacement.
+    let z=f.h-f.u*f.d/std.f64.sqrt(1.0+nz*nz)
+    let tau=t
+    for _ in 0..12 {
+        let q=swlt_at(a,tau)
+        let s=rx_scale(q.p,1.0+f.k*z)
+        s.z=z
+        let v=rx_sub(s,rim)
+        let j=rx_scale(q.t,1.0+f.k*z)
+        let m=rx_scale(q.p,f.k)
+        m.z=1.0
+        let x=rx_dot(v,tangent)
+        let y=0.5*(rx_dot(v,v)-f.d*f.d)
+        if std.f64.abs(x)<1e-12 && std.f64.abs(y)<1e-12 {
+            return .{p,s,c:rim,n,beta:0.0,tau}
+        }
+        let det=rx_dot(j,tangent)*rx_dot(m,v)-rx_dot(j,v)*rx_dot(m,tangent)
+        if std.f64.abs(det)<1e-13 {fail .Unsupported}
+        tau-=(x*rx_dot(m,v)-y*rx_dot(m,tangent))/det
+        z-=(y*rx_dot(j,tangent)-x*rx_dot(j,v))/det
+    }
+    fail .Unsupported
+}
+priv fn swlt_strip(c:SwContacts,f:SwLip,v:f64) -> SwJet {
+    if !f.round {return .{p:sw_mix(c.p,c.s,v),t:rx_sub(c.s,c.p)}}
+    let x=std.f64.sin(c.beta*v)
+    let y=std.f64.cos(c.beta*v)
+    let p=rx_add(c.c,rx_scale(c.n,f.r*f.conv*x))
+    p.z+=f.u*f.r*y
+    let t=rx_scale(c.n,f.r*f.conv*c.beta*y)
+    t.z= -f.u*f.r*c.beta*x
+    .{p,t}
+}
+// Integrate the volume change via outward flux using an origin on the
+// cap. Deduct the trimmed ruling strip by integrating its linear area
+// density exactly in z. Only the blend needs double quadrature.
+priv fn swlt_measure(a:SwSpline,f:SwLip,area:f64) -> XYZ fails {RectError} {
+    let x=im_nodes()
+    let w=im_weights()
+    let dv=0.0
+    let da= -f.conv*area*(1.0+f.k*f.h)*(1.0+f.k*f.h)
+    for i in a.degree..a.ctrl.len() {
+        let step=(a.knots[i+1]-a.knots[i])/8.0
+        if !(step>0.0) {fail .Unsupported}
+        let eps=step*1e-4
+        let inv=0.5/eps
+        for j in 0..32 {
+            let t=a.knots[i]+step*((2*(j/8)+1).to_f64()+(if j%8<4 {x[j%4]} else {-x[j%4]}))
+            let weight=step*w[j%4]
+            let c=swlt_eval(a,f,t)?
+            let l=swlt_eval(a,f,t-eps)?
+            let h=swlt_eval(a,f,t+eps)?
+            let d=rx_scale(rx_sub(h.p,l.p),inv)
+            let tau=(h.tau-l.tau)*inv
+            if !(tau>0.0 && rx_dot(d,swlt_at(a,t).t)>0.0) {fail .Unsupported}
+            da+=f.conv*0.5*weight*rx_cross(c.p,d).z
+            let q=swlt_at(a,c.tau)
+            let cross=rx_cross(q.p,q.t).z
+            let side=weight*tau*f.u*(f.h-c.s.z)*(1.0+0.5*f.k*(c.s.z+f.h))
+            da-=side*std.f64.sqrt(rx_dot(q.t,q.t)+f.k*f.k*cross*cross)
+            dv-=side*cross*(1.0+f.k*f.h)/3.0
+            for k in 0..8 {
+                let v=0.5*(1.0+(if k<4 {x[k%4]} else {-x[k%4]}))
+                let b=swlt_strip(c,f,v)
+                let dt=rx_scale(rx_sub(swlt_strip(h,f,v).p,swlt_strip(l,f,v).p),inv)
+                let jac=rx_scale(rx_cross(b.t,dt),f.u*0.5*weight*w[k%4])
+                let p=b.p
+                p.z-=f.h
+                da+=rx_len(jac)
+                dv+=rx_dot(p,jac)/3.0
+            }
+        }
+    }
+    if !(dv*f.conv<0.0 && std.f64.is_finite(da+dv)) {fail .Unsupported}
+    .{x:dv,y:da,z:0.0}
+}
+priv fn swlt_near(a:SwSpline,q:XYZ) -> f64 {
+    let best=1e200
+    let t=a.knots[a.degree]
+    for i in a.degree..a.ctrl.len() {
+        for j in 0..6 {
+            let arg=a.knots[i]+(a.knots[i+1]-a.knots[i])*(j.to_f64())/6.0
+            let d=rx_sub(q,sw_curve(a,i,arg).p)
+            if rx_dot(d,d)<best {t=arg
+                best=rx_dot(d,d)}
+        }
+    }
+    for _ in 0..18 {
+        let c=swlt_at(a,t)
+        let v=rx_sub(q,c.p)
+        let accel=rx_scale(rx_sub(swlt_at(a,t+1e-6).t,swlt_at(a,t-1e-6).t),500000.0)
+        let den=rx_dot(c.t,c.t)-rx_dot(v,accel)
+        if den<1e-10 {break}
+        let shift=rx_dot(c.t,v)/den
+        if std.f64.abs(shift)<1e-12 {break}
+        let next=rx_sub(q,swlt_at(a,t+shift).p)
+        if rx_dot(next,next)>rx_dot(v,v)+1e-14 {break}
+        t+=shift
+    }
+    t
+}
+priv fn swlt_location(a:SwSpline,f:SwLip,q:XYZ,loc:str) -> str fails {RectError} {
+    let z=f.u*(f.h-q.z)
+    if z>2.0*f.d {return loc.clone()}
+    let t=swlt_near(a,rx_scale(q,1.0/(1.0+f.k*q.z)))
+    let v=rx_scale(swlt_at(a,t).p,1.0+f.k*q.z)
+    if std.f64.hypot(v.x-q.x,v.y-q.y)>2.0*(f.d+f.r) {return loc.clone()}
+    let c=swlt_eval(a,f,t)?
+    // Solve the tangent-plane constraint for the observed slice.
+    // Its boundary switches continuously back to the original wall
+    // where the side contact rises above the slice.
+    for _ in 0..9 {
+        let depth=f.u*(f.h-c.s.z)
+        if z>=depth {return loc.clone()}
+        let p=if f.round {rx_add(c.c,rx_scale(c.n,f.conv*std.f64.sqrt(std.num.max(0.0,z*(2.0*f.r-z)))))} else {sw_mix(c.p,c.s,z/depth)}
+        let gap=rx_dot(c.n,rx_sub(q,p))
+        let error=rx_cross(c.n,rx_sub(q,p)).z
+        if std.f64.abs(error)<1e-9 {
+            return if gap>1e-7 {"out"} else if gap>= -1e-7 {"on"} else if f.conv<0.0 {"in"} else {loc.clone()}
+        }
+        let h=swlt_eval(a,f,t+1e-6)?
+        let dh=f.u*(f.h-h.s.z)
+        let hp=if f.round {rx_add(h.c,rx_scale(h.n,f.conv*std.f64.sqrt(std.num.max(0.0,z*(2.0*f.r-z)))))} else {sw_mix(h.p,h.s,z/dh)}
+        let der=(rx_cross(h.n,rx_sub(q,hp)).z-error)*1e6
+        if std.f64.abs(der)<1e-7 {return loc.clone()}
+        t-=error/der
+        c=swlt_eval(a,f,t)?
+    }
+    loc.clone()
+}
+priv fn swlt_edit(s:SweptBody,edges:[XYZ],values:[f64],round:bool,other:f64) -> WireSolid fails {RectError} {
+    if s.mode!="loft" || !s.stations.is_empty() || s.profile.len()!=1 || s.profile[0].len()!=1 {fail .Unsupported}
+    if edges.is_empty() || values.len()!=edges.len() {fail .Invalid}
+    let b=s.clone()
+    if s.clip is .Some(c) {
+        if c.op!="union" || std.f64.abs(c.shape.hi.z)>1e-8 || !s.lips.is_empty() {fail .Unsupported}
+        let size=rx_sub(c.shape.hi,c.shape.lo)
+        b.volume+=size.x*size.y*size.z
+        b.area+=2.0*(size.x*size.y+size.y*size.z+size.x*size.z-s.section.area)
+    }
+    if s.profile[0][0].spline is .Some(a) {
+        let start=sw_curve(a,a.degree,a.knots[a.degree])
+        let end=sw_curve(a,a.ctrl.len()-1,a.knots[a.ctrl.len()])
+        if a.degree<3 || rx_len(rx_sub(start.t,end.t))>1e-7 {fail .Unsupported}
+        for i in 0..edges.len() {
+            let q=rb_local(s.frame,rx_sub(edges[i],s.frame.origin))
+            let u=if q.z>s.height*0.5 {1.0} else {-1.0}
+            let h=if u>0.0 {s.height} else {0.0}
+            let k=(s.scale-1.0)/s.height
+            let t=swlt_near(a,rx_scale(q,1.0/(1.0+k*h)))
+            let p=rx_scale(swlt_at(a,t).p,1.0+k*h)
+            p.z=h
+            if rx_len(rx_sub(p,q))>1e-5 {fail .Unsupported}
+            let r=values[i]
+            let d=if other>0.0 {other} else {r}
+            let f=SwLip{u,h,k,r,d,round}
+            if s.clip is .Some(plate) {
+                let grow=3.0*(r+d)
+                for pole in a.ctrl {
+                    if pole[0]-grow<plate.shape.lo.x || pole[0]+grow>plate.shape.hi.x ||
+                       pole[1]-grow<plate.shape.lo.y || pole[1]+grow>plate.shape.hi.y {fail .Unsupported}
+                }
+                if u<0.0 {f.conv= -1.0}
+            }
+            if !(r>0.0 && d>0.0 && 4.0*d<s.height) {fail .Unsupported}
+            for x in b.lips {if x.u==u {fail .Unsupported}}
+            let delta=swlt_measure(a,f,s.section.area)?
+            b.volume+=delta.x
+            b.area+=delta.y
+            b.lips.push(f)
+        }
+        return .Swept(move b)
+    }
+    fail .Unsupported
+}
+pub fn swlt_blend(s:SweptBody,cmd:str,edges:[XYZ],values:[f64]) -> WireSolid fails {RectError} {
+    swlt_edit(s,edges,values,cmd=="fillet",0.0)?
+}
+pub fn swlt_two(s:SweptBody,edge:XYZ,face:XYZ,d1:f64,d2:f64) -> WireSolid fails {RectError} {
+    let cap=std.f64.abs(rx_dot(s.frame.z,rx_sub(edge,face)))<1e-6
+    let edges=[edge]
+    let values=[if cap {d1} else {d2}]
+    swlt_edit(s,edges,values,false,if cap {d2} else {d1})?
+}
+
+priv fn swlt_plate(s:SweptBody,c:SwClip,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="volume" {return std.json.encode(s.volume)}
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="check" {
+        if s.volume<=0.0 || s.area<=0.0 {return r#"["invalid joint"]"#}
+        return "[]"
+    }
+    if cmd!="classify" {fail .Unsupported}
+    let .Some(a)=s.profile[0][0].spline else {fail .Unsupported}
+    let out:Vec<str>=[]
+    for p in points {
+        let q=rb_local(s.frame,rx_sub(p,s.frame.origin))
+        let gap=rx_max(rx_sub(c.shape.lo,q),rx_sub(q,c.shape.hi))
+        let box=std.num.max(gap.x,std.num.max(gap.y,gap.z))
+        if box< -1e-7 {
+            out.push("in")
+        } else if q.z< -1e-7 || q.z>s.height+1e-7 {
+            out.push(if box<=1e-7 {"on"} else {"out"})
+        } else {
+            let loc=sw_region(s,rx_scale(q,1.0/(1.0+(s.scale-1.0)*q.z/s.height)))?
+            for f in s.lips {
+                if (f.conv>0.0 && loc!="out") || (f.conv<0.0 && loc!="in") {
+                    loc=swlt_location(a,f,q,loc)?
+                }
+            }
+            if loc=="out" && box<=1e-7 {loc="on"}
+            if loc=="in" && q.z>s.height-1e-7 {loc="on"}
+            out.push(move loc)
+        }
+    }
+    std.json.encode(out)
+}
+

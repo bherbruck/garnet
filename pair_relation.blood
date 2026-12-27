@@ -1,0 +1,181 @@
+namespace garnet
+
+priv fn xr_round(a:PrimitivePatch) -> RoundBody {
+    .{frame:a.f,kind:a.kind,r:a.r,h:a.h,top:a.top}
+}
+
+// Signed clearance of a point from the solid, negative on the inside.
+priv fn xr_signed(a:PrimitivePatch,p:XYZ) -> f64 {
+    let q=rb_local(a.f,rx_sub(p,a.f.origin))
+    let rho=std.f64.hypot(q.x,q.y)
+    let w=rb_foot(xr_round(a),rho,q.z)
+    let d=std.f64.hypot(w.rho-rho,w.z-q.z)
+    if w.inside {-d} else {d}
+}
+
+// Support relative to the primitive's placement, for a unit direction.
+priv fn xr_support(a:PrimitivePatch,n:XYZ) -> f64 {
+    if a.kind==1 {return a.r}
+    let sin=rx_len(rx_cross(a.f.z,n))
+    if a.kind==3 {return sin*a.r+a.h}
+    std.num.max(a.r*sin,a.top*sin+a.h*rx_dot(a.f.z,n))
+}
+
+priv fn xr_box(a:PrimitivePatch,b:PrimitivePatch) -> u64 {
+    let c=rb_local(b.f,rx_sub(a.f.origin,b.f.origin))
+    let inside=true
+    let d2=0.0
+    let eps=3e-14*(a.r+a.h+a.top+rx_len(c)+rx_len(b.lo)+rx_len(b.hi))
+    for i in 0..3 {
+        let n=bx_axis(b.f,i)
+        let t=rx_at(c,i)
+        let lo=t-rx_at(b.lo,i)
+        let hi=rx_at(b.hi,i)-t
+        let bottom=xr_support(a,rx_scale(n,-1.0))
+        let top=xr_support(a,n)
+        let radial=rx_len(rx_cross(a.f.z,n))
+        // A shared planar face has positive area and must be trimmed.
+        let flat=(a.kind==2 || a.kind==4) && radial<1e-12
+        if lo+top< -eps || hi+bottom< -eps {return 1}
+        let positive=rx_dot(a.f.z,n)>0.0
+        if lo+top<=eps && (!flat || (if positive {a.top} else {a.r})==0.0) {return 1}
+        if hi+bottom<=eps && (!flat || (if positive {a.r} else {a.top})==0.0) {return 1}
+        if lo<bottom-eps || hi<top-eps {inside=false}
+        let gap=std.num.max(0.0,-std.num.min(lo,hi))
+        d2+=gap*gap
+    }
+    if a.kind==1 && std.f64.sqrt(d2)>=a.r-eps {return 1}
+    if inside {2} else {0}
+}
+
+priv fn xr_bar_inside(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    let d=rx_sub(a.f.origin,b.f.origin)
+    let t=rx_dot(d,b.f.z)
+    let u=t+rx_dot(a.f.z,b.f.z)*a.h
+    let eps=3e-14*(a.h+b.h+a.r+b.r)
+    std.num.min(t,u)>eps && std.num.max(t,u)<b.h-eps &&
+        rx_len(rx_cross(d,b.f.z))+a.r<=b.r+eps
+}
+
+// 0 needs trimming, 1 interiors disjoint and no common face,
+// 2 A within B, 3 B within A. On containment the coincident end
+// caps of a round tool and a box require an area correction.
+priv fn xr_relation(a:PrimitivePatch,b:PrimitivePatch) -> u64 {
+    if b.kind==0 {return xr_box(a,b)}
+    if a.kind==0 {let k=xr_box(b,a);return if k==2 {3} else {k}}
+    if a.kind==1 && b.kind==1 {return 0}
+    let eps=3e-14*(a.r+a.h+a.top+b.r+b.h+b.top)
+    if a.kind==1 || b.kind==1 {
+        let x=if a.kind==1 {a} else {b}
+        let y=if a.kind==1 {b} else {a}
+        let t=xr_signed(y,x.f.origin)
+        if t>=x.r-eps {return 1}
+        if t<= -x.r+eps {return if a.kind==1 {2} else {3}}
+    }
+    if a.kind==2 && b.kind==2 && rx_len(rx_cross(a.f.z,b.f.z))>1e-5 {
+        let q=x_setup(a,b)
+        if std.f64.abs(q.gap)>=a.r+b.r {return 1}
+    }
+    if a.kind==2 && b.kind==2 && rx_len(rx_cross(a.f.z,b.f.z))<=1e-13 && a.r!=b.r {
+        if xr_bar_inside(a,b) {return 2}
+        if xr_bar_inside(b,a) {return 3}
+    }
+    if a.kind==4 && b.kind==4 && a.r==0.0 && b.r==0.0 &&
+        rx_len(rx_sub(a.f.origin,b.f.origin))<=eps {
+        let opening=std.f64.atan2(a.top,a.h)+std.f64.atan2(b.top,b.h)
+        let angle=std.f64.atan2(rx_len(rx_cross(a.f.z,b.f.z)),rx_dot(a.f.z,b.f.z))
+        if angle>=opening-3e-14 {return 1}
+    }
+    if (a.kind==3 && b.kind==2) || (b.kind==3 && a.kind==2) {
+        let t=if a.kind==3 {a} else {b}
+        let c=if a.kind==3 {b} else {a}
+        if rx_len(rx_cross(t.f.z,c.f.z))<=1e-13 &&
+            rx_len(rx_cross(rx_sub(t.f.origin,c.f.origin),t.f.z))+c.r<=t.r-t.h+eps {return 1}
+    }
+    0
+}
+
+priv fn xr_inner(a:PrimitivePatch,b:PrimitivePatch,first:bool) -> Overlap {
+    let same=0.0
+    if b.kind==0 && (a.kind==2 || a.kind==4) {
+        let eps=3e-14*(a.h+rx_len(b.lo)+rx_len(b.hi))
+        for i in 0..3 {
+            if rx_len(rx_cross(a.f.z,bx_axis(b.f,i)))>1e-13 {continue}
+            for end in 0..2 {
+                let p=if end==0 {a.f.origin} else {rx_add(a.f.origin,rx_scale(a.f.z,a.h))}
+                let r=if end==0 {a.r} else {a.top}
+                let t=rx_at(rb_local(b.f,rx_sub(p,b.f.origin)),i)
+                if std.f64.abs(t-rx_at(b.lo,i))<=eps || std.f64.abs(t-rx_at(b.hi,i))<=eps {
+                    same+=std.f64.PI*r*r
+                }
+            }
+        }
+    }
+    let skin=a.area-same
+    .{v:a.volume,a:if first {skin} else {0.0},b:if first {0.0} else {skin},same}
+}
+
+priv fn xr_body(a:PrimitivePatch) -> garnet.revolution.Body {
+    let q=if a.kind==1 {garnet.revolution.sphere(a.r)}
+        else if a.kind==3 {garnet.revolution.torus(a.r,a.h)}
+        else {garnet.revolution.frustum(a.r,a.top,a.h)}
+    rs_place(a.f,move q)
+}
+
+priv fn xr_brick(mut w:BxWriter,a:PrimitivePatch) -> u64 {
+    let f=a.f
+    let lo=a.lo
+    let hi=a.hi
+    if rx_det(f)<0.0 {
+        f.y=rx_scale(f.y,-1.0)
+        lo.y= -a.hi.y
+        hi.y= -a.lo.y
+    }
+    let b=BxSlice{f,lo,hi,ball:false,r:0.0,start:lo.z,stop:hi.z}
+    let faces:Vec<u64>=[]
+    let holes:Vec<u64>=[0,0]
+    bxw_band(mut w,b,lo.z,hi.z,true,true,false,false,mut faces,mut holes)
+    bxw_solid(mut w,faces,0)
+}
+
+priv fn xr_single(a:PrimitivePatch) -> str fails {RectError} {
+    if a.kind!=0 {return round_step(xr_round(a))?}
+    let w=BxWriter{text:step_preamble()}
+    let id=xr_brick(mut w,a)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+priv fn xr_compound(a:PrimitivePatch,b:PrimitivePatch) -> str fails {RectError} {
+    if a.kind!=0 && b.kind!=0 {
+        return garnet.revolution.compound([xr_body(a),xr_body(b)]) catch {_=>fail .Unsupported}
+    }
+    let x=if a.kind==0 {b} else {a}
+    let y=if a.kind==0 {a} else {b}
+    // The single revolution writer uses ascending entity numbers. Reserve
+    // a separate range for the six-face solid in the same representation.
+    let part=round_step(xr_round(x))?
+    let tag="#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',("
+    if !part.contains(tag) || part.contains("#10000=") {fail .Failed}
+    let w=BxWriter{text:"",n:10000}
+    let id=xr_brick(mut w,y)
+    part.replace(tag,"${w.text}${tag}#$id,")
+}
+
+test "analytic separated components and inscribed contacts" {
+    let f=rb_origin_frame()
+    let box=WireSolid.Rect(rect_box(f,.{x:8.0,y:8.0,z:8.0})?)
+    let g=f
+    g.origin=.{x:4.0,y:4.0,z:4.0}
+    let sphere=WireSolid.Round(round_make("sphere",g,4.0,0.0)?)
+    let outer=crossed(sphere,box,"union")?
+    assert outer.volume==512.0 && outer.area==384.0
+    assert inspect_advanced(pair_step(outer)?)?.faces==6
+    g.origin.z=8.0
+    let cone=WireSolid.Round(round_cone(g,0.0,2.0,6.0)?)
+    let union=crossed(cone,box,"union")?
+    assert union.overlap==0.0
+    let step=pair_step(union)?
+    assert step.contains("CONICAL_SURFACE") && inspect_advanced(step)?.solids==2
+    assert crossed(cone,box,"intersection")?.volume==0.0
+}

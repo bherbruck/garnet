@@ -1,0 +1,33 @@
+namespace garnet
+
+test "boss to floor contact removes a disk and blind drilling restores a floor" {
+    let f=rb_origin_frame()
+    let tray=ChTray{f,h:12.0,lo:2.0,hi:12.0,outer:ch_rectangle(0.0,0.0,20.0,16.0),inner:ch_rectangle(2.0,2.0,18.0,14.0)}
+    let t=hr_tray(.Change(.Tray(move tray)))?
+    let v=t.mass.v
+    let area=t.area
+    let a=XYZ{x:6.0,y:6.0,z:2.0}
+    let post=AdDrill{a,b:a,r:2.0,n:f.z,h:7.0}
+    hr_post(mut t,post,false)?
+    assert hr_label(t,a)=="in"
+    assert hr_label(t,.{z:9.0,..a})=="on"
+    assert (try hr_post(mut t,post,false)) is .Err(_)
+    let p=XYZ{z:4.0,..a}
+    hr_post(mut t,.{a:p,b:p,r:1.0,n:f.z,h:8.0},true)?
+    assert hr_label(t,p)=="on"
+    assert hr_label(t,.{z:5.0,..a})=="out"
+    assert hr_label(t,.{z:3.0,..a})=="in"
+    assert std.f64.abs(t.mass.v-v-23.0*std.f64.PI)<1e-9
+    assert std.f64.abs(t.area-area-38.0*std.f64.PI)<1e-9
+}
+
+test "ring motion refinement resolves an intermediate contact with neither end pose present" {
+    let f=rb_origin_frame()
+    let m=RingMotion{axis:f.z,origin:f.origin,shaft:f.origin,center:rx_scale(f.x,3.0),major:1.0,tube:0.1,speed:1.0,roll:0.0,limit:0.92}
+    let t=rm_track(m,0.04)?
+    let ids:Vec<u64>=[]
+    for i in 0..t.knots.len() {ids.push(i)}
+    let p=XYZ{x:4.1*std.f64.cos(0.337),y:4.1*std.f64.sin(0.337),z:0.0}
+    assert std.f64.abs(rm_distance(t,p,ids,0.1))<1e-7
+    assert rm_square(p,t.knots[0],1.0)>0.01 && rm_square(p,t.knots[t.knots.len()-1],1.0)>0.01
+}

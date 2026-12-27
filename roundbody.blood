@@ -1,0 +1,155 @@
+namespace garnet
+
+// Four rotational primitives in a right-handed, orthonormal local frame.
+// 1 ball, 2 cylinder (including through bore), 3 torus, 4 conical frustum.
+// On a torus, r is the major radius and h is the tube radius.
+@derive(Copy)
+pub struct RoundBody {
+    pub frame:Placement, pub kind:u64, pub r:f64, pub top:f64, pub h:f64, pub inner:f64 = 0.0,
+    pub lo2:f64=0.0, pub hi2:f64=0.0, pub r2:f64=0.0, pub top2:f64=0.0, pub mode:u64=0,
+    // A transferred meridian has explicit intervals, no operation history.
+    band0:RbBand=.{},band1:RbBand=.{},band2:RbBand=.{},band3:RbBand=.{}
+}
+
+priv fn rb_unit(a:XYZ) -> XYZ fails { RectError } {
+    let n = std.f64.hypot(std.f64.hypot(a.x,a.y),a.z)
+    if !(n>0.0 && std.f64.is_finite(n)) { fail .Invalid }
+    rx_scale(a,1.0/n)
+}
+
+priv fn rb_frame(f:Placement) -> Placement fails { RectError } {
+    for v in [f.x,f.y,f.z] {
+        if !(std.f64.abs(rx_dot(v,v)-1.0) <= 2e-8) { fail .Invalid }
+    }
+    if !(rx_len(rx_sub(rx_cross(f.x,f.y),f.z)) <= 3e-8 && std.f64.abs(rx_dot(f.x,f.y)) <= 2e-8 &&
+         std.f64.is_finite(rx_len(f.origin))) { fail .Invalid }
+    let z = rb_unit(f.z)?
+    let y = rb_unit(rx_cross(z,f.x))?
+    .{origin:f.origin,x:rx_cross(y,z),y,z}
+}
+
+pub fn round_make(kind:str, frame:Placement, radius:f64, height:f64) -> RoundBody fails { RectError } {
+    let id:u64 = match kind {
+        "sphere" => 1
+        "cylinder" => 2
+        "torus" => 3
+        _ => fail .Unsupported
+    }
+    let h = if id==1 { 0.0 } else { height }
+    if !(radius>0.0 && std.f64.is_finite(radius+h) && (id==1 || h>0.0) && (id!=3 || radius>=h)) { fail .Invalid }
+    RoundBody { frame:rb_frame(frame)?, kind:id, r:radius, top:radius, h }
+}
+
+pub fn round_cone(frame:Placement,bottom:f64,top:f64,height:f64) -> RoundBody fails {RectError} {
+    if !(bottom>=0.0 && top>=0.0 && bottom+top>0.0 && height>0.0 && std.f64.is_finite(bottom+top+height)) {
+        fail .Invalid
+    }
+    RoundBody { frame:rb_frame(frame)?,kind:if bottom==top {2} else {4},r:bottom,top,h:height }
+}
+
+priv fn rb_local(f:Placement,d:XYZ) -> XYZ { .{x:rx_dot(d,f.x),y:rx_dot(d,f.y),z:rx_dot(d,f.z)} }
+priv fn rb_world(f:Placement,p:XYZ) -> XYZ {
+    rx_add(rx_add(rx_scale(f.x,p.x),rx_scale(f.y,p.y)),rx_scale(f.z,p.z))
+}
+
+@derive(Copy)
+priv struct RbMass { vol:f64, area:f64, z:f64, axial:f64, transverse:f64 }
+
+// The second moments below are normalized by mass. A frustum has
+// cross-section radius linear in z, yielding integrals of degree <= 4.
+priv fn rb_mass(s:RoundBody) -> RbMass {
+    if s.kind==5 {return rb_band_mass(rb_bands(s))}
+    let a=s.r
+    let b=s.top
+    let h=s.h
+    let i=s.inner
+    let pi=std.f64.PI
+    let a2=a*a
+    let h2=h*h
+    if s.kind==1 {
+        return .{vol:(4.0/3.0)*pi*a2*a,area:4.0*pi*a2,z:0.0,axial:0.4*a2,transverse:0.4*a2}
+    }
+    if s.kind==3 {
+        return .{vol:2.0*pi*pi*a*h2,area:4.0*pi*pi*a*h,z:0.0,axial:a2+0.75*h2,transverse:0.5*a2+0.625*h2}
+    }
+    if s.kind==2 {
+        let polar=0.5*(a2+i*i)
+        let disk=pi*(a-i)*(a+i)
+        return .{vol:disk*h,area:2.0*(disk+pi*h*(a+i)),z:0.5*h,axial:polar,transverse:0.5*polar+h2/12.0}
+    }
+    let b2=b*b
+    let sum=a2+a*b+b2
+    let z=h*(a2+2.0*a*b+3.0*b2)/(4.0*sum)
+    let zz=h2*(a2+3.0*a*b+6.0*b2)/(10.0*sum)
+    let polar=0.3*((a2+b2)*sum-a2*b2)/sum
+    let area=pi*(a2+b2+(a+b)*std.f64.hypot(h,a-b))
+    .{vol:pi*h*sum/3.0,area,z,axial:polar,transverse:0.5*polar+zz-z*z}
+}
+
+priv fn rb_inertia(s:RoundBody,m:RbMass) -> Vec<Vec<f64>> {
+    let n=rx_array(s.frame.z)
+    let out:Vec<Vec<f64>>=[]
+    for i in 0..3 {
+        let row:Vec<f64>=[]
+        for j in 0..3 {
+            let diag=if i==j {m.transverse} else {0.0}
+            row.push(m.vol*(diag+(m.axial-m.transverse)*n[i]*n[j]))
+        }
+        out.push(move row)
+    }
+    out
+}
+
+priv fn rb_bounds(s:RoundBody) -> Vec<Vec<f64>> {
+    let f=s.frame
+    let c=rx_array(f.origin)
+    let x=rx_array(f.x)
+    let y=rx_array(f.y)
+    let z=rx_array(f.z)
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    for i in 0..3 {
+        let k=std.f64.hypot(x[i],y[i])
+        let r=if s.kind==1 {s.r} else if s.kind==3 {s.r*k+s.h} else {s.r*k}
+        let shift=if s.kind==2 || s.kind==4 {s.h*z[i]} else {0.0}
+        let t=if s.kind==4 {s.top*k} else {r}
+        lo.push(c[i]+std.num.min(-r,shift-t))
+        hi.push(c[i]+std.num.max(r,shift+t))
+    }
+    [move lo,move hi]
+}
+
+// Similarities preserve all four classes. An independent axial scale also
+// preserves right circular cylinders, annuli and conical frusta.
+pub fn round_transform(s:RoundBody,matrix:[Vec<f64>]) -> RoundBody fails { RectError } {
+    if matrix.len()!=3 { fail .Invalid }
+    let rows:Vec<XYZ>=[]
+    for v in matrix {
+        if v.len()!=4 { fail .Invalid }
+        rows.push(.{x:v[0],y:v[1],z:v[2]})
+    }
+    let t=XYZ {x:matrix[0][3],y:matrix[1][3],z:matrix[2][3]}
+    let f=Placement {origin:t,x:rows[0],y:rows[1],z:rows[2]}
+    let x=rb_local(f,s.frame.x)
+    let y=rb_local(f,s.frame.y)
+    let z=rb_local(f,s.frame.z)
+    let origin=rx_add(rb_local(f,s.frame.origin),t)
+    let a=rx_len(x)
+    let b=rx_len(y)
+    let c=rx_len(z)
+    if !(a>0.0 && b>0.0 && c>0.0) { fail .Invalid }
+    let axis=rb_unit(z)?
+    let ex=rb_unit(x)?
+    let ey=rb_unit(y)?
+    if std.f64.abs(rx_dot(ex,ey))>1e-8 || std.f64.abs(rx_dot(axis,ey))>1e-8 ||
+       std.f64.abs(rx_dot(axis,ex))>1e-8 || std.f64.abs(a-b)>1e-8*a ||
+       ((s.kind==1 || s.kind==3) && std.f64.abs(c-a)>1e-8*a) { fail .Unsupported }
+    let right=rb_unit(rx_cross(axis,ex))?
+    let frame=Placement {origin,x:rx_cross(right,axis),y:right,z:axis}
+    let scale=0.5*(a+b)
+    .{frame,kind:s.kind,r:s.r*scale,top:s.top*scale,h:s.h*c,inner:s.inner*scale,
+      lo2:s.lo2*c,hi2:s.hi2*c,r2:s.r2*scale,top2:s.top2*scale,mode:s.mode,
+      band0:rb_scaled(s.band0,scale,c),band1:rb_scaled(s.band1,scale,c),
+      band2:rb_scaled(s.band2,scale,c),band3:rb_scaled(s.band3,scale,c)}
+}
+

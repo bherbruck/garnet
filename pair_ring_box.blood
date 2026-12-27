@@ -1,0 +1,218 @@
+namespace garnet
+
+// One rectangular face bisects the torus through the equator or
+// through its axis. All five other planes are strictly outside it.
+@derive(Copy)
+priv struct XtHalf { t:PrimitivePatch,box:PrimitivePatch,n:XYZ,k:u64,axial:bool }
+
+priv fn xtb_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    (a.kind==0 && b.kind==3) || (a.kind==3 && b.kind==0)
+}
+
+priv fn xtb_half(a:PrimitivePatch,b:PrimitivePatch) -> XtHalf fails {RectError} {
+    let t=if a.kind==3 {a} else {b}
+    let box=if a.kind==0 {a} else {b}
+    let c=rb_local(box.f,rx_sub(t.f.origin,box.f.origin))
+    let eps=5e-14*(t.r+t.h+rx_len(c)+rx_len(box.hi)+rx_len(box.lo))
+    let axis=rx_zero()
+    let k=3u64
+    if t.r<=t.h {fail .Unsupported}
+    for i in 0..3 {
+        let n=bx_axis(box.f,i)
+        let w=xr_support(t,n)
+        let lo=rx_at(c,i)-rx_at(box.lo,i)
+        let hi=rx_at(box.hi,i)-rx_at(c,i)
+        if lo>w && hi>w {continue}
+        if k<3 || std.num.max(lo,hi)<=w || std.f64.abs(std.num.min(lo,hi))>eps {fail .Unsupported}
+        k=i
+        axis=if lo<hi {n} else {rx_scale(n,-1.0)}
+    }
+    if k==3 {fail .Unsupported}
+    let axial=rx_len(rx_cross(axis,t.f.z))<1e-13
+    if !axial && std.f64.abs(rx_dot(axis,t.f.z))>1e-13 {fail .Unsupported}
+    .{t,box,n:axis,k,axial}
+}
+
+priv fn xtb_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let f=xtb_half(a,b)?
+    let t=f.t
+    let plane=2.0*std.f64.PI*t.h*(if f.axial {2.0*t.r} else {t.h})
+    let area=0.5*t.area
+    .{v:0.5*t.volume,a:if a.kind==3 {area} else {plane},b:if a.kind==3 {plane} else {area}}
+}
+
+// Half of every even moment about the torus center survives. The first
+// moment along a radial normal gets the radial Jacobian correction.
+priv fn xtb_mass(mut m:Moments,f:XtHalf,k:f64) {
+    let t=f.t
+    let v=0.5*k*t.volume
+    full_moments(mut m,t,0.5*k)
+    let z=if f.axial {4.0*t.h/3.0} else {2.0*t.r+0.5*t.h*t.h/t.r}
+    let d=rx_scale(f.n,z/std.f64.PI)
+    let c=rx_sub(t.f.origin,m.refpoint)
+    m.first=rx_add(m.first,rx_scale(d,v))
+    dyad(mut m,rx_add(c,d),v)
+    dyad(mut m,c,-v)
+    dyad(mut m,d,-v)
+}
+
+priv fn xtb_section(f:XtHalf,o:XYZ,n:XYZ) -> f64 {
+    let t=f.t
+    if rx_len(rx_cross(n,f.n))<1e-13 && std.f64.abs(rx_dot(n,rx_sub(o,t.f.origin)))<1e-12 {
+        return 2.0*std.f64.PI*t.h*(if f.axial {2.0*t.r} else {t.h})
+    }
+    if !f.axial {return xt_section(t,o,n,-t.h,t.h,t.r+t.h,f.n)}
+    if rx_dot(t.f.z,f.n)>0.0 {return xt_section(t,o,n,0.0,t.h,t.r+t.h,rx_zero())}
+    xt_section(t,o,n,-t.h,0.0,t.r+t.h,rx_zero())
+}
+
+priv fn xtb_frame(f:XtHalf,common:bool) -> Placement {
+    let v=if common {f.n} else {rx_scale(f.n,-1.0)}
+    let p=f.t.f
+    if f.axial {p.z=v;p.y=rx_cross(v,p.x)}
+    else {p.y=v;p.x=rx_cross(v,p.z)}
+    p
+}
+
+priv fn xtb_profile(t:PrimitivePatch) -> Vec<garnet.revolution.Node> {
+    [.{r:t.r+t.h,z:0.0,cr:t.r,arc:1},.{r:t.r,z:t.h,cr:t.r,arc:1},.{r:t.r-t.h,z:0.0}]
+}
+
+priv fn xtb_mesh(s:PairBody,tol:f64) -> str fails {RectError} {
+    if s.op!=.Common && (s.op!=.Cut || s.a.kind!=3) {fail .Unsupported}
+    let f=xtb_half(s.a,s.b)?
+    let t=f.t
+    let p=xtb_frame(f,s.op==.Common)
+    if f.axial {return xs_mesh(p,xtb_profile(t),tol)?}
+    let count=std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt((t.r+4.0*t.h)/(2.0*tol)))
+    if !(count<=220.0) {fail .Unsupported}
+    let n=4*std.num.max(count.to_u64(),24u64)
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let prev=RbRing{base:0,pole:false}
+    for i in 0..=(n/2) {
+        let u=2.0*std.f64.PI*i.to_f64()/n.to_f64()
+        let x=rx_add(rx_scale(p.x,std.f64.cos(u)),rx_scale(p.y,std.f64.sin(u)))
+        let c=rx_add(p.origin,rx_scale(x,t.r))
+        // A counterclockwise disk about the tangent moves from the outer
+        // equator down toward the southern meridian.
+        let disk=Placement{origin:c,x,y:rx_scale(p.z,-1.0),z:rx_cross(p.z,x)}
+        if i==0 {prev=rb_ring(mut mesh,disk,n,0.0,0.0)}
+        let next=rb_ring(mut mesh,disk,n,t.h,0.0)
+        rb_strip(mut mesh,n,prev,next)
+        prev=next
+        if i==n/2 {
+            let pole=rb_ring(mut mesh,disk,n,0.0,0.0)
+            rb_strip(mut mesh,n,prev,pole)
+        }
+    }
+    std.json.encode(mesh)
+}
+
+priv fn xtb_stock(box:PrimitivePatch,k:u64,origin:XYZ,outward:XYZ) -> BxSlice {
+    let i=(k+1)%3
+    let j=(k+2)%3
+    let x=bx_axis(box.f,i)
+    let y=rx_cross(outward,x)
+    let p=Placement{origin,x,y,z:outward}
+    let d=rx_scale(rx_sub(box.hi,box.lo),0.5)
+    let center=rx_world(box.f,rx_scale(rx_add(box.lo,box.hi),0.5))
+    let c=rb_local(p,rx_sub(center,origin))
+    let e=XYZ{x:rx_at(d,i),y:rx_at(d,j),z:rx_at(d,k)}
+    let lo=rx_sub(c,e)
+    let hi=rx_add(c,e)
+    hi.z=0.0
+    .{f:p,lo,hi,ball:false,r:0.0,start:lo.z,stop:hi.z}
+}
+
+// Exact quarter-circle edges in each parameter direction. One pair of
+// opposite boundaries is periodic; the other two lie on the box face.
+priv fn xtb_step(s:PairBody) -> str fails {RectError} {
+    let g=xtb_half(s.a,s.b)?
+    let p=xtb_frame(g,s.op==.Common)
+    let t=g.t
+    let axial=g.axial
+    if s.op==.Common || (s.op==.Cut && s.a.kind==3) {
+        let body=if axial {garnet.revolution.turn(xtb_profile(t))}
+            else {garnet.revolution.sector(garnet.revolution.torus(t.r,t.h),180.0)}
+        return garnet.revolution.step(rs_place(p,move body)) catch {_=>fail .Unsupported}
+    }
+    if s.op!=.Union {fail .Unsupported}
+    let w=BxWriter{text:step_preamble()}
+    let faces:Vec<u64>=[]
+    let ax=bxw_ax(mut w,p.origin,p.z,p.x)
+    let surface=bxw_add(mut w,"TOROIDAL_SURFACE('',#$ax,${placed_real(t.r)},${placed_real(t.h)})")
+    let nu:u64=if axial {4} else {3}
+    let nv:u64=if axial {3} else {4}
+    let vertex:Vec<u64>=[]
+    let around:Vec<u64>=[]
+    let across:Vec<u64>=[]
+    for i in 0..nu {
+        let d=bx_dir(p,i)
+        let center=rx_add(p.origin,rx_scale(d,t.r))
+        across.push(bxw_circle(mut w,center,rx_cross(d,p.z),d,t.h))
+        for j in 0..nv {
+            let a=if j==0 {d} else if j==1 {p.z} else if j==2 {rx_scale(d,-1.0)} else {rx_scale(p.z,-1.0)}
+            vertex.push(bxw_vertex(mut w,rx_add(center,rx_scale(a,t.h))))
+        }
+    }
+    for j in 0..nv {
+        let z=if j==1 {t.h} else if j==3 {-t.h} else {0.0}
+        let r=if j==0 {t.r+t.h} else if j==2 {t.r-t.h} else {t.r}
+        around.push(bxw_circle(mut w,rx_add(p.origin,rx_scale(p.z,z)),p.z,p.x,r))
+    }
+    let u:Vec<u64>=[]
+    let v:Vec<u64>=[]
+    for i in 0..nu {
+        for j in 0..nv {
+            let a=vertex[i*nv+j]
+            let b=vertex[((i+1)%nu)*nv+j]
+            let c=vertex[i*nv+(j+1)%nv]
+            u.push(if !axial && i==2 {0} else {bxw_edge(mut w,a,b,around[j])})
+            v.push(if axial && j==2 {0} else {bxw_edge(mut w,a,c,across[i])})
+        }
+    }
+    for i in 0..nu {
+        for j in 0..nv {
+            let k=i*nv+j
+            if u[k]==0 || v[k]==0 {continue}
+            let edges:Vec<u64>=[]
+            bxw_use_edge(mut w,mut edges,u[k],true)
+            bxw_use_edge(mut w,mut edges,v[((i+1)%nu)*nv+j],true)
+            bxw_use_edge(mut w,mut edges,u[i*nv+(j+1)%nv],false)
+            bxw_use_edge(mut w,mut edges,v[k],false)
+            let bound=bxw_bound(mut w,edges,true)
+            faces.push(bxw_face(mut w,bound,0,surface,true))
+        }
+    }
+    let a:Vec<u64>=[]
+    let b:Vec<u64>=[]
+    for i in 0..4 {
+        a.push(if axial {u[i*nv]} else {v[i]})
+        b.push(if axial {u[i*nv+2]} else {v[2*nv+i]})
+    }
+    let holes:Vec<u64>=[0,bxw_ring(mut w,a,!axial,false)]
+    if axial {
+        let disk=bxw_ring(mut w,b,true,true)
+        let plane=bxw_plane(mut w,p.origin,p.z,p.x)
+        faces.push(bxw_face(mut w,disk,0,plane,true))
+    } else {holes.push(bxw_ring(mut w,b,false,false))}
+    let stock=xtb_stock(g.box,g.k,p.origin,rx_scale(g.n,-1.0))
+    bxw_band(mut w,stock,stock.lo.z,0.0,true,true,false,false,mut faces,mut holes)
+    let id=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "bisecting a ring yields an annulus or a pair of disks" {
+    let f=rb_origin_frame()
+    let t=WireSolid.Round(round_make("torus",f,4.0,1.0)?)
+    for axial in [true,false] {
+        let g=f
+        g.origin=if axial {XYZ{x:-6.0,y:-6.0,z:0.0}} else {XYZ{x:0.0,y:-6.0,z:-6.0}}
+        let b=WireSolid.Rect(rect_box(g,.{x:12.0,y:12.0,z:12.0})?)
+        let common=crossed(b,t,"intersection")?
+        assert std.f64.abs(common.volume-4.0*std.f64.PI*std.f64.PI)<1e-10
+        let step=pair_step(crossed(t,b,"union")?)?
+        assert step.contains("TOROIDAL_SURFACE") && inspect_advanced(step)?.solids==1
+    }
+}

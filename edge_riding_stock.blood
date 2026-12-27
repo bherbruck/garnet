@@ -1,0 +1,135 @@
+namespace garnet
+
+priv fn xg_block(pair:PairBody,p:XYZ) -> XgBody fails {RectError} {
+    if pair.op!=.Union || pair.blend>0.0 || pair.relation!=0 {fail .Unsupported}
+    let box=if pair.a.kind==0 {pair.a} else {pair.b}
+    let tool=if pair.a.kind==0 {pair.b} else {pair.a}
+    if box.kind!=0 || tool.kind!=2 {fail .Unsupported}
+    let edge=pr_local(box.f,p)
+    let mid=rx_world(box.f,rx_scale(rx_add(box.lo,box.hi),0.5))
+    let size=rx_sub(box.hi,box.lo)
+    for i in 0..3 {
+        let high=std.f64.abs(rx_at(edge,i)-rx_at(box.hi,i))<1e-7
+        if !high && std.f64.abs(rx_at(edge,i)-rx_at(box.lo,i))>=1e-7 {continue}
+        let x=rx_scale(bx_axis(box.f,i),if high {1.0} else {-1.0})
+        if rx_dot(x,tool.f.z)<0.7 {continue}
+        for k in 0..3 {
+            if i==k {continue}
+            let down=std.f64.abs(rx_at(edge,k)-rx_at(box.hi,k))<1e-7
+            if !down && std.f64.abs(rx_at(edge,k)-rx_at(box.lo,k))>=1e-7 {continue}
+            let z=rx_scale(bx_axis(box.f,k),if down {-1.0} else {1.0})
+            let y=rx_cross(z,x)
+            let length=rx_at(size,3-i-k)
+            let depth=rx_at(size,i)
+            let height=rx_at(size,k)
+            let corner=rx_sub(rx_sub(rx_scale(x,depth),rx_scale(y,length)),rx_scale(z,height))
+            let f=Placement{origin:rx_add(mid,rx_scale(corner,0.5)),x,y,z}
+            let axis=rb_local(f,tool.f.z)
+            let origin=pr_local(f,tool.f.origin)
+            let t= -origin.x/axis.x
+            let shift=tool.r*pm_width(1.0,axis.x)/axis.x
+            if t<=shift || t+shift>=tool.h {continue}
+            let center=rx_add(origin,rx_scale(axis,t))
+            let ry=tool.r*std.f64.hypot(1.0,axis.y/axis.x)
+            let rz=tool.r*std.f64.hypot(1.0,axis.z/axis.x)
+            if center.y<=ry || center.y+ry>=length || center.z<=rz || center.z+rz>=height {continue}
+            let g=XgWall{mode:.Block,f,length,height,depth,tool,origin,axis}
+            return .{shape:.Wall(g),volume:pair.volume,area:pair.area}
+        }
+    }
+    fail .Unsupported
+}
+
+// A full-width rib left standing above a plate. The bore crosses both
+// parallel faces and remains clear of all other surfaces.
+priv fn xg_rib(a:RectBody,tool:PrimitivePatch) -> XgBody fails {RectError} {
+    if a.cells.len()<2 || a.cells.len()>4 || tool.kind!=2 {fail .Unsupported}
+    let none:Vec<Brick>=[]
+    let x=rx_levels(a.cells,none,0)
+    let y=rx_levels(a.cells,none,1)
+    let z=rx_levels(a.cells,none,2)
+    if x.len()!=4 || y.len()!=2 || z.len()!=3 {fail .Unsupported}
+    let bits=rx_marks(a.cells,x,y,z,6)?
+    if !(bits[0] && bits[1] && bits[2] && !bits[3] && bits[4] && !bits[5]) {fail .Unsupported}
+    let f=Placement{origin:rx_world(a.frame,.{x:x[1],y:y[0],z:z[1]}),..a.frame}
+    let length=y[1]-y[0]
+    let depth=x[2]-x[1]
+    let height=z[2]-z[1]
+    let axis=rb_local(f,tool.f.z)
+    let origin=pr_local(f,tool.f.origin)
+    if axis.x<0.7 {fail .Unsupported}
+    let span=tool.r*pm_width(1.0,axis.x)
+    let end=rx_add(origin,rx_scale(axis,tool.h))
+    if origin.x+span>=0.0 || end.x-span<=depth || std.num.min(origin.z,end.z)<=tool.r*pm_width(1.0,axis.z) {fail .Unsupported}
+    let ry=tool.r*std.f64.hypot(1.0,axis.y/axis.x)
+    let rz=tool.r*std.f64.hypot(1.0,axis.z/axis.x)
+    for plane in [0.0f64,depth] {
+        let c=rx_add(origin,rx_scale(axis,(plane-origin.x)/axis.x))
+        if c.y<=ry || c.y+ry>=length || c.z<=rz || c.z+rz>=height {fail .Unsupported}
+    }
+    let lo=XYZ{x:x[0]-x[1],y:0.0,z:z[0]-z[1]}
+    let hi=pr_xy(x[3]-x[1],length)
+    let stock=PrimitivePatch{kind:0,f,lo,hi,r:0.0,h:0.0,volume:a.volume(),area:a.area()}
+    let g=XgWall{mode:.Rib,f,length,height,depth,origin,axis,tool,stock:.Some(stock)}
+    let disk=std.f64.PI*tool.r*tool.r/axis.x
+    let v=stock.volume-disk*depth
+    let area=stock.area-2.0*disk+2.0*std.f64.PI*tool.r*depth/axis.x
+    .{volume:v,area,shape:.Wall(g)}
+}
+
+priv fn xg_wall_distance(g:XgWall,p:XYZ) -> f64 fails {RectError} {
+    let q=pr_local(g.f,p)
+    let tool=patch_distance(g.tool,p)
+    let d=0.0f64
+    if g.mode==.Rib {
+        let .Some(stock)=g.stock else {fail .Failed}
+        let wall=std.num.max(std.num.max(-q.x,q.x-g.depth),std.num.max(-q.y,q.y-g.length))
+        let raised=std.num.max(wall,std.num.max(stock.lo.z-q.z,q.z-g.height))
+        d=std.num.max(-tool,std.num.min(raised,patch_distance(stock,p)))
+    } else if g.drum>0.0 {
+        let radial=std.f64.hypot(q.x,q.y)-g.drum
+        let top=std.num.max(radial,q.z-g.height)
+        if g.mode==.Tower {
+            let .Some(stock)=g.stock else {fail .Failed}
+            let deck=patch_distance(stock,p)
+            let base=std.num.min(deck,std.num.max(top,-q.z))
+            if top<0.0 && std.f64.abs(q.z)<1e-7 {base=top}
+            d=std.num.max(base,-tool)
+        } else {d=std.num.min(tool,std.num.max(top,-q.z))}
+    } else {
+        let along=std.num.max(-q.y,q.y-g.length)-g.length*g.bow*q.x
+        let across=std.num.max(-g.depth-q.x,q.x-xg_curve(g,q.y).x)
+        let upright=std.num.max(-q.z,q.z-g.height)
+        let room=std.num.max(upright,std.num.max(along,across))
+        d=std.num.min(tool,room)
+        if g.mode==.Tub {
+            let .Some(stock)=g.stock else {fail .Failed}
+            d=std.num.max(patch_distance(stock,p),-d)
+        }
+    }
+    xg_spandrel(g,q,d)?
+}
+
+priv fn xg_boolean(a:WireSolid,b:WireSolid,cmd:str) -> XgBody fails {RectError} {
+    if cmd=="union" && a is .Blend(.Prism(roof)) && session_flat(b) {
+        return xe_stock(roof,b)?
+    }
+    if cmd=="union" && a is .Swept(base) && b is .Swept(post) {
+        return xv_stock(base,post)?
+    }
+    if cmd=="union" && a is .Swept(sweep) && b is .Round(_) {
+        if (try xw_deck(sweep,patch(b)?)) is .Ok(deck) {return move deck}
+        return xg_bowed(sweep,patch(b)?)?
+    }
+    if cmd=="difference" && a is .Pair(pair) && b is .Round(_) {
+        return xg_tower(pair,patch(b)?)?
+    }
+    if cmd=="difference" && a is .Rect(_) && b is .EdgeRoll(cavity) {
+        let .Wall(g)=cavity.shape else {fail .Unsupported}
+        return xg_tub(patch(a)?,g)?
+    }
+    if cmd=="difference" && a is .Rect(box) && b is .Round(tool) {
+        return xg_rib(box,patch(b)?)?
+    }
+    fail .Unsupported
+}

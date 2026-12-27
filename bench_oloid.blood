@@ -1,0 +1,72 @@
+namespace garnet.revolution
+
+/// The convex hull of two equal perpendicular circles with center
+/// displacement r. Scale a supporting normal so its xy projection has
+/// unit length, and call its x component t. Equal support distances
+/// require sqrt(t²+nz²) = 1-t, so nz²=1-2t and ny²=1-t². The signs
+/// select four ruled patches. Parameter t=-1+1.5 sin²(a) keeps both
+/// directrices regular at the two endpoints of the interval.
+priv fn oloid_pair(r:f64,tau:f64) -> [V;2] {
+    let a=tau*0.5*std.f64.PI
+    let u=std.f64.sin(a)
+    let c=if tau==1.0 {0.0} else {std.f64.cos(a)}
+    let t=1.5*u*u-1.0
+    let y=u*std.f64.sqrt(1.5*(1.0-t))
+    let z=std.f64.sqrt(3.0)*c
+    [V{x:r*t,y:r*y},V{x:r/(1.0-t),z:r*z/(1.0-t)}]
+}
+
+pub fn oloid(r:f64) -> str fails {Error} {
+    if !(r>0.0) {fail Error{reason:"invalid hull radius"}}
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let d:u64=10
+    let spans:u64=10
+    let basis=cardinal(d)
+    let knots=equal_spans(d,spans)
+    let left:Vec<V>=[]
+    let right:Vec<V>=[]
+    for i in 0..spans {
+        let a:Vec<V>=[]
+        let b:Vec<V>=[]
+        for j in 0..=d {
+            let pair=oloid_pair(r,(i*d+j).to_f64()/(spans*d).to_f64())
+            a.push(pair[0])
+            b.push(pair[1])
+        }
+        let x=interpolating_control(a,basis)
+        let y=interpolating_control(b,basis)
+        for j in 0..d {left.push(x[j]);right.push(y[j])}
+    }
+    let last=oloid_pair(r,1.0)
+    left.push(last[0])
+    right.push(last[1])
+    let a=left[0]
+    let b=last[1]
+    let start=w.vertex(a)
+    let end=w.vertex(b)
+    let aa:Vec<u64>=[]
+    let bb:Vec<u64>=[]
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    for i in 0..2 {
+        let sign=sign_coord(i)
+        let p=V{y:sign*last[0].y,..last[0]}
+        let q=V{z:sign*right[0].z,..right[0]}
+        let u=w.vertex(p)
+        let v=w.vertex(q)
+        aa.push(circular_arc(mut w,V{},a,p,start,u)?)
+        bb.push(circular_arc(mut w,V{x:r},q,b,v,end)?)
+        lo.push(segment(mut w,a,q,start,v)?)
+        hi.push(segment(mut w,p,b,u,end)?)
+    }
+    for i in 0..2 {for j in 0..2 {
+        let net:Vec<V>=[]
+        for p in left {net.push(V{y:sign_coord(i)*p.y,..p})}
+        for q in right {net.push(V{z:sign_coord(j)*q.z,..q})}
+        let patch=polynomial_patch(mut w,net,left.len(),bezier_basis(2),knots)
+        faces.push(oriented_quad(mut w,[lo[j],bb[j],hi[i],aa[i]],[true,true,false,false],patch,i!=j))
+    }}
+    finish_faces(move w,faces)
+}
+

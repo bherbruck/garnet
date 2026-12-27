@@ -1,0 +1,137 @@
+namespace garnet
+
+// A star-shaped rational section has one polar intercept. Find it by
+// bracketing in the edge's own parameter, preserving even shallow arcs.
+priv fn pt_radial(edges:[PathSegment],q:XYZ) -> f64 {
+    let len=std.f64.hypot(q.x,q.y)
+    if len<1e-14 {return -rx_len(edges[0].a)}
+    for e in edges {
+        let a=0.0f64
+        let b=1.0f64
+        if rx_cross(e.a,e.c).z<=0.0 {
+            // A long conic can sweep more than pi about the section's
+            // interior point. Its two endpoint half-planes alone would
+            // discard the whole reflex interval. Split the search first.
+            let m=pt_edge(e,0.5).p
+            if rx_cross(e.a,q).z>= -1e-14 && rx_cross(q,m).z>= -1e-14 {b=0.5}
+            else if rx_cross(m,q).z>= -1e-14 && rx_cross(q,e.c).z>= -1e-14 {a=0.5}
+            else {continue}
+        } else if rx_cross(e.a,q).z< -1e-14 || rx_cross(q,e.c).z< -1e-14 {continue}
+        for j in 0..38 {
+            let t=(a+b)*0.5
+            if rx_cross(pt_edge(e,t).p,q).z>0.0 {a=t} else {b=t}
+        }
+        let jet=pt_edge(e,0.5*(a+b))
+        return rx_cross(jet.t,rx_sub(jet.p,q)).z/rx_len(jet.t)
+    }
+    1e100
+}
+
+priv fn pt_gap(pipe:PathPipe,p:XYZ) -> f64 {
+    let gap=1e100f64
+    let stock=if pipe.clip is .Some(c) {patch_distance(c,p)} else {1e100}
+    if pipe.op=="intersection" && stock>1e-7 {return stock}
+    let closed=pt_closed(pipe.tracks)
+    let first=pipe.tracks[0]
+    let z0=rx_cross(first.x[0],first.y[0])
+    let begin=rx_dot(z0,rx_sub(p,first.o[0]))
+    let prev=begin
+    for k in 0..pipe.tracks.len() {
+        let row=pipe.tracks[k]
+        let end=rx_dot(rx_cross(row.x[8],row.y[8]),rx_sub(p,row.o[8]))
+        if prev>= -1e-7 && end<=1e-7 {
+            let a=0.0f64
+            let b=1.0f64
+            for j in 0..33 {
+                let t=0.5*(a+b)
+                let f=pt_frame(row,t)
+                if rx_dot(f.z,rx_sub(p,f.origin))>0.0 {a=t} else {b=t}
+            }
+            let f=pt_frame(row,0.5*(a+b))
+            let scale=rx_dot(f.x,f.x)
+            let q=rx_scale(pr_local(f,p),1.0/scale)
+            let delta=pt_radial(pipe.edges,q)*std.f64.sqrt(scale)
+            if !closed && k==0 {delta=std.num.max(delta,-begin)}
+            if !closed && k+1==pipe.tracks.len() {delta=std.num.max(delta,end)}
+            gap=std.num.min(gap,delta)
+        }
+        prev=end
+    }
+    if pipe.op=="intersection" {return std.num.max(gap,stock)}
+    if pipe.op=="union" {return std.num.min(gap,stock)}
+    if pipe.op=="difference" {
+        return if pipe.reverse {std.num.max(stock,-gap)} else {std.num.max(gap,-stock)}
+    }
+    gap
+}
+
+priv fn pt_ray(pipe:PathPipe,p:XYZ,v:XYZ) -> Vec<f64> {
+    let a=1e100f64
+    let b= -1e100f64
+    let r=0.0f64
+    for e in pipe.edges {
+        r=std.num.max(r,std.num.max(rx_len(e.a),rx_len(e.b)))
+    }
+    for row in pipe.tracks {
+        for i in 0..row.o.len() {
+            let t=rx_dot(v,rx_sub(row.o[i],p))
+            let reach=r*std.f64.hypot(rx_dot(v,row.x[i]),rx_dot(v,row.y[i]))
+            a=std.num.min(a,t-reach)
+            b=std.num.max(b,t+reach)
+        }
+    }
+    if pipe.clip is .Some(c) {
+        let range=pair_line(c,p,v)
+        if range.lo<range.hi {a=std.num.min(a,range.lo);b=std.num.max(b,range.hi)}
+    }
+    let hits:Vec<f64>=[]
+    if b<0.0 {return hits}
+    a=std.num.max(0.0,a-1e-6)
+    b+=1e-6
+    let count=4096u64
+    let left=a
+    let inside=pt_gap(pipe,rx_add(p,rx_scale(v,a)))<0.0
+    for i in 1..count+1 {
+        let right=a+(b-a)*i.to_f64()/count.to_f64()
+        let hit=pt_gap(pipe,rx_add(p,rx_scale(v,right)))<0.0
+        if hit!=inside {
+            let lo=left
+            let hi=right
+            for k in 0..38 {
+                let t=(lo+hi)*0.5
+                if (pt_gap(pipe,rx_add(p,rx_scale(v,t)))<0.0)==hit {hi=t} else {lo=t}
+            }
+            hits.push((lo+hi)*0.5)
+        }
+        left=right
+        inside=hit
+    }
+    hits
+}
+
+// Integrate the oriented line segments of a plane/triangle intersection.
+priv fn pt_section(mesh:RbMesh,origin:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let n=rb_unit(normal)?
+    let area=0.0f64
+    let pts:Vec<XYZ>=[]
+    for row in mesh.positions {pts.push(rx_sub(wire_vector(row)?,origin))}
+    for tri in mesh.triangles {
+        let a=pts[tri[2]]
+        let u=rx_dot(a,n)
+        let left=rx_zero()
+        let right=rx_zero()
+        for i in tri {
+            let b=pts[i]
+            let v=rx_dot(b,n)
+            if (u>0.0)!=(v>0.0) {
+                let q=sw_mix(a,b,u/(u-v))
+                if u>0.0 {left=q} else {right=q}
+            }
+            a=b
+            u=v
+        }
+        area+=rx_dot(rx_cross(left,right),n)
+    }
+    std.f64.abs(area)*0.5
+}
+

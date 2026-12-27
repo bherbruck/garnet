@@ -1,0 +1,51 @@
+namespace garnet
+
+test "sphere-grid arrangement retains exact octant and complement moments" {
+    let frame=bench_frame()
+    let block=pc_box(rx_zero(),bench_xyz(4.0,4.0,4.0))?
+    let ball=round_make("sphere",frame,2.0,0.0)?
+    let piece=ly_build(block,ball,"intersection",false)?
+    let m=lg_mass(ly_to_local(piece.solid,piece.frame)?,piece.frame,piece.radius)?
+    assert std.f64.abs(m.v-4.0*std.f64.PI/3.0)<1.0e-8
+    assert std.f64.abs(m.area-5.0*std.f64.PI)<1.0e-8
+    assert std.f64.abs(m.center.x-0.75)<1.0e-8
+    let remainder=ly_build(block,ball,"difference",true)?
+    let q=lg_mass(ly_to_local(remainder.solid,remainder.frame)?,remainder.frame,remainder.radius)?
+    assert std.f64.abs(q.v-7.0*m.v)<1e-8
+    assert std.f64.abs(q.center.y*7.0+m.center.y)<1e-8
+}
+
+test "sphere intersection and union conserve volume, area and first moments" {
+    let f=bench_frame()
+    let g=Placement {origin:bench_xyz(1.0,1.0,0.75),..f}
+    let box=pc_box(rx_zero(),bench_xyz(4.0,4.0,4.0))?
+    let ball=round_make("sphere",g,2.0,0.0)?
+    let u=ly_build(box,ball,"union",false)?
+    let i=ly_build(box,ball,"intersection",false)?
+    let du=lg_mass(ly_to_local(u.solid,u.frame)?,u.frame,u.radius)?
+    let di=lg_mass(ly_to_local(i.solid,i.frame)?,i.frame,i.radius)?
+    let step=u.step()?
+    let again=read_layer_step(step)?
+    assert again.step()?==step
+    let v=32.0*std.f64.PI/3.0
+    assert std.f64.abs(du.v+di.v-64.0-v)<1.0e-8
+    assert std.f64.abs(du.area+di.area-96.0-16.0*std.f64.PI)<1.0e-8
+    assert std.f64.abs(du.v*du.center.z+di.v*di.center.z-128.0-0.75*v)<1e-8
+}
+
+test "analytic bore and oblique section of a box with a flat cap" {
+    let f=bench_frame()
+    let box=pc_box(bench_xyz(-2.0,-2.0,0.0),bench_xyz(2.0,2.0,4.0))?
+    let shaft=round_make("cylinder",f,1.0,4.0)?
+    let hole=ly_build(box,shaft,"difference",false)?
+    let m=ly_mass(hole.solid,hole.frame,hole.radius)
+    assert std.f64.abs(m.v-64.0+4.0*std.f64.PI)<1e-9
+    let center=bench_xyz(0.0,0.0,2.0)
+    let n=bench_xyz(0.125,0.0,1.0)
+    let section=ly_section_area(hole.solid,1.0,center,n)?
+    assert std.f64.abs(section-(16.0-std.f64.PI)*rx_len(n))<1e-9
+    let rays=ly_ray(hole.solid,1.0,bench_xyz(-3.0,0.0,2.0),f.x)?
+    assert rays.len()==4
+    assert std.f64.abs(rays[1]-2.0)<1e-10
+}
+

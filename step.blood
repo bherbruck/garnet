@@ -1,0 +1,127 @@
+namespace garnet
+
+// Signed micrometres to decimal millimetres, including -0.001. Divide
+// before negating so that the minimum signed coordinate is representable.
+priv fn step_mm(um: i64) -> str {
+    let whole = um / 1000
+    let fraction = um % 1000
+    let sign = if um < 0 { "-" } else { "" }
+    let integer = if whole < 0 { -whole } else { whole }
+    let digits = if fraction < 0 { -fraction } else { fraction }
+    "$sign$integer.${digits / 100}${digits / 10 % 10}${digits % 10}"
+}
+
+// Index into the six direction entities in the file preamble.
+// 0, 1, 2 denote +X, +Y, +Z. Adding 3 reverses a direction.
+priv fn step_direction(a: Point, b: Point) -> u64 {
+    if a.x != b.x { return if a.x < b.x { 0 } else { 3 } }
+    if a.y != b.y { return if a.y < b.y { 1 } else { 4 } }
+    if a.z < b.z { 2 } else { 5 }
+}
+
+// Cross product of perpendicular axis directions, without products of lengths.
+priv fn step_normal(u: u64, v: u64) -> u64 {
+    let axis = 3 - (u % 3 + v % 3)
+    let cyclic = (u + 1) % 3 == v % 3
+    let same_sign = (u < 3) == (v < 3)
+    if cyclic == same_sign { axis } else { axis + 3 }
+}
+
+priv fn step_preamble() -> str {
+    // Fixed file metadata keeps repeated exports byte identical.
+    let s = "ISO-10303-21;\nHEADER;\n"
+    s.push("FILE_DESCRIPTION(('Orthogonal solid'),'2;1');\n")
+    s.push("FILE_NAME('garnet.step','1970-01-01T00:00:00',('Garnet'),('Garnet'),'Garnet','Garnet','');\n")
+    s.push("FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n")
+    s.push("#1=APPLICATION_CONTEXT('automotive design');\n")
+    s.push("#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n")
+    s.push("#3=PRODUCT_CONTEXT('',#1,'mechanical');\n")
+    s.push("#4=PRODUCT('Garnet','Garnet','',(#3));\n")
+    s.push("#5=PRODUCT_DEFINITION_FORMATION('1','',#4);\n")
+    s.push("#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n")
+    s.push("#7=PRODUCT_DEFINITION('design','',#5,#6);\n")
+    s.push("#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n")
+    s.push("#9=SHAPE_DEFINITION_REPRESENTATION(#8,#24);\n")
+    s.push("#10=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n")
+    s.push("#11=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($$,.RADIAN.));\n")
+    s.push("#12=(NAMED_UNIT(*) SI_UNIT($$,.STERADIAN.) SOLID_ANGLE_UNIT());\n")
+    s.push("#13=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-7),#10,'distance_accuracy_value','');\n")
+    s.push("#14=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13))\n")
+    s.push("GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12)) REPRESENTATION_CONTEXT('','3D'));\n")
+    s.push("#15=PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(#4));\n")
+    s.push("#16=DIRECTION('',(1.,0.,0.));\n#17=DIRECTION('',(0.,1.,0.));\n#18=DIRECTION('',(0.,0.,1.));\n")
+    s.push("#19=DIRECTION('',(-1.,0.,0.));\n#20=DIRECTION('',(0.,-1.,0.));\n#21=DIRECTION('',(0.,0.,-1.));\n")
+    s
+}
+
+/// Encode one validated, connected outer shell in STEP AP214. The caller
+/// supplies outward axis-aligned rectangles indexing shared vertices.
+priv fn step_text(vertices: [Point], faces: [Quad]) -> str {
+    let s = step_preamble()
+    let first: u64 = 25
+    for i in 0..vertices.len() {
+        let p = vertices[i]
+        s.push("#${first + i}=CARTESIAN_POINT('',(${step_mm(p.x)},${step_mm(p.y)},${step_mm(p.z)}));\n")
+    }
+    let base = first + vertices.len()
+    for i in 0..faces.len() {
+        let q = faces[i]
+        let u = step_direction(vertices[q.a], vertices[q.b])
+        let v = step_direction(vertices[q.a], vertices[q.d])
+        let normal = step_normal(u, v)
+        let n = base + 5 * i
+        s.push("#$n=POLY_LOOP('',(#${first + q.a},#${first + q.b},#${first + q.c},#${first + q.d}));\n")
+        s.push("#${n + 1}=FACE_OUTER_BOUND('',#$n,.T.);\n")
+        s.push("#${n + 2}=AXIS2_PLACEMENT_3D('',#${first + q.a},#${16 + normal},#${16 + u});\n")
+        s.push("#${n + 3}=PLANE('',#${n + 2});\n")
+        s.push("#${n + 4}=FACE_SURFACE('',(#${n + 1}),#${n + 3},.T.);\n")
+    }
+    s.push("#22=CLOSED_SHELL('',(")
+    for i in 0..faces.len() {
+        if i > 0 { s.push(",") }
+        if i > 0 && i % 8 == 0 { s.push("\n") }
+        s.push("#${base + 5 * i + 4}")
+    }
+    s.push("));\n#23=FACETED_BREP('Garnet',#22);\n")
+    s.push("#24=FACETED_BREP_SHAPE_REPRESENTATION('',(#23),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    s
+}
+
+test "STEP decimal formatting never rounds to the other side of zero" {
+    assert step_mm(-1) == "-0.001"
+    assert step_mm(-5019) == "-5.019"
+    assert step_mm(123456) == "123.456"
+    assert step_mm(0) == "0.000"
+}
+
+// Finite proof over all 6 * 4 signed axis pairs. Compare the compact
+// normal code to an independent determinant on unit basis vectors.
+priv fn step_basis(code: u64) -> Point {
+    match code {
+        0 => .{ x: 1, y: 0, z: 0 }
+        1 => .{ x: 0, y: 1, z: 0 }
+        2 => .{ x: 0, y: 0, z: 1 }
+        3 => .{ x: -1, y: 0, z: 0 }
+        4 => .{ x: 0, y: -1, z: 0 }
+        _ => .{ x: 0, y: 0, z: -1 }
+    }
+}
+
+test "STEP plane placement agrees with every orthogonal winding" {
+    let origin = Point { x: 0, y: 0, z: 0 }
+    for u in 0..6 {
+        let a = step_basis(u)
+        assert step_direction(origin, a) == u
+        for v in 0..6 {
+            if u % 3 == v % 3 { continue }
+            let b = step_basis(v)
+            let code = step_normal(u, v)
+            assert code < 6
+            let n = step_basis(code)
+            assert n.x == a.y * b.z - a.z * b.y
+            assert n.y == a.z * b.x - a.x * b.z
+            assert n.z == a.x * b.y - a.y * b.x
+        }
+    }
+}
+

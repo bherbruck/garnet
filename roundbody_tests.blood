@@ -1,0 +1,84 @@
+namespace garnet
+
+test "analytic axial inertia and normal behavior at cone and sphere poles" {
+    let f=rb_origin_frame()
+    let ball=round_make("sphere",f,5.0,0.0)?
+    let pole=rx_scale(f.z,5.0)
+    let m=rb_mass(ball)
+    assert std.f64.abs(m.vol-500.0*std.f64.PI/3.0)<1e-10
+    assert std.f64.abs(m.axial-10.0)<1e-12
+    let norm=std.json.decode<Vec<Vec<f64>>>(round_query(ball,"normal",[pole])?)?
+    assert norm[0][2]==1.0
+    let cone=round_cone(f,5.0,0.0,8.0)?
+    let c=rb_mass(cone)
+    assert c.z==2.0 && c.axial==7.5
+    assert std.f64.abs(c.transverse-(3.75+2.4))<1e-12
+    assert round_query(cone,"normal",[rx_scale(f.z,8.0)])?=="[null]"
+    assert (try round_cone(f,0.0,0.0,8.0)) is .Err
+}
+
+test "through bore and grazing section have different Betti and area from the stock" {
+    let f=rb_origin_frame()
+    let stock=round_make("cylinder",f,5.0,10.0)?
+    let drill=round_make("cylinder",f,2.0,11.0)?
+    let .Some(s)=round_boolean(stock,drill,"difference")? else {assert false; return}
+    assert round_query(s,"betti",[])?=="[1,1,0]"
+    assert std.f64.abs(rb_section(s,f.origin,f.z)?-21.0*std.f64.PI)<1e-10
+    assert std.f64.abs(rb_section(s,f.origin,f.x)?-60.0)<1e-10
+    let p=XYZ{x:2.0,y:0.0,z:5.0}
+    let c=std.json.decode<Vec<Vec<f64>>>(round_query(s,"curvature",[p])?)?
+    assert c[0][1]== -0.5 && c[0][0]==0.0
+    let v=std.json.decode<Vec<Vec<f64>>>(round_query(s,"normal",[p])?)?
+    assert v[0][0]== -1.0
+    let ray=rb_ray(s,.{x:-12.0,y:0.0,z:5.0},rx_scale(f.x,2.0))?
+    assert ray.len()==4
+    assert round_query(s,"classify",[p,f.origin,rx_scale(f.x,3.0)])?==r#"["on","out","on"]"#
+}
+
+test "round body similarity keeps mirrored cylinders right handed" {
+    let f=rb_origin_frame()
+    let c=round_make("cylinder",f,4.0,10.0)?
+    let matrix:Vec<Vec<f64>>=[[0.0,-2.0,0.0,1.0],[0.0,0.0,2.0,3.0],[2.0,0.0,0.0,7.0]]
+    let result=round_transform(c,matrix)?
+    let bounds=rb_bounds(result)
+    assert bounds[0][0]== -7.0 && bounds[0][1]==3.0 && bounds[0][2]== -1.0
+    assert bounds[1][0]==9.0 && bounds[1][1]==23.0 && bounds[1][2]==15.0
+    assert std.f64.abs(rb_mass(result).vol-8.0*rb_mass(c).vol)<1e-10
+    assert round_query(result,"check",[])?=="[]"
+}
+
+test "round pair measures at partial overlap and large ray origins" {
+    let f=rb_origin_frame()
+    let g=f
+    g.origin=f.x
+    let ball=round_make("sphere",f,1.0,0.0)?
+    let other=round_make("sphere",g,1.0,0.0)?
+    let overlap=std.json.decode<RbContact>(round_pair(ball,other,"interference")?)?
+    assert overlap.gap==0.0 && std.f64.abs(overlap.volume-5.0*std.f64.PI/12.0)<1e-12
+    let ray=rb_ray(ball,rx_scale(f.x,-1000000.0),f.x)?
+    assert ray.len()==2 && ray[0]==999999.0 && ray[1]==1000001.0
+    let torus=round_make("torus",f,7.0,2.0)?
+    assert std.f64.abs(rb_mass(torus).vol-56.0*std.f64.PI*std.f64.PI)<1e-10
+    assert (try round_make("torus",f,2.0,7.0)) is .Err
+    let mesh=rb_tessellate(torus,0.3)?
+    assert mesh.triangles.len()==2*mesh.positions.len()
+}
+test "coaxial union removes buried discs and through bore retains internal wall" {
+    let f=rb_origin_frame()
+    let a=round_make("cylinder",f,5.0,10.0)?
+    let g=f
+    g.origin=rx_scale(f.z,8.0)
+    let b=round_make("cylinder",g,2.0,5.0)?
+    let .Some(u)=round_boolean(a,b,"union")? else {assert false; return}
+    let .Some(c)=round_boolean(a,b,"difference")? else {assert false; return}
+    assert std.f64.abs(rb_mass(u).vol-262.0*std.f64.PI)<1e-9
+    assert std.f64.abs(rb_mass(u).area-162.0*std.f64.PI)<1e-9
+    assert std.f64.abs(rb_mass(c).vol-242.0*std.f64.PI)<1e-9
+    assert std.f64.abs(rb_mass(c).area-158.0*std.f64.PI)<1e-9
+    assert round_query(u,"classify",[rx_scale(f.z,10.0)])?==r#"["in"]"#
+    assert round_query(c,"classify",[rx_scale(f.z,10.0)])?==r#"["out"]"#
+    let cone=round_cone(f,0.0,10.0,10.0)?
+    let .Some(k)=round_boolean(a,cone,"intersection")? else {assert false; return}
+    assert std.f64.abs(rb_mass(k).vol-500.0*std.f64.PI/3.0)<1e-9
+    assert round_query(k,"check",[])?=="[]"
+}

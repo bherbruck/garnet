@@ -1,0 +1,79 @@
+namespace garnet
+
+// Euclidean projection on a translated octahedron is a common
+// shrinkage of all active coordinates, clamped at zero.
+priv fn fb_project(s:FullBlend,q:XYZ) -> XYZ {
+    if s.round {return rx_scale(q,s.r/rx_len(q))}
+    let a=std.num.max(q.x,std.num.max(q.y,q.z))
+    let c=std.num.min(q.x,std.num.min(q.y,q.z))
+    let total=fb_sum(q)
+    let threshold=std.num.max(a-s.r,std.num.max((total-c-s.r)/2.0,(total-s.r)/3.0))
+    rx_max(rx_zero(),rx_sub(q,fb_ones(threshold)))
+}
+
+priv fn fb_signed(v:XYZ,p:XYZ) -> XYZ {
+    .{x:v.x*fb_sign(p.x),y:v.y*fb_sign(p.y),z:v.z*fb_sign(p.z)}
+}
+
+priv fn fb_point(s:FullBlend,cmd:str,p:XYZ) -> str fails {RectError} {
+    let v=rb_local(s.f,rx_sub(p,s.f.origin))
+    let d=rx_sub(fb_abs(v),s.core)
+    let q=rx_max(d,rx_zero())
+    let gap=(if s.round {rx_len(q)} else {fb_sum(q)})-s.r
+    if cmd=="closest" && gap<=0.0 {return std.json.encode(rx_array(p))}
+    let offset=if gap>0.0 {rx_sub(q,fb_project(s,q))} else {rx_zero()}
+    if cmd=="closest" {return std.json.encode(rx_array(rx_sub(p,rx_vector(s.f,fb_signed(offset,v)))))}
+    let count=0u64
+    let transition=false
+    let normal=q
+    let flags:Vec<f64>=[]
+    for i in 0..3 {
+        let a=rx_at(d,i)
+        if std.f64.abs(a)<=1e-10 && (!s.round || rx_at(s.core,i)>0.0) {transition=true}
+        if a>0.0 || (s.round && rx_at(s.core,i)==0.0) {count+=1}
+        flags.push(if a>0.0 {1.0} else {0.0})
+    }
+    if !s.round {normal=.{x:flags[0],y:flags[1],z:flags[2]}}
+    let distance=if gap>0.0 {rx_len(offset)} else if s.round || count==0 {-gap}
+                 else {-gap/std.f64.sqrt(count.to_f64())}
+    if cmd=="classify" {
+        if distance<=1.01e-7 {return r#""on""#}
+        if gap<0.0 {return r#""in""#}
+        return r#""out""#
+    }
+    if count==0 || (transition && (!s.round || cmd=="curvature")) {return "null"}
+    if cmd=="curvature" {
+        let k=if s.round {1.0/s.r} else {0.0}
+        let ks:Vec<f64>=[if count>=2 {k} else {0.0},if count==3 {k} else {0.0}]
+        return std.json.encode(ks)
+    }
+    if distance>1.01e-7 {return "null"}
+    std.json.encode(rx_array(rx_vector(s.f,fb_signed(rb_unit(normal)?,v))))
+}
+
+pub fn full_query(s:FullBlend,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match cmd {
+        "check" => {
+            let _=rb_frame(s.f)?
+            if !(s.r>0.0 && s.core.x>=0.0 && s.core.y>=0.0 && s.core.z>=0.0 &&
+                 std.f64.is_finite(fb_sum(s.core)+s.r)) {fail .Failed}
+            "[]"
+        }
+        "write_step" => std.json.encode(full_step(s)?)
+        "area" => std.json.encode(fb_mass(s).area)
+        "volume" => std.json.encode(fb_mass(s).vol)
+        "centroid" => std.json.encode(rx_array(s.f.origin))
+        "inertia" => std.json.encode(fb_inertia(s.f,fb_mass(s).mom))
+        "bounding_box" => std.json.encode(fb_bounds(s))
+        "betti" => "[1,0,0]"
+        "classify" | "normal" | "curvature" | "closest" => {
+            let parts:Vec<str>=[]
+            for p in points {parts.push(fb_point(s,cmd,p)?)}
+            let joined=std.text.join(parts,",")
+            "[$joined]"
+        }
+        "display" | "mesh" => fb_render(s,cmd,tol)?
+        _ => fail .Unsupported
+    }
+}
+

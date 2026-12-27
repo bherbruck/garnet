@@ -1,0 +1,81 @@
+namespace garnet
+
+priv fn sj_events(s:HeightBlock,f:Placement,b:Brick,o:XYZ,d:XYZ,mut hits:Vec<f64>) {
+    let range=pair_line(dp_as_box(f,b),o,d)
+    let from=std.num.max(range.lo,0.0)
+    if range.hi<=from {return}
+    let n=16*(s.u.len()+s.v.len())
+    let prev=from
+    let value=slab_gap(s,rx_add(o,rx_scale(d,prev)))
+    if std.f64.abs(value)<1e-10 {hits.push(from)}
+    for i in 1..(n+1) {
+        let t=from+(range.hi-from)*i.to_f64()/n.to_f64()
+        let y=slab_gap(s,rx_add(o,rx_scale(d,t)))
+        if std.f64.abs(y)<1e-10 {hits.push(t)}
+        else if std.f64.abs(value)>1e-10 && value*y<0.0 {
+            let lo=prev
+            let hi=t
+            for _ in 0..54 {
+                let v=(lo+hi)*0.5
+                if slab_gap(s,rx_add(o,rx_scale(d,v)))*value>0.0 {lo=v} else {hi=v}
+            }
+            hits.push((lo+hi)*0.5)
+        }
+        value=y
+        prev=t
+    }
+}
+
+priv fn sj_ray(q:HeightJoin,o:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_unit(direction)?
+    let events:Vec<f64>=[]
+    sj_events(q.a,q.frame,q.left,o,d,mut events)
+    if q.orbit is .Some(t) {pair_emit(mut events,pair_line(t.patch,o,d))}
+    else {sj_events(q.b,q.frame,q.right,o,d,mut events)}
+    let out:Vec<f64>=[]
+    for t in ly_levels(mut events,1e-9) {
+        if std.f64.abs(sj_gap(q,rx_add(o,rx_scale(d,t))))<1e-8 {out.push(t)}
+    }
+    move out
+}
+
+// Project the integration onto the two coordinates of the query plane.
+// The omitted direction has the largest normal component, hence the area
+// Jacobian is at most sqrt(3). Successive nested grids estimate truncation.
+priv fn sj_section(q:HeightJoin,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let n=rb_local(q.frame,rb_unit(normal)?)
+    let h=rx_dot(n,pr_local(q.frame,o))
+    let low=if q.op==.Common {rx_max(q.left.lo,q.right.lo)} else {rx_min(q.left.lo,q.right.lo)}
+    let high=if q.op==.Common {rx_min(q.left.hi,q.right.hi)} else {rx_max(q.left.hi,q.right.hi)}
+    if low.x>=high.x || low.y>=high.y || low.z>=high.z {return 0.0}
+    let k:u64=0
+    for j in 1..3 {
+        if std.f64.abs(rx_at(n,j))>std.f64.abs(rx_at(n,k)) {k=j}
+    }
+    let i=(k+1)%3
+    let j=(k+2)%3
+    let a=rx_at(low,i)
+    let b=rx_at(low,j)
+    let w=rx_at(high,i)-a
+    let l=rx_at(high,j)-b
+    let scale=w*l/std.f64.abs(rx_at(n,k))
+    let last= -1.0
+    for steps in [64u64,128,256,512] {
+        let sum:f64=0.0
+        for u in 0..steps {
+            let s=a+w*(u.to_f64()+0.5)/steps.to_f64()
+            for v in 0..steps {
+                let t=b+l*(v.to_f64()+0.5)/steps.to_f64()
+                let r=(h-rx_at(n,i)*s-rx_at(n,j)*t)/rx_at(n,k)
+                if r<rx_at(low,k) || r>rx_at(high,k) {continue}
+                let p=if k==0 {XYZ{x:r,y:s,z:t}} else if k==1 {XYZ{x:t,y:r,z:s}} else {XYZ{x:s,y:t,z:r}}
+                if sj_gap(q,rx_world(q.frame,p))<=0.0 {sum+=1.0}
+            }
+        }
+        let area=scale*sum/(steps*steps).to_f64()
+        if last>0.0 && std.f64.abs(area-last)<1e-4*area {return area}
+        last=area
+    }
+    last
+}
+

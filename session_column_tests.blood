@@ -1,0 +1,34 @@
+namespace garnet
+
+// At unit offset two unit circles meet in equilateral triangles.
+// The overlap is two sectors of angle 2*pi/3 less two triangles,
+// and the two arcs of the remaining crescent sum to a full turn.
+test "column crescent volume and surface match exact circular sectors" {
+    let f=rb_origin_frame()
+    let s=AzStock{f,outer:az_disk(0.0,0.0,0.0,5.0,3.0),hole:az_disk(0.0,0.0,0.0,5.0,1.0),
+        tool:.Some(az_disk(1.0,0.0,-1.0,6.0,1.0)),op:.Common}
+    let body=az_build(s)?
+    let expected=std.f64.PI/3.0+std.f64.sqrt(3.0)*0.5
+    assert std.f64.abs(body.mass.v-5.0*expected)<1e-10
+    assert std.f64.abs(body.area-(10.0*std.f64.PI+2.0*expected))<1e-10
+    assert std.f64.abs(az_section(s,2.5)?-expected)<1e-10
+    let stock=AzStock{op:.Union,..s}
+    let solid=read_exchange(az_step(stock)?)?
+    let .Imported(part)=solid else {fail RectError.Failed}
+    let full=az_build(stock)?
+    assert std.f64.abs(part.volume-full.mass.v)<1e-9
+}
+
+test "column cavity preserves material outside and island inside a void" {
+    let f=rb_origin_frame()
+    let stock=rect_box(f,.{x:9.0,y:9.0,z:9.0})?
+    let cavity=from_bricks(f,[Brick{lo:.{x:1.0,y:1.0,z:1.0},hi:.{x:8.0,y:8.0,z:8.0}}])?
+    let island=from_bricks(f,[Brick{lo:.{x:4.0,y:4.0,z:4.0},hi:.{x:5.0,y:5.0,z:5.0}}])?
+    let body=rect_boolean(rect_boolean(stock,.Cut,cavity)?,.Union,island)?
+    let transferred=az_rect_read(az_rect_step(body)?)?
+    let mass=pp_mass(transferred)
+    assert std.f64.abs(mass.v-387.0)<1e-9
+    assert std.f64.abs(mass.area-786.0)<1e-9
+}
+
+

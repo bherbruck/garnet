@@ -1,0 +1,155 @@
+namespace garnet
+
+// An intersection of two spline prisms with a rectangular support.
+// The stock surface is the z datum of a pocket lip or a boss foot.
+pub struct WallBlend {
+    f:Placement,stock:Brick,lens:FcLens,high:f64,low:f64,boss:bool,
+    da:f64,db:f64,rise:f64,round:bool,volume:f64,area:f64
+}
+
+priv fn fc_stock(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if !(cmd=="union" || cmd=="difference") {fail .Unsupported}
+    let .Rect(stock)=a else {fail .Unsupported}
+    let .Swept(body)=b else {fail .Unsupported}
+    let .Some(m)=body.patches else {fail .Unsupported}
+    let .Some(l)=m.source else {fail .Unsupported}
+    if !l.inside {fail .Unsupported}
+    let boxes=rx_map(body.frame,stock)?
+    if boxes.len()!=1 {fail .Unsupported}
+    let box=boxes[0]
+    if l.lo<=box.lo.z || l.lo>=box.hi.z || l.hi<=box.hi.z {fail .Unsupported}
+    for w in m.walls {
+        let c=w.curve
+        for p in [c.a,c.b,c.c,c.d] {if !swc_contains(box,p) {fail .Unsupported}}
+    }
+    let boss=cmd=="union"
+    let low=if boss {box.hi.z} else {l.lo}
+    let high=if boss {l.hi} else {box.hi.z}
+    let plan=m.mass.v/(l.hi-l.lo)
+    let perimeter=(m.area-2.0*plan)/(l.hi-l.lo)
+    let d=rx_sub(box.hi,box.lo)
+    let area=2.0*(d.x*d.y+d.y*d.z+d.z*d.x)+perimeter*(high-low)
+    let volume=rx_volume(box)+plan*(if boss {high-low} else {low-high})
+    .Blend(.Extended(.Wall(.{f:body.frame,stock:box,lens:l.clone(),high,low,boss,
+                             da:0.0,db:0.0,rise:0.0,round:false,volume,area})))
+}
+
+// Green's integral of a normal offset, split at every polynomial span.
+priv fn fc_trace(path:[SwCubic],lo:f64,hi:f64,d:f64) -> XYZ fails {RectError} {
+    if !(hi>lo && hi-lo<path.len().to_f64()) {fail .Unsupported}
+    let area=0.0
+    let perimeter=0.0
+    let first=std.f64.floor(lo)
+    let count=(std.f64.floor(hi)-first).to_u64()+1
+    for k in 0..count {
+        let t=first+k.to_f64()
+        let start=std.num.max(t,lo)
+        let length=std.num.min(hi,t+1.0)-start
+        if length<1e-14 {continue}
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let q=fc_offset(path,start+g[0]*length,d)?
+            area+=0.5*rx_cross(q.p,q.t).z*g[1]*length
+            perimeter+=rx_len(q.t)*g[1]*length
+        }
+    }
+    pr_xy(area,perimeter)
+}
+
+priv fn fc_level(l:FcLens,da:f64,db:f64) -> XYZ fails {RectError} {
+    let x=fc_cross(l.a,l.b,da,db)?
+    let y=fc_cross(l.b,l.a,db,da)?
+    let a=fc_trace(l.a.path,y.y,x.x,da)?
+    let b=fc_trace(l.b.path,x.y,y.x,db)?
+    if !(a.x+b.x>0.0) {fail .Unsupported}
+    .{x:a.x+b.x,y:a.y,z:b.y}
+}
+
+priv fn fc_treat(s:WallBlend,edges:[XYZ],face:Option<XYZ>,round:bool,d1:f64,d2:f64) -> BlendBody fails {RectError} {
+    if s.rise>0.0 || edges.is_empty() || d1<=0.0 || d2<=0.0 {fail .Unsupported}
+    let l=s.lens.clone()
+    let select_a=false
+    let select_b=false
+    for e in edges {
+        let q=pr_local(s.f,e)
+        if std.f64.abs(q.z-s.high)>1e-7 {fail .Unsupported}
+        let p=pr_xy(q.x,q.y)
+        let ca=fc_dist(l.a,p)<1.01e-7
+        let cb=fc_dist(l.b,p)<1.01e-7
+        if !(ca || cb) {fail .Unsupported}
+        select_a=select_a || ca
+        select_b=select_b || cb
+    }
+    let down=d1
+    let across=d2
+    if face is .Some(w) {
+        let q=pr_local(s.f,w)
+        if std.f64.abs(q.z-s.high)<1e-7 {down=d2;across=d1}
+        else {
+            let p=pr_xy(q.x,q.y)
+            if !(q.z>s.low && q.z<s.high) {fail .Unsupported}
+            if !(select_a && fc_dist(l.a,p)<1.01e-7) && !(select_b && fc_dist(l.b,p)<1.01e-7) {fail .Unsupported}
+        }
+    }
+    if down>=s.high-s.low {fail .Unsupported}
+    let sign=if s.boss {1.0} else {-1.0}
+    let da=if select_a {sign*across} else {0.0}
+    let db=if select_b {sign*across} else {0.0}
+    let base=fc_level(l,0.0,0.0)?
+    let end=fc_level(l,da,db)?
+    let area=s.area-(base.y+base.z)*down+sign*(end.x-base.x)
+    let volume=s.volume
+    let panels=8u64
+    for k in 0..panels {
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            let u=(k.to_f64()+g[0])/panels.to_f64()
+            let t=u*std.f64.HALF_PI
+            let offset=if round {1.0-std.f64.cos(t)} else {u}
+            let w=g[1]/panels.to_f64()
+            let dz=if round {w*down*std.f64.HALF_PI*std.f64.cos(t)} else {w*down}
+            let ds=if round {w*down*std.f64.HALF_PI} else {w*std.f64.hypot(down,across)}
+            let section=fc_level(l,da*offset,db*offset)?
+            volume+=sign*(section.x-base.x)*dz
+            area+=section.y*(if select_a {ds} else {dz})+section.z*(if select_b {ds} else {dz})
+        }
+    }
+    .Extended(.Wall(.{f:s.f,stock:s.stock,lens:l.clone(),low:s.low,high:s.high,boss:s.boss,
+                       da,db,rise:down,round,volume,area}))
+}
+
+priv fn fc_gap(c:FcSupport,p:XYZ,d:f64) -> f64 {
+    let inside=swc_member(c.path,p)
+    let full=FcSupport{path:c.path.clone(),lo:0.0,hi:c.path.len().to_f64()}
+    let nearest=fc_dist(full,p)
+    d+(if inside {-nearest} else {nearest})
+}
+
+priv fn fc_query(s:WallBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(s.area)
+        "volume" => std.json.encode(s.volume)
+        "check" => {
+            if !(s.area>0.0 && s.volume>0.0 && std.f64.is_finite(s.area+s.volume)) {fail .Failed}
+            "[]"
+        }
+        "betti" => "[1,0,0]"
+        "classify" => {
+            let out:Vec<str>=[]
+            for point in points {
+                let q=pr_local(s.f,point)
+                let p=pr_xy(q.x,q.y)
+                let u=if s.rise==0.0 {0.0} else {std.num.clamp(1.0+(q.z-s.high)/s.rise,0.0,1.0)}
+                let t=if s.round {1.0-std.f64.sqrt(1.0-u*u)} else {u}
+                let inside=std.num.max(fc_gap(s.lens.a,p,t*s.da),fc_gap(s.lens.b,p,t*s.db))
+                let tool=std.num.max(inside,std.num.max(q.z-s.lens.hi,s.lens.lo-q.z))
+                let stock=vc_max(rx_max(rx_sub(s.stock.lo,q),rx_sub(q,s.stock.hi)))
+                let gap=if s.boss {std.num.min(stock,tool)} else {std.num.max(stock,-tool)}
+                out.push(if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+

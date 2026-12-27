@@ -1,0 +1,115 @@
+namespace garnet
+
+// A recut along the same bore has material only in the added boss.
+// Use the existing cylinder versus polyhedron clipper for that subvolume.
+priv fn az_boss(s:AzStock,t:AzLeaf,b:AzLeaf) -> LayerBody fails {RectError} {
+    if std.f64.abs(t.r-s.hole.r)+rx_len(rx_sub(az_center(t),az_center(s.hole)))>1e-11 {fail .Unsupported}
+    let block=from_bricks(s.f,[Brick{lo:b.lo,hi:b.hi}])?
+    let rod=xr_round(az_primitive(s.f,t))
+    layer_boolean(.Rect(move block),.Round(rod),"intersection")?
+}
+
+// Common volume of an offset shaft and a sleeve is a disk crescent
+// extruded between their common cap planes. Parameterize both walls by
+// rays from the bore centre to avoid slivers from tessellating two almost
+// coincident arcs independently.
+priv fn az_strip_mesh(s:AzStock,t:AzLeaf,tol:f64) -> PolySolid fails {RectError} {
+    let o=az_center(s.hole)
+    let v=rx_sub(az_center(t),o)
+    let d=rx_len(v)
+    let r=s.hole.r
+    if d>=t.r {fail .Unsupported}
+    let half=if d+r<=t.r {std.f64.PI} else {
+        if d==0.0 {fail .Unsupported}
+        std.f64.acos(std.num.clamp((d*d+(r-t.r)*(r+t.r))/(2.0*d*r),-1.0,1.0))
+    }
+    let theta=if d<1e-14 {0.0} else {std.f64.atan2(v.y,v.x)}
+    let count=std.f64.ceil(half*std.f64.sqrt((t.r+d)/tol))
+    if count>16384.0 {fail .Unsupported}
+    let n=std.num.max(24u64,count.to_u64())
+    let mesh=SjMaker{mesh:PolySolid{vertices:[],facets:[]},pool:Map.new()}
+    let prev=[0u64,0u64,0u64,0u64]
+    let lo=std.num.max(t.lo.z,s.outer.lo.z)
+    let hi=std.num.min(t.hi.z,s.outer.hi.z)
+    for i in 0..(n+1) {
+        let a=half*(2.0*i.to_f64()/n.to_f64()-1.0)
+        let u=ly_direction(theta+a)
+        let rho=d*std.f64.cos(a)+pm_width(t.r,d*std.f64.sin(a))
+        let p=rx_add(o,rx_scale(u,r))
+        let q=rx_add(o,rx_scale(u,rho))
+        let curr=[tp_vertex(mut mesh,s.f,XYZ{z:lo,..p}),tp_vertex(mut mesh,s.f,XYZ{z:lo,..q}),
+                  tp_vertex(mut mesh,s.f,XYZ{z:hi,..q}),tp_vertex(mut mesh,s.f,XYZ{z:hi,..p})]
+        if i>0 {
+            for k in 0..4 {
+                let j=(k+1)%4
+                tp_quad(mut mesh,prev[k],curr[k],curr[j],prev[j])
+            }
+        }
+        prev=curr
+    }
+    move mesh.mesh
+}
+
+priv fn az_width(t:AzLeaf,h:AzLeaf,o:XYZ,u:XYZ,v:XYZ,x:f64) -> f64 {
+    let a=rx_sub(az_center(t),o)
+    let b=rx_sub(az_center(h),o)
+    let d=pm_width(t.r,x-rx_dot(u,a))
+    let e=pm_width(h.r,x-rx_dot(u,b))
+    let gap=std.f64.abs(rx_dot(v,rx_sub(b,a)))
+    2.0*d-std.num.max(0.0,std.num.min(2.0*std.num.min(d,e),d+e-gap))
+}
+
+// Integrate the length of a shaft chord outside the bore. At every arc
+// extremum and intersection the ordering of interval endpoints may change.
+// Project these events onto the cutting direction before quadrature.
+priv fn az_plane(s:AzStock,t:AzLeaf,origin:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let o=pr_local(s.f,origin)
+    let n=rb_local(s.f,rb_unit(normal)?)
+    let radial=std.f64.hypot(n.x,n.y)
+    if radial<1e-13 {return az_section(s,o.z)?}
+    let lo=std.num.max(t.lo.z,s.outer.lo.z)
+    let hi=std.num.min(t.hi.z,s.outer.hi.z)
+    let u=ly_xy(n.x/radial,n.y/radial)
+    let v=ly_xy(-u.y,u.x)
+    if std.f64.abs(n.z)<1e-13 {return (hi-lo)*az_width(t,s.hole,o,u,v,0.0)}
+    let a=(o.z-lo)*n.z/radial
+    let b=(o.z-hi)*n.z/radial
+    let left=std.num.min(a,b)
+    let right=std.num.max(a,b)
+    let cuts:Vec<f64>=[left,right]
+    for e in [t,s.hole] {
+        let c=rx_dot(rx_sub(az_center(e),o),u)
+        for x in [c-e.r,c+e.r] {if x>left && x<right {cuts.push(x)}}
+    }
+    let angles:Vec<f64>=[]
+    az_circle_split(mut angles,t,s.hole)
+    angles.push(0.0)
+    for a0 in angles {
+        let p=rx_add(az_center(t),rx_scale(ly_direction(a0),t.r))
+        let x=rx_dot(rx_sub(p,o),u)
+        if x>left && x<right {cuts.push(x)}
+    }
+    let xs=ly_levels(mut cuts,1e-13)
+    let value=0.0
+    for i in 1..xs.len() {
+        let half=0.5*(xs[i]-xs[i-1])
+        for j in 0..128 {
+            let step=std.f64.PI/32.0
+            let angle=step*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let x=xs[i-1]+half*(1.0-std.f64.cos(angle))
+            let w=half*step*slab_weight(j%8)*std.f64.sin(angle)
+            value+=w*az_width(t,s.hole,o,u,v,x)
+        }
+    }
+    value/std.f64.abs(n.z)
+}
+
+priv fn az_common_query(s:AzStock,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if s.op!=.Common {fail .Unsupported}
+    let .Some(t)=s.tool else {fail .Unsupported}
+    if s.hole.corner>0.0 {return az_pocket_common(s,t,cmd,points,tol)?}
+    if s.boss is .Some(b) {return layer_query(az_boss(s,t,b)?,cmd,points,tol)?}
+    if cmd=="mesh" {return pp_mesh(az_strip_mesh(s,t,tol)?)}
+    std.json.encode(az_plane(s,t,points[0],points[1])?)
+}
+

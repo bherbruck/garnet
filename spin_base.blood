@@ -1,0 +1,25 @@
+namespace garnet
+
+pub fn spin_basic(body:SweptBody,cmd:str) -> bool {
+    if body.mode!="revolve" || !direct_near(body.angle,2.0*std.f64.PI) || body.profile.len()!=1 {return false}
+    if cmd=="write_step" {
+        for e in body.profile[0] {if e.conic is .Some(_) {return true}}
+        return false
+    }
+    cmd=="mesh" || cmd=="raycast" || cmd=="section_area" || cmd=="classify"
+}
+
+pub fn spin_base_query(body:SweptBody,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    // A closed meridian away from the axis has an inner wall too. It
+    // cannot be represented by a single polar band with disk end caps.
+    if cmd=="classify" && body.section.low.x>1e-7 {
+        let out:Vec<str>=[]
+        for p in points {
+            let q=rx_inverse(body.frame,rx_sub(p,body.frame.origin))
+            out.push(sw_region(body,de_xy(std.f64.hypot(q.x,q.y),q.z))?)
+        }
+        return std.json.encode(out)
+    }
+    let shape=SpinShape{bands:[spin_band(body.frame,spin_profile(body)?)?]}
+    spin_query(shape,cmd,points,tol)?
+}

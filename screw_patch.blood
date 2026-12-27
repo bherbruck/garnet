@@ -1,0 +1,147 @@
+namespace garnet.revolution
+
+// Tensor collocation of smooth contact maps on regular spans. Fit edges
+// and interiors together, so an entire shared wire is an exact sequence of
+// isocurves. The independent parametrizations must agree on the seams.
+priv fn sp_controls(samples:[V],d:u64,n:u64,basis:[Vec<f64>]) -> Vec<V> {
+    let out:Vec<V>=[]
+    for j in 0..n {
+        let i=j*d
+        let span:Vec<V>=[]
+        for k in 0..=d {span.push(samples[i+k])}
+        let row=interpolating_control(span,basis)
+        for k in 0..d {out.push(row[k])}
+    }
+    out.push(samples[d*n])
+    out
+}
+
+priv fn sp_vertex(mut s:PatchShell,mut w:Writer,p:V) -> u64 {
+    for i in 0..s.points.len() {
+        if norm(vminus(p,s.points[i]))<1.0e-10 {return s.vertices[i]}
+    }
+    shell_point(mut s,mut w,p)
+}
+
+priv fn sp_link(mut s:PatchShell,mut w:Writer,mut ring:Vec<u64>,a:V,b:V,cp:[V],basis:Basis,forward:bool,r:f64=0.0)
+    fails {Error} {
+    let u=sp_vertex(mut s,mut w,if forward {a} else {b})
+    let v=sp_vertex(mut s,mut w,if forward {b} else {a})
+    if u==v {fail Error{reason:"collapsed trim"}}
+    for i in 0..s.edges.len() {
+        let pos=u==s.starts[i] && v==s.ends[i]
+        let neg=u==s.ends[i] && v==s.starts[i]
+        if !(pos || neg) {continue}
+        let expected:i64=if pos {-1} else {1}
+        if s.senses[i]!=expected {fail Error{reason:"inconsistent winding"}}
+        w.use_edge(mut ring,s.edges[i],pos)
+        s.senses[i]=2
+        return
+    }
+    let geom=if r>0.0 {w.circle(V{z:a.z},V{z:1.0},V{x:1.0},r)}
+        else if cp.is_empty() {w.line(a,vminus(b,a))?} else {polynomial_curve(mut w,cp,basis)}
+    let start=if forward {u} else {v}
+    let end=if forward {v} else {u}
+    let edge=w.edge(start,end,geom)
+    s.starts.push(start)
+    s.ends.push(end)
+    s.edges.push(edge)
+    s.senses.push(if forward {1} else {-1})
+    w.use_edge(mut ring,edge,forward)
+}
+
+priv fn sp_use(mut s:PatchShell,mut w:Writer,mut ring:Vec<u64>,cp:[V],basis:Basis,forward:bool) fails {Error} {
+    if norm(vminus(cp[0],cp[cp.len()-1]))<1.0e-12 {
+        for p in cp {
+            if norm(vminus(p,cp[0]))>1.0e-10 {fail Error{reason:"unpartitioned closed edge"}}
+        }
+        return
+    }
+    sp_link(mut s,mut w,mut ring,cp[0],cp[cp.len()-1],cp,basis,forward)?
+}
+
+priv fn sp_surface(n:u64,m:u64,surface:(f64,f64)->V) -> Vec<V> {
+    let d:u64=10
+    let basis=cardinal(d)
+    let nu=n*d
+    let nv=m*d
+    let grid:Vec<Vec<V>>=[]
+    for j in 0..=nv {
+        let samples:Vec<V>=[]
+        for i in 0..=nu {samples.push(surface(i.to_f64()/nu.to_f64(),j.to_f64()/nv.to_f64()))}
+        grid.push(sp_controls(samples,d,n,basis))
+    }
+    let net:Vec<V>=[]
+    for i in 0..=nu {
+        let samples:Vec<V>=[]
+        for j in 0..=nv {samples.push(grid[j][i])}
+        let column=sp_controls(samples,d,m,basis)
+        for p in column {net.push(p)}
+    }
+    net
+}
+
+priv fn sp_patch(mut s:PatchShell,mut w:Writer,n:u64,m:u64,out:bool,surface:(f64,f64)->V)
+    fails {Error} {
+    let net=sp_surface(n,m,surface)
+    sp_emit(mut s,mut w,net,n,m,out)?
+}
+
+priv fn sp_emit(mut s:PatchShell,mut w:Writer,net:[V],n:u64,m:u64,out:bool) fails {Error} {
+    let d:u64=10
+    let u=equal_spans(d,n)
+    let v=equal_spans(d,m)
+    let nu=n*d
+    let nv=m*d
+    let a:Vec<V>=[]
+    let b:Vec<V>=[]
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    for i in 0..=nv {
+        a.push(net[i])
+        b.push(net[nu*(nv+1)+i])
+    }
+    for i in 0..=nu {
+        low.push(net[i*(nv+1)])
+        high.push(net[i*(nv+1)+nv])
+    }
+    let ring:Vec<u64>=[]
+    if out {
+        sp_use(mut s,mut w,mut ring,low,u,true)?
+        sp_use(mut s,mut w,mut ring,b,v,true)?
+        sp_use(mut s,mut w,mut ring,high,u,false)?
+        sp_use(mut s,mut w,mut ring,a,v,false)?
+    } else {
+        sp_use(mut s,mut w,mut ring,a,v,true)?
+        sp_use(mut s,mut w,mut ring,high,u,true)?
+        sp_use(mut s,mut w,mut ring,b,v,false)?
+        sp_use(mut s,mut w,mut ring,low,u,false)?
+    }
+    let support=polynomial_patch(mut w,net,nv+1,u,v)
+    s.faces.push(w.face(ring,support,out))
+}
+
+// The winding of both input polygons is positive from above.
+priv fn sp_bound(mut s:PatchShell,mut w:Writer,profile:[V],outer:bool,up:bool) -> u64 fails {Error} {
+    let ring:Vec<u64>=[]
+    let n=profile.len()
+    let positive=outer==up
+    for j in 0..n {
+        let k=if positive {j} else {n-1-j}
+        sp_link(mut s,mut w,mut ring,profile[k],profile[(k+1)%n],[],bezier_basis(2),positive)?
+    }
+    bound_loop(mut w,ring,outer)
+}
+
+priv fn sp_end(mut s:PatchShell,mut w:Writer,outer:[V],bore:[V],up:bool) fails {Error} {
+    let loops:Vec<u64>=[sp_bound(mut s,mut w,outer,true,up)?]
+    if !bore.is_empty() {loops.push(sp_bound(mut s,mut w,bore,false,up)?)}
+    let axis=V{z:if up {1.0} else {-1.0}}
+    let plane=plane_at(mut w,outer[0],V{x:1.0},axis)?
+    s.faces.push(face_loops(mut w,loops,plane))
+}
+
+priv fn sp_point(r:f64,a:f64,z:f64) -> V {rotate_flat(V{x:r,z},a)}
+
+priv fn sp_blend(a:f64,b:f64,t:f64) -> f64 {a*(1.0-t)+b*t}
+

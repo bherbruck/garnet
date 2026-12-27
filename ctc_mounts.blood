@@ -1,0 +1,285 @@
+namespace garnet.revolution
+
+// A casting pad is a short drafted prism. Its side and sole planes
+// meet at rolling radius 10. In an inward corner the running radius
+// travels over the outside of the previous round.
+priv struct PadPlane {n:V,d:f64}
+
+priv fn pad_plane(point:V,n:V) -> PadPlane {PadPlane{n,d:inner3(point,n)}}
+
+priv fn pad_three(a:PadPlane,b:PadPlane,c:PadPlane,r:f64) -> V {
+    let u=cross(b.n,c.n)
+    let v=cross(c.n,a.n)
+    let w=cross(a.n,b.n)
+    let p=addv(mul(u,a.d-r),mul(v,b.d-r))
+    mul(addv(p,mul(w,c.d-r)),1.0/inner3(u,a.n))
+}
+
+priv struct PadTurn {a:V,b:V,m:V,t:V,u:V}
+priv struct PadRolling {a:V,b:V,c:V,d:V}
+
+// Clip a tilted cylinder to a level by an affine projection of
+// its normal section. The tangent intersection gives the control point
+// and the angle between support normals gives the projective weight.
+priv fn pad_clip(mut s:PatchShell,mut w:Writer,a:PadPlane,b:PadPlane,ra:V,rb:V,
+                 level:f64,r:f64) -> Vec<V> fails {Error} {
+    let x=a.n
+    let y=b.n
+    let high=die_xy(x,y,a.d-r,b.d-r,level-r*x.z)
+    let low=die_xy(x,y,a.d-r,b.d-r,level-r*y.z)
+    let p=z_at(addv(high,mul(x,r)),level)
+    let q=z_at(addv(low,mul(y,r)),level)
+    let tangent=die_xy(x,y,a.d,b.d,level)
+    die_quadratic(mut s,mut w,p,q,tangent,std.f64.sqrt(0.5+0.5*inner3(x,y)))
+    let axis=unit(cross(x,y))?
+    let cylinder=round_tube_face(mut w,high,axis,x,10.0)
+    patch_face(mut s,mut w,[p,q,rb,ra],addv(x,y),cylinder,r>0.0)?
+    [p,q]
+}
+
+priv fn pad_corner(mut s:PatchShell,mut w:Writer,a:PadPlane,b:PadPlane,f:PadPlane) -> PadTurn fails {Error} {
+    let center=pad_three(a,b,f,10.0)
+    let p=addv(center,mul(a.n,10.0))
+    let q=addv(center,mul(b.n,10.0))
+    let m=addv(center,mul(f.n,10.0))
+    ensure_minor(mut s,mut w,center,p,q)?
+    ensure_minor(mut s,mut w,center,p,m)?
+    ensure_minor(mut s,mut w,center,q,m)?
+    let axis=w.frame(center,V{z:1.0},V{x:1.0})
+    let sphere=w.record("SPHERICAL_SURFACE('',#$axis,10.)")
+    patch_face(mut s,mut w,[p,q,m],addv(addv(a.n,b.n),f.n),sphere,true)?
+    let cut=pad_clip(mut s,mut w,a,b,p,q,40.0,10.0)?
+    PadTurn{a:p,b:q,m,t:cut[0],u:cut[1]}
+}
+
+priv fn pad_roll(mut s:PatchShell,mut w:Writer,a:PadPlane,b:PadPlane,c:PadPlane,r:f64) -> PadRolling fails {Error} {
+    let grid:Vec<V>=[]
+    let ends:Vec<V>=[]
+    let nu:u64=3
+    let nv:u64=3
+    for i in 0..=8*nu {
+        let dir=if i==0 {a.n} else if i==8*nu {b.n} else {die_blend(a.n,b.n,i.to_f64()/(8*nu).to_f64())}
+        let plane=PadPlane{n:c.n,d:c.d+2.0*r*(1.0-inner3(c.n,dir))}
+        let foot=pad_three(a,b,plane,r)
+        let ctr=addv(foot,mul(dir,2.0*r))
+        if i==0 || i==8*nu {
+            let p=vminus(ctr,mul(dir,r))
+            let q=vminus(ctr,mul(c.n,r))
+            ensure_minor(mut s,mut w,ctr,p,q)?
+            ends.push(p);ends.push(q)
+        }
+        for j in 0..=8*nv {
+            let v=die_blend(dir,c.n,j.to_f64()/(8*nv).to_f64())
+            grid.push(vminus(ctr,mul(v,r)))
+        }
+    }
+    let out=addv(addv(a.n,b.n),c.n)
+    die_panel(mut s,mut w,grid,nu,nv,[ends[0],ends[2],ends[3],ends[1]],out,[true,false,true,false])?
+    PadRolling{a:ends[0],b:ends[2],c:ends[1],d:ends[3]}
+}
+
+priv fn pad_strip(mut s:PatchShell,mut w:Writer,a:PadPlane,b:PadPlane,p:V,pts:[V],r:f64) fails {Error} {
+    let center=vminus(p,mul(a.n,r))
+    let axis=unit(cross(a.n,b.n))?
+    let tube=round_tube_face(mut w,center,axis,a.n,10.0)
+    patch_face(mut s,mut w,pts,addv(a.n,b.n),tube,r>0.0)?
+}
+
+priv struct PadEnd {
+    wall:Vec<V>=[], step:Vec<V>=[], top:Vec<V>=[],
+    sole:Vec<V>=[], toe:Vec<V>=[], notch:Vec<V>=[],
+    inside:Vec<V>=[], root:Vec<V>=[]
+}
+
+priv struct DieShoe {
+    sign:f64,wide:bool,width:f64,y:f64,wall:PadPlane,sole:PadPlane,
+    side:PadPlane,slot:PadPlane
+}
+
+priv fn pad_end(mut s:PatchShell,mut w:Writer,h:DieShoe,sy:f64) -> PadEnd fails {Error} {
+    let end=PadEnd{}
+    let sx=h.sign
+    let x=h.width*sx
+    let y=h.y
+    let s3=std.f64.sin(0.05235987755982989)
+    let c3=std.f64.cos(0.05235987755982989)
+    let u=sx*std.f64.sin(0.17453292519943295)*c3
+    let v=sy*std.f64.cos(0.17453292519943295)*c3
+    let outer=pad_plane(V{x,y:y+sy*(if h.wide {150.0} else {58.0}),z:40.0},V{x:u,y:v,z:-s3})
+    let root=pad_roll(mut s,mut w,outer,h.sole,h.wall,10.0)?
+    let clip=pad_clip(mut s,mut w,h.wall,outer,root.c,root.a,0.0,-10.0)?
+    let corner=pad_corner(mut s,mut w,outer,h.side,h.sole)?
+    pad_strip(mut s,mut w,outer,h.sole,corner.a,[root.a,root.b,corner.m,corner.a],10.0)?
+    end.wall=[clip[0],root.c,root.d]
+    end.root=[root.d,root.b]
+    let x0=x-sx*76.0
+    let x1=x-sx*70.0
+    let a=V{x:x0,y:(outer.d-u*x0)/v}
+    let b=V{x:x1,y:(outer.d-u*x1+s3*6.0)/v,z:6.0}
+    let c=V{x:x1,y:(outer.d-u*x1+s3*40.0)/v,z:40.0}
+    // The step in the mounting land is relieved by a six-radius
+    // inside round. Project its quarter circle onto the side plane.
+    ctc_diagonal(mut s,mut w,a,V{x:x1,y:(outer.d-u*x1)/v},b)
+    end.step=[clip[0],clip[1],a,b,c]
+    end.top=[c,corner.t,corner.u]
+    end.sole=[root.b,corner.m]
+    end.toe=[corner.b,corner.u,corner.m]
+    flat_face(mut s,mut w,[clip[1],a,b,c,corner.t,corner.a,root.a],outer.n)?
+    if h.wide {
+        let inner=pad_plane(V{x,y:y+sy*60.0,z:40.0},V{x:u,y:-v,z:-s3})
+        let inside=pad_corner(mut s,mut w,inner,h.side,h.sole)?
+        let notch=pad_roll(mut s,mut w,inner,h.slot,h.sole,-10.0)?
+        let mouth=pad_clip(mut s,mut w,inner,h.slot,notch.a,notch.b,40.0,-10.0)?
+        pad_strip(mut s,mut w,inner,h.sole,inside.a,[inside.a,inside.m,notch.c,notch.a],10.0)?
+        flat_face(mut s,mut w,[inside.a,inside.t,mouth[0],notch.a],inner.n)?
+        flat_face(mut s,mut w,[inside.u,inside.b,corner.b,corner.u],h.side.n)?
+        end.top.push(inside.u);end.top.push(inside.t);end.top.push(mouth[0]);end.top.push(mouth[1])
+        end.notch=[mouth[1],notch.b,notch.d]
+        end.inside=[inside.b,inside.u,inside.m]
+        end.sole.push(inside.m);end.sole.push(notch.c)
+        end.sole.push(notch.d)
+    }
+    end
+}
+
+priv fn shoe_join(a:[V],b:[V]) -> Vec<V> {
+    let pts:Vec<V>=[]
+    for p in a {pts.push(p)}
+    for i in 0..b.len() {pts.push(b[b.len()-1-i])}
+    pts
+}
+
+priv fn die_shoe(mut s:PatchShell,mut w:Writer,i:u64,n:V,mut path:DieWall,mut wall:Vec<V>) fails {Error} {
+    let wide=i==1 || i==7
+    let sign=if i==1 || i==3 {1.0} else {-1.0}
+    let width=if wide {340.0} else {265.0}
+    let y=if wide {200.0} else {632.0}
+    let a=0.08726646259971647
+    let b=0.05235987755982989
+    let side=V{x:sign*std.f64.cos(b),z:-std.f64.sin(b)}
+    let sole=V{x:sign*std.f64.sin(a),z:-std.f64.cos(a)}
+    let h=DieShoe{sign,wide,width,y,
+        wall:pad_plane(V{x:sign*(width-90.0)},n),
+        sole:pad_plane(V{x:sign*width,z:-40.0},sole),
+        side:pad_plane(V{x:sign*width,z:40.0},side),
+        slot:pad_plane(V{x:sign*(width-35.0),z:40.0},side)}
+    let p=pad_end(mut s,mut w,h,-sign)?
+    let q=pad_end(mut s,mut w,h,sign)?
+    for pt in shoe_join(p.wall,q.wall) {wall.push(pt)}
+    for j in 0..3 {path.upper.push(p.step[j])}
+    for j in 0..3 {path.upper.push(q.step[2-j])}
+    let ledge=round_tube_face(mut w,z_at(p.step[2],6.0),V{y:1.0},V{x:1.0},6.0)
+    patch_face(mut s,mut w,[p.step[2],p.step[3],q.step[3],q.step[2]],V{x:-sign,z:1.0},ledge,false)?
+    flat_face(mut s,mut w,[p.step[3],p.step[4],q.step[4],q.step[3]],V{x:-sign})?
+    pad_strip(mut s,mut w,h.wall,h.sole,p.root[0],shoe_join(p.root,q.root),-10.0)?
+    if wide {
+        flat_face(mut s,mut w,[p.notch[0],p.notch[1],q.notch[1],q.notch[0]],side)?
+        pad_strip(mut s,mut w,h.slot,h.sole,p.notch[1],[p.notch[1],p.notch[2],q.notch[2],q.notch[1]],10.0)?
+    } else {
+        flat_face(mut s,mut w,[p.toe[0],p.toe[1],q.toe[1],q.toe[0]],side)?
+    }
+    let cap=CtcCap{z:40.0,up:true}
+    if wide {
+        let left=pad_wide(mut s,mut w,h,mut cap,p)?
+        let right=pad_wide(mut s,mut w,h,mut cap,q)?
+        flat_face(mut s,mut w,shoe_join(left,right),sole)?
+    } else {
+        let lip=pad_spot(mut s,mut w,h,mut cap,p.toe,q.toe,635.0)?
+        let underside:Vec<V>=[p.sole[0],p.sole[1]]
+        for pt in lip {underside.push(pt)}
+        underside.push(q.sole[1]);underside.push(q.sole[0])
+        flat_face(mut s,mut w,underside,sole)?
+    }
+    ctc_close(mut s,mut w,cap,shoe_join(p.top,q.top))?
+}
+
+priv fn pad_bottom(h:DieShoe,p:V) -> V {
+    let z=(h.sole.d-h.sole.n.x*p.x)/h.sole.n.z
+    z_at(p,z)
+}
+
+// The spot face nicks the ten-radius round along the outer edge.
+// On the small overlap both cylinders are perpendicular. Use x as
+// parameter and solve their individual circular sections directly.
+priv fn pad_lip(mut s:PatchShell,mut w:Writer,center:V,axis:V,a:V,b:V,sy:f64) {
+    let cp:Vec<V>=[]
+    let basis=cardinal(8)
+    for i in 0..2 {
+        let row:Vec<V>=[]
+        for k in 0..=8 {
+            let f=(8*i+k).to_f64()/16.0
+            let x=a.x+(b.x-a.x)*f
+            let u=x-center.x
+            let v=x-axis.x
+            let y=center.y+sy*std.f64.sqrt(900.0-u*u)
+            let z=axis.z-std.f64.sqrt(100.0-v*v)
+            row.push(V{x,y,z})
+        }
+        let net=interpolating_control(row,basis)
+        for j in 0..8 {cp.push(net[j])}
+    }
+    cp[0]=a
+    cp.push(b)
+    quadrant_trim(mut s,mut w,cp,equal_spans(8,2))
+}
+
+priv fn pad_spot(mut s:PatchShell,mut w:Writer,h:DieShoe,mut top:CtcCap,
+                 first:[V],last:[V],station:f64) -> Vec<V> fails {Error} {
+    let sx=h.sign
+    let sy=if first[2].y<last[2].y {1.0} else {-1.0}
+    let center=V{x:sx*(h.width-38.0),y:station,z:-41.0}
+    let axis=vminus(first[2],mul(h.sole.n,10.0))
+    let x=first[2].x
+    let u=x-center.x
+    let dy=std.f64.sqrt(900.0-u*u)
+    let dz=axis.z-center.z
+    let xt=axis.x+sx*std.f64.sqrt(100.0-dz*dz)
+    let dt=std.f64.sqrt(900.0-(xt-center.x)*(xt-center.x))
+    let tip1=V{x:xt,y:station-sy*dt,z:-41.0}
+    let tip2=V{x:xt,y:station+sy*dt,z:-41.0}
+    let side:[V;5]=[V{x,y:station-sy*dy,z:-41.0},V{x:center.x,y:station-30.0*sy,z:-41.0},
+        V{x:center.x-30.0*sx,y:station,z:-41.0},V{x:center.x,y:station+30.0*sy,z:-41.0},
+        V{x,y:station+sy*dy,z:-41.0}]
+    let rim:Vec<V>=[]
+    let under:Vec<V>=[]
+    rim.push(tip1)
+    for i in 0..5 {
+        rim.push(side[i])
+        under.push(if i==0 || i==4 {z_at(side[i],first[2].z)} else {pad_bottom(h,side[i])})
+    }
+    rim.push(tip2)
+    let cyl=round_tube_face(mut w,center,V{z:1.0},V{x:1.0},30.0)
+    for i in 0..4 {
+        let j=i+1
+        let a=vminus(side[i],center)
+        let b=vminus(side[j],center)
+        let cosine=inner3(a,b)/900.0
+        let meet=addv(center,mul(addv(a,b),1.0/(1.0+cosine)))
+        let weight=std.f64.sqrt((1.0+cosine)*0.5)
+        die_quadratic(mut s,mut w,under[i],under[j],pad_bottom(h,meet),weight)
+        ensure_minor(mut s,mut w,center,side[i],side[j])?
+        patch_face(mut s,mut w,[side[i],side[j],under[j],under[i]],mul(addv(a,b),-1.0),cyl,false)?
+    }
+    for i in [0u64,4u64] {
+        let tip=if i==0 {tip1} else {tip2}
+        let dir=if i==0 {-sy} else {sy}
+        pad_lip(mut s,mut w,center,axis,under[i],tip,dir)
+        ensure_minor(mut s,mut w,center,side[i],tip)?
+        patch_face(mut s,mut w,[under[i],tip,side[i]],vminus(center,side[i]),cyl,false)?
+    }
+    let band:[V;8]=[first[0],first[2],under[0],tip1,tip2,under[4],last[2],last[0]]
+    pad_strip(mut s,mut w,h.side,h.sole,first[0],band,10.0)?
+    let pad=CtcCap{z:-41.0,up:false}
+    ctc_bore(mut s,mut w,mut pad,mut top,center,11.0)?
+    ctc_close(mut s,mut w,pad,rim)?
+    under
+}
+
+priv fn pad_wide(mut s:PatchShell,mut w:Writer,h:DieShoe,mut top:CtcCap,end:PadEnd) -> Vec<V> fails {Error} {
+    let station=if end.toe[2].y<200.0 {97.0} else {302.0}
+    let lip=pad_spot(mut s,mut w,h,mut top,end.toe,end.inside,station)?
+    let base:Vec<V>=[end.sole[0],end.sole[1]]
+    for p in lip {base.push(p)}
+    for i in 2..end.sole.len() {base.push(end.sole[i])}
+    base
+}

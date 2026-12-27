@@ -1,0 +1,217 @@
+namespace garnet
+
+// A section perpendicular to the common normal of two extrusion axes
+// cuts both prisms into rectangles. Their edges move with the roots of
+// the projected profile. Each rail has monotone x, with homogeneous
+// controls to include conic, arc and ordinary polynomial spans.
+@derive(Copy)
+priv struct SwRail {curve:SwCubic,lo:f64,hi:f64}
+priv struct SwStock {rails:Vec<SwRail>=[],y:XYZ,z:XYZ,low:f64,high:f64}
+priv fn swx_position(c:SwCubic,t:f64) -> XYZ {
+    let p=swc_at(c,t).p
+    .{x:p.x/p.z,y:p.y/p.z,z:0.0}
+}
+priv fn swx_value(r:SwRail,x:f64) -> f64 {
+    let c=r.curve
+    if x<=r.lo+1e-12 {return c.a.y/c.a.z}
+    if x>=r.hi-1e-12 {return c.d.y/c.d.z}
+    let t=(x-r.lo)/(r.hi-r.lo)
+    let lo=0.0
+    let hi=1.0
+    for i in 0..48 {
+        let j=swc_at(c,t)
+        let err=j.p.x-x*j.p.z
+        if err==0.0 {return j.p.y/j.p.z}
+        if err<0.0 {lo=t} else {hi=t}
+        let speed=j.t.x-x*j.t.z
+        let q=if speed!=0.0 {t-err/speed} else {lo}
+        if std.f64.abs(q-t)<1e-14 && speed>1e-12 {return j.p.y/j.p.z}
+        t=if q>lo && q<hi {q} else {0.5*(lo+hi)}
+    }
+    swx_position(c,t).y
+}
+priv fn swx_add_rail(mut s:SwStock,c:SwCubic,knots:[f64]) fails {RectError} {
+    for i in 1..knots.len() {
+        let a=knots[i-1]
+        let b=knots[i]
+        if b-a<1e-12 {continue}
+        let v=swc_restrict(c,a,b)
+        let x=v.a.x/v.a.z
+        let y=v.d.x/v.d.z
+        if std.f64.abs(x-y)<1e-11 {fail .Unsupported}
+        s.rails.push(.{curve:if x<y {v} else {swc_reverse(v)},lo:std.num.min(x,y),hi:std.num.max(x,y)})
+    }
+}
+priv fn swx_polynomial(mut s:SwStock,a:XYZ,b:XYZ,c:XYZ,d:XYZ) fails {RectError} {
+    let curve=SwCubic {a:.{z:1.0,..a},b:.{z:1.0,..b},c:.{z:1.0,..c},d:.{z:1.0,..d}}
+    swx_add_rail(mut s,curve,swc_extrema(a.x,b.x,c.x,d.x))?
+}
+priv fn swx_rational(mut s:SwStock,a:XYZ,b:XYZ,c:XYZ,w:f64) fails {RectError} {
+    let u=XYZ{z:1.0,..a}
+    let m=rx_scale(.{z:1.0,..b},w)
+    let v=XYZ{z:1.0,..c}
+    let curve=SwCubic {a:u,b:sw_mix(u,m,2.0/3.0),c:sw_mix(v,m,2.0/3.0),d:v}
+    let q=w*(b.x-a.x)
+    let r=q+0.5*(c.x-a.x)
+    swx_add_rail(mut s,curve,swc_extrema(0.0,q,r,r+w*(c.x-b.x)))?
+}
+priv fn swx_map(f:Placement,s:SwStock) -> Placement {
+    let x=XYZ{x:1.0,y:0.0,z:0.0}
+    .{origin:.{x:f.origin.x,y:rx_dot(s.y,f.origin),z:0.0},
+      x:.{x:rx_dot(f.x,x),y:rx_dot(f.x,s.y),z:0.0}, y:.{x:rx_dot(f.y,x),y:rx_dot(f.y,s.y),z:0.0},z:f.z}
+}
+priv fn swx_arc(mut s:SwStock,f:Placement,center:XYZ,r:f64,start:f64,sweep:f64) fails {RectError} {
+    let n=std.f64.ceil(std.f64.abs(sweep)/std.f64.HALF_PI).to_u64()
+    let du=sweep/n.to_f64()
+    let w=std.f64.cos(0.5*du)
+    for i in 0..n {
+        let a=start+i.to_f64()*du
+        let b=a+0.5*du
+        let c=a+du
+        let p=rx_world(f,rx_add(center,pr_xy(r*std.f64.cos(a),r*std.f64.sin(a))))
+        let q=rx_world(f,rx_add(center,pr_xy(r*std.f64.cos(b)/w,r*std.f64.sin(b)/w)))
+        let d=rx_world(f,rx_add(center,pr_xy(r*std.f64.cos(c),r*std.f64.sin(c))))
+        swx_rational(mut s,p,q,d,w)?
+    }
+}
+priv fn swx_stock(solid:WireSolid,f:Placement) -> SwStock fails {RectError} {
+    let ax=if solid is .Swept(q) {q.frame} else {patch(solid)?.f}
+    let g=Placement {origin:rb_local(f,rx_sub(ax.origin,f.origin)),x:rb_local(f,ax.x),y:rb_local(f,ax.y),z:rb_local(f,ax.z)}
+    let low=rx_dot(g.origin,g.z)
+    let s=SwStock {y:rx_cross(g.z,pr_xy(1.0,0.0)),z:g.z,low,high:low}
+    let m=swx_map(g,s)
+    if solid is .Swept(q) {
+        if q.mode!="extrude" || q.clip is .Some(_) {fail .Unsupported}
+        s.high+=q.height
+        for ring in q.profile {
+            for e in ring {
+                if e.arc is .Some(a) {
+                    swx_arc(mut s,m,sw_xy(a.center)?,a.radius,a.start,a.sweep)?
+                } else if e.conic is .Some(c) {
+                    swx_rational(mut s,rx_world(m,sw_xy(c.a)?),rx_world(m,sw_xy(c.apex)?),rx_world(m,sw_xy(c.b)?),c.w)?
+                } else if e.spline is .Some(b) {
+                    if b.degree>3 {fail .Unsupported}
+                    for i in b.degree..b.ctrl.len() {
+                        let t=b.knots[i]
+                        let u=b.knots[i+1]
+                        if t==u {continue}
+                        let p=sw_curve(b,i,t)
+                        let r=sw_curve(b,i,u)
+                        let h=(u-t)/3.0
+                        swx_polynomial(mut s,rx_world(m,p.p),rx_world(m,rx_add(p.p,rx_scale(p.t,h))),
+                            rx_world(m,rx_sub(r.p,rx_scale(r.t,h))),rx_world(m,r.p))?
+                    }
+                } else {
+                    let a=rx_world(m,sw_xy(e.line[0])?)
+                    let b=rx_world(m,sw_xy(e.line[1])?)
+                    swx_polynomial(mut s,a,sw_mix(a,b,1.0/3.0),sw_mix(a,b,2.0/3.0),b)?
+                }
+            }
+        }
+    } else {
+        let q=patch(solid)?
+        if q.kind==2 {
+            s.high+=q.h
+            swx_arc(mut s,m,rx_zero(),q.r,0.0,2.0*std.f64.PI)?
+        } else if q.kind==0 {
+            s.low+=q.lo.z
+            s.high+=q.hi.z
+            let corners=[pr_xy(q.lo.x,q.lo.y),pr_xy(q.hi.x,q.lo.y),pr_xy(q.hi.x,q.hi.y),pr_xy(q.lo.x,q.hi.y)]
+            for j in 0..4 {
+                let a=rx_world(m,corners[j])
+                let b=rx_world(m,corners[(j+1)%4])
+                swx_polynomial(mut s,a,sw_mix(a,b,1.0/3.0),sw_mix(a,b,2.0/3.0),b)?
+            }
+        } else {fail .Unsupported}
+    }
+    if s.rails.len()>128 {fail .Unsupported}
+    s
+}
+
+@derive(Copy)
+priv struct SwSupport {n:XYZ,base:f64,index:u64}
+// Index 0 is the constant zero rail.
+priv fn swx_offset(v:SwSupport,y:[f64]) -> f64 {v.base+y[v.index]}
+@derive(Copy)
+priv struct SwCorner {a:u64,b:u64}
+priv fn swx_point(s:[SwSupport],k:SwCorner,y:[f64]) -> XYZ {
+    let a=s[k.a]
+    let b=s[k.b]
+    let u=swx_offset(a,y)
+    let v=swx_offset(b,y)
+    let det=a.n.y*b.n.z-a.n.z*b.n.y
+    .{x:0.0,y:(u*b.n.z-v*a.n.z)/det,z:(v*a.n.y-u*b.n.y)/det}
+}
+priv fn swx_active(mut rails:Vec<SwRail>,mut faces:Vec<SwSupport>,q:SwStock,x:f64) fails {RectError} {
+    let row:Vec<SwRail>=[]
+    for r in q.rails {if r.lo<x && x<r.hi {row.push(r)}}
+    if row.len()%2!=0 {fail .Failed}
+    // Stable insertion order within a span between projected extrema.
+    for i in 1..row.len() {
+        let u=row[i]
+        let a=swx_value(u,x)
+        let j=i
+        while j>0 && swx_value(row[j-1],x)>a {
+            row[j]=row[j-1]
+            j-=1
+        }
+        row[j]=u
+    }
+    for k in 0..row.len()/2 {
+        let a=rails.len()+1
+        rails.push(row[2*k])
+        rails.push(row[2*k+1])
+        // CCW edges: bottom, right, top, left
+        faces.push(.{n:q.z,base:q.low,index:0})
+        faces.push(.{n:q.y,base:0.0,index:a+1})
+        faces.push(.{n:q.z,base:q.high,index:0})
+        faces.push(.{n:q.y,base:0.0,index:a})
+    }
+}
+priv fn swx_y(rails:[SwRail],x:f64) -> Vec<f64> {
+    let y:Vec<f64>=[0.0]
+    for v in rails {y.push(swx_value(v,x))}
+    y
+}
+priv fn swx_pair(i:u64) -> SwCorner {.{a:i,b:if i%4==3 {i-3} else {i+1}}}
+priv fn swx_zero(s:[SwSupport],i:u64,j:u64,y:[f64]) -> f64 {
+    rx_dot(s[j].n,swx_point(s,swx_pair(i),y))-swx_offset(s[j],y)
+}
+priv fn swx_events(s:[SwSupport],a:u64,lanes:[SwRail],lo:f64,hi:f64) -> Vec<f64> {
+    let events:Vec<f64>=[lo,hi]
+    if a==0 || a==s.len() {return events}
+    let left=lo
+    let y=swx_y(lanes,left)
+    for k in 1..13 {
+        let right=lo+(hi-lo)*k.to_f64()/12.0
+        let end=swx_y(lanes,right)
+        for i in 0..s.len() {
+            for j in 0..s.len() {
+                if (i<a)==(j<a) {continue}
+                let u=swx_zero(s,i,j,y)
+                let v=swx_zero(s,i,j,end)
+                if (u>0.0)==(v>0.0) {continue}
+                let l=left
+                let r=right
+                for iter in 0..46 {
+                    let mid=0.5*(l+r)
+                    if (swx_zero(s,i,j,swx_y(lanes,mid))>0.0)==(u>0.0) {l=mid} else {r=mid}
+                }
+                let x=(l+r)*0.5
+                // A corner need only be cut where it lies on the
+                // bounded segment, not its infinite supporting line.
+                let p=swx_pair(j)
+                let t=swx_y(lanes,x)
+                let q=swx_point(s,swx_pair(i),t)
+                let b=swx_point(s,p,t)
+                let c=swx_point(s,swx_pair(if j%4==0 {j+3} else {j-1}),t)
+                if rx_dot(rx_sub(q,b),rx_sub(q,c))<=1e-10 && x>lo+1e-11 && x<hi-1e-11 {events.push(x)}
+            }
+        }
+        left=right
+        y=end
+    }
+    events.sort_by {(x:f64,y:f64)->Ordering=>if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    events
+}
+

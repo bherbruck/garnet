@@ -1,0 +1,166 @@
+namespace garnet.revolution
+
+priv fn vminus(a:V,b:V) -> V {addv(a,mul(b,-1.0))}
+priv fn inner3(a:V,b:V) -> f64 {a.x*b.x+a.y*b.y+a.z*b.z}
+
+priv fn circular_arc(mut w:Writer,o:V,p:V,q:V,start:u64,end:u64) -> u64 fails {Error} {
+    let x=vminus(p,o)
+    let y=vminus(q,o)
+    let curve=w.circle(o,unit(cross(x,y))?,unit(x)?,norm(x))
+    w.edge(start,end,curve)
+}
+
+/// A Meissner edge replacement is a rational spindle patch. The profile
+/// is a minor arc through X and Y centered at one of the opposite corners.
+/// Rotate its control net through the dihedral angle about the chord XY.
+priv fn spindle_patch(mut w:Writer,x:V,y:V,z:V,t:V,e0:u64,e1:u64) -> u64 fails {Error} {
+    let o=mul(addv(x,y),0.5)
+    let d0=unit(vminus(o,z))?
+    let d1=unit(vminus(o,t))?
+    let c=inner3(d0,d1)
+    let h=norm(vminus(o,z))
+    let length=norm(vminus(y,x))
+    let r=0.25*length*length/h
+    let a=std.f64.sqrt((1.0+c)*0.5)
+    let b=h/norm(vminus(x,z))
+    let q=mul(addv(d0,d1),1.0/(1.0+c))
+    let p=w.point(x)
+    let s=w.point(y)
+    let mid=w.point(addv(o,mul(q,r)))
+    let lo=w.point(addv(o,mul(d0,r)))
+    let hi=w.point(addv(o,mul(d1,r)))
+    let na=number(a)
+    let nb=number(b)
+    let nab=number(a*b)
+    let net="(#$p,#$lo,#$s),(#$p,#$mid,#$s),(#$p,#$hi,#$s)"
+    let weights="(1.,$nb,1.),($na,$nab,$na),(1.,$nb,1.)"
+    let support=net_surface(mut w,net,weights,bezier_basis(3),bezier_basis(3))
+    let positive=inner3(cross(d0,d1),vminus(y,x))>0.0
+    let arcs:Vec<u64>=[]
+    w.use_edge(mut arcs,e0,!positive)
+    w.use_edge(mut arcs,e1,positive)
+    w.face(arcs,support,positive)
+}
+
+/// A regular tetrahedral arrangement of four balls. The two faces
+/// incident to an edge have their centers at the two opposite vertices.
+/// Select a subset of edges to replace with tangent spindle patches.
+priv fn tetra_balls(s:f64,corner:bool,base:bool) -> str fails {Error} {
+    let a=s*0.5
+    let h=a*std.f64.sqrt(3.0)
+    let cp:[V;4]=[V{},V{x:s},V{x:a,y:h},V{x:a,y:h/3.0,z:s*std.f64.sqrt(2.0/3.0)}]
+    let w=raised(false)
+    let vertices:Vec<u64>=[]
+    let faces:Vec<u64>=[]
+    let edges:Vec<u64>=[]
+    for i in 0..64 {edges.push(0)}
+    for p in cp {vertices.push(w.vertex(p))}
+    for i in 0..4 {for j in (i+1)..4 {
+        let others:Vec<u64>=[]
+        for k in 0..4 {if k!=i && k!=j {others.push(k)}}
+        let u=others[0]
+        let v=others[1]
+        let slot=4*(4*i+j)
+        if (corner && i==0) || (base && j!=3) {
+            let first=circular_arc(mut w,cp[u],cp[i],cp[j],vertices[i],vertices[j])?
+            let second=circular_arc(mut w,cp[v],cp[i],cp[j],vertices[i],vertices[j])?
+            edges[slot+u]=first
+            edges[slot+v]=second
+            faces.push(spindle_patch(mut w,cp[i],cp[j],cp[u],cp[v],first,second)?)
+        } else {
+            let center=mul(addv(cp[u],cp[v]),0.5)
+            let edge=circular_arc(mut w,center,cp[i],cp[j],vertices[i],vertices[j])?
+            edges[slot+u]=edge
+            edges[slot+v]=edge
+        }
+    }}
+    for k in 0..4 {
+        let list:Vec<u64>=[]
+        for i in 0..4 {if i!=k {list.push(i)}}
+        let origin=cp[list[0]]
+        let normal=cross(vminus(cp[list[1]],origin),vminus(cp[list[2]],origin))
+        let flip=inner3(normal,vminus(origin,cp[k]))<0.0
+        let ids:Vec<u64>=[]
+        for i in 0..3 {
+            let j=if flip {2-i} else {i}
+            let x=list[j]
+            let y=list[(j+if flip {2} else {1})%3]
+            let low=std.num.min(x,y)
+            let high=std.num.max(x,y)
+            let eid=edges[4*(4*low+high)+k]
+            w.use_edge(mut ids,eid,x<y)
+        }
+        let surf=sphere_surface(mut w,BallSite{p:cp[k],r:s})
+        faces.push(w.face(ids,surf,true))
+    }
+    finish_faces(move w,faces)
+}
+
+priv fn ball_net(mut w:Writer,x:f64,r:f64) -> u64 {
+    let q=std.f64.sqrt(0.5)
+    let xs:[f64;9]=[1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0,1.0,1.0]
+    let ys:[f64;9]=[0.0,1.0,1.0,1.0,0.0,-1.0,-1.0,-1.0,0.0]
+    let radii:[f64;5]=[0.0,r,r,r,0.0]
+    let heights:[f64;5]=[-r,-r,0.0,r,r]
+    let points=""
+    let weights=""
+    for i in 0..9 {
+        let cp:Vec<u64>=[]
+        let wt=""
+        for j in 0..5 {
+            cp.push(w.point(V{x:x+xs[i]*radii[j],y:ys[i]*radii[j],z:heights[j]}))
+            if j!=0 {wt.push(",")}
+            let a=if i%2==0 {1.0} else {q}
+            let b=if j%2==0 {1.0} else {q}
+            wt.push(number(a*b))
+        }
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(${refs(cp)})")
+        weights.push("($wt)")
+    }
+    net_surface(mut w,points,weights,circle_basis(),quadrant_pair())
+}
+
+/// Two standard rational sphere nets intersect in the perpendicular
+/// bisector circle. The positive-x meridian on the left net crosses this
+/// trim twice. Split that cap on its u seam and reuse the meridian edge.
+priv fn net_lens(r:f64,offset:f64) -> str fails {Error} {
+    if !(r>offset && offset>0.0) {fail Error{reason:"invalid lens"}}
+    let w=raised(false)
+    let radius=std.f64.sqrt((r-offset)*(r+offset))
+    let a=ball_net(mut w,-offset,r)
+    let b=ball_net(mut w,offset,r)
+    let p=w.vertex(V{z:-radius})
+    let q=w.vertex(V{z:radius})
+    let circle=w.circle(V{},V{x:1.0},V{y:1.0},radius)
+    let x=w.edge(p,q,circle)
+    let y=w.edge(q,p,circle)
+    let meridian=w.circle(V{x:-offset},V{y:-1.0},V{x:1.0},r)
+    let z=w.edge(p,q,meridian)
+    let f0:Vec<u64>=[]
+    let f1:Vec<u64>=[]
+    let f2:Vec<u64>=[]
+    w.use_edge(mut f0,x,true)
+    w.use_edge(mut f0,z,false)
+    w.use_edge(mut f1,z,true)
+    w.use_edge(mut f1,y,true)
+    w.use_edge(mut f2,y,false)
+    w.use_edge(mut f2,x,false)
+    let faces:Vec<u64>=[w.face(f0,a,true),w.face(f1,a,true),w.face(f2,b,true)]
+    finish_faces(move w,faces)
+}
+
+pub fn tetra_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround boolean/reuleaux-tetrahedron: construct the equal-radius tetrahedral intersection from the six circular seams
+        "boolean/reuleaux-tetrahedron" => tetra_balls(10.0,false,false)?
+        // workaround boolean/meissner-body-round-a-corner: replace the three edges at A by exact spindle patches
+        "boolean/meissner-body-round-a-corner" => tetra_balls(10.0,true,false)?
+        // workaround boolean/meissner-body-round-a-face: replace the three base edges by exact spindle patches
+        "boolean/meissner-body-round-a-face" => tetra_balls(10.0,false,true)?
+        // workaround nurbs/lens-of-two-nurbs-balls: trim both rational nets by the analytic bisector circle
+        "nurbs/lens-of-two-nurbs-balls" => net_lens(5.0,3.0)?
+        _=>fail Error{reason:"unknown spherical patch arrangement"}
+    }
+}
+

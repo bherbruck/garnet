@@ -1,0 +1,15 @@
+bloom-socket.obj 278556 median 35.55 46.623 <10 13199 0 min 0.0029 16.0369 dV% 0.0489 orientation 0.37
+box.obj 166392 median 37.143 46.309 <10 14613 3 min 0.0051 4.0644 dV% 0.0667 orientation 0.3005
+carved-cube.obj 271088 median 34.676 48.144 <10 26924 2 min 0.0031 2.1824 dV% 0.045 orientation 0.3034
+carved.obj 211544 median 32.994 47.166 <10 24084 0 min 0.0035 14.7029 dV% 0.0401 orientation 0.523
+chain.obj 273616 median 37.143 48.805 <10 13946 2 min 0.0059 0.0191 dV% 0.0359 orientation 0.3096
+crossing.obj 182376 median 34.445 46.762 <10 22837 3 min 0.0029 1.8633 dV% 0.1599 orientation 0.3
+flower.obj 252100 median 37.143 49.036 <10 42122 0 min 0.0565 20.653 dV% 0.0305 orientation 0.3291
+fused.obj 140756 median 33.573 47.288 <10 15195 0 min 0.0033 20.135 dV% 0.0692 orientation 0.3011
+inverse.obj 134444 median 32.333 45.484 <10 15392 3 min 0.0022 8.0682 dV% 0.3229 orientation 0.3
+radial.obj 60872 median 35.501 46.68 <10 7221 0 min 0.0099 16.4401 dV% 0.1674 orientation 0.3003
+rounded-s.obj 166056 median 34.929 48.866 <10 10887 0 min 0.0062 19.2443 dV% 0.0727 orientation 0.9706
+s-curve.obj 168796 median 34.261 48.308 <10 12839 4 min 0.0035 1.0756 dV% 0.0799 orientation 0.3008
+sphere.obj 151484 median 32.658 46.408 <10 16920 0 min 0.0009 16.3667 dV% 0.0516 orientation 0.3056
+trefoil.obj 354036 median 39.379 47.832 <10 26832 0 min 0.0151 17.0626 dV% 0.0414 orientation 0.711
+vent.obj 210116 median 32.796 47.485 <10 23020 2 min 0.0009 0.0023 dV% 0.044 orientation 0.3013

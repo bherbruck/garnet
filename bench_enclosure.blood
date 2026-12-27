@@ -1,0 +1,185 @@
+namespace garnet.revolution
+
+// Seven bends and 17 pierced features. Dimensions from the NIST CTC 03
+// and Aetheris metric enclosure design references distributed with BRep
+// Bench. Rebuild from panel dimensions, not a stored exchange model.
+priv struct Enclosure {
+    metric:bool,t:f64,r:f64,x0:f64=-241.3,x1:f64,inset:f64,
+    front:f64,back:f64,side0:f64,side1:f64,base:f64,axis:f64,
+    elbow:f64,deck:f64=76.2,post:f64,
+}
+
+priv fn ec_dims(m:bool) -> Enclosure {
+    let r=if m {6.0} else {6.35}
+    let t=if m {2.0} else {1.90754}
+    let base=if m {0.2} else {0.0}
+    Enclosure{metric:m,t,r,base,x1:if m {-1.3} else {0.0},inset:if m {9.0} else {8.89},
+        front:58.08726,back:if m {428.08726} else {426.38726},
+        side0:if m {58.08726} else {59.98972},side1:if m {428.08726} else {425.45508},
+        axis:base+t+r,elbow:76.2-r,post:76.2+t+r}
+}
+
+priv fn ec_deck(mut model:FoldedSheet,p:Enclosure) fails {Error} {
+    let m=p.metric
+    let a=p.x0+p.inset
+    let b=p.x1-p.inset
+    let pattern:Vec<SheetVertex>=[
+        sh_point(p.x0,p.side0),sh_point(a,p.side0),sh_fold(a,p.front),sh_point(b,p.front),
+        sh_point(b,p.side0),sh_fold(p.x1,p.side0),sh_point(p.x1,p.side1),sh_point(b,p.side1),
+        sh_fold(b,p.back),sh_point(a,p.back),sh_point(a,p.side1),sh_fold(p.x0,p.side1)]
+    let holes:Vec<Vec<SheetVertex>>=[]
+    for i in 0..4 {
+        let x=if m {-39.3} else {-38.1}
+        let y=if m {95.58726+45.0*i.to_f64()} else {96.774+44.45*i.to_f64()}
+        holes.push(sh_circle(x,y,if m {8.0} else {7.9375}))
+    }
+    for i in 0..2 {
+        let x=if m {-188.8+65.0*i.to_f64()} else {-190.0174+63.5*i.to_f64()}
+        holes.push(if m {sh_slot(x,123.08726,213.08726,10.0)} else {sh_slot(x,122.0724,210.9724,9.525)})
+    }
+    if m {
+        holes.push(sh_circle(-61.3,333.08726,19.0))
+        holes.push(sh_circle(-151.3,358.08726,25.5))
+    } else {
+        holes.push(sh_circle(-63.0174,331.5208,19.05))
+        holes.push(sh_circle(-151.9174,356.9208,25.4))
+    }
+    model.panel(sh_xy(p.deck),p.t,pattern,holes)?
+}
+
+priv fn ec_foot(mut model:FoldedSheet,p:Enclosure,rear:bool,join:f64) fails {Error} {
+    let m=p.metric
+    let r=p.r
+    let width=p.x1-p.x0
+    let depth=if m {44.0} else if rear {44.45} else {43.47972}
+    let c=if m {12.5} else {12.7}
+    let pattern:Vec<SheetVertex>=[sh_point(0.0,c)]
+    let gap=if m {57.0} else {57.15}
+    let round_front=rear!=m
+    if round_front {
+        pattern.push(sh_arc(gap-r,0.0,gap-r,r,1))
+        pattern.push(sh_point(gap,r))
+    } else {pattern.push(sh_point(gap,0.0))}
+    let offset=if m {25.0} else {25.4}
+    let drop=if m {7.0} else {r}
+    // Recess rounds of radius r through two measured setback stations.
+    let h=std.f64.sqrt(r*r/(r*r+drop*drop)-0.25)
+    let x=gap+0.5*r+h*drop
+    let y=offset+0.5*drop-h*r
+    pattern.push(sh_arc(gap,offset,x,y,-1))
+    pattern.push(sh_point(gap+r,offset+drop))
+    pattern.push(sh_arc(width-gap-r,offset+drop,width-x,y,-1))
+    pattern.push(sh_point(width-gap,offset))
+    if round_front {
+        pattern.push(sh_arc(width-gap,r,width-gap+r,r,1))
+        pattern.push(sh_point(width-gap+r,0.0))
+    } else {pattern.push(sh_point(width-gap,0.0))}
+    pattern.push(sh_point(width-c,0.0))
+    pattern.push(sh_point(width,c))
+    pattern.push(sh_fold(width,depth))
+    pattern.push(sh_point(0.0,depth))
+    // Front profile begins on its outside chamfer.
+    let full:Vec<SheetVertex>=[pattern[0],sh_point(c,0.0)]
+    for i in 1..pattern.len() {full.push(pattern[i])}
+    let a=if m {20.0} else {19.05}
+    let b=if m {19.0} else {19.05}
+    let radius=if m {5.5} else {5.5626}
+    let holes:Vec<Vec<SheetVertex>>=[sh_circle(a,b,radius),sh_circle(width-a,b,radius)]
+    let sign=if rear {-1.0} else {1.0}
+    let o=V{x:if rear {p.x1} else {p.x0},y:join-sign*depth,z:p.base}
+    model.panel(AxisMap{o,x:V{x:sign},y:V{y:sign},z:V{z:1.0}},p.t,full,holes)?
+}
+
+priv fn ec_end(mut model:FoldedSheet,p:Enclosure,rear:bool) fails {Error} {
+    let a=p.x0+p.inset
+    let b=p.x1-p.inset
+    let sign=if rear {1.0} else {-1.0}
+    let h=if p.metric {57.7} else {57.27954}
+    let deck=if rear {p.back} else {p.front}
+    let y=deck+sign*p.r
+    let foot=y+sign*(p.t+p.r)
+    let web:Vec<SheetVertex>=[sh_fold(p.x0,p.axis),sh_point(p.x1,p.axis),sh_point(p.x1,h),
+        sh_point(b,h),sh_fold(b,p.elbow),sh_point(a,p.elbow),sh_point(a,h),sh_point(p.x0,h)]
+    model.panel(sh_xz(if rear {y+p.t} else {y}),p.t,web,[])?
+    model.bend(V{x:a,y:deck,z:p.elbow},V{x:b,y:deck,z:p.elbow},V{z:1.0},V{y:sign},p.r,p.t)?
+    model.bend(V{x:p.x0,y:foot,z:p.axis},V{x:p.x1,y:foot,z:p.axis},V{y:-sign},V{z:-1.0},p.r,p.t)?
+    ec_foot(mut model,p,rear,foot)?
+}
+
+priv fn ec_flap(mut model:FoldedSheet,p:Enclosure,a:f64,b:f64,h:f64) fails {Error} {
+    let m=p.metric
+    let k=std.f64.sqrt(0.5)
+    let center=p.x1+2.0*p.r+p.t
+    let r=if m {12.5} else {12.7}
+    let tip=if m {61.5} else {61.214}
+    let pattern:Vec<SheetVertex>=[sh_fold(a,0.0),sh_point(b,0.0),
+        sh_arc(b,tip-r,b-r,tip-r,1),sh_point(b-r,tip),
+        sh_arc(a+r,tip,a+r,tip-r,1),sh_point(a,tip-r)]
+    let mid=0.5*(a+b)
+    let extent=if m {31.0} else {30.734}
+    let holes:Vec<Vec<SheetVertex>>=[sh_circle(mid,extent,if m {13.5} else {13.5255})]
+    for i in 0..4 {
+        let dx:f64=if m {19.0} else {19.05}
+        let dy:f64=if m {16.0} else {15.875}
+        let x=mid+if i%2==0 {dx} else {-dx}
+        let row_center=if m {33.0} else {32.639}
+        let y=row_center+if i<2 {dy} else {-dy}
+        holes.push(sh_circle(x,y,if m {2.5} else {2.38125}))
+    }
+    let o=V{x:center-(p.r+p.t)*k,z:h+(p.r+p.t)*k}
+    let f=AxisMap{o,x:V{y:1.0},y:V{x:k,z:k},z:V{x:k,z:-k}}
+    model.panel(f,p.t,pattern,holes)?
+    model.bend(V{x:center,y:a,z:h},V{x:center,y:b,z:h},V{x:-1.0},V{x:-k,z:k},p.r,p.t)?
+}
+
+priv fn ec_side(mut model:FoldedSheet,p:Enclosure,right:bool) fails {Error} {
+    let m=p.metric
+    let x=if right {p.x1} else {p.x0}
+    let a=p.side0
+    let b=p.side1
+    let sign=if right {1.0} else {-1.0}
+    model.bend(V{x,y:a,z:p.post},V{x,y:b,z:p.post},V{z:-1.0},V{x:sign},p.r,p.t)?
+    let pattern:Vec<SheetVertex>=[sh_fold(a,p.post),sh_point(b,p.post)]
+    if !right {
+        let h=if m {129.2} else {128.90754}
+        let c=if m {25.0} else {25.4}
+        pattern.push(sh_point(b,h-c))
+        pattern.push(sh_point(b-c,h))
+        pattern.push(sh_point(a+c,h))
+        pattern.push(sh_point(a,h-c))
+    } else {
+        let h=if m {116.2} else {116.20754}
+        let lip=if m {113.2} else {113.56594}
+        let c=if m {12.5} else {12.7}
+        let l=if m {180.58726} else {181.12486}
+        let u=if m {305.58726} else {308.12486}
+        let shoulder=if m {15.0} else {15.24}
+        let ledge=if m {64.0} else {63.5}
+        pattern.push(sh_arc(b,h-c,b-c,h-c,1))
+        pattern.push(sh_point(b-c,h))
+        pattern.push(sh_point(u+ledge+shoulder,h))
+        pattern.push(sh_point(u+ledge,h-shoulder))
+        pattern.push(sh_point(u,h-shoulder))
+        pattern.push(sh_fold(u,lip))
+        pattern.push(sh_point(l,lip))
+        pattern.push(sh_point(l,h-shoulder))
+        pattern.push(sh_point(l-ledge,h-shoulder))
+        pattern.push(sh_point(l-ledge-shoulder,h))
+        pattern.push(sh_arc(a+c,h,a+c,h-c,1))
+        pattern.push(sh_point(a,h-c))
+        ec_flap(mut model,p,l,u,lip)?
+    }
+    let plane=if right {x+p.r} else {x-p.r-p.t}
+    model.panel(sh_yz(plane),p.t,pattern,[])?
+}
+
+pub fn enclosure(metric:bool) -> str fails {Error} {
+    let p=ec_dims(metric)
+    let model=FoldedSheet.new()
+    ec_deck(mut model,p)?
+    for i in 0..2 {
+        ec_side(mut model,p,i==1)?
+        ec_end(mut model,p,i==1)?
+    }
+    model.step()?
+}

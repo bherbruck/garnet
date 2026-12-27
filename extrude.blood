@@ -1,0 +1,106 @@
+namespace garnet
+
+@derive(std.Json)
+pub struct SketchArc {
+    pub center:Vec<f64>=[], pub radius:f64=0.0, pub start:f64=0.0, pub sweep:f64=0.0
+}
+@derive(std.Json)
+pub struct SketchEdge { pub line:Vec<Vec<f64>> = [], pub arc:Option<SketchArc> = .None }
+
+@derive(Copy)
+priv struct Run2 { x0:f64, x1:f64, y0:f64, y1:f64, ring:u64, edge:u64 }
+
+/// Extrude one rectilinear loop and its holes in a placed coordinate system.
+/// Sweep slabs at consecutive x events. Each horizontal run spanning a slab
+/// flips membership once. Between consecutive events the order of runs is
+/// fixed, so a single brick covers the entire interval between two flips.
+pub fn rect_extrude(frame:Placement, profile:[Vec<SketchEdge>], height:f64)
+    -> RectBody fails { RectError } {
+    if !(height > 0.0) || profile.is_empty() { fail .Invalid }
+    let runs:Vec<Run2> = []
+    let xs:Vec<f64> = []
+    for ring in 0..profile.len() {
+        let n = profile[ring].len()
+        if n == 0 { fail .Invalid }
+        if n > 2048 || runs.len()+n > 2048 { fail .Unsupported }
+        let signed = 0.0
+        for i in 0..n {
+            let line = profile[ring][i].line.view_of()
+            if line.is_empty() { fail .Unsupported }
+            if line.len() != 2 || line[0].len() != 2 || line[1].len() != 2 { fail .Invalid }
+            let x = line[0][0]
+            let y = line[0][1]
+            let u = line[1][0]
+            let v = line[1][1]
+            let next = profile[ring][(i+1)%n].line.view_of()
+            if next.is_empty() { fail .Unsupported }
+            if next[0].len() != 2 || next[0][0] != u || next[0][1] != v { fail .Invalid }
+            if x != u && y != v { fail .Unsupported }
+            if x == u && y == v { fail .Invalid }
+            signed += (x-profile[ring][0].line[0][0])*(v-y)
+            runs.push(.{x0:std.num.min(x,u),x1:std.num.max(x,u),
+                y0:std.num.min(y,v),y1:std.num.max(y,v),ring,edge:i})
+            xs.push(x)
+        }
+        if n < 4 || (ring == 0 && signed <= 0.0) || (ring != 0 && signed >= 0.0) { fail .Invalid }
+    }
+    for i in 0..runs.len() {
+        let a = runs[i]
+        for j in 0..i {
+            let b = runs[j]
+            let dx = std.num.min(a.x1,b.x1)-std.num.max(a.x0,b.x0)
+            let dy = std.num.min(a.y1,b.y1)-std.num.max(a.y0,b.y0)
+            if dx < 0.0 || dy < 0.0 { continue }
+            if dx > 0.0 || dy > 0.0 { fail .Invalid }
+            if a.ring == b.ring && (a.edge == b.edge+1 || (b.edge == 0 && a.edge+1 == profile[a.ring].len())) { continue }
+            if (a.x0 < b.x0 && b.x0 < a.x1 && b.y0 < a.y0 && a.y0 < b.y1) ||
+               (b.x0 < a.x0 && a.x0 < b.x1 && a.y0 < b.y0 && b.y0 < a.y1) { fail .Invalid }
+            // A point contact can require a non-manifold edge.
+            fail .Unsupported
+        }
+    }
+    xs.sort_by { (a:f64,b:f64) -> Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let bricks:Vec<Brick> = []
+    for i in 1..xs.len() {
+        let x = xs[i-1]
+        let u = xs[i]
+        if x == u { continue }
+        let hits:Vec<Run2> = []
+        for a in runs {
+            if a.x0 <= x && u <= a.x1 { hits.push(a) }
+        }
+        hits.sort_by { (a:Run2,b:Run2) -> Ordering => if a.y0 < b.y0 { .Less } else if a.y0 > b.y0 { .Greater } else { .Equal } }
+        let inside = Vec.filled(profile.len(),false)
+        let hole = false
+        let open = false
+        let start = 0.0
+        for a in hits {
+            inside[a.ring] = !inside[a.ring]
+            if a.ring > 0 {
+                if !inside[0] || inside[a.ring] == hole { fail .Invalid }
+                hole = inside[a.ring]
+            } else if hole { fail .Invalid }
+            if open {
+                if bricks.len() >= 65536 { fail .Unsupported }
+                bricks.push(.{lo:.{x,y:start,z:0.0},hi:.{x:u,y:a.y0,z:height}})
+            } else { start = a.y0 }
+            open = !open
+        }
+        if open { fail .Invalid }
+    }
+    from_bricks(frame,bricks)?
+}
+
+priv fn plate_loop(x:f64,y:f64,u:f64,v:f64) -> Vec<SketchEdge> {
+    [SketchEdge {line:[[x,y],[u,y]]}, SketchEdge {line:[[u,y],[u,v]]},
+     SketchEdge {line:[[u,v],[x,v]]}, SketchEdge {line:[[x,v],[x,y]]}]
+}
+
+test "prism with a through pocket at a submicron offset" {
+    let frame = Placement { origin:.{x:1.0,y:2.0,z:3.0},x:.{x:0.0,y:1.0,z:0.0},
+                            y:.{x:0.0,y:0.0,z:1.0},z:.{x:1.0,y:0.0,z:0.0} }
+    let profile = [plate_loop(0.0,0.0,6.0,4.0),plate_loop(3.0000001,1.0,1.0000001,3.0)]
+    let shape = rect_extrude(frame,profile,2.5)?
+    assert std.f64.abs(shape.volume()-50.0) < 1.0e-10
+    assert std.f64.abs(shape.area()-110.0) < 1.0e-10
+}

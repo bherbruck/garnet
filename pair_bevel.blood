@@ -1,0 +1,104 @@
+namespace garnet
+
+// In a plane normal to the sharp seam let u point along a cylinder's
+// tangent toward its exposed wall, and n be its radial normal. A straight
+// setback D has displacement D*(cos(a)*u-sin(a)*n). With axial component
+// l = u.axis, the cylinder equation becomes
+//     sin(a) = D/(2R) * (1-l²+l²*sin(a)²).
+// Take its smaller root in cancellation-free form.
+priv fn xj_contact(p:XYZ,n:XYZ,u:XYZ,l:f64,r:f64,d:f64) -> XYZ {
+    let h=d/r
+    let t=l*l
+    let s=h*(1.0-t)/(1.0+std.f64.sqrt(1.0-h*h*t*(1.0-t)))
+    rx_add(p,rx_scale(rx_sub(rx_scale(u,pm_width(1.0,s)),rx_scale(n,s)),d))
+}
+
+@derive(Copy)
+priv struct XjRule {p:XYZ,a:XYZ,b:XYZ,tangent:XYZ}
+priv fn xj_rule(f:XjBody,t:f64) -> XjRule {
+    let x=f.stem*std.f64.cos(t)
+    let y=f.stem*std.f64.sin(t)
+    let z=pm_width(f.bar,y)
+    let p=XYZ{x,y,z}
+    let v=XYZ{x:-y,y:x,z:-x*y/z}
+    let tangent=rx_scale(v,1.0/rx_len(v))
+    let n=XYZ{x:0.0,y:y/f.bar,z:z/f.bar}
+    let m=XYZ{x:x/f.stem,y:y/f.stem,z:0.0}
+    let u=rx_cross(tangent,n)
+    let w=rx_scale(rx_cross(m,tangent),f.sign)
+    let a=xj_contact(p,n,u,u.x,f.bar,f.r)
+    let b=xj_contact(p,m,w,w.z,f.stem,f.bevel)
+    .{p,a,b,tangent}
+}
+
+// Areas of hidden skins by Green's theorem on the two unrolled
+// cylinders, then flux and area of the ruled replacement patch.
+priv fn xj_bevel_station(f:XjBody,t:f64) -> XYZ {
+    let q=xj_rule(f,t)
+    let delta=1.0e-5
+    let lo=xj_rule(f,t-delta)
+    let hi=xj_rule(f,t+delta)
+    let da=rx_scale(rx_sub(hi.a,lo.a),0.5/delta)
+    let db=rx_scale(rx_sub(hi.b,lo.b),0.5/delta)
+    let dphi=(da.y*q.a.z-da.z*q.a.y)/(f.bar*f.bar)
+    let dtheta=(db.y*q.b.x-db.x*q.b.y)/(f.stem*f.stem)
+    let cut=f.bar*(q.a.x*dphi-q.p.x*q.p.x/q.p.z)
+    let wall=f.sign*f.stem*(q.b.z*dtheta-q.p.z)
+    let area= -cut-wall
+    let flux= -f.bar*cut-f.sign*f.stem*wall
+    let link=rx_sub(q.b,q.a)
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    for i in 0..4 {
+        for sign in [-1.0f64,1.0] {
+            let u=0.5*(1.0+sign*nodes[i])
+            let direction=rx_add(rx_scale(da,1.0-u),rx_scale(db,u))
+            let n=rx_cross(direction,link)
+            area+=0.5*weights[i]*rx_len(n)
+            flux+=0.5*weights[i]*rx_dot(n,q.a)
+        }
+    }
+    .{x:flux/3.0,y:area,z:0.0}
+}
+
+// Find the normal plane through this sample. Within that plane the
+// active bevel is a line between two opposite skin contacts.
+priv fn xj_bevel_distance(f:XjBody,p:XYZ,base:f64) -> f64 {
+    let r=std.num.max(f.r,f.bevel)
+    if std.f64.abs(std.f64.hypot(p.x,p.y)-f.stem)>r+1e-7 ||
+       std.f64.abs(std.f64.hypot(p.y,p.z)-f.bar)>r+1e-7 {return base}
+    let t=std.f64.atan2(p.y,p.x)
+    for _ in 0..12 {
+        let x=f.stem*std.f64.cos(t)
+        let y=f.stem*std.f64.sin(t)
+        let z=pm_width(f.bar,y)
+        let dz= -x*y/z
+        let ddz=(y*y-x*x-dz*dz)/z
+        let a=p.y*x-p.x*y+(p.z-z)*dz
+        let b=p.x*x+p.y*y+dz*dz-(p.z-z)*ddz
+        if b<=0.0 {return base}
+        t+=a/b
+        if std.f64.abs(a/b)<1e-13 {break}
+    }
+    let q=xj_rule(f,t)
+    if rx_len(rx_sub(p,q.p))>r+1e-7 {return base}
+    let n=rx_cross(q.tangent,rx_sub(q.b,q.a))
+    let d=rx_dot(n,rx_sub(p,q.a))/rx_len(n)
+    if f.sign>0.0 {std.num.min(d,base)} else {std.num.max(d,base)}
+}
+
+@derive(std.Json)
+priv struct XjRequest {edge:Vec<f64>,face:Vec<f64>,d1:f64,d2:f64}
+pub fn pair_two(p:PairBody,line:str) -> PairBody fails {RectError} {
+    let q=std.json.decode<XjRequest>(line) ?? fail .Invalid
+    let point=wire_vector(q.face)?
+    let a=patch_distance(p.a,point)
+    let b=patch_distance(p.b,point)
+    let on_a=std.f64.abs(a)<1e-7
+    let on_b=std.f64.abs(b)<1e-7
+    if on_a==on_b {fail .Invalid}
+    let first=on_a==(p.a.r>p.b.r)
+    let u=if first {q.d1} else {q.d2}
+    let v=if first {q.d2} else {q.d1}
+    pair_blend(p,"chamfer_two",[wire_vector(q.edge)?],[u,v])?
+}

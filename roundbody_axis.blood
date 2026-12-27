@@ -1,0 +1,201 @@
+namespace garnet
+
+// A pair of coaxial solid cylinders or conical frusta becomes a union
+// of axisymmetric strips. Radius is affine on each height interval.
+// The strip endpoints are the four cap heights and a possible crossing.
+@derive(Copy)
+pub struct RbBand { lo:f64=0.0, hi:f64=0.0, i:f64=0.0, j:f64=0.0, a:f64=0.0, b:f64=0.0 }
+
+priv fn rb_scaled(b:RbBand,r:f64,h:f64) -> RbBand {
+    .{lo:b.lo*h,hi:b.hi*h,i:b.i*r,j:b.j*r,a:b.a*r,b:b.b*r}
+}
+
+priv fn rb_radius(a:f64,b:f64,t:f64) -> f64 {
+    a+(b-a)*std.num.clamp(t,0.0,1.0)
+}
+
+priv fn rb_bands(s:RoundBody) -> Vec<RbBand> {
+    if s.mode==4 {
+        let restored:Vec<RbBand>=[]
+        for b in [s.band0,s.band1,s.band2,s.band3] {
+            if b.hi>b.lo {restored.push(b)}
+        }
+        return restored
+    }
+    let events:Vec<f64>=[0.0,s.h,s.lo2,s.hi2]
+    let den=s.hi2-s.lo2
+    let low=std.num.max(s.lo2,0.0)
+    let high=std.num.min(s.hi2,s.h)
+    if low<high {
+        let x=rb_radius(s.r,s.top,low/s.h)-rb_radius(s.r2,s.top2,(low-s.lo2)/den)
+        let y=rb_radius(s.r,s.top,high/s.h)-rb_radius(s.r2,s.top2,(high-s.lo2)/den)
+        if x*y<0.0 {events.push(low+(high-low)*x/(x-y))}
+    }
+    events.sort_by { (a:f64,b:f64) -> Ordering => if a<b {.Less} else if a>b {.Greater} else {.Equal} }
+    let out:Vec<RbBand>=[]
+    for k in 1..events.len() {
+        let lo=events[k-1]
+        let hi=events[k]
+        if lo>=hi {continue}
+        let left=lo>=0.0 && hi<=s.h
+        let right=lo>=s.lo2 && hi<=s.hi2
+        if (!left && !right) || (s.mode==2 && !(left && right)) || (s.mode==3 && !left) {continue}
+        let a=if left {rb_radius(s.r,s.top,lo/s.h)} else {0.0}
+        let b=if left {rb_radius(s.r,s.top,hi/s.h)} else {0.0}
+        let c=if right {rb_radius(s.r2,s.top2,(lo-s.lo2)/den)} else {0.0}
+        let d=if right {rb_radius(s.r2,s.top2,(hi-s.lo2)/den)} else {0.0}
+        if s.mode==3 {
+            if a+b>c+d {out.push(.{lo,hi,i:std.num.min(c,a),j:std.num.min(d,b),a,b})}
+        } else if (a+b>=c+d)==(s.mode==1) {
+            out.push(.{lo,hi,i:0.0,j:0.0,a,b})
+        } else {out.push(.{lo,hi,i:0.0,j:0.0,a:c,b:d})}
+    }
+    out
+}
+
+priv fn rb_sqdiff(x:f64,y:f64) -> f64 {(x-y)*(x+y)}
+
+priv fn rb_overlap_disk(a:RbBand,b:RbBand) -> f64 {
+    if a.hi!=b.lo {return 0.0}
+    let r=std.num.min(a.b,b.a)
+    let i=std.num.max(a.j,b.i)
+    if r<=i {0.0} else {std.f64.PI*rb_sqdiff(r,i)}
+}
+
+// Three-point Gauss-Legendre integrates degree-four moments exactly
+// in real arithmetic. Form differences as (R-r)(R+r) for thin annuli.
+priv fn rb_band_mass(bands:[RbBand]) -> RbMass {
+    let mass=0.0
+    let polar=0.0
+    let moment=0.0
+    let inertia=0.0
+    let area=0.0
+    let g=std.f64.sqrt(0.6)
+    for k in 0..bands.len() {
+        let s=bands[k]
+        let h=s.hi-s.lo
+        area+=std.f64.PI*(rb_sqdiff(s.a,s.i)+rb_sqdiff(s.b,s.j)+
+            (s.a+s.b)*std.f64.hypot(h,s.a-s.b)+(s.i+s.j)*std.f64.hypot(h,s.i-s.j))
+        if k>0 {area-=2.0*rb_overlap_disk(bands[k-1],s)}
+        for x in [-g,0.0,g] {
+            let u=0.5*(1.0+x)
+            let r=rb_radius(s.a,s.b,u)
+            let inner=rb_radius(s.i,s.j,u)
+            let dm=std.f64.PI*h*rb_sqdiff(r,inner)*(if x==0.0 {8.0} else {5.0})/18.0
+            let v=s.lo+u*h
+            let delta=v-moment
+            if dm>0.0 {
+                mass+=dm
+                moment+=delta*(dm/mass)
+                inertia+=delta*(v-moment)*dm
+            }
+            polar+=0.5*(r*r+inner*inner)*dm
+        }
+    }
+    if mass==0.0 {return .{vol:0.0,z:0.0,axial:0.0,transverse:0.0,area:0.0}}
+    .{vol:mass,z:moment,axial:polar/mass,transverse:(inertia+0.5*polar)/mass,area}
+}
+
+priv fn rb_composite(a:RoundBody,b:RoundBody,mode:u64) -> RoundBody fails {RectError} {
+    let p=rb_parallel(a,b)?
+    if p.d>1e-10 || a.inner>0.0 || b.inner>0.0 {fail .Unsupported}
+    let flip=rx_dot(a.frame.z,b.frame.z)<0.0
+    let b0=if flip {b.top} else {b.r}
+    let b1=if flip {b.r} else {b.top}
+    if p.lo>=p.hi {fail .Failed}
+    .{frame:a.frame,kind:5,r:a.r,top:a.top,h:a.h,lo2:p.lo,hi2:p.hi,r2:b0,top2:b1,mode}
+}
+
+priv fn rb_segments(s:RoundBody,bands:[RbBand],p:XYZ) -> str {
+    let q=rb_local(s.frame,rx_sub(p,s.frame.origin))
+    let r=std.f64.hypot(q.x,q.y)
+    let z=q.z
+    let inside=false
+    let eps=1.01e-7
+    for k in 0..bands.len() {
+        let e=bands[k]
+        if e.lo-z>eps || z-e.hi>eps {continue}
+        let h=e.hi-e.lo
+        let u=(z-e.lo)/h
+        let i=rb_radius(e.i,e.j,u)
+        let a=rb_radius(e.a,e.b,u)
+        if z>=e.lo && z<=e.hi && r>=i && r<=a {inside=true}
+        for j in 0..2 {
+            let x=if j==0 {e.a} else {e.i}
+            let y=if j==0 {e.b} else {e.j}
+            if x==0.0 && y==0.0 {continue}
+            let t=std.num.clamp(((r-x)*(y-x)+(z-e.lo)*h)/((y-x)*(y-x)+h*h),0.0,1.0)
+            if std.f64.hypot(r-(x+t*(y-x)),z-(e.lo+t*h))<=eps {return "on"}
+        }
+        if std.f64.abs(z-e.lo)<=eps && r>=e.i && r<=e.a {
+            if k==0 {return "on"}
+            let prev=bands[k-1]
+            if prev.hi!=e.lo || r<prev.j || r>prev.b {return "on"}
+        }
+        if std.f64.abs(z-e.hi)<=eps && r>=e.j && r<=e.b {
+            if k+1==bands.len() {return "on"}
+            let after=bands[k+1]
+            if after.lo!=e.hi || r<after.i || r>after.a {return "on"}
+        }
+    }
+    if inside {"in"} else {"out"}
+}
+
+priv fn rb_band_ray(s:RoundBody,bands:[RbBand],origin:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let unit=rb_unit(direction)?
+    let hits:Vec<f64>=[]
+    for b in bands {
+        let frame=s.frame
+        frame.origin=rx_add(frame.origin,rx_scale(frame.z,b.lo))
+        for i in 0..2 {
+            let a=if i==0 {b.a} else {b.i}
+            let c=if i==0 {b.b} else {b.j}
+            if a+c==0.0 {continue}
+            let t=round_cone(frame,a,c,b.hi-b.lo)?
+            for w in rb_ray(t,origin,unit)? {
+                let p=rx_add(origin,rx_scale(unit,w))
+                if rb_segments(s,bands,p)=="on" {hits.push(w)}
+            }
+        }
+    }
+    hits
+}
+
+priv fn rb_band_query(s:RoundBody,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let bands=rb_bands(s)
+    let m=rb_band_mass(bands)
+    if bands.is_empty() || !(m.vol>0.0 && m.area>0.0 && std.f64.is_finite(m.vol+m.area)) {fail .Failed}
+    match cmd {
+        "betti" => std.json.encode(rb_band_betti(bands))
+        "bounding_box" => std.json.encode(rb_band_box(s,bands))
+        "volume" => std.json.encode(m.vol)
+        "area" => std.json.encode(m.area)
+        "inertia" => std.json.encode(rb_inertia(s,m))
+        "centroid" => std.json.encode(rx_array(rx_add(s.frame.origin,rx_scale(s.frame.z,m.z))))
+        "check" => {
+            let _=rb_frame(s.frame)?
+            for b in bands {
+                if b.lo>=b.hi || b.a<b.i || b.b<b.j || b.i<0.0 || b.j<0.0 || (b.a==b.i && b.b==b.j) {
+                    return r#"["invalid spun interval"]"#
+                }
+            }
+            "[]"
+        }
+        "classify" => {
+            let words:Vec<str>=[]
+            for p in points {words.push(rb_segments(s,bands,p))}
+            std.json.encode(words)
+        }
+        "raycast" => {
+            if points.len()!=2 {fail .Invalid}
+            std.json.encode(rb_band_ray(s,bands,points[0],points[1])?)
+        }
+        "section_area" => {
+            if points.len()!=2 {fail .Invalid}
+            let area=rb_spun_area(s,bands,points[0],points[1])?
+            std.json.encode(area)
+        }
+        _ => fail .Unsupported
+    }
+}
+

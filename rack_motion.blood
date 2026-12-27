@@ -1,0 +1,81 @@
+namespace garnet.revolution
+
+/// Generating rack in the plane transverse to the wheel axis. All
+/// dimensions refer to the pitch line or to the tooth's sharp tip.
+@derive(Copy)
+pub struct RackTooth {pub pitch:f64,pub root:f64,pub half:f64,pub pressure:f64}
+
+/// The blank sees the rack first slide tangentially, then turn. At a
+/// given ordinate y in the instantaneous rack frame the contact on a
+/// flank obeys x + y*tan(pressure) = pitch. The root instead follows
+/// a tip corner until that station is reached.
+priv fn rolling_tooth(tool:RackTooth,sign:f64,y:f64,corner:bool) -> V {
+    let slope=std.f64.tan(tool.pressure)
+    let x=if corner {tool.root} else {tool.pitch-slope*y}
+    let offset=tool.half+(x-tool.pitch)*slope
+    let angle=(offset-y)/tool.pitch
+    let p=rotate_flat(V{x,y},angle)
+    V{x:p.x,y:sign*p.y}
+}
+
+priv fn tooth_wall(mut s:PatchShell,mut w:Writer,tool:RackTooth,sign:f64,corner:bool,y0:f64,y1:f64,
+                   p:V,q:V,height:f64) fails {Error} {
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for i in 0..4 {
+        let row:Vec<V>=[]
+        for j in 0..=8 {
+            let y=y0+(y1-y0)*(8*i+j).to_f64()/32.0
+            row.push(rolling_tooth(tool,sign,y,corner))
+        }
+        let controls=interpolating_control(row,basis)
+        for j in 0..8 {cp.push(controls[j])}
+    }
+    cp[0]=p
+    cp.push(q)
+    contour_wall(mut s,mut w,cp,equal_spans(8,4),0.0,height,sign>0.0)?
+}
+
+/// Generate a single tooth space by a translating rack in mesh with
+/// the rotating blank. The parameter interval must cover both contacts.
+pub fn cut_by_rack(tool:RackTooth,r:f64,height:f64,roll:f64) -> str fails {Error} {
+    let p=tool.pitch
+    let a=tool.root
+    let m=std.f64.tan(tool.pressure)
+    let cs=std.f64.cos(tool.pressure)
+    if !(r>p && p>a && a>p*cs*cs && m>0.0 && tool.half>m*(p-a) && height>0.0) {
+        fail Error{reason:"requires a rack with no undercut"}
+    }
+    let y0=(p-a)/m
+    let y1=(p*m-std.f64.sqrt((1.0+m*m)*r*r-p*p))/(1.0+m*m)
+    if std.f64.abs((tool.half-m*(p-a)-y0)/p)>roll || std.f64.abs((tool.half-y1*(1.0+m*m))/p)>roll {
+        fail Error{reason:"rack motion is too short"}
+    }
+    let s=PatchShell{}
+    let w=raised(false)
+    w.position=.Some(AxisMap{o:V{},x:V{x:1.0},y:V{z:-1.0},z:V{y:1.0}})
+    let base:Vec<V>=[]
+    let top:Vec<V>=[]
+    for sign in [1.0f64,-1.0] {
+        let a0=rolling_tooth(tool,sign,0.0,true)
+        let b=rolling_tooth(tool,sign,y0,true)
+        let c=rolling_tooth(tool,sign,y1,false)
+        tooth_wall(mut s,mut w,tool,sign,true,0.0,y0,a0,b,height)?
+        tooth_wall(mut s,mut w,tool,sign,false,y0,y1,b,c,height)?
+        let y=V{y:sign*r}
+        let x=V{x:-r}
+        z_strip(mut s,mut w,V{},c,y,0.0,height,true)?
+        z_strip(mut s,mut w,V{},y,x,0.0,height,true)?
+        if sign>0.0 {
+            base.push(a0);base.push(b);base.push(c);base.push(y);base.push(x)
+        } else {
+            base.push(y);base.push(c);base.push(b);base.push(a0)
+            z_strip(mut s,mut w,V{},a0,base[0],0.0,height,true)?
+        }
+    }
+    for point in base {top.push(z_at(point,height))}
+    flat_face(mut s,mut w,base,V{z:-1.0})?
+    flat_face(mut s,mut w,top,V{z:1.0})?
+    seal_shell(move w,s)?
+}
+

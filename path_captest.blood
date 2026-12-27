@@ -1,0 +1,31 @@
+namespace garnet
+
+test "circular terminal sweep trims respect distinct setback distances" {
+    let axis:Vec<XYZ>=[]
+    for i in 0..9 {axis.push(rx_scale(bench_frame().z,i.to_f64()*0.25))}
+    let cap=PtCap{axis:move axis,f:bench_frame(),r:2.0,w:0.35,h:0.20,round:false,sign:1.0}
+    let k=pc_at(cap,0.0)?
+    assert sr_near(k.a,pr_xy(1.65,0.0))
+    assert sr_near(k.b,.{x:2.0,y:0.0,z:0.20})
+    assert pc_gap(cap,.{x:1.9,y:0.0,z:0.05},-0.05)?>0.0
+    cap.round=true
+    cap.h=cap.w
+    let arc=pc_at(cap,0.0)?
+    assert std.f64.abs(arc.angle-std.f64.PI*0.5)<1e-10
+    assert sr_near(pc_map(cap,arc,1.0,false),arc.b)
+    assert sr_near(pc_map(cap,arc,1.0,true),arc.b)
+}
+
+test "pipe chamfer agrees with volume and area of a conical frustum" {
+    let f=bench_frame()
+    let path=path_solid(r#"{"frame":{"origin":[0,0,0],"x":[1,0,0],"y":[0,1,0],"z":[0,0,1]},"path":{"ctrl":[[0,0,0],[0,0,6],[0,0,12],[0,0,18]],"degree":3,"knots":[0,0,0,0,1,1,1,1]},"profile":[[{"arc":{"center":[0,0],"radius":2.5,"start":0,"sweep":6.283185307179586}}]]}"#)?
+    let .Swept(a)=path else {assert false;return}
+    let b=pt_edit(a,[pr_xy(2.5,0.0)],[0.4],false,.Some(f.origin),0.3)?
+    let .Swept(q)=b else {assert false;return}
+    let pi=std.f64.PI
+    let volume=pi*(18.0*2.5*2.5-0.3*(2.5*0.4-0.4*0.4/3.0))
+    let area=pi*(5.0*17.7+2.5*2.5+2.1*2.1+4.6*0.5)
+    assert std.f64.abs(q.volume-volume)<1e-7
+    assert std.f64.abs(q.area-area)<1e-7
+}
+

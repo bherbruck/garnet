@@ -1,0 +1,232 @@
+namespace garnet.revolution
+
+// Through cut by a translated drum, rounded drum or ellipsoid. Project to
+// the plane normal to the push before shearing each section to constant z.
+@derive(std.Json)
+pub struct SlideTool {
+    pub length:f64=20.0,pub width:f64=10.0,pub thickness:f64=4.0,
+    pub radius:f64=2.0,pub span:f64=8.0,pub rounded:f64=0.0,pub flat:f64=0.0,
+    pub tilt:f64=0.0,pub lean:f64=90.0,
+}
+
+@derive(Copy)
+priv struct SlideEdge { a:V,b:V,r:f64=0.0,s:f64=0.0 }
+
+priv fn sd_point(edge:SlideEdge,t:f64) -> V {
+    if edge.r==0.0 {return addv(mul(edge.a,1.0-t),mul(edge.b,t))}
+    let q=sp_blend(edge.b.x,edge.b.y,t)
+    V{x:edge.a.x+edge.r*std.f64.cos(q),y:edge.a.y+edge.s*std.f64.sin(q)}
+}
+
+priv fn sd_segment(mut out:Vec<SlideEdge>,ax:f64,ay:f64,bx:f64,by:f64) {
+    if ax!=bx || ay!=by {out.push(.{a:V{x:ax,y:ay},b:V{x:bx,y:by}})}
+}
+
+priv fn sd_quarter(mut out:Vec<SlideEdge>,x:f64,y:f64,r:f64,s:f64,index:i64) {
+    if !(r>0.0) {return}
+    let a=index.to_f64()*std.f64.HALF_PI
+    out.push(.{a:V{x,y},b:V{x:a,y:a+std.f64.HALF_PI},r,s})
+}
+
+priv fn sd_drum(q:SlideTool,k:f64) -> Vec<SlideEdge> {
+    let b=q.span*0.5
+    let r=q.radius
+    let out:Vec<SlideEdge>=[]
+    let x=std.f64.abs(k)*r
+    let left=if q.rounded==2.0 {r-q.flat} else {0.0}
+    let right=if q.rounded>=1.0 {r-q.flat} else {0.0}
+    sd_segment(mut out,-b+left,-r,b-right,-r)
+    if x>0.0 {
+        sd_quarter(mut out,b,0.0,x,r,-1)
+        sd_quarter(mut out,b,0.0,x,r,0)
+    } else {
+        sd_quarter(mut out,b-right,-r+right,right,right,-1)
+        sd_segment(mut out,b,-r+right,b,r-right)
+        sd_quarter(mut out,b-right,r-right,right,right,0)
+    }
+    sd_segment(mut out,b-right,r,-b+left,r)
+    if x>0.0 {
+        sd_quarter(mut out,-b,0.0,x,r,1)
+        sd_quarter(mut out,-b,0.0,x,r,2)
+    } else {
+        sd_quarter(mut out,-b+left,r-left,left,left,1)
+        sd_segment(mut out,-b,r-left,-b,-r+left)
+        sd_quarter(mut out,-b+left,-r+left,left,left,2)
+    }
+    out
+}
+
+priv fn sd_plate(mut s:PatchShell,mut w:Writer,q:SlideTool,x:f64,lo:f64) -> Vec<V> fails {Error} {
+    let y=q.width*0.5
+    let z=lo+q.thickness
+    let end=x+q.length
+    let p:Vec<V>=[V{x,y:-y,z:lo},V{x:end,y:-y,z:lo},V{x:end,y,z:lo},V{x,y,z:lo}]
+    for i in 0..4 {
+        let a=p[i]
+        let b=p[(i+1)%4]
+        let c=V{x:b.x,y:b.y,z}
+        let d=V{x:a.x,y:a.y,z}
+        let pts:[V;4]=[a,b,c,d]
+        let ring:Vec<u64>=[]
+        for j in 0..4 {sp_link(mut s,mut w,mut ring,pts[j],pts[(j+1)%4],[],bezier_basis(2),true)?}
+        let dir=vminus(b,a)
+        let plane=plane_at(mut w,a,dir,V{x:dir.y,y:-dir.x})?
+        s.faces.push(w.face(ring,plane,true))
+    }
+    p
+}
+
+priv fn sd_level(points:[V],z:f64) -> Vec<V> {
+    let p:Vec<V>=[]
+    for a in points {p.push(V{x:a.x,y:a.y,z})}
+    p
+}
+
+priv fn sd_map(p:V,q:SlideTool,z:f64,k:f64) -> V {
+    let a=q.tilt*std.f64.PI/180.0
+    let h=z-0.5*q.thickness
+    let x=q.length*0.5+p.x+k*(h/std.f64.cos(a)+p.y*std.f64.tan(a))
+    let y=p.y/std.f64.cos(a)+h*std.f64.tan(a)
+    V{x,y,z}
+}
+
+pub fn drum_through(q:SlideTool) -> str fails {Error} {
+    if !(q.length>q.span && q.width>0.0 && q.radius>0.0 && q.span>0.0 && q.thickness>0.0 &&
+         q.flat>=0.0 && q.flat<q.radius && std.f64.abs(q.tilt)<90.0 &&
+         q.lean>0.0 && q.lean<180.0 && (q.rounded==0.0 || q.lean==90.0) &&
+         q.rounded*(q.radius-q.flat)<q.span) {fail Error{reason:"invalid drum"}}
+    let k=std.f64.tan((90.0-q.lean)*std.f64.PI/180.0)
+    let path=sd_drum(q,k)
+    let s=PatchShell{}
+    let w=raised(false)
+    let a=sd_plate(mut s,mut w,q,0.0,0.0)?
+    let b=sd_level(a,q.thickness)
+    let bottom:Vec<V>=[]
+    let top:Vec<V>=[]
+    for e in path {
+        let p=sd_point(e,0.0)
+        bottom.push(sd_map(p,q,0.0,k))
+        top.push(sd_map(p,q,q.thickness,k))
+        sp_patch(mut s,mut w,1,1,false) { u,v =>
+            sd_map(sd_point(e,u),q,q.thickness*v,k)
+        }?
+    }
+    sp_end(mut s,mut w,a,bottom,false)?
+    sp_end(mut s,mut w,b,top,true)?
+    seal_shell(move w,s)?
+}
+
+@derive(Copy,std.Json)
+pub struct SlideRing {pub major:f64=10.0,pub minor:f64=3.0,pub travel:f64=24.0}
+
+priv fn sd_ring(q:SlideRing,j:u64,u:f64,v:f64) -> V {
+    let t=std.f64.PI*(v-0.5)
+    let h=q.minor*std.f64.cos(t)
+    let z=q.minor*std.f64.sin(t)
+    let r=q.major+h
+    let l=q.travel
+    if j==0 {return V{x:l*u,y:-r,z}}
+    if j==2 {return V{x:l*(1.0-u),y:r,z}}
+    if j==1 || j==3 {
+        let a=std.f64.PI*(u-0.5)
+        let p=sp_point(r,a,z)
+        return if j==1 {V{x:p.x+l,y:p.y,z}} else {V{x:-p.x,y:-p.y,z}}
+    }
+    // The material missing throughout the slide is the intersection of
+    // the endpoint holes. A convex disk containing both endpoints of a
+    // translation contains every point on their connecting segment.
+    let d=q.major-h
+    let angle=std.f64.acos(0.5*l/d)
+    let a=if j%2==0 {angle*(u-1.0)} else {angle*u}
+    let p=sp_point(d,a,z)
+    if j<6 {p} else {V{x:l-p.x,y:-p.y,z}}
+}
+
+pub fn slide_ring(q:SlideRing) -> str fails {Error} {
+    if !(q.major>q.minor && q.minor>0.0 && q.travel>0.0 &&
+         (q.travel>=2.0*q.major || q.travel<2.0*(q.major-q.minor))) {
+        fail Error{reason:"changes of hole topology along the slide are unsupported"}
+    }
+    let s=PatchShell{}
+    let w=raised(false)
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    let h0:Vec<V>=[]
+    let h1:Vec<V>=[]
+    let n:u64=if q.travel>=2.0*q.major {4} else {8}
+    for i in 0..n {
+        if i<4 {
+            low.push(sd_ring(q,i,0.0,0.0))
+            high.push(sd_ring(q,i,0.0,1.0))
+        } else {
+            h0.push(sd_ring(q,i,0.0,0.0))
+            h1.push(sd_ring(q,i,0.0,1.0))
+        }
+        sp_patch(mut s,mut w,3,if i<4 {3} else {8},i<4) { u,v => sd_ring(q,i,u,v) }?
+    }
+    sp_end(mut s,mut w,low,h0,false)?
+    sp_end(mut s,mut w,high,h1,true)?
+    seal_shell(move w,s)?
+}
+
+// The shadow of an ellipsoid under an oblique translation is an ellipse.
+// In constant-z sections its shape matrix is diag(a²,b²)+c²*d*d^T,
+// with d the transverse displacement per unit rise.
+@derive(Copy)
+pub struct SlideEllipse {
+    pub a:f64,pub b:f64,pub c:f64,pub dx:f64,pub dy:f64,pub height:f64=4.0,
+}
+
+priv fn sd_ellipse(q:SlideEllipse,t:f64,z:f64) -> V {
+    let x=q.c*q.dx
+    let y=q.c*q.dy
+    let a=std.f64.sqrt(q.a*q.a+x*x)
+    let b=x*y/a
+    let d=std.f64.sqrt(q.b*q.b+y*y-b*b)
+    let h=z-q.height*0.5
+    V{x:a*std.f64.cos(t)+q.dx*h,y:b*std.f64.cos(t)+d*std.f64.sin(t)+q.dy*h,z}
+}
+
+priv fn sd_solid(mut w:Writer,s:PatchShell) -> u64 fails {Error} {
+    for i in s.senses {if i!=2 {fail Error{reason:"unpaired trim"}}}
+    let shell=w.record("CLOSED_SHELL('',(${refs(s.faces)}))")
+    w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+}
+
+priv fn sd_components(move w:Writer,ids:[u64]) -> str {
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${refs(ids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+priv fn sd_ellipse_stock(mut w:Writer,q:SlideEllipse,length:f64,core:bool) -> u64 fails {Error} {
+    let s=PatchShell{}
+    let low:Vec<V>=[]
+    let high:Vec<V>=[]
+    for i in 0..4 {
+        let a=i.to_f64()*std.f64.HALF_PI
+        low.push(sd_ellipse(q,a,0.0))
+        high.push(sd_ellipse(q,a,q.height))
+        sp_patch(mut s,mut w,2,1,core) { u,v => sd_ellipse(q,a+std.f64.HALF_PI*u,q.height*v) }?
+    }
+    if core {
+        sp_end(mut s,mut w,low,[],false)?
+        sp_end(mut s,mut w,high,[],true)?
+    } else {
+        let stock=SlideTool{length,width:length,thickness:q.height}
+        let bottom=sd_plate(mut s,mut w,stock,-length*0.5,0.0)?
+        sp_end(mut s,mut w,bottom,low,false)?
+        sp_end(mut s,mut w,sd_level(bottom,q.height),high,true)?
+    }
+    sd_solid(mut w,s)?
+}
+
+pub fn elliptic_punch(q:SlideEllipse,length:f64,core_radius:f64) -> str fails {Error} {
+    let w=raised(false)
+    let solids:Vec<u64>=[sd_ellipse_stock(mut w,q,length,false)?]
+    if core_radius>0.0 {
+        let r=core_radius
+        solids.push(sd_ellipse_stock(mut w,SlideEllipse{a:r,b:r,c:r,..q},length,true)?)
+    }
+    sd_components(move w,solids)
+}
+

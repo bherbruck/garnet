@@ -1,0 +1,27 @@
+namespace garnet
+
+test "rolling contact at equal radii degenerates to an octant" {
+    // When d=r, subtracting the cylindrical contact strips from the
+    // ball's spherical octant leaves exactly this change in area.
+    let r=2.75f64
+    let change=ch_strip(r,r,-1.0,false,.None)
+    assert std.f64.abs(change.area-r*r*(std.f64.HALF_PI-2.0))<1e-9
+    assert std.f64.abs(change.vol-r*r*r*(2.0/3.0-std.f64.PI/6.0))<1e-9
+}
+
+test "rolling contact on a level cap agrees with the tilted limit" {
+    let s=ChSwell {f:rb_origin_frame(),x:7.0,y:6.5,h:9.0,r:1.25,slope:0.0,low:true}
+    let a=ch_incline_mass(s)
+    let b=ch_swell_mass(s)
+    assert std.f64.abs(a.area-b.area)<1e-9
+    assert std.f64.abs(a.vol-b.vol)<1e-9
+}
+
+test "rolling contact recovers the flat bottom of an unblended cutter" {
+    let s=ChMill {f:rb_origin_frame(),x:7.0,y:5.0,h:8.0,t:0.0,radii:[1.0,1.25,1.0,1.25],active:[true,true,true,true]}
+    let m=ch_mill_mass(s)
+    let area=140.0-2.0*(1.0+1.25*1.25)*(1.0-std.f64.PI/4.0)
+    let perimeter=48.0-4.5*(2.0-std.f64.HALF_PI)
+    assert std.f64.abs(m.vol-area*s.h)<1e-9
+    assert std.f64.abs(m.area-2.0*area-perimeter*s.h)<1e-9
+}

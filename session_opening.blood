@@ -1,0 +1,308 @@
+namespace garnet
+
+/// Ball opening of an orthogonal prism whose convex edges were all
+/// selected, including the two perimeter loops. Reentrant edges stay sharp.
+pub struct OpenPrism { f:Placement, z:f64, h:f64, r:f64, core:Vec<Brick>, volume:f64, area:f64 }
+priv struct OpenCounts { convex:f64=0.0, concave:f64=0.0, perimeter:f64=0.0, area:f64=0.0 }
+
+priv fn ss_mark(mut selected:Vec<bool>,p:[XYZ],a:XYZ,b:XYZ) fails {RectError} {
+    let d=rx_sub(b,a)
+    let len=rx_len(d)
+    if len<=0.0 {fail .Invalid}
+    let found=false
+    for i in 0..p.len() {
+        let delta=rx_sub(p[i],a)
+        let t=rx_dot(delta,d)/len
+        if t>0.0 && t<len && rx_len(rx_cross(delta,d))<=1e-6*len {
+            found=true
+            selected[i]=true
+        }
+    }
+    if !found {fail .Unsupported}
+}
+
+// Check each maximal side segment once, independently of incidental
+// subdivisions in the rank grid.
+priv fn ss_sides(mut tally:OpenCounts,mut used:Vec<bool>,points:[XYZ],x:[f64],y:[f64],
+                 cells:[bool],swap:bool,lo:f64,hi:f64) fails {RectError} {
+    let nx=x.len()-1
+    let ny=y.len()-1
+    for j in 0..(ny+1) {
+        let start:u64=0
+        let previous:i64=0
+        for i in 0..(nx+1) {
+            let step:i64=0
+            if i<nx {
+                let idx=if swap {i*ny+j} else {j*nx+i}
+                let stride=if swap {1u64} else {nx}
+                if j<ny && cells[idx] {step+=1}
+                if j>0 && cells[idx-stride] {step-=1}
+            }
+            if step==previous {continue}
+            if previous!=0 {
+                tally.perimeter+=x[i]-x[start]
+                for z in [lo,hi] {
+                    let a=if swap {XYZ {x:y[j],y:x[start],z}} else {XYZ {x:x[start],y:y[j],z}}
+                    let b=if swap {XYZ {x:y[j],y:x[i],z}} else {XYZ {x:x[i],y:y[j],z}}
+                    ss_mark(mut used,points,a,b)?
+                }
+            }
+            previous=step
+            start=i
+        }
+    }
+}
+
+// The erosion by an axis-aligned square is the union of inset rectangles.
+// Enumerate horizontal spans and maximal contiguous runs over those spans.
+priv fn ss_core(x:[f64],y:[f64],cells:[bool],r:f64) -> Vec<Brick> {
+    let nx=x.len()-1
+    let ny=y.len()-1
+    let core:Vec<Brick>=[]
+    for i in 0..nx {
+        let rows=Vec.filled(ny,true)
+        for k in i..nx {
+            let first:u64=0
+            for j in 0..(ny+1) {
+                if j<ny && !cells[j*nx+k] {rows[j]=false}
+                if j<ny && rows[j] {continue}
+                if x[k+1]-x[i]>2.0*r && y[j]-y[first]>2.0*r {
+                    let lo=XYZ {x:x[i]+r,y:y[first]+r,z:0.0}
+                    let hi=XYZ {x:x[k+1]-r,y:y[j]-r,z:1.0}
+                    core.push(Brick {lo,hi})
+                }
+                first=j+1
+            }
+        }
+    }
+    core
+}
+
+priv fn ss_open_axis(s:RectBody,picks:[XYZ],r:f64,axis:u64) -> OpenPrism fails {RectError} {
+    let empty:Vec<Brick>=[]
+    let ix=(axis+1)%3
+    let iy=(axis+2)%3
+    let x=rx_levels(s.cells,empty,ix)
+    let y=rx_levels(s.cells,empty,iy)
+    let z=rx_levels(s.cells,empty,axis)
+    if x.len()>24 || y.len()>24 || z.is_empty() {fail .Unsupported}
+    let nx=x.len()-1
+    let ny=y.len()-1
+    let nz=z.len()-1
+    let counts=Vec.filled<u64>(nx*ny,0)
+    for box in s.cells {
+        let i=rx_rank(x,rx_at(box.lo,ix))
+        let j=rx_rank(y,rx_at(box.lo,iy))
+        counts[j*nx+i]+=1
+    }
+    let inside:Vec<bool>=[]
+    let tally=OpenCounts {}
+    for index in 0..counts.len() {
+        let count=counts[index]
+        if count!=0 && count!=nz {fail .Unsupported}
+        inside.push(count>0)
+        if count>0 {
+            let u=index%nx
+            let v=index/nx
+            tally.area+=(x[u+1]-x[u])*(y[v+1]-y[v])
+        }
+    }
+    let axes=[s.frame.x,s.frame.y,s.frame.z]
+    let f=Placement {origin:s.frame.origin,x:axes[ix],y:axes[iy],z:axes[axis]}
+    if std.f64.abs(rx_det(f)-1.0)>1e-10 ||
+       std.f64.abs(rx_len(f.x)-1.0)+std.f64.abs(rx_len(f.y)-1.0)+std.f64.abs(rx_len(f.z)-1.0)>1e-10 {fail .Unsupported}
+    let points:Vec<XYZ>=[]
+    for p in picks {points.push(rb_local(f,rx_sub(p,f.origin)))}
+    let used=Vec.filled(points.len(),false)
+    for j in 0..(ny+1) {
+        for i in 0..(nx+1) {
+            let count:u64=0
+            if i>0 && j>0 && inside[(j-1)*nx+i-1] {count+=1}
+            if i<nx && j>0 && inside[(j-1)*nx+i] {count+=1}
+            if i>0 && j<ny && inside[j*nx+i-1] {count+=1}
+            if i<nx && j<ny && inside[j*nx+i] {count+=1}
+            if count==3 {tally.concave+=1.0}
+            if count==1 {
+                tally.convex+=1.0
+                let low=XYZ {x:x[i],y:y[j],z:z[0]}
+                let high=XYZ {x:x[i],y:y[j],z:z[nz]}
+                ss_mark(mut used,points,low,high)?
+            }
+        }
+    }
+    ss_sides(mut tally,mut used,points,x,y,inside,false,z[0],z[nz])?
+    ss_sides(mut tally,mut used,points,y,x,inside,true,z[0],z[nz])?
+    for ok in used {if !ok {fail .Unsupported}}
+    let h=z[nz]-z[0]
+    if h<2.0*r {fail .Invalid}
+    let core=ss_core(x,y,inside,r)
+    if core.is_empty() {fail .Unsupported}
+    let result=from_bricks(bench_frame(),core)?
+    let a=result.volume()
+    let p=result.area()-2.0*a
+    let turns=tally.convex-tally.concave
+    let predicted=tally.area-r*tally.perimeter+r*r*turns
+    if std.f64.abs(predicted-a)>1e-10*tally.area ||
+        std.f64.abs(p-(tally.perimeter-2.0*r*turns))>1e-10*tally.perimeter {fail .Unsupported}
+    // At distance t from the inset footprint, each convex corner
+    // contributes a quarter disk and each concave corner removes a square.
+    // Integrate A(t)=a+p*t+k*t² and the derivative P(t) along the straight
+    // wall and both quarter-circle end transitions.
+    let pi=std.f64.PI
+    let k=tally.convex*pi*0.25-tally.concave
+    let middle=h-2.0*r
+    let volume=middle*(a+p*r+k*r*r)+2.0*r*a+0.5*pi*r*r*p+4.0*r*r*r*k/3.0
+    let area=2.0*a+middle*(p+2.0*k*r)+pi*r*p+4.0*k*r*r
+    OpenPrism {f,z:z[0],h,r,core:move core,volume,area}
+}
+
+priv fn ss_open(s:RectBody,points:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    for axis in 0..3 {
+        let body=ss_open_axis(s,points,r,axis) catch {
+            RectError.Unsupported => continue
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+        return .Opening(move body)
+    }
+    fail .Unsupported
+}
+
+priv fn ss_open_gap(s:OpenPrism,p:XYZ) -> f64 {
+    let q=rb_local(s.f,rx_sub(p,s.f.origin))
+    let dz=std.num.max(0.0,std.num.max(s.z+s.r-q.z,q.z-s.z-s.h+s.r))
+    let d=1e300
+    for cell in s.core {
+        let dx=std.num.max(0.0,std.num.max(cell.lo.x-q.x,q.x-cell.hi.x))
+        let dy=std.num.max(0.0,std.num.max(cell.lo.y-q.y,q.y-cell.hi.y))
+        d=std.num.min(d,dx*dx+dy*dy)
+    }
+    std.f64.sqrt(d+dz*dz)-s.r
+}
+
+priv fn ss_open_query(s:OpenPrism,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "centroid" | "inertia" => ss_moment_result(op_mass(s)?,cmd)?
+        "volume" => std.json.encode(s.volume)
+        "area" => std.json.encode(s.area)
+        "check" => if s.volume>0.0 && s.area>0.0 && std.f64.is_finite(s.area+s.volume) {"[]"} else {r#"["invalid opening"]"#}
+        "classify" => {
+            let out:Vec<str>=[]
+            for p in points {
+                let gap=ss_open_gap(s,p)
+                out.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(out)
+        }
+        _ => fail .Unsupported
+    }
+}
+
+
+// Decompose the circular offset of the inset polygon into the polygon,
+// straight strips, convex quarter-disks and signed reentrant overlap squares.
+@derive(Copy)
+priv struct OpPatch { x:f64,y:f64,w:f64,h:f64,dx:f64,dy:f64,sign:f64,arc:bool }
+
+priv fn op_parts(s:OpenPrism) -> Vec<OpPatch> fails {RectError} {
+    let grid=from_bricks(bench_frame(),s.core)?
+    let empty:Vec<Brick>=[]
+    let x=rx_levels(grid.cells,empty,0)
+    let y=rx_levels(grid.cells,empty,1)
+    let z=[0.0f64,1.0]
+    let nx=x.len()-1
+    let ny=y.len()-1
+    let marks=rx_marks(grid.cells,x,y,z,nx*ny)?
+    let out:Vec<OpPatch>=[]
+    for b in grid.cells {
+        let a=b.lo
+        let d=rx_sub(b.hi,a)
+        let i=rx_rank(x,a.x)
+        let j=rx_rank(y,a.y)
+        let index=j*nx+i
+        out.push(.{x:a.x,y:a.y,w:d.x,h:d.y,dx:0.0,dy:0.0,sign:1.0,arc:false})
+        if i==0 || !marks[index-1] {
+            out.push(.{x:a.x,y:a.y,w:0.0,h:d.y,dx:-1.0,dy:0.0,sign:1.0,arc:false})
+        }
+        if i+1==nx || !marks[index+1] {
+            out.push(.{x:b.hi.x,y:a.y,w:0.0,h:d.y,dx:1.0,dy:0.0,sign:1.0,arc:false})
+        }
+        if j==0 || !marks[index-nx] {
+            out.push(.{x:a.x,y:a.y,w:d.x,h:0.0,dx:0.0,dy:-1.0,sign:1.0,arc:false})
+        }
+        if j+1==ny || !marks[index+nx] {
+            out.push(.{x:a.x,y:b.hi.y,w:d.x,h:0.0,dx:0.0,dy:1.0,sign:1.0,arc:false})
+        }
+    }
+    for j in 0..(ny+1) {
+        for i in 0..(nx+1) {
+            let dx=0.0
+            let dy=0.0
+            let count:u64=0
+            for k in 0..4 {
+                let a=i+k%2
+                let b=j+k/2
+                if a==0 || b==0 || a>nx || b>ny || !marks[(b-1)*nx+a-1] {continue}
+                count+=1
+                dx+=if k%2==0 {1.0f64} else {-1.0f64}
+                dy+=if k/2==0 {1.0f64} else {-1.0f64}
+            }
+            if count==1 || count==3 {
+                out.push(.{x:x[i],y:y[j],w:0.0,h:0.0,dx,dy,sign:if count==1 {1.0} else {-1.0},arc:count==1})
+            }
+        }
+    }
+    out
+}
+
+priv fn op_slice(mut m:Moments,f:Placement,parts:[OpPatch],t:f64,z:f64,dz:f64) {
+    for p in parts {
+        let w=p.w+p.dx*t
+        let h=p.h+p.dy*t
+        let cx=w*0.5
+        let cy=h*0.5
+        let a=std.f64.abs(w*h)*p.sign
+        let xy=0.0
+        let xx=w*w/12.0
+        let yy=h*h/12.0
+        if p.arc {
+            let pi=std.f64.PI
+            a=pi*t*t/4.0
+            cx=p.dx*4.0*t/(3.0*pi)
+            cy=p.dy*4.0*t/(3.0*pi)
+            xx=t*t/4.0-cx*cx
+            yy=t*t/4.0-cy*cy
+            xy=p.dx*p.dy*t*t/(2.0*pi)-cx*cy
+        }
+        let point=rx_world(f,XYZ {x:p.x+cx,y:p.y+cy,z})
+        let v=a*dz
+        lump(mut m,point,v)
+        dyad(mut m,f.x,v*(xx-xy))
+        dyad(mut m,f.y,v*(yy-xy))
+        if xy!=0.0 {dyad(mut m,rx_add(f.x,f.y),v*xy)}
+    }
+}
+
+priv fn op_mass(s:OpenPrism) -> Moments fails {RectError} {
+    let parts=op_parts(s)?
+    let m=moments(s.f.origin)
+    let mid=s.z+s.h*0.5
+    let length=s.h-2.0*s.r
+    op_slice(mut m,s.f,parts,s.r,mid,length)
+    dyad(mut m,s.f.z,m.v*length*length/12.0)
+    for interval in 0..2 {
+        for k in 0..8 {
+            let angle=std.f64.PI/8.0*(2.0*interval.to_f64()+1.0+slab_nodes(k))
+            let t=s.r*std.f64.sin(angle)
+            let shift=length/2.0+s.r*std.f64.cos(angle)
+            let dz=t*slab_weight(k)*std.f64.PI/8.0
+            op_slice(mut m,s.f,parts,t,mid+shift,dz)
+            op_slice(mut m,s.f,parts,t,mid-shift,dz)
+        }
+    }
+    if std.f64.abs(m.v-s.volume)>1e-9*s.volume {fail .Failed}
+    m
+}
+
+
+

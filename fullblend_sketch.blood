@@ -1,0 +1,152 @@
+namespace garnet
+
+@derive(Copy)
+priv struct SkEdge {a:XYZ,b:XYZ,c:XYZ,sense:f64}
+pub struct CurvePrism {f:Placement,h:f64,path:Vec<SkEdge>,m:PrMoments,area:f64}
+
+priv fn sk_line(a:XYZ,b:XYZ) -> SkEdge {.{a,b,c:rx_zero(),sense:0.0}}
+priv fn sk_turn(v:XYZ) -> XYZ {pr_xy(-v.y,v.x)}
+priv fn sk_radius(e:SkEdge) -> f64 {rx_len(rx_sub(e.a,e.c))}
+priv fn sk_angle(x:XYZ,y:XYZ,o:f64) -> f64 {
+    let a=std.f64.atan2(o*rx_cross(x,y).z,rx_dot(x,y))
+    if a< -1e-13 {a+2.0*std.f64.PI} else {std.num.max(0.0,a)}
+}
+priv fn sk_sweep(e:SkEdge) -> f64 {sk_angle(rx_sub(e.a,e.c),rx_sub(e.b,e.c),e.sense)}
+priv fn sk_parameter(e:SkEdge,p:XYZ) -> f64 {
+    if e.sense==0.0 {
+        let d=rx_sub(e.b,e.a)
+        return rx_dot(rx_sub(p,e.a),d)/rx_dot(d,d)
+    }
+    sk_angle(rx_sub(e.a,e.c),rx_sub(p,e.c),e.sense)/sk_sweep(e)
+}
+priv fn sk_point(e:SkEdge,t:f64) -> XYZ {
+    if t==0.0 {return e.a}
+    if t==1.0 {return e.b}
+    if e.sense==0.0 {return rx_add(e.a,rx_scale(rx_sub(e.b,e.a),t))}
+    let a=t*sk_sweep(e)*e.sense
+    let x=rx_sub(e.a,e.c)
+    rx_add(e.c,rx_add(rx_scale(x,std.f64.cos(a)),rx_scale(sk_turn(x),std.f64.sin(a))))
+}
+priv fn sk_tangent(e:SkEdge,p:XYZ) -> XYZ fails {RectError} {
+    if e.sense==0.0 {return rb_unit(rx_sub(e.b,e.a))?}
+    rx_scale(sk_turn(rb_unit(rx_sub(p,e.c))?),e.sense)
+}
+
+priv fn sk_build(f:Placement,h:f64,move path:Vec<SkEdge>) -> CurvePrism fails {RectError} {
+    if path.len()<2 || path.len()>1024 || h<=0.0 {fail .Unsupported}
+    let m=PrMoments {}
+    let perimeter=0.0
+    for i in 0..path.len() {
+        let e=path[i]
+        if rx_len(rx_sub(e.b,path[(i+1)%path.len()].a))>1e-8 {fail .Invalid}
+        let arc=e.sense!=0.0
+        let size=if arc {sk_radius(e)*sk_sweep(e)} else {rx_len(rx_sub(e.b,e.a))}
+        if !(size>1e-12) {fail .Invalid}
+        if arc && std.f64.abs(sk_radius(e)-rx_len(rx_sub(e.b,e.c)))>1e-8 {fail .Invalid}
+        perimeter+=size
+        let count=if arc {16u64} else {2u64}
+        for k in 0..count {
+            let pair:Vec<f64>=if arc {pr_gauss(k)} else if k==0 {[0.21132486540518713,0.5]} else {[0.7886751345948129,0.5]}
+            let p=sk_point(e,pair[0])
+            let tangent=sk_tangent(e,p)?
+            pr_density(mut m,p.x,p.y,0.0,h*size*pair[1]*rx_cross(p,tangent).z)
+        }
+    }
+    if !(m.v>0.0 && std.f64.is_finite(m.v+perimeter)) {fail .Invalid}
+    m.z=m.v*h*0.5
+    m.zz=m.v*h*h/3.0
+    m.xz=m.x*h*0.5
+    m.yz=m.y*h*0.5
+    .{f,h,path:move path,m,area:2.0*m.v/h+perimeter*h}
+}
+
+priv fn sk_winding(e:SkEdge,q:XYZ) -> i64 {
+    if e.sense==0.0 {
+        let c=rx_cross(rx_sub(e.b,e.a),rx_sub(q,e.a)).z
+        if e.a.y<=q.y && e.b.y>q.y && c>0.0 {return 1}
+        if e.a.y>q.y && e.b.y<=q.y && c<0.0 {return -1}
+        return 0
+    }
+    let r=sk_radius(e)
+    let y=q.y-e.c.y
+    let disc=rb_sqdiff(r,y)
+    if disc<=0.0 {return 0}
+    let count=0i64
+    for sign in [-1.0f64,1.0] {
+        let x=e.c.x+sign*std.f64.sqrt(disc)
+        if x<=q.x {continue}
+        let t=sk_parameter(e,pr_xy(x,q.y))
+        if sign*e.sense>0.0 {
+            if t<1.0-1e-12 {count+=1}
+        } else if t>1e-12 && t<=1.0+1e-12 {count-=1}
+    }
+    count
+}
+
+priv fn sk_nearest(e:SkEdge,q:XYZ) -> XYZ {
+    let t=sk_parameter(e,q)
+    if t>=0.0 && t<=1.0 {return sk_point(e,t)}
+    if rx_len(rx_sub(q,e.a))<=rx_len(rx_sub(q,e.b)) {e.a} else {e.b}
+}
+
+priv fn sk_pick(s:CurvePrism,p:XYZ) -> SmoothPick fails {RectError} {
+    let q=pr_local(s.f,p)
+    let xy=pr_xy(q.x,q.y)
+    let winding=0i64
+    let pick=SmoothPick {gap:1e300,n:rx_zero(),k:0.0}
+    for e in s.path {
+        winding+=sk_winding(e,xy)
+        let nearest=sk_nearest(e,xy)
+        let normal=rx_scale(sk_turn(sk_tangent(e,nearest)?),-1.0)
+        let gap=rx_len(rx_sub(xy,nearest))
+        if gap<pick.gap-1e-10 {
+            let k=if e.sense!=0.0 {e.sense/sk_radius(e)} else {0.0}
+            pick=.{gap,n:normal,k}
+        } else if std.f64.abs(gap-pick.gap)<1e-10 && rx_len(rx_sub(pick.n,normal))>1e-7 {
+            pick.crease=true
+        }
+    }
+    if winding!=0 {pick.gap= -pick.gap}
+    let cap=SmoothPick {gap:std.num.max(-q.z,q.z-s.h),n:.{x:0.0,y:0.0,z:if q.z<s.h*0.5 {-1.0} else {1.0}},k:0.0}
+    sm_better(pick,cap)
+}
+
+priv fn sk_query(s:CurvePrism,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(s.area)
+        "volume" => std.json.encode(s.m.v)
+        "centroid" | "inertia" => pr_mass_reply(s.f,s.m,cmd)?
+        "check" => {
+            if !(s.m.v>0.0 && s.area>0.0) {fail .Failed}
+            "[]"
+        }
+        "betti" => "[1,0,0]"
+        "classify" | "normal" | "curvature" => {
+            let items:Vec<str>=[]
+            for p in points {
+                let q=sk_pick(s,p)?
+                if cmd=="classify" {
+                    items.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if q.crease {items.push("null")}
+                else if cmd=="curvature" {items.push(if q.k<0.0 {"[0,${q.k}]"} else {"[${q.k},0]"})}
+                else if std.f64.abs(q.gap)>1.01e-7 {items.push("null")}
+                else {items.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let text=std.text.join(items,",")
+            "[$text]"
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn sk_transform(s:CurvePrism,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let f=ss_place(map,s.f,k)
+    if rx_det(f)<0.0 {
+        f.origin=rx_add(f.origin,rx_scale(f.z,k*s.h))
+        f.z=rx_scale(f.z,-1.0)
+    }
+    let path:Vec<SkEdge>=[]
+    for e in s.path {path.push(.{a:rx_scale(e.a,k),b:rx_scale(e.b,k),c:rx_scale(e.c,k),sense:e.sense})}
+    .Extended(.Sketch(sk_build(f,s.h*k,move path)?))
+}
+

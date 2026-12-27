@@ -1,0 +1,204 @@
+namespace garnet
+
+// Disk sections of a ball and a coaxial frustum. Split at the actual
+// intersections of the two meridians; within each strip one analytic
+// surface bounds the smaller disk for its entire length.
+@derive(Copy)
+priv struct XsBand { lo:f64,hi:f64,a:f64,b:f64,ball:bool }
+
+priv fn xs_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    (a.kind==1 && (b.kind==2 || b.kind==4)) || (b.kind==1 && (a.kind==2 || a.kind==4))
+}
+
+priv fn xs_radius(q:PrimitivePatch,z:f64) -> f64 {
+    std.num.max(0.0,q.r+(q.top-q.r)*(z/q.h))
+}
+
+priv fn xs_bands(s:PrimitivePatch,q:PrimitivePatch,common:bool) -> Vec<XsBand> fails {RectError} {
+    let p=rx_sub(s.f.origin,q.f.origin)
+    let eps=5e-14*(q.r+q.h+q.top+s.r)
+    if rx_len(rx_cross(p,q.f.z))>eps {fail .Unsupported}
+    let c=rx_dot(p,q.f.z)
+    let slope=(q.top-q.r)/q.h
+    let scale=std.f64.hypot(slope,1.0)
+    let d=(q.r+slope*c)/scale
+    let mid=c-d*slope/scale
+    let span=pm_width(s.r,d)/scale
+    let cuts:Vec<f64>=[0.0,q.h]
+    xt_insert(mut cuts,c-s.r)
+    xt_insert(mut cuts,c+s.r)
+    if span>0.0 {
+        for t in [mid-span,mid+span] {
+            if t>0.0 && t<q.h {xt_insert(mut cuts,t)}
+        }
+    }
+    let parts:Vec<XsBand>=[]
+    for i in 1..cuts.len() {
+        let lo=cuts[i-1]
+        let hi=cuts[i]
+        if hi-lo<=eps {continue}
+        let m=lo+(hi-lo)*0.5
+        let x=if m>0.0 && m<q.h {xs_radius(q,m)} else {0.0}
+        let y=pm_width(s.r,m-c)
+        if std.num.max(x,y)==0.0 || (common && std.num.min(x,y)==0.0) {continue}
+        let ball=(y<x)==common
+        let a=if ball {pm_width(s.r,lo-c)} else {xs_radius(q,lo)}
+        let b=if ball {pm_width(s.r,hi-c)} else {xs_radius(q,hi)}
+        if ball && std.f64.abs(lo-(c-s.r))<=eps {a=0.0}
+        if ball && std.f64.abs(hi-(c+s.r))<=eps {b=0.0}
+        if parts.len()>0 && parts[parts.len()-1].ball==ball {
+            let j=parts.len()-1
+            parts[j].b=b
+            parts[j].hi=hi
+        } else {parts.push(.{lo,hi,a,b,ball})}
+    }
+    if parts.is_empty() {fail .Unsupported}
+    parts
+}
+
+priv fn xs_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let bands=xs_bands(s,q,true)?
+    let last=bands[bands.len()-1]
+    let pi=std.f64.PI
+    let wall=pi*(bands[0].a*bands[0].a+last.b*last.b)
+    let ball=0.0
+    let volume=0.0
+    for part in bands {
+        let h=part.hi-part.lo
+        let x=part.a
+        let y=part.b
+        if part.ball {
+            ball+=2.0*pi*s.r*h
+            volume+=pi*h*(0.5*(x*x+y*y)+h*h/6.0)
+        } else {
+            wall+=pi*(x+y)*std.f64.hypot(x-y,h)
+            volume+=pi*h*(x*x+x*y+y*y)/3.0
+        }
+    }
+    .{v:volume,a:if a.kind==1 {ball} else {wall},b:if a.kind==1 {wall} else {ball}}
+}
+
+priv fn xs_mass(mut m:Moments,a:PrimitivePatch,b:PrimitivePatch,k:f64) fails {RectError} {
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let c=rx_dot(rx_sub(s.f.origin,q.f.origin),q.f.z)
+    for part in xs_bands(s,q,true)? {
+        if part.ball {ball_slice(mut m,s,q.f.z,part.lo-c,part.hi-c,k);continue}
+        let h=(part.hi-part.lo)*0.5
+        for i in 0..3 {
+            let t=if i==0 {-0.7745966692414834} else if i==1 {0.0} else {0.7745966692414834}
+            let z=part.lo+h*(1.0+t)
+            let r=xs_radius(q,z)
+            let w=if i==1 {8.0} else {5.0}
+            add_disk(mut m,rx_add(q.f.origin,rx_scale(q.f.z,z)),q.f.z,r*r,k*h*w*std.f64.PI*r*r/9.0)
+        }
+    }
+}
+
+priv fn xs_section(a:PrimitivePatch,b:PrimitivePatch,o:XYZ,n:XYZ) -> f64 fails {RectError} {
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let axis=q.f.z
+    let z=rx_dot(n,axis)
+    let sine=rx_len(rx_cross(n,axis))
+    if sine<1e-13 {return std.num.min(px_single(a,o,n)?,px_single(b,o,n)?)}
+    let c=rx_dot(rx_sub(s.f.origin,q.f.origin),axis)
+    let d=rx_dot(n,rx_sub(o,s.f.origin))
+    let r=pm_width(s.r,d)
+    let area=0.0
+    for part in xs_bands(s,q,true)? {
+        if part.ball {
+            area+=rb_cap2(r,(part.lo-c-d*z)/sine)-rb_cap2(r,(part.hi-c-d*z)/sine)
+        } else {
+            let f=q.f
+            f.origin=rx_add(f.origin,rx_scale(axis,part.lo))
+            area+=rb_section(round_cone(f,part.a,part.b,part.hi-part.lo)?,o,n)?
+        }
+    }
+    area
+}
+
+priv fn xs_profile(a:PrimitivePatch,b:PrimitivePatch,common:bool) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let s=if a.kind==1 {a} else {b}
+    let q=if a.kind==1 {b} else {a}
+    let c=rx_dot(rx_sub(s.f.origin,q.f.origin),q.f.z)
+    let p:Vec<garnet.revolution.Node>=[]
+    let bands=xs_bands(s,q,common)?
+    let eps=2e-12*(s.r+q.h+q.top+q.r)
+    if bands[0].a>0.0 {p.push(.{r:0.0,z:bands[0].lo})}
+    for i in 0..bands.len() {
+        let t=bands[i]
+        if i>0 && std.f64.abs(bands[i-1].b-t.a)>eps {
+            p.push(.{r:bands[i-1].b,z:t.lo})
+        }
+        if t.ball {p.push(.{r:t.a,z:t.lo,arc:1,cz:c})}
+        else {p.push(.{r:t.a,z:t.lo})}
+    }
+    let last=bands[bands.len()-1]
+    if last.b>0.0 {p.push(.{r:last.b,z:last.hi})}
+    p.push(.{r:0.0,z:last.hi})
+    p
+}
+
+priv fn xs_step(s:PairBody) -> str fails {RectError} {
+    if s.op==.Cut {fail .Unsupported}
+    let q=if s.a.kind==1 {s.b} else {s.a}
+    let body=rs_place(q.f,garnet.revolution.turn(xs_profile(s.a,s.b,s.op==.Common)?))
+    garnet.revolution.step(body) catch {_=>fail .Unsupported}
+}
+
+// Sweep a closed meridian of lines and circular arcs. Reuse the first
+// ring when closing a hole and collapse axial rings to a single point.
+priv fn xs_mesh(f:Placement,p:[garnet.revolution.Node],tol:f64) -> str fails {RectError} {
+    let bound=0.0
+    for t in p {
+        bound=std.num.max(bound,t.r)
+        if t.arc!=0 {bound=std.num.max(bound,t.cr+4.0*std.f64.hypot(t.r-t.cr,t.z-t.cz))}
+    }
+    let count=std.f64.ceil(0.25*std.f64.PI*std.f64.sqrt(bound/(2.0*tol)))
+    if !(count<=2000.0) {fail .Unsupported}
+    let n=4*std.num.max(count.to_u64(),24u64)
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let start=rb_ring(mut mesh,f,n,p[0].r,p[0].z)
+    let prev=start
+    for i in 0..p.len() {
+        let a=p[i]
+        let b=p[(i+1)%p.len()]
+        if a.arc!=0 {
+            let r=std.f64.hypot(a.r-a.cr,a.z-a.cz)
+            let a0=std.f64.atan2(a.z-a.cz,a.r-a.cr)
+            let delta=std.f64.atan2(b.z-a.cz,b.r-a.cr)-a0
+            if a.arc>0 && delta<0.0 {delta+=2.0*std.f64.PI}
+            if a.arc<0 && delta>0.0 {delta-=2.0*std.f64.PI}
+            let steps=pm_steps(std.f64.abs(delta),n)
+            if steps*n>400000 {fail .Unsupported}
+            for j in 1..steps {
+                let t=a0+delta*j.to_f64()/steps.to_f64()
+                let ring=rb_ring(mut mesh,f,n,a.cr+r*std.f64.cos(t),a.cz+r*std.f64.sin(t))
+                rb_strip(mut mesh,n,prev,ring)
+                prev=ring
+            }
+        }
+        let end=if i+1==p.len() {start} else {rb_ring(mut mesh,f,n,b.r,b.z)}
+        rb_strip(mut mesh,n,prev,end)
+        prev=end
+        if mesh.triangles.len()>800000 {fail .Unsupported}
+    }
+    std.json.encode(mesh)
+}
+
+test "ball crossed by a coaxial drill preserves the napkin ring identity" {
+    let f=rb_origin_frame()
+    let ball=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
+    f.origin.z= -6.0
+    let rod=WireSolid.Round(round_make("cylinder",f,3.0,12.0)?)
+    let ring=crossed(ball,rod,"difference")?
+    assert std.f64.abs(ring.volume-256.0*std.f64.PI/3.0)<1e-10
+    let join=crossed(ball,rod,"union")?
+    let data=pair_step(join)?
+    assert data.contains("SPHERICAL_SURFACE") && data.contains("CYLINDRICAL_SURFACE")
+    let both=crossed(rod,ball,"intersection")?
+    assert std.f64.abs(pair_section_area(both,rx_zero(),f.z)?-9.0*std.f64.PI)<1e-10
+}

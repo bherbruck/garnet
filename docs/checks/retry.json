@@ -1,0 +1,151 @@
+{
+  "engine": "cadquery-ocp 8.0.1.1",
+  "definition": "stop counts features including stock. Zero runs the entire history.",
+  "checks": [
+    {
+      "history": "examples/profiles/sphere.json",
+      "stop": 4,
+      "features": 4,
+      "requested_seam_mm": [
+        0.8,
+        1.15,
+        1.5
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 4 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "verified",
+      "ocp": "8.0.1.1",
+      "faces": 127,
+      "built": {
+        "area_mm2": 25593.463415771093,
+        "volume_mm3": 194813.3636774166
+      },
+      "step": {
+        "area_mm2": 25593.463424452697,
+        "volume_mm3": 194813.363655526
+      }
+    },
+    {
+      "history": "examples/profiles/sphere.json",
+      "stop": 0,
+      "features": 5,
+      "requested_seam_mm": [
+        0.8,
+        1.15,
+        1.5,
+        1.85
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 4 contours. Solving all surviving seams simultaneously at their requested radii.",
+        "tool4: seam blend failed at 1.85 mm on 4 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "rejected",
+      "diagnostic": "feature 5 (tool4): joint solve failed on 26 contours (0 faulty vertices, ['ChFiDS_WalkingFailure'])"
+    },
+    {
+      "history": "examples/profiles/box.json",
+      "stop": 4,
+      "features": 4,
+      "requested_seam_mm": [
+        0.8,
+        1.15,
+        1.5
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 4 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "verified",
+      "ocp": "8.0.1.1",
+      "faces": 148,
+      "built": {
+        "area_mm2": 29903.544654366706,
+        "volume_mm3": 224728.4796682688
+      },
+      "step": {
+        "area_mm2": 29903.544622459107,
+        "volume_mm3": 224728.47954484276
+      }
+    },
+    {
+      "history": "examples/profiles/box.json",
+      "stop": 0,
+      "features": 5,
+      "requested_seam_mm": [
+        0.8,
+        1.15,
+        1.5,
+        1.85
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 4 contours. Solving all surviving seams simultaneously at their requested radii.",
+        "tool4: seam blend failed at 1.85 mm on 5 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "rejected",
+      "diagnostic": "feature 5 (tool4): joint solve failed on 27 contours (0 faulty vertices, ['ChFiDS_WalkingFailure', 'ChFiDS_WalkingFailure'])"
+    },
+    {
+      "history": "examples/profiles/inverse.json",
+      "stop": 3,
+      "features": 3,
+      "requested_seam_mm": [
+        1.15,
+        1.5
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 2 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "verified",
+      "ocp": "8.0.1.1",
+      "faces": 102,
+      "built": {
+        "area_mm2": 19920.18221218158,
+        "volume_mm3": 69523.90480116544
+      },
+      "step": {
+        "area_mm2": 19920.182218698552,
+        "volume_mm3": 69523.90480804876
+      }
+    },
+    {
+      "history": "examples/profiles/inverse.json",
+      "stop": 0,
+      "features": 4,
+      "requested_seam_mm": [
+        1.15,
+        1.5,
+        1.85
+      ],
+      "warnings": [
+        "1.4 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "tool3: seam blend failed at 1.5 mm on 2 contours. Solving all surviving seams simultaneously at their requested radii.",
+        "tool4: seam blend failed at 1.85 mm on 2 contours. Solving all surviving seams simultaneously at their requested radii."
+      ],
+      "result": "rejected",
+      "diagnostic": "feature 4 (tool4): joint solve failed on 18 contours (0 faulty vertices, ['ChFiDS_WalkingFailure'])"
+    },
+    {
+      "history": "examples/profiles/radial.json",
+      "stop": 0,
+      "features": 6,
+      "requested_seam_mm": [
+        0.8,
+        1.533,
+        2.267,
+        3.0,
+        3.2
+      ],
+      "warnings": [
+        "0.8 mm spline rim failed BRepCheck with rational arcs. Retrying identical contours with quasi-angular arcs.",
+        "0.8 mm spline rim failed with quasi-angular arcs. Retrying rational arcs with tighter approximation tolerances."
+      ],
+      "result": "rejected",
+      "diagnostic": "feature 2 (rib1): seam blend could not use selected edge"
+    }
+  ]
+}

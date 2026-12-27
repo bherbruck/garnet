@@ -1,0 +1,133 @@
+namespace garnet
+
+priv struct LgIntegral { volume:f64=0.0,area:f64=0.0,first:XYZ,second:Vec<f64> }
+
+priv fn lg_skin_face(s:PolySolid,f:[u64],r:f64,eps:f64) -> bool {
+    for i in f {if std.f64.abs(rx_len(s.vertices[i])-r)>eps {return false}}
+    true
+}
+
+priv fn lg_sense(s:PolySolid,f:[u64]) -> f64 {
+    let n=rx_zero()
+    let center=rx_zero()
+    for i in 0..f.len() {
+        let p=lg_square(s.vertices[f[i]])
+        let q=lg_square(s.vertices[f[(i+1)%f.len()]])
+        n=rx_add(n,rx_cross(p,q))
+        center=rx_add(center,p)
+    }
+    if rx_dot(center,n)>0.0 {1.0} else {-1.0}
+}
+
+priv fn lg_tensor(mut total:LgIntegral,m:[f64],weight:f64) {
+    for i in 0..9 {total.second[i]+=m[i]*weight}
+}
+
+priv fn lg_flat(mut total:LgIntegral,s:PolySolid,f:[u64],r:f64,eps:f64) fails {RectError} {
+    let axis=lg_dim(pp_plane(s,f)?.n)
+    let d=rx_at(s.vertices[f[0]],axis)
+    let rho=std.f64.sqrt(std.num.max(0.0,(r-d)*(r+d)))
+    let m=LyMom {}
+    for i in 0..f.len() {
+        let a=s.vertices[f[i]]
+        let b=s.vertices[f[(i+1)%f.len()]]
+        let radius=if lg_circ(a,b,r,eps) {rho} else {-1.0}
+        ly_add(mut m,lg_xy(a,axis),lg_xy(b,axis),radius,eps)
+    }
+    let u=(axis+1)%3
+    let v=(axis+2)%3
+    let mean=rx_add(rx_scale(lg_axis(axis),d*m.a),rx_add(rx_scale(lg_axis(u),m.x),rx_scale(lg_axis(v),m.y)))
+    total.volume+=d*m.a/3.0
+    total.area+=std.f64.abs(m.a)
+    total.first=rx_add(total.first,rx_scale(mean,d/4.0))
+    let t=Vec.filled<f64>(9,0.0)
+    t[4*axis]=d*d*m.a
+    t[4*u]=m.xx
+    t[4*v]=m.yy
+    t[3*u+v]=m.xy
+    t[3*v+u]=m.xy
+    t[3*axis+u]=d*m.x
+    t[3*u+axis]=d*m.x
+    t[3*axis+v]=d*m.y
+    t[3*v+axis]=d*m.y
+    lg_tensor(mut total,t,d/5.0)
+}
+
+priv fn lg_tangent(a:XYZ,b:XYZ,p:XYZ,eps:f64) -> XYZ fails {RectError} {
+    let k=lg_plane(a,b,eps)?
+    let positive=ly_theta(lg_xy(a,k),lg_xy(b,k))>0.0
+    let tangent=rx_cross(lg_axis(k),p)
+    if positive {tangent} else {rx_scale(tangent,-1.0)}
+}
+
+// Gauss-Bonnet gives the exact spherical patch area from edge turns and
+// small-circle curvature. For a circle x.n=d, the outward conormal line
+// element is (d*x-r^2*n) dtheta/r. The surface divergence theorem applied
+// to x_i and x_i*x_j reduces their integrals to those same boundary arcs.
+priv fn lg_round(mut total:LgIntegral,s:PolySolid,f:[u64],r:f64,eps:f64) fails {RectError} {
+    let r2=r*r
+    let angle=lg_sense(s,f)*2.0*std.f64.PI
+    let first=rx_zero()
+    let second=Vec.filled<f64>(9,0.0)
+    for i in 0..f.len() {
+        let a=s.vertices[f[i]]
+        let b=s.vertices[f[(i+1)%f.len()]]
+        let c=s.vertices[f[(i+2)%f.len()]]
+        let k=lg_plane(a,b,eps)?
+        let u=(k+1)%3
+        let v=(k+2)%3
+        let d=rx_at(a,k)
+        let p=lg_xy(a,k)
+        let q=lg_xy(b,k)
+        let theta=ly_theta(p,q)
+        let left=lg_tangent(a,b,b,eps)?
+        let right=lg_tangent(b,c,b,eps)?
+        let turn=std.f64.atan2(rx_dot(b,rx_cross(left,right))/r,rx_dot(left,right))
+        angle-=turn+d*theta/r
+        let n=lg_axis(k)
+        let dx=q.y-p.y
+        let dy=p.x-q.x
+        let j=rx_add(rx_scale(n,d*theta),rx_add(rx_scale(lg_axis(u),dx),rx_scale(lg_axis(v),dy)))
+        let m=Vec.filled<f64>(9,0.0)
+        m[4*k]=d*d*theta
+        let w=(r2-d*d)*0.5*theta
+        let h=0.5*(q.x*q.y-p.x*p.y)
+        m[4*u]=w+h
+        m[4*v]=w-h
+        m[3*u+v]=0.5*(p.x*p.x-q.x*q.x)
+        m[3*v+u]=m[3*u+v]
+        m[3*k+u]=d*dx
+        m[3*u+k]=d*dx
+        m[3*k+v]=d*dy
+        m[3*v+k]=d*dy
+        first=rx_add(first,rx_scale(rx_sub(rx_scale(n,r2*theta),rx_scale(j,d)),r/2.0))
+        for row in 0..3 {
+            for col in 0..3 {
+                let off=3*row+col
+                second[off]+=r/6.0*(r2*(rx_at(n,row)*rx_at(j,col)+rx_at(j,row)*rx_at(n,col))-2.0*d*m[off])
+            }
+        }
+    }
+    let area=r2*angle
+    for k in 0..3 {second[4*k]+=r2*area/3.0}
+    total.area+=std.f64.abs(area)
+    total.volume+=r*area/3.0
+    total.first=rx_add(total.first,rx_scale(first,r/4.0))
+    lg_tensor(mut total,second,r/5.0)
+}
+
+priv fn lg_mass(s:PolySolid,frame:Placement,r:f64) -> LyMass fails {RectError} {
+    let eps=std.num.max(pp_eps(s)*4.0,r*1e-12)
+    let total=LgIntegral {first:rx_zero(),second:Vec.filled<f64>(9,0.0)}
+    for f in s.facets {
+        if lg_skin_face(s,f,r,eps) {lg_round(mut total,s,f,r,eps)?}
+        else {lg_flat(mut total,s,f,r,eps)?}
+    }
+    let v=total.volume
+    let center=if v>0.0 {rx_scale(total.first,1.0/v)} else {rx_zero()}
+    for i in 0..3 {
+        for j in 0..3 {total.second[i*3+j]-=rx_at(total.first,i)*rx_at(center,j)}
+    }
+    .{v,area:total.area,center:rx_world(frame,center),inertia:ly_tensor(frame,total.second)}
+}
+

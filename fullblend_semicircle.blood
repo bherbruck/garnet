@@ -1,0 +1,75 @@
+namespace garnet.revolution
+
+// A linearly changing setback on a circular rim. Approximate the
+// longitudinal curves in eight degree-nine spans, keeping the section
+// itself a rational quadratic or a line throughout.
+priv fn gv_point(t:f64,mode:u64) -> V {
+    let r=1.0+t
+    let radius=if mode==2 {5.0-r} else {5.0}
+    let z=if mode==0 {6.0-r} else {6.0}
+    let angle=std.f64.PI*(t-0.5)
+    let x=if t==0.0 || t==1.0 {0.0} else {radius*std.f64.cos(angle)}
+    V{x,y:radius*std.f64.sin(angle),z}
+}
+
+priv fn gv_controls(k:u64,mode:u64,weights:[Vec<f64>]) -> Vec<V> {
+    let output:Vec<V>=[]
+    for i in 0..4 {
+        let samples:Vec<V>=[]
+        for j in 0..10 {
+            let t=((4*k+i)*9+j).to_f64()/72.0
+            samples.push(gv_point(t,mode))
+        }
+        let cp=interpolating_control(samples,weights)
+        for j in 0..9 {output.push(cp[j])}
+        if i==3 {output.push(cp[9])}
+    }
+    output
+}
+
+pub fn gv_step(round:bool) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let s=PatchShell{}
+    let weights=cardinal(9)
+    let basis=equal_spans(9,4)
+    let section=bezier_basis(if round {3} else {2})
+    let bottom:Vec<V>=[]
+    let shoulder:Vec<V>=[]
+    let end:Vec<V>=[]
+    for k in 0..3 {
+        let t=k.to_f64()/2.0
+        let a=gv_point(t,0)
+        let b=gv_point(t,2)
+        bottom.push(z_at(a,0.0))
+        shoulder.push(a)
+        end.push(b)
+        if round {ensure_minor(mut s,mut w,z_at(b,a.z),a,b)?}
+    }
+    for k in 0..2 {
+        let a=gv_controls(k,0,weights)
+        let mid=gv_controls(k,1,weights)
+        let b=gv_controls(k,2,weights)
+        quadrant_trim(mut s,mut w,a,basis)
+        quadrant_trim(mut s,mut w,b,basis)
+        ensure_minor(mut s,mut w,V{},bottom[k],bottom[k+1])?
+        let direction=V{x:1.0,y:if k==0 {-1.0} else {1.0}}
+        let cylinder=round_tube_face(mut w,V{},V{z:1.0},V{x:-1.0},5.0)
+        patch_face(mut s,mut w,[bottom[k],bottom[k+1],shoulder[k+1],shoulder[k]],direction,cylinder,true)?
+        let controls=""
+        let wt=""
+        for j in 0..a.len() {
+            let row:Vec<u64>=[w.point(a[j])]
+            if round {row.push(w.point(mid[j]))}
+            row.push(w.point(b[j]))
+            if j>0 {controls.push(",");wt.push(",")}
+            controls.push("(${refs(row)})")
+            wt.push(if round {"(1.,0.7071067811865476,1.)"} else {"(1.,1.)"})
+        }
+        let surface=net_surface(mut w,controls,wt,basis,section)
+        patch_face(mut s,mut w,[shoulder[k],shoulder[k+1],end[k+1],end[k]],V{z:1.0,..direction},surface,true)?
+    }
+    flat_face(mut s,mut w,bottom,V{z:-1.0})?
+    flat_face(mut s,mut w,end,V{z:1.0})?
+    flat_face(mut s,mut w,[bottom[0],shoulder[0],end[0],end[2],shoulder[2],bottom[2]],V{x:-1.0})?
+    seal_shell(move w,s)?
+}

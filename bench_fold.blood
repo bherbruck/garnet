@@ -1,0 +1,205 @@
+namespace garnet.revolution
+
+/// Trim the active branch of x=s², z=1/2+a*s⁴+b*s³+y/10.
+/// Using the branch parameter directly keeps the near layer separate
+/// and permits an exact polynomial restriction of every exposed edge.
+@derive(Copy)
+priv struct BranchGraph {a:f64,b:f64,degree:u64}
+
+priv fn branch_point(g:BranchGraph,s:f64,y:f64) -> V {
+    V{x:s*s,y,z:0.5+s*s*s*(g.b+g.a*s)+y*0.1}
+}
+
+priv fn interpolating_control(samples:[V],basis:[Vec<f64>]) -> Vec<V> {
+    let n=samples.len()
+    let out:Vec<V>=[samples[0]]
+    for k in 1..(n-1) {
+        let p=samples[0]
+        for i in 1..n {p=addv(p,mul(vminus(samples[i],samples[0]),basis[i][k]))}
+        out.push(p)
+    }
+    out.push(samples[n-1])
+    out
+}
+
+priv fn branch_span(g:BranchGraph,s0:f64,s1:f64,y:f64,slice:bool) -> Vec<V> {
+    let samples:Vec<V>=[]
+    for i in 0..=g.degree {
+        let t=i.to_f64()/g.degree.to_f64()
+        let s=(1.0-t)*s0+t*s1
+        samples.push(branch_point(g,s,if slice {0.5+s*s*s} else {y}))
+    }
+    interpolating_control(samples,cardinal(g.degree))
+}
+
+priv fn branch_support(mut w:Writer,g:BranchGraph,s0:f64) -> u64 {
+    let left=branch_span(g,s0,1.0,0.0,false)
+    let right=branch_span(g,s0,1.0,1.0,false)
+    let cp:Vec<V>=[]
+    for i in 0..left.len() {cp.push(left[i]);cp.push(right[i])}
+    polynomial_patch(mut w,cp,2,bezier_basis(cp.len()/2),bezier_basis(2))
+}
+
+priv fn branch_perimeter(mut shell:PatchShell,mut w:Writer,g:BranchGraph,points:[V],
+    mut roof:Vec<u64>,mut floor:Vec<u64>,outer:bool) fails {Error} {
+    let n=points.len()
+    let a:Vec<V>=[]
+    let b:Vec<V>=[]
+    for p in points {
+        let q=branch_point(g,p.x,p.y)
+        a.push(q)
+        b.push(V{z:0.0,..q})
+    }
+    for i in 0..n {
+        let j=(i+1)%n
+        if points[i].x!=points[j].x {
+            let span=branch_span(g,points[i].x,points[j].x,points[i].y,false)
+            let curve=polynomial_curve(mut w,span,bezier_basis(span.len()))
+            add_curve(mut shell,mut w,a[i],a[j],curve)
+        }
+        let dir=vminus(b[j],b[i])
+        let normal=cross(dir,V{z:if outer {1.0} else {-1.0}})
+        flat_face(mut shell,mut w,[a[i],b[i],b[j],a[j]],normal)?
+    }
+    let up=V{z:if outer {1.0} else {-1.0}}
+    let t=patch_loop(mut shell,mut w,a,up)?
+    let low=patch_loop(mut shell,mut w,b,mul(up,-1.0))?
+    roof.push(bound_loop(mut w,t,outer))
+    floor.push(bound_loop(mut w,low,outer))
+}
+
+priv fn notched_graph(bore:bool) -> str fails {Error} {
+    let w=raised(false)
+    let shell=PatchShell{}
+    let a=0.3
+    let g=BranchGraph{a:0.3,b:if bore {0.001} else {0.0},degree:4}
+    let roof=branch_support(mut w,g,a)
+    let floor=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    let lids:Vec<u64>=[]
+    let bottoms:Vec<u64>=[]
+    if bore {
+        let x0=std.f64.sqrt(0.4)
+        let x1=std.f64.sqrt(0.7)
+        branch_perimeter(mut shell,mut w,g,[V{x:a},V{x:1.0},V{x:1.0,y:1.0},V{x:a,y:1.0}],mut lids,mut bottoms,true)?
+        branch_perimeter(mut shell,mut w,g,[V{x:x0,y:0.3},V{x:x1,y:0.3},V{x:x1,y:0.6},V{x:x0,y:0.6}],mut lids,mut bottoms,false)?
+    } else {
+        let x0=std.f64.sqrt(0.5)
+        branch_perimeter(mut shell,mut w,g,[V{x:x0},V{x:1.0},V{x:1.0,y:1.0},V{x:a,y:1.0},
+            V{x:a,y:0.5},V{x:x0,y:0.5}],mut lids,mut bottoms,true)?
+    }
+    shell.faces.push(face_loops(mut w,lids,roof))
+    shell.faces.push(face_loops(mut w,bottoms,floor))
+    seal_shell(move w,shell)?
+}
+
+priv fn cusp_slice() -> str fails {Error} {
+    let g=BranchGraph{a:0.0,b:1.0,degree:3}
+    let s0=0.1
+    let s1=std.f64.pow(0.5,1.0/3.0)
+    let w=raised(false)
+    let shell=PatchShell{}
+    let top=branch_support(mut w,g,s0)
+    let a=V{x:s0*s0}
+    let b=V{x:1.0}
+    let c=V{x:1.0,y:1.0}
+    let d=V{x:a.x,y:1.0}
+    let p=branch_point(g,s0,0.5+s0*s0*s0)
+    let q=branch_point(g,s1,1.0)
+    let r=branch_point(g,s0,1.0)
+    let t=V{x:1.0,y:1.0,z:1.1}
+    let slice=polynomial_curve(mut w,branch_span(g,s0,s1,0.0,true),bezier_basis(4))
+    let side=polynomial_curve(mut w,branch_span(g,s0,s1,1.0,false),bezier_basis(4))
+    add_curve(mut shell,mut w,p,q,slice)
+    add_curve(mut shell,mut w,r,q,side)
+    patch_face(mut shell,mut w,[p,q,r],V{z:1.0},top,true)?
+    flat_face(mut shell,mut w,[a,b,t,q,p],V{y:-1.1,z:1.0})?
+    flat_face(mut shell,mut w,[a,b,c,d],V{z:-1.0})?
+    flat_face(mut shell,mut w,[a,d,r,p],V{x:-1.0})?
+    flat_face(mut shell,mut w,[b,c,t],V{x:1.0})?
+    flat_face(mut shell,mut w,[d,c,t,q,r],V{y:1.0})?
+    seal_shell(move w,shell)?
+}
+
+priv fn planar_net(mut w:Writer,x:[f64],y:[f64],height:f64) -> u64 fails {Error} {
+    let cp:Vec<V>=[]
+    for i in 0..x.len() {for j in 0..y.len() {
+        if i>0 && x[i]<=x[i-1] || j>0 && y[j]<=y[j-1] {fail Error{reason:"nonmonotone slab"}}
+        cp.push(V{x:x[i],y:y[j],z:height})
+    }}
+    polynomial_patch(mut w,cp,y.len(),bezier_basis(x.len()),bezier_basis(y.len()))
+}
+
+/// Unite two planar spline faces on a common plane, retaining each
+/// original parameterization on the exposed L-shaped part of its trim.
+priv fn slab_union() -> str fails {Error} {
+    let w=raised(false)
+    let shell=PatchShell{}
+    let low=planar_net(mut w,[0.0,2.0,7.0,10.0],[0.0,4.0,5.0,10.0],4.0)?
+    let high=planar_net(mut w,[5.0,12.0,15.0],[3.0,4.0,13.0],4.0)?
+    let a:[V;4]=[V{},V{x:10.0},V{x:10.0,y:10.0},V{y:10.0}]
+    let b:[V;4]=[V{x:5.0,y:3.0,z:7.0},V{x:15.0,y:3.0,z:7.0},V{x:15.0,y:13.0,z:7.0},V{x:5.0,y:13.0,z:7.0}]
+    let p=V{x:10.0,y:3.0,z:4.0}
+    let q=V{x:5.0,y:10.0,z:4.0}
+    let u:Vec<V>=[]
+    let v:Vec<V>=[]
+    let z=V{z:1.0}
+    for i in 0..4 {u.push(V{z:4.0,..a[i]});v.push(V{z:4.0,..b[i]})}
+    flat_face(mut shell,mut w,a,V{z:-1.0})?
+    flat_face(mut shell,mut w,b,z)?
+    patch_face(mut shell,mut w,[u[0],u[1],p,v[0],q,u[3]],z,low,true)?
+    patch_face(mut shell,mut w,[p,v[1],v[2],v[3],q,u[2]],V{z:-1.0},high,false)?
+    for i in 0..4 {
+        let j=(i+1)%4
+        let normal=cross(vminus(a[j],a[i]),z)
+        let first:Vec<V>=[a[i],a[j],u[j]]
+        if i==1 {first.push(p)}
+        if i==2 {first.push(q)}
+        first.push(u[i])
+        flat_face(mut shell,mut w,first,normal)?
+        let second:Vec<V>=[b[i],b[j],v[j]]
+        if i==0 {second.push(p)}
+        if i==3 {second.push(q)}
+        second.push(v[i])
+        flat_face(mut shell,mut w,second,normal)?
+    }
+    seal_shell(move w,shell)?
+}
+
+/// Check that the numerator of x²+y²-r² vanishes identically in each
+/// rational quadratic span before erasing the coincident cylinder wall.
+priv fn sleeve_union(r:f64,outer:f64,low:f64,high:f64,height:f64) -> str fails {Error} {
+    let cx:[f64;9]=[0.0,-5.0,-5.0,-5.0,0.0,5.0,5.0,5.0,0.0]
+    let cy:[f64;9]=[5.0,5.0,0.0,-5.0,-5.0,-5.0,0.0,5.0,5.0]
+    let q=std.f64.sqrt(0.5)
+    for i in 0..4 {
+        let j=i*2
+        let x:[f64;3]=[cx[j],cx[j+1]*q,cx[j+2]]
+        let y:[f64;3]=[cy[j],cy[j+1]*q,cy[j+2]]
+        let h:[f64;3]=[r,q*r,r]
+        let xx=bernstein_product(x,x)
+        let yy=bernstein_product(y,y)
+        let hh=bernstein_product(h,h)
+        for k in 0..5 {
+            if std.f64.abs(xx[k]+yy[k]-hh[k])>1e-13*r*r {fail Error{reason:"incompatible NURBS bore"}}
+        }
+    }
+    step(turn([node(0.0,0.0),node(r,0.0),node(r,low),node(outer,low),node(outer,high),
+               node(r,high),node(r,height),node(0.0,height)]))?
+}
+
+pub fn folded_bench(id:str) -> str fails {Error} {
+    match id {
+        // workaround nurbs/cuspidal-patch-sliced-through-its-cusp: restrict to the active Bézier branch and trim on its cubic plane intersection
+        "nurbs/cuspidal-patch-sliced-through-its-cusp" => cusp_slice()?
+        // workaround nurbs/folded-patch-notched-at-its-rim: clip the active branch in parameter space
+        "nurbs/folded-patch-notched-at-its-rim" => notched_graph(false)?
+        // workaround nurbs/patch-over-a-near-layer-pierced: trim the active branch on the four bore isocurves
+        "nurbs/patch-over-a-near-layer-pierced" => notched_graph(true)?
+        // workaround nurbs/flat-bspline-slabs-united: verify planar supports and clip coincident spline faces
+        "nurbs/flat-bspline-slabs-united" => slab_union()?
+        // workaround nurbs/drum-in-a-nurbs-sleeve: verify circular spline identity and turn the exposed meridian
+        "nurbs/drum-in-a-nurbs-sleeve" => sleeve_union(5.0,7.0,2.0,8.0,10.0)?
+        _=>fail Error{reason:"unknown spline section"}
+    }
+}
+

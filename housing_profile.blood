@@ -1,0 +1,52 @@
+namespace garnet
+
+// Tangent setback at a selected longitudinal edge. Negative turns give
+// a clockwise arc at a reflex root. Keep every unselected trim and void.
+priv fn hr_roll(s:SweptBody,picks:[XYZ],radii:[f64]) -> WireSolid fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()<2 || s.clip is .Some(_) || s.joint is .Some(_) || !s.lips.is_empty() || picks.is_empty() {fail .Unsupported}
+    if radii.len()!=1 && radii.len()!=picks.len() {fail .Invalid}
+    let n=s.profile[0].len()
+    let spans:Vec<DirectSpan>=[]
+    for e in s.profile[0] {spans.push(de_span(e)?)}
+    let rounds:Vec<Option<SwArc>>=Vec.filled(n,.None)
+    for i in 0..picks.len() {
+        let q=pr_local(s.frame,picks[i])
+        if q.z<=0.0 || q.z>=s.height {fail .Unsupported}
+        let found=false
+        let r=radii[i%radii.len()]
+        if !(r>0.0) {fail .Invalid}
+        for j in 0..n {
+            let k=(j+n-1)%n
+            let a=spans[k]
+            let b=spans[j]
+            if rx_len(rx_sub(b.a,de_xy(q.x,q.y)))>1e-7 {continue}
+            if a.radius!=0.0 || b.radius!=0.0 || rounds[j] is .Some(_) {fail .Unsupported}
+            let u=rb_unit(rx_sub(a.b,a.a))?
+            let v=rb_unit(rx_sub(b.b,b.a))?
+            let t=rx_cross(u,v).z
+            let c=rx_dot(u,v)
+            if std.f64.abs(t)<1e-10 || c<= -1.0 {fail .Unsupported}
+            let d=r*std.f64.abs(t)/(1.0+c)
+            if d>=rx_len(rx_sub(a.b,a.a)) || d>=rx_len(rx_sub(b.b,b.a)) {fail .Invalid}
+            let start=rx_sub(b.a,rx_scale(u,d))
+            let stop=rx_add(b.a,rx_scale(v,d))
+            let o=rx_add(start,rx_scale(de_xy(-u.y,u.x),if t>0.0 {r} else {-r}))
+            rounds[j]=.Some(.{center:[o.x,o.y],radius:r,start:std.f64.atan2(start.y-o.y,start.x-o.x),sweep:std.f64.atan2(t,c)})
+            spans[k].b=start
+            spans[j].a=stop
+            found=true
+            break
+        }
+        if !found {fail .Unsupported}
+    }
+    let ring:Vec<SwEdge>=[]
+    for j in 0..n {
+        if rounds[j] is .Some(arc) {ring.push(.{arc:.Some(arc.clone())})}
+        if spans[j].radius==0.0 {ring.push(ss_sw_line(spans[j].a,spans[j].b))}
+        else {ring.push(s.profile[0][j].clone())}
+    }
+    let rings=s.profile.clone()
+    rings[0]=move ring
+    de_rebuild(s,move rings)?
+}
+

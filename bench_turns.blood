@@ -1,0 +1,123 @@
+namespace garnet.revolution
+
+priv fn ts_motion(p:V,t:f64,rise:f64) -> V {
+    rotate_flat(V{x:p.x,y:p.y,z:p.z+t*rise},t)
+}
+
+// A tetrahedron carried by a screw can be swept directly by the sharp
+// edges when the normal velocity has one strict sign on each facet.
+// It is affine over a flat triangle, so testing the vertices suffices.
+pub fn tetra_screw(pts:[V;4],angle:f64,rise:f64) -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let faces:Vec<Vec<u64>>=[]
+    let leading:Vec<bool>=[]
+    for j in 0..4 {
+        let f:Vec<u64>=[(j+1)%4,(j+2)%4,(j+3)%4]
+        let a=pts[f[0]]
+        let n=cross(vminus(pts[f[1]],a),vminus(pts[f[2]],a))
+        if inner3(n,vminus(pts[j],a))>0.0 {
+            let x=f[1]
+            f[1]=f[2]
+            f[2]=x
+            n=mul(n,-1.0)
+        }
+        let positive=false
+        for i in 0..3 {
+            let p=pts[f[i]]
+            let d=inner3(n,V{x:-p.y,y:p.x,z:rise})
+            if d==0.0 || (i>0 && (d>0.0)!=positive) {fail Error{reason:"interior face tangency"}}
+            positive=d>0.0
+        }
+        leading.push(positive)
+        faces.push(move f)
+    }
+    let n:u64=1
+    while n.to_f64()*std.f64.HALF_PI<angle {n+=1}
+    for i in 0..4 {
+        let f=faces[i]
+        let p:Vec<V>=[]
+        for j in f {p.push(ts_motion(pts[j],if leading[i] {angle} else {0.0},rise))}
+        tb_plane(mut s,mut w,p)?
+        if leading[i] {continue}
+        for j in 0..3 {
+            if !leading[f[(j+2)%3]] {continue}
+            let a=pts[f[j]]
+            let b=pts[f[(j+1)%3]]
+            sp_patch(mut s,mut w,1,n,true) { u,v =>
+                ts_motion(addv(mul(b,1.0-u),mul(a,u)),angle*v,rise)
+            }?
+        }
+    }
+    seal_shell(move w,s)?
+}
+
+priv fn ts_annular() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let quarter=std.f64.HALF_PI
+    let pitch=4.0*quarter
+    let stop=6.0*quarter
+    let h=5.0
+    // At a fixed radius every azimuth spans a single height interval:
+    // neighboring unwrapped bands overlap by h - 3π/2. Keep the outermost
+    // lower and upper envelopes, with steps at the start and finish.
+    for j in 0..4 {
+        let a=j.to_f64()*quarter
+        let b=a+quarter
+        let low=std.num.max(0.0,a-quarter)
+        let high=b-quarter
+        let l=if j==3 {a+h} else {std.num.min(stop,a+pitch)+h}
+        let r=if j==3 {b+h} else {std.num.min(stop,b+pitch)+h}
+        sp_patch(mut s,mut w,2,1,false) { u,v =>
+            sp_point(sp_blend(5.0,2.0,v),sp_blend(a,b,u),sp_blend(low,high,u))
+        }?
+        sp_patch(mut s,mut w,2,1,true) { u,v =>
+            sp_point(sp_blend(5.0,2.0,v),sp_blend(a,b,u),sp_blend(l,r,u))
+        }?
+        for i in 0..2 {
+            let radius=if i==0 {5.0} else {2.0}
+            let p:Vec<V>=[sp_point(radius,a,low),sp_point(radius,b,high)]
+            if j==2 {p.push(sp_point(radius,b,h+b))}
+            p.push(sp_point(radius,b,r))
+            p.push(sp_point(radius,a,l))
+            if j==0 {p.push(sp_point(radius,a,3.0*quarter))}
+            let ring:Vec<u64>=[]
+            for k in 0..p.len() {
+                let idx=if i==0 {k} else {p.len()-1-k}
+                sp_link(mut s,mut w,mut ring,p[idx],p[(idx+1)%p.len()],[],bezier_basis(2),i==0)?
+            }
+            let axis=w.frame(V{},V{z:1.0},V{x:1.0})
+            let support=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(radius)})")
+            s.faces.push(w.face(ring,support,i==0))
+        }
+    }
+    let theta=3.0*quarter
+    tb_plane(mut s,mut w,[V{x:2.0},V{x:5.0},V{x:5.0,z:theta},V{x:2.0,z:theta}])?
+    tb_plane(mut s,mut w,[V{y:-5.0,z:h+theta},V{y:-2.0,z:h+theta},
+        V{y:-2.0,z:h+stop},V{y:-5.0,z:h+stop}])?
+    seal_shell(move w,s)?
+}
+
+priv fn ts_cube() -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let bottom=sd_plate(mut s,mut w,SlideTool{length:6.0,width:6.0,thickness:6.0},-3.0,-3.0)?
+    sp_end(mut s,mut w,bottom,[],false)?
+    sp_end(mut s,mut w,sd_level(bottom,3.0),[],true)?
+    let axis=unit(V{x:1.0,y:1.0,z:1.0})?
+    let radial=unit(V{x:1.0,y:-1.0})?
+    w.position=.Some(AxisMap{o:V{},x:radial,y:cross(axis,radial),z:axis})
+    let r=std.f64.sqrt(8.0/3.0)
+    let h=1.0/std.f64.sqrt(3.0)
+    let tilt=std.f64.PI/6.0
+    // Revolve the three actual generator edges. The central pair of
+    // circular sections are offset by 60 degrees, reproducing the skew
+    // segment from (1,-1,-1) to (1,-1,1) as a straight ruling.
+    let sections:[Oval;4]=[parallel(0.0,-3.0*h),Oval{a:r,b:r,z:-h,twist:-tilt},
+        Oval{a:r,b:r,z:h,twist:tilt},parallel(0.0,3.0*h)]
+    let faces:Vec<u64>=[]
+    let _=oval_side(mut w,sections,equal_spans(1,3),mut faces,true)?
+    let hole=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    tb_shell(move w,s.faces,hole)
+}

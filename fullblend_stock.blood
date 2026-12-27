@@ -1,0 +1,139 @@
+namespace garnet
+
+// Preserve the tool's sketch for a blind prism cut. The frame itself
+// is the datum for subsequent floor, upright and lip selections.
+pub fn rc_stock(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="difference" {fail .Unsupported}
+    let .Rect(stock)=a else {fail .Unsupported}
+    let .Blend(.Prism(t))=b else {fail .Unsupported}
+    for v in t.treatments {if v!=0.0 {fail .Unsupported}}
+    let boxes=rx_map(t.f,stock)?
+    if boxes.len()!=1 {fail .Unsupported}
+    let x=boxes[0]
+    if x.lo.z>=0.0 || x.hi.z<=0.0 || x.hi.z>t.h {fail .Unsupported}
+    for p in t.polygon {
+        if p.x<=x.lo.x || p.x>=x.hi.x || p.y<=x.lo.y || p.y>=x.hi.y {fail .Unsupported}
+    }
+    let path:Vec<SkEdge>=[]
+    for i in 0..t.path.len() {
+        let u=t.path[i]
+        let v=t.path[(i+1)%t.path.len()]
+        path.push(.{a:pr_xy(u.r,u.z),b:pr_xy(v.r,v.z),c:pr_xy(u.cr,u.cz),sense:u.arc.to_f64()})
+    }
+    let p=sk_build(t.f,x.hi.z,move path)?
+    let mask=Vec.filled(p.path.len(),false)
+    .Blend(.Extended(.Recess(rc_make(x,p,false,move mask,0.0,false)?)))
+}
+
+@derive(Copy)
+priv struct FpLine {p:XYZ,u:XYZ,n:XYZ,d:f64}
+
+priv fn fp_planes(path:[SkEdge],mask:[bool]) -> Vec<FpLine> fails {RectError} {
+    let planes:Vec<FpLine>=[]
+    for i in 0..path.len() {
+        let e=path[i]
+        if e.sense!=0.0 {fail .Unsupported}
+        let u=rb_unit(rx_sub(e.b,e.a))?
+        let n=sk_turn(u)
+        for edge in path {if rx_dot(rx_sub(edge.a,e.a),n)< -1e-9 {fail .Unsupported}}
+        planes.push(.{p:e.a,u,n,d:if mask[i] {1.0} else {0.0}})
+    }
+    planes
+}
+
+// Intersect each shifted support with *all* half-planes. An edge that
+// has been swallowed contributes exactly zero to area and perimeter.
+priv fn fp_section(planes:[FpLine],dist:f64) -> GdSection fails {RectError} {
+    let area=0.0
+    let run=0.0
+    let rest=0.0
+    for a in planes {
+        let o=rx_add(a.p,rx_scale(a.n,a.d*dist))
+        let lo= -1e300
+        let hi=1e300
+        for b in planes {
+            let den=rx_dot(a.u,b.n)
+            let n=rx_dot(rx_sub(b.p,o),b.n)+b.d*dist
+            if den>1e-12 {lo=std.num.max(lo,n/den)}
+            else if den< -1e-12 {hi=std.num.min(hi,n/den)}
+            else if n>1e-10 {fail .Unsupported}
+        }
+        let length=std.num.max(0.0,hi-lo)
+        if a.d==0.0 {rest+=length} else {run+=length}
+        area+=0.5*length*rx_cross(o,a.u).z
+    }
+    if !(area>0.0 && run>0.0) {fail .Unsupported}
+    .{area,run,rest}
+}
+
+// On one support each candidate endpoint is affine in the offset.
+// Split quadrature at every possible change of active constraint.
+priv fn fp_events(planes:[FpLine],r:f64,round:bool) -> Vec<f64> {
+    let cuts:Vec<f64>=[0.0,1.0]
+    for a in planes {
+        let stops:Vec<XYZ>=[]
+        for b in planes {
+            let den=rx_dot(a.u,b.n)
+            if std.f64.abs(den)<1e-12 {continue}
+            let x=rx_dot(rx_sub(b.p,a.p),b.n)/den
+            let k=(b.d-a.d*rx_dot(a.n,b.n))/den
+            for p in stops {
+                if std.f64.abs(k-p.y)<1e-12 {continue}
+                let ratio=(p.x-x)/(r*(k-p.y))
+                if ratio>0.0 && ratio<1.0 {cuts.push(if round {std.f64.acos(1.0-ratio)/std.f64.HALF_PI} else {ratio})}
+            }
+            stops.push(pr_xy(x,k))
+        }
+    }
+    cuts.sort()
+    cuts
+}
+
+priv fn fp_floor(b:Brick,p:CurvePrism,marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let n=p.path.len()
+    if n>64 || b.lo.z>=0.0 {fail .Unsupported}
+    let r=values[0]
+    if !(r>0.0 && r<p.h) {fail .Unsupported}
+    let chosen=Vec.filled(n,false)
+    for k in 0..marks.len() {
+        let q=pr_local(p.f,marks[k])
+        if values[k]!=r || std.f64.abs(q.z)>1e-7 {fail .Unsupported}
+        let hit=false
+        for j in 0..n {
+            if rx_len(rx_sub(q,sk_nearest(p.path[j],q)))<1.01e-7 {
+                chosen[j]=true
+                hit=true
+            }
+        }
+        if !hit {fail .Unsupported}
+    }
+    let planes=fp_planes(p.path,chosen)?
+    let first=fp_section(planes,0.0)?
+    let last=fp_section(planes,r)?
+    let cuts=fp_events(planes,r,round)
+    let volume=first.area*(p.h-r)
+    let area=(first.run+first.rest)*(p.h-r)+first.area+last.area
+    for i in 1..cuts.len() {
+        let length=cuts[i]-cuts[i-1]
+        if length<1e-14 {continue}
+        for j in 0..16 {
+            let g=pr_gauss(j)
+            let t=cuts[i-1]+g[0]*length
+            let w=r*length*g[1]
+            let angle=t*std.f64.HALF_PI
+            let dist=if round {r*(1.0-std.f64.cos(angle))} else {r*t}
+            let axial=if round {w*std.f64.HALF_PI*std.f64.cos(angle)} else {w}
+            let wall=if round {w*std.f64.HALF_PI} else {w*std.f64.sqrt(2.0)}
+            let piece=fp_section(planes,dist)?
+            volume+=piece.area*axial
+            area+=piece.run*wall+piece.rest*axial
+        }
+    }
+    let path:Vec<SkEdge>=[]
+    for e in p.path {path.push(e)}
+    let c=ChainBlend {f:p.f,h:p.h,path:move path,chosen:move chosen,high:false,round,r,volume,area,clipped:true}
+    let s=rx_sub(b.hi,b.lo)
+    let exposed=2.0*(s.x*s.y+s.y*s.z+s.x*s.z)-2.0*first.area
+    .Extended(.Pocket(.{f:p.f,b,tool:move c,volume:rx_volume(b)-volume,area:exposed+area}))
+}
+

@@ -1,0 +1,211 @@
+namespace garnet
+
+// Restrict the conic to a line by evaluating the line functional on
+// the homogeneous controls. Return roots inside its parameter interval.
+priv fn spin_roots(a:f64,b:f64,c:f64) -> Vec<f64> {
+    let d=a-2.0*b+c
+    let k=b-a
+    let result:Vec<f64>=[]
+    if std.f64.abs(d)<1e-14 {
+        if std.f64.abs(k)>1e-14 {
+            let u= -0.5*a/k
+            if u>= -1e-11 && u<=1.0+1e-11 {result.push(std.num.clamp(u,0.0,1.0))}
+        }
+    } else if k*k>a*d {
+        let q=std.f64.sqrt(k*k-a*d)
+        let m=if k<0.0 {-k+q} else {-k-q}
+        for u in [m/d,a/m] {if u>= -1e-11 && u<=1.0+1e-11 {result.push(std.num.clamp(u,0.0,1.0))}}
+    }
+    result
+}
+priv fn spin_rate(e:SpinArc,t:f64,y:f64) -> f64 {
+    let u=1.0-t
+    2.0*(t*(e.r.y-y)-u*(e.p.y-y)+(u-t)*e.w*(e.q.y-y))/(u*u+2.0*t*u*e.w+t*t)
+}
+
+priv fn spin_chord(e:SpinArc,d:f64,h:f64,n:f64) -> f64 {
+    let events:Vec<f64>=[0.0,1.0]
+    for sign in [-1.0f64,1.0] {
+        let g=sign*h
+        let roots=spin_roots(g*e.p.x+n*e.p.y-d,(g*e.q.x+n*e.q.y-d)*e.w,g*e.r.x+n*e.r.y-d)
+        for t in roots {events.push(t)}
+    }
+    events.sort_by{ (a:f64,b:f64) -> Ordering =>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    let sum=0.0
+    // Cosine substitution removes square-root behavior at the two ends.
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    for i in 1..events.len() {
+        let low=events[i-1]
+        let high=events[i]
+        if high-low<1e-13 {continue}
+        let m=spin_bezier(e,0.5*(low+high))
+        if h*m.x<std.f64.abs(d-m.y*n) {continue}
+        let da=std.f64.PI/16.0
+        for j in 0..16 {for l in 0..4 {for sign in [-1.0f64,1.0] {
+            let theta=da*(j.to_f64()+0.5*(1.0+sign*nodes[l]))
+            let t=low+0.5*(high-low)*(1.0-std.f64.cos(theta))
+            let v=spin_bezier(e,t)
+            let x=(d-n*v.y)/h
+            let y=std.f64.sqrt(std.num.max(0.0,(v.x-x)*(v.x+x)))
+            sum+=weights[l]*y*spin_rate(e,t,v.y)*std.f64.sin(theta)*da*(high-low)*0.5/h
+        }}}
+    }
+    sum
+}
+priv fn spin_plane(s:SpinShape,p:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    if s.stock is .Some(_) {fail .Unsupported}
+    let area=0.0
+    for part in s.bands {
+        let f=part.f
+        let q=rx_inverse(f,rx_sub(p,f.origin))
+        let n=rx_inverse(f,rb_unit(normal)?)
+        let h=std.f64.hypot(n.x,n.y)
+        for e in part.curve {
+            if h>1e-10 {area+=spin_chord(e,rx_dot(q,n),h,n.z)}
+            else {
+                for t in spin_roots(e.p.y-q.z,e.w*(e.q.y-q.z),e.r.y-q.z) {
+                    if t==1.0 && q.z!=part.curve[part.curve.len()-1].r.y {continue}
+                    let r=spin_bezier(e,t).x
+                    area+=std.f64.PI*r*r*if spin_rate(e,t,q.z)>0.0 {1.0} else {-1.0}
+                }
+            }
+        }
+    }
+    std.num.max(area,0.0)
+}
+
+priv fn spin_refine(mut pts:Vec<XYZ>,e:SpinArc,tol:f64,depth:u64) fails {RectError} {
+    if depth>25 || pts.len()>8000 {fail .Unsupported}
+    if rx_len(rx_sub(e.q,rx_clamp_segment(e.p,e.r,e.q)))<=tol {
+        pts.push(e.r)
+        return
+    }
+    spin_refine(mut pts,spin_sub(e,0.0,0.5),tol,depth+1)?
+    spin_refine(mut pts,spin_sub(e,0.5,1.0),tol,depth+1)?
+}
+priv fn spin_mesh(s:SpinShape,tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    if s.stock is .Some(_) {fail .Unsupported}
+    let m=RbMesh{positions:[],triangles:[]}
+    for part in s.bands {
+        let f=part.f
+        let a=part.curve[0].p
+        let b=part.curve[part.curve.len()-1].r
+        let pts:Vec<XYZ>=[a]
+        let r=a.x
+        for e in part.curve {
+            spin_refine(mut pts,e,tol*0.35,0)?
+            r=std.num.max(r,std.num.max(e.q.x,e.r.x))
+        }
+        let k=std.f64.ceil(std.f64.PI*std.f64.sqrt(r/tol))
+        if k>5000.0 {fail .Unsupported}
+        let n=std.num.max(12u64,k.to_u64())
+        if n*pts.len()>1000000 {fail .Unsupported}
+        let first=rb_ring(mut m,f,n,a.x,a.y)
+        let prev=first
+        for j in 1..pts.len() {
+            let next=rb_ring(mut m,f,n,pts[j].x,pts[j].y)
+            rb_strip(mut m,n,prev,next)
+            prev=next
+        }
+        if direct_near(a.y,b.y) {rb_strip(mut m,n,prev,first)}
+        else {
+            if !first.pole {
+                let base=rb_ring(mut m,f,n,0.0,a.y)
+                rb_strip(mut m,n,base,first)
+            }
+            if !prev.pole {
+                let top=rb_ring(mut m,f,n,0.0,b.y)
+                rb_strip(mut m,n,prev,top)
+            }
+        }
+    }
+    m
+}
+
+// Bernstein convex-hull rejection for the quartic obtained by eliminating
+// the ray parameter between the axial coordinate and squared radius.
+priv fn spin_isolate(mut roots:Vec<f64>,c:[f64;5],a:f64,b:f64,depth:u64) {
+    let pos=false
+    let neg=false
+    for x in c {if x>0.0 {pos=true};if x<0.0 {neg=true}}
+    if !pos && !neg {return}
+    if c[0]==0.0 {roots.push(a)}
+    if c[4]==0.0 {roots.push(b)}
+    if !pos || !neg {return}
+    let m=0.5*(a+b)
+    if depth>=48 {roots.push(m);return}
+    let p=0.5*(c[0]+c[1])
+    let q=0.5*(c[1]+c[2])
+    let r=0.5*(c[2]+c[3])
+    let t=0.5*(c[3]+c[4])
+    let u=0.5*(p+q)
+    let v=0.5*(q+r)
+    let w=0.5*(r+t)
+    let l=0.5*(u+v)
+    let h=0.5*(v+w)
+    let z=0.5*(l+h)
+    spin_isolate(mut roots,[c[0],p,u,l,z],a,m,depth+1)
+    spin_isolate(mut roots,[z,h,w,t,c[4]],m,b,depth+1)
+}
+priv fn spin_quad(p:XYZ,a:XYZ,d:XYZ,w:f64) -> XYZ {
+    .{x:w*(a.x*d.z+d.x*(p.y-a.z)),y:w*(a.y*d.z+d.y*(p.y-a.z)),z:p.x*d.z*w}
+}
+priv fn spin_prod(u:XYZ,v:XYZ) -> f64 {u.x*v.x+u.y*v.y-u.z*v.z}
+priv fn spin_cast(s:SpinShape,p:XYZ,v:XYZ) -> Vec<f64> fails {RectError} {
+    let dir=rb_unit(v)?
+    let hits:Vec<f64>=[]
+    for patch in s.bands {
+        let a=rx_inverse(patch.f,rx_sub(p,patch.f.origin))
+        let d=rx_inverse(patch.f,dir)
+        for e in patch.curve {
+            if std.f64.abs(d.z)<1e-12 {
+                for t in spin_roots(e.p.y-a.z,e.w*(e.q.y-a.z),e.r.y-a.z) {
+                    let r=spin_bezier(e,t).x
+                    let h=a.x*d.x+a.y*d.y
+                    let gap=h*h+r*r-a.x*a.x-a.y*a.y
+                    if gap<0.0 {continue}
+                    let q=std.f64.sqrt(gap)
+                    for k in [-h-q,-h+q] {if k>=0.0 {hits.push(k)}}
+                }
+            } else {
+                let x=spin_quad(e.p,a,d,1.0)
+                let y=spin_quad(e.q,a,d,e.w)
+                let z=spin_quad(e.r,a,d,1.0)
+                let roots:Vec<f64>=[]
+                spin_isolate(mut roots,[spin_prod(x,x),spin_prod(x,y),(spin_prod(x,z)+2.0*spin_prod(y,y))/3.0,
+                    spin_prod(y,z),spin_prod(z,z)],0.0,1.0,0)
+                for t in roots {
+                    let k=(spin_bezier(e,t).y-a.z)/d.z
+                    if k>=0.0 {hits.push(k)}
+                }
+            }
+        }
+        if std.f64.abs(d.z)>1e-12 {
+            for q in [patch.curve[0].p,patch.curve[patch.curve.len()-1].r] {
+                let k=(q.y-a.z)/d.z
+                if k>=0.0 && std.f64.hypot(a.x+d.x*k,a.y+d.y*k)<=q.x {hits.push(k)}
+            }
+        }
+    }
+    if s.stock is .Some(b) {
+        let f=s.bands[0].f
+        let box=from_bricks(f,[b])?
+        for k in box.raycast(p,dir)? {hits.push(k)}
+    }
+    hits.sort_by { (a:f64,b:f64) -> Ordering =>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    let result:Vec<f64>=[]
+    for k in hits {
+        if !result.is_empty() && k-result[result.len()-1]<1e-9 {continue}
+        if s.stock is .Some(_) && s.port!=0 {
+            let f=s.bands[0].f
+            let q=rx_inverse(f,rx_sub(rx_add(p,rx_scale(dir,k)),f.origin))
+            let piece=s.bands[0].curve.view_of()
+            let at=if (s.port>0)!=s.inward {piece[0].p} else {piece[piece.len()-1].r}
+            if std.f64.abs(q.z-at.y)<1e-8 && std.f64.hypot(q.x,q.y)<at.x-1e-9 {continue}
+        }
+        result.push(k)
+    }
+    result
+}

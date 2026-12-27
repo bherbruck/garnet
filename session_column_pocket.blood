@@ -1,0 +1,93 @@
+namespace garnet
+
+// An axis-aligned rectangular extrusion offset by a circular radius.
+priv fn az_round_rect(p:Prism,f:Placement) -> AzLeaf fails {RectError} {
+    if p.polygon.len()!=4 || p.treatments.len()!=4 || p.h<=0.0 {fail .Unsupported}
+    let r=p.treatments[0]
+    if r<=0.0 || rx_dot(p.f.z,f.z)<1.0-1e-12 {fail .Unsupported}
+    let pts:Vec<XYZ>=[]
+    for q in p.polygon {pts.push(pr_local(f,rx_world(p.f,q)))}
+    let lo=pts[0]
+    let hi=lo
+    for i in 0..4 {
+        let q=pts[i]
+        let d=rx_sub(q,pts[(i+1)%4])
+        if std.f64.abs(p.treatments[i]-r)>1e-10 || std.f64.abs(d.z)>1e-10 ||
+           std.num.min(std.f64.abs(d.x),std.f64.abs(d.y))>1e-10 {fail .Unsupported}
+        lo=rx_min(lo,q)
+        hi=rx_max(hi,q)
+    }
+    if std.num.min(hi.x-lo.x,hi.y-lo.y)<=2.0*r {fail .Unsupported}
+    hi.z=lo.z+p.h
+    .{lo,hi,corner:r}
+}
+
+priv fn az_pocket(a:WireSolid,b:WireSolid) -> AzStock fails {RectError} {
+    let .Blend(pa)=a else {fail .Unsupported}
+    let .Blend(pb)=b else {fail .Unsupported}
+    let .Prism(p)=pa else {fail .Unsupported}
+    let .Prism(q)=pb else {fail .Unsupported}
+    let outer=az_round_rect(p,p.f)?
+    let hole=az_round_rect(q,p.f)?
+    if hole.lo.z<=0.0 || hole.lo.z>=p.h || hole.hi.z<p.h-1e-10 {fail .Unsupported}
+    for i in 0..4 {
+        if az_xy(outer,az_corner(hole,i))+hole.corner>= -1e-10 {fail .Unsupported}
+    }
+    .{f:p.f,outer,hole}
+}
+
+priv fn az_corner(a:AzLeaf,k:u64) -> XYZ {
+    let r=a.corner
+    ly_xy(if k==0 || k==3 {a.hi.x-r} else {a.lo.x+r},
+          if k==0 || k==1 {a.hi.y-r} else {a.lo.y+r})
+}
+
+priv fn az_quadrant(c:XYZ,r:f64,i:u64) -> AzEdge {
+    let a=rx_add(c,rx_scale(bx_dir(rb_origin_frame(),i),r))
+    let b=rx_add(c,rx_scale(bx_dir(rb_origin_frame(),(i+1)%4),r))
+    AzEdge{a,b,c,r,theta:std.f64.HALF_PI*i.to_f64(),span:std.f64.HALF_PI}
+}
+
+// A circular post coaxial with an inner round shares exactly one quarter
+// cylinder with that wall. Keep one copy of the common support so that the
+// Boolean one-sided limits cancel the complete face where appropriate.
+priv fn az_pocket_edges(leaves:[AzLeaf]) -> Vec<AzEdge> {
+    let out:Vec<AzEdge>=[]
+    for a in leaves {
+        if a.corner>0.0 {
+            for i in 0..4 {
+                let j=(i+1)%4
+                let e=az_quadrant(az_corner(a,i),a.corner,i)
+                let p=az_quadrant(az_corner(a,j),a.corner,j)
+                out.push(e)
+                out.push(.{a:e.b,b:p.a,c:rx_zero(),r:0.0,theta:0.0,span:0.0})
+            }
+        } else {
+            for i in 0..4 {
+                let c=az_center(a)
+                if rx_len(rx_sub(az_corner(leaves[1],i),c))>1e-10 {out.push(az_quadrant(c,a.r,i))}
+            }
+        }
+    }
+    out
+}
+
+priv fn az_pocket_tool(h:AzLeaf,c:XYZ,t:AzLeaf) -> AzLeaf fails {RectError} {
+    if std.f64.abs(h.corner-t.r)>1e-10 || t.lo.z<0.0 || t.hi.z<=h.lo.z {fail .Unsupported}
+    for i in 0..4 {
+        let a=az_corner(h,i)
+        if rx_len(rx_sub(c,a))<=1e-10 {return az_disk(a.x,a.y,t.lo.z,t.hi.z,h.corner)}
+    }
+    fail .Unsupported
+}
+
+priv fn az_pocket_common(s:AzStock,t:AzLeaf,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let g=s.f
+    g.origin=rx_world(s.f,t.lo)
+    let h=std.num.min(t.hi.z,s.hole.lo.z)-t.lo.z
+    if h<=0.0 {fail .Unsupported}
+    let rod=round_make("cylinder",g,t.r,h)?
+    if cmd=="mesh" {return round_mesh(rod,tol)?}
+    round_query(rod,cmd,points)?
+}
+

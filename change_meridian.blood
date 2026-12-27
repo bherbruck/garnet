@@ -1,0 +1,140 @@
+namespace garnet
+
+priv fn ch_axis(e:DirectSpan) -> bool {
+    e.radius==0.0 && std.f64.abs(e.a.x)<1e-11 && std.f64.abs(e.b.x)<1e-11
+}
+
+priv fn ch_moved_line(e:DirectSpan,d:f64,turned:bool) -> DirectSpan fails {RectError} {
+    if turned && ch_axis(e) {return e}
+    de_moved(e,d,rx_zero())?
+}
+
+// The signed radius of a tangent blend increases by the signed offset.
+// If it crosses zero, remove the blend and intersect the offset supports.
+// The axis is an identification in the meridian, never an offset face.
+priv fn ch_parallel_path(f:Placement,edges:[DirectSpan],d:f64,turned:bool) -> ChTurn fails {RectError} {
+    let n=edges.len()
+    if n<3 {fail .Unsupported}
+    let p:Vec<garnet.revolution.Node>=[]
+    let starts:Vec<u64>=[]
+    let directions:Vec<XYZ>=[]
+    for k in 0..n {
+        let e=edges[k]
+        if e.radius!=0.0 {continue}
+        let prev=edges[(k+n-1)%n]
+        let a=if prev.radius>0.0 {edges[(k+n-2)%n]} else {prev}
+        if a.radius!=0.0 {fail .Unsupported}
+        let x=rb_unit(rx_sub(a.b,a.a))?
+        let y=rb_unit(rx_sub(e.b,e.a))?
+        let u=pr_xy(x.y,-x.x)
+        let v=pr_xy(y.y,-y.x)
+        let left=rx_cross(x,y).z
+        if std.f64.abs(left)<1e-12 {fail .Unsupported}
+        let signed=if prev.sweep<0.0 {-prev.radius} else {prev.radius}
+        let radius=signed+d
+        let center=if prev.radius>0.0 {prev.center} else {e.a}
+        if prev.radius>0.0 {
+            let start=rx_add(center,rx_scale(u,signed))
+            let end=rx_add(center,rx_scale(v,signed))
+            if rx_len(rx_sub(start,a.b))>1e-8 || rx_len(rx_sub(end,e.a))>1e-8 {fail .Unsupported}
+        }
+        if (turned && (ch_axis(a) || ch_axis(e))) || radius*left<=1e-12 {
+            let before=ch_moved_line(a,d,turned)?
+            let after=ch_moved_line(e,d,turned)?
+            let point=de_cross(before,after)?
+            if turned && (ch_axis(a) || ch_axis(e)) {point.x=0.0}
+            if before.a.y==before.b.y {point.y=before.a.y}
+            if after.a.y==after.b.y {point.y=after.a.y}
+            if before.a.x==before.b.x {point.x=before.a.x}
+            if after.a.x==after.b.x {point.x=after.a.x}
+            p.push(garnet.revolution.node(point.x,point.y))
+        } else {
+            let start=rx_add(center,rx_scale(u,radius))
+            let end=rx_add(center,rx_scale(v,radius))
+            let sign:i64=if left>0.0 {1} else {-1}
+            p.push(garnet.revolution.arc(start.x,start.y,center.x,center.y,sign))
+            p.push(garnet.revolution.node(end.x,end.y))
+        }
+        starts.push(p.len()-1)
+        directions.push(y)
+    }
+    if starts.len()<3 {fail .Unsupported}
+    for j in 0..starts.len() {
+        let k=starts[j]
+        let next=(k+1)%p.len()
+        let direction=directions[j]
+        if direction.y==0.0 {p[next].z=p[k].z}
+        if direction.x==0.0 {p[next].r=p[k].r}
+        let delta=pr_xy(p[next].r-p[k].r,p[next].z-p[k].z)
+        if rx_dot(direction,delta)<=1e-10 {fail .Unsupported}
+    }
+    for q in p {if turned && q.r<0.0 {fail .Unsupported}}
+    .{f,p:move p}
+}
+
+priv fn ch_meridian(f:Placement,edges:[DirectSpan],d:f64) -> ChTurn fails {RectError} {
+    ch_parallel_path(f,edges,d,true)?
+}
+
+priv fn ch_meridian_edit(s:SweptBody,cmd:str,points:[XYZ],d:f64) -> WireSolid fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 || std.f64.abs(s.angle-2.0*std.f64.PI)>1e-10 {
+        fail .Unsupported
+    }
+    let spans:Vec<DirectSpan>=[]
+    for e in s.profile[0] {spans.push(de_span(e)?)}
+    if cmd=="offset" {return .Change(.Turn(ch_meridian(s.frame,spans,d)?))}
+    if cmd=="shell" && points.is_empty() {
+        let outer=ch_meridian(s.frame,spans,0.0)?
+        let inner=ch_meridian(s.frame,spans,-d)?
+        return .Change(.Cavity(move outer,move inner))
+    }
+    fail .Unsupported
+}
+
+priv fn ch_void_step(outer:ChTurn,inner:ChTurn) -> str fails {RectError} {
+    let a=rs_place(outer.f,garnet.revolution.turn(outer.p.clone()))
+    let b=rs_place(inner.f,garnet.revolution.turn(inner.p.clone()))
+    garnet.revolution.hollow(a,b) ?? fail .Failed
+}
+
+priv fn ch_void_query(outer:ChTurn,inner:ChTurn,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    let a=ch_turn_mass(outer.p)
+    let b=ch_turn_mass(inner.p)
+    let vol=a.vol-b.vol
+    if !(vol>0.0 && b.vol>0.0) {fail .Failed}
+    let z=(a.vol*a.z-b.vol*b.z)/vol
+    let axial=(a.vol*a.axial-b.vol*b.axial)/vol
+    let t=(a.vol*a.transverse-b.vol*b.transverse)/vol
+    let transverse=t-a.vol*b.vol*(a.z-b.z)*(a.z-b.z)/(vol*vol)
+    let m=RbMass {vol,area:a.area+b.area,z,axial,transverse}
+    match cmd {
+        "volume" => std.json.encode(vol)
+        "area" => std.json.encode(m.area)
+        "centroid" => std.json.encode(rx_array(rx_add(outer.f.origin,rx_scale(outer.f.z,z))))
+        "inertia" => std.json.encode(rb_inertia(round_make("sphere",outer.f,1.0,0.0)?,m))
+        "check" => {let _=ch_void_step(outer,inner)?;"[]"}
+        "betti" => "[1,0,1]"
+        "bounding_box" => ch_turn_query(outer,cmd,points,tol)?
+        "write_step" => std.json.encode(ch_void_step(outer,inner)?)
+        "classify" => {
+            let words:Vec<str>=[]
+            for p in points {
+                let x=ch_turn_point(outer.f,outer.p,cmd,p)
+                let y=ch_turn_point(inner.f,inner.p,cmd,p)
+                if x==r#""on""# || y==r#""on""# {words.push("on")}
+                else if x==r#""in""# && y==r#""out""# {words.push("in")}
+                else {words.push("out")}
+            }
+            std.json.encode(words)
+        }
+        "mesh" => {
+            let out=ch_turn_mesh(outer,tol)?
+            let hole=ch_turn_mesh(inner,tol)?
+            let offset=out.positions.len()
+            for p in hole.positions {out.positions.push(p.clone())}
+            for v in hole.triangles {out.triangles.push([offset+v[0],offset+v[2],offset+v[1]])}
+            std.json.encode(out)
+        }
+        _ => fail .Unsupported
+    }
+}

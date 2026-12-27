@@ -1,0 +1,92 @@
+namespace garnet.revolution
+
+// A face offset contributes one translated polygon. Each original
+// edge pairs two of those translated edges and contributes a cylinder.
+// Each vertex gets the spherical polygon of the incident unit normals.
+@derive(Copy)
+priv struct OffsetEdge {a:u64,b:u64,i:u64,j:u64,id:u64,n:V}
+@derive(Copy)
+priv struct FanEdge {vertex:u64,i:u64,j:u64,id:u64,n:V}
+
+priv fn growth_pair(mut w:Writer,mut faces:Vec<u64>,mut arcs:Vec<FanEdge>,points:[V],d:f64,
+    a:OffsetEdge,b:OffsetEdge) fails {Error} {
+    let o=points[a.a]
+    let t=points[a.b]
+    let axis=unit(addv(t,mul(o,-1.0)))?
+    let frame=w.frame(o,axis,a.n)
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(d)})")
+    let c=w.circle(o,axis,a.n,d)
+    let e=w.circle(t,mul(axis,-1.0),b.n,d)
+    let start=w.edge(a.i,b.j,c)
+    let end=w.edge(b.i,a.j,e)
+    let ids:Vec<u64>=[]
+    w.use_edge(mut ids,a.id,false)
+    w.use_edge(mut ids,start,true)
+    w.use_edge(mut ids,b.id,false)
+    w.use_edge(mut ids,end,true)
+    faces.push(w.face(ids,surface,true))
+    arcs.push(.{vertex:a.a,i:b.j,j:a.i,id:start,n:b.n})
+    arcs.push(.{vertex:a.b,i:a.j,j:b.i,id:end,n:a.n})
+}
+
+priv fn growth_fan(mut w:Writer,arcs:[FanEdge],index:u64,o:V,d:f64) -> u64 fails {Error} {
+    let fan:Vec<FanEdge>=[]
+    let ref=V{}
+    for e in arcs {
+        if e.vertex==index {
+            fan.push(e)
+            ref=addv(ref,e.n)
+        }
+    }
+    if fan.len()<3 {fail Error {reason:"missing normal cone"}}
+    let x=unit(ref)?
+    let z=unit(cross(x,fan[0].n))?
+    let axis=w.frame(o,z,x)
+    let surface=w.record("SPHERICAL_SURFACE('',#$axis,${number(d)})")
+    let ids:Vec<u64>=[]
+    let next=fan[0].i
+    for _ in 0..fan.len() {
+        let e=for a in fan {if a.i==next {break a}} else {fail Error {reason:"split normal cone"}}
+        w.use_edge(mut ids,e.id,false)
+        next=e.j
+    }
+    if next!=fan[0].i {fail Error {reason:"open normal cone"}}
+    w.face(ids,surface,true)
+}
+
+pub fn grow_convex(points:[V],facets:[Vec<u64>],normals:[V],d:f64) -> str fails {Error} {
+    if d<=0.0 || normals.len()!=facets.len() {fail Error {reason:"invalid convex growth"}}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let edges:Vec<OffsetEdge>=[]
+    let arcs:Vec<FanEdge>=[]
+    for k in 0..facets.len() {
+        let normal=normals[k]
+        let delta=mul(normal,d)
+        let pts:Vec<u64>=[]
+        let ids:Vec<u64>=[]
+        for corner in facets[k] {pts.push(w.vertex(addv(points[corner],delta)))}
+        for i in 0..pts.len() {
+            let j=(i+1)%pts.len()
+            let a=facets[k][i]
+            let b=facets[k][j]
+            let l=w.line(addv(points[a],delta),addv(points[b],mul(points[a],-1.0)))?
+            let id=w.edge(pts[i],pts[j],l)
+            edges.push(.{a,b,i:pts[i],j:pts[j],id,n:normal})
+            w.use_edge(mut ids,id,true)
+        }
+        let o=points[facets[k][0]]
+        let t=unit(addv(points[facets[k][1]],mul(o,-1.0)))?
+        let axis=w.frame(addv(o,delta),normal,t)
+        let plane=w.record("PLANE('',#$axis)")
+        faces.push(w.face(ids,plane,true))
+    }
+    for a in edges {
+        if a.a>a.b {continue}
+        let b=for e in edges {if e.a==a.b && e.b==a.a {break e}} else {fail Error {reason:"unmatched convex edge"}}
+        growth_pair(mut w,mut faces,mut arcs,points,d,a,b)?
+    }
+    for i in 0..points.len() {faces.push(growth_fan(mut w,arcs,i,points[i],d)?)}
+    deck_finish(mut w,faces)
+}
+

@@ -1,0 +1,155 @@
+namespace garnet
+
+// A uniformly drafted rectangular core offset by a ball. An unselected
+// cap truncates the parallel body, so its upright arcs are oblique cuts
+// of cylinders. Selected caps constrain the allowed ball centres.
+priv struct ChSwell {
+    f:Placement,x:f64,y:f64,h:f64,slope:f64,r:f64,low:bool=false,high:bool=false,tilt:f64=0.0
+}
+
+priv fn ch_swell_base(body:PolySolid,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    if edges.len()!=4 || body.vertices.len()<8 {fail .Unsupported}
+    let low=body.vertices[0]
+    let high=low
+    for p in body.vertices {low=rx_min(low,p);high=rx_max(high,p)}
+    let f=rb_origin_frame()
+    f.origin=rx_scale(rx_add(low,high),0.5)
+    f.origin.z=low.z
+    let h=high.z-low.z
+    if h<=2.0*r {fail .Unsupported}
+    let base=rx_zero()
+    let lid=rx_zero()
+    for p in body.vertices {
+        let q=pr_local(f,p)
+        let size=pr_xy(std.f64.abs(q.x),std.f64.abs(q.y))
+        if std.f64.abs(q.z)<1e-7 {base=rx_max(base,size)}
+        if std.f64.abs(q.z-h)<1e-7 {lid=rx_max(lid,size)}
+    }
+    let t=(base.x-lid.x)/h
+    if std.f64.abs(t)>0.5 || std.f64.abs(t)<1e-9 || std.f64.abs(t*h-base.y+lid.y)>1e-7 {fail .Unsupported}
+    let rmin=r*(std.f64.hypot(1.0,t)+std.f64.abs(t))
+    if std.num.min(std.num.min(base.x,lid.x),std.num.min(base.y,lid.y))<=rmin {fail .Unsupported}
+    let expected=4.0*h*(base.x*base.y-(base.x+base.y)*t*h/2.0+t*t*h*h/3.0)
+    if std.f64.abs(pp_mass(body).v-expected)>1e-8*expected {fail .Unsupported}
+    for p in body.vertices {
+        let q=pr_local(f,p)
+        if std.f64.abs(q.x)+t*q.z>base.x+1e-8 || std.f64.abs(q.y)+t*q.z>base.y+1e-8 {fail .Unsupported}
+    }
+    let used=Vec.filled<bool>(4,false)
+    for point in edges {
+        let p=pr_local(f,point)
+        if p.z<=0.0 || p.z>=h || std.f64.abs(std.f64.abs(p.x)+t*p.z-base.x)>1e-7 ||
+           std.f64.abs(std.f64.abs(p.y)+t*p.z-base.y)>1e-7 {fail .Unsupported}
+        let k=(if p.x>0.0 {2u64} else {0})+(if p.y>0.0 {1u64} else {0})
+        if used[k] {fail .Unsupported}
+        used[k]=true
+    }
+    .Change(.Swell(.{f,x:base.x,y:base.y,h,slope:t,r}))
+}
+
+priv fn ch_swell_rim(s:ChSwell,p:XYZ,r:f64) -> WireSolid fails {RectError} {
+    let q=pr_local(s.f,p)
+    if s.tilt!=0.0 {
+        if s.low || std.f64.abs(r-s.r)>1e-7 || std.f64.abs(q.z-s.tilt*q.x)>1e-7 {fail .Unsupported}
+        let x=std.num.max(0.0,std.f64.abs(q.x)-s.x+s.r)
+        let y=std.num.max(0.0,std.f64.abs(q.y)-s.y+s.r)
+        if std.f64.abs(std.f64.hypot(x,y)-s.r)>1e-7 {fail .Unsupported}
+        let result=s.clone()
+        result.low=true
+        return .Change(.Swell(move result))
+    }
+    let high=std.f64.abs(q.z-s.h)<1e-7
+    if std.f64.abs(s.r-r)>1e-8 || (high && s.high) || (!high && (std.f64.abs(q.z)>1e-7 || s.low)) {fail .Unsupported}
+    let out=s.clone()
+    if std.f64.abs(ch_swell_distance(s,q))>1e-7 {fail .Unsupported}
+    if high {out.high=true} else {out.low=true}
+    .Change(.Swell(move out))
+}
+
+priv fn ch_swell_distance(s:ChSwell,p:XYZ) -> f64 {
+    let t=s.slope
+    let delta=s.r*std.f64.hypot(1.0,t)
+    let dx=std.f64.abs(p.x)-s.x+delta
+    let dy=std.f64.abs(p.y)-s.y+delta
+    let lo=if s.low {s.r} else {-s.r}
+    let hi=if s.high {s.h-s.r} else {s.h+s.r}
+    // The distance squared to a rectangular section is convex in
+    // height. Its derivative changes formula on the two side traces.
+    for _ in 0..50 {
+        let z=(lo+hi)*0.5
+        if z-p.z+t*(std.num.max(0.0,dx+t*z)+std.num.max(0.0,dy+t*z))>0.0 {hi=z}
+        else {lo=z}
+    }
+    let z=(lo+hi)*0.5
+    rx_len(.{x:std.num.max(0.0,dx+t*z),y:std.num.max(0.0,dy+t*z),z:z-p.z})-s.r
+}
+
+priv fn ch_swell_mass(s:ChSwell) -> ChStrip {
+    if s.tilt!=0.0 {return ch_incline_mass(s)}
+    let r=s.r
+    let t=s.slope
+    let c=1.0/std.f64.hypot(1.0,t)
+    let u=t*c
+    let a=s.x-r/c
+    let b=s.y-r/c
+    let lo=if s.low {r} else {0.0}
+    let hi=if s.high {s.h-r} else {s.h}
+    let h=hi-lo
+    let m=ChStrip {}
+    // Core and normally extruded side faces. On a clipped end, the
+    // foot of a normal at distance v from a side lies v*sin(alpha)
+    // below the cutting plane.
+    for i in 0..16 {
+        let g=ch_gauss(i)
+        let z=lo+h*g.x
+        m.vol+=4.0*h*g.y*(a-z*t)*(b-z*t)
+        let bottom=if s.low {lo} else {-r*g.x*u}
+        let top=if s.high {hi} else {s.h-r*g.x*u}
+        m.vol+=4.0*r*g.y*(top-bottom)*(a+b-t*(bottom+top))/c
+    }
+    let bottom=if s.low {lo} else {-r*u}
+    let top=if s.high {hi} else {s.h-r*u}
+    m.area+=4.0*(top-bottom)*(a+b-t*(bottom+top))/c
+    // Integrate cylindrical sectors in their normal planes.
+    let tilt=std.f64.sqrt(1.0+2.0*t*t)
+    let psi=std.f64.acos(u*u)
+    let vertical=2.0*u*(1.0-u*u)/std.f64.sin(psi)
+    let ends=(if s.high {1.0f64} else {0.0})-(if s.low {1.0f64} else {0.0})
+    m.vol+=4.0*r*r*tilt*(psi*h/2.0+r*vertical*ends/3.0)
+    m.area+=4.0*r*tilt*(psi*h+r*vertical*ends)
+    for side in 0..2 {
+        let z=if side==0 {lo} else {hi}
+        if (side==0 && s.low) || (side==1 && s.high) {
+            let sin=if side==0 {-u} else {u}
+            let face=4.0*(a-z*t)*(b-z*t)
+            let ring=4.0*(a+b-2.0*z*t)*std.f64.acos(sin)*r
+            let corner=8.0*std.f64.atan2(c*c,(1.0+sin)*(1.0+sin))*r*r
+            m.area+=face+ring+corner
+            m.vol+=r*(face+ring/2.0+corner/3.0)
+        } else {
+            // In the plane of the cut, subtract each contact kite
+            // minus its elliptic sector.
+            m.area+=4.0*((s.x-t*z)*(s.y-t*z)-r*r*(1.0-tilt*psi*0.5))
+        }
+    }
+    m
+}
+
+priv fn ch_swell_query(s:ChSwell,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(ch_swell_mass(s).vol)
+        "area"=>std.json.encode(ch_swell_mass(s).area)
+        "check"=>if s.h>2.0*s.r && ch_swell_mass(s).vol>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let labels:Vec<str>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                let gap=if s.tilt!=0.0 {std.num.max(q.z-s.h,ch_incline_gap(s,q))}
+                    else {std.num.max(std.num.max(-q.z,q.z-s.h),ch_swell_distance(s,q))}
+                labels.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(labels)
+        }
+        _=>fail .Unsupported
+    }
+}

@@ -1,0 +1,42 @@
+namespace garnet
+
+// Minimize squared distance to a trimmed edge times a closed interval.
+// The only other candidates are orthogonal projections inside either cap.
+priv fn de_prism_foot(a:Prism,p:XYZ) -> XYZ fails {RectError} {
+    let q=pr_local(a.f,p)
+    let xy=pr_xy(q.x,q.y)
+    let z=std.num.clamp(q.z,0.0,a.h)
+    let best=rx_zero()
+    let dist=1e300
+    if pr_gap(a,xy)?<=0.0 {
+        best=XYZ{z:if q.z<a.h*0.5 {0.0} else {a.h},..xy}
+        dist=rx_square(rx_sub(q,best))
+    }
+    for i in 0..a.path.len() {
+        let t=a.path[i]
+        let b=a.path[(i+1)%a.path.len()]
+        let x=pr_xy(t.r,t.z)
+        let y=pr_xy(b.r,b.z)
+        let foot=x
+        if t.arc==0 {foot=rx_clamp_segment(x,y,xy)}
+        else {
+            let c=pr_xy(t.cr,t.cz)
+            let d=rx_sub(xy,c)
+            let u=rx_sub(x,c)
+            let v=rx_sub(y,c)
+            if rx_cross(u,d).z>=0.0 && rx_cross(d,v).z>=0.0 && rx_len(d)>0.0 {
+                foot=rx_add(c,rx_scale(d,rx_len(u)/rx_len(d)))
+            } else if rx_dot(v,d)>rx_dot(u,d) {foot=y}
+        }
+        foot.z=z
+        let delta=rx_square(rx_sub(q,foot))
+        if delta<dist {best=foot;dist=delta}
+    }
+    rx_world(a.f,best)
+}
+
+pub fn de_prism_closest(a:Prism,points:[XYZ]) -> str fails {RectError} {
+    let result:Vec<Vec<f64>>=[]
+    for p in points {result.push(rx_array(de_prism_foot(a,p)?))}
+    std.json.encode(result)
+}

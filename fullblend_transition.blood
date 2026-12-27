@@ -1,0 +1,153 @@
+namespace garnet
+
+priv fn flr_transform(s:ElbowBlend,map:Placement,k:f64) -> BlendBody {
+    .Extended(.Elbow(.{f:ss_place(map,s.f,k),end:rx_scale(s.end,k),leg:rx_scale(s.leg,k),
+                        r:s.r*k,rho:s.rho*k,slope:s.slope}))
+}
+
+priv fn nw_transform(s:NeckBlend,map:Placement,k:f64) -> BlendBody {
+    let pad=Brick {lo:rx_scale(s.pad.lo,k),hi:rx_scale(s.pad.hi,k)}
+    .Extended(.Neck(.{f:ss_place(map,s.f,k),pad,low:s.low*k,high:s.high*k,
+                     length:s.length*k,width:s.width*k,height:s.height*k,
+                     extra:s.extra*k,convex:s.convex,r:s.r*k}))
+}
+
+priv fn sd_transform(b:SaddleBlend,map:Placement,k:f64) -> BlendBody {
+    let s=b.run
+    let run=SdRun{f:ss_place(map,s.f,k),lo:rx_scale(s.lo,k),hi:rx_scale(s.hi,k),
+                  k:s.k/k,r:s.r*k,round:s.round}
+    // Move the integration origin along with the part. For linear
+    // component A and absolute determinant J, the first and second
+    // moments become J*A*m1 and J*A*m2*A^T respectively.
+    let m=moments(rx_world(map,b.m.refpoint))
+    let jac=k*k*k
+    m.v=b.m.v*jac
+    m.first=rx_scale(rx_vector(map,b.m.first),jac)
+    for i in 0..3 {
+        for j in 0..3 {
+            let left=bx_axis(map,i)
+            let right=bx_axis(map,j)
+            let v=jac*b.m.second[3*i+j]
+            for u in 0..3 {
+                for t in 0..3 {m.second[3*u+t]+=v*rx_at(left,u)*rx_at(right,t)}
+            }
+        }
+    }
+    .Extended(.Saddle(.{run,m:move m,area:b.area*k*k}))
+}
+
+test "saddle contacts share the same sphere centre on either side of the flush station" {
+    let s=SdRun{f:rb_origin_frame(),lo:.{x: -14.0,y: -7.0,z: -9.0},
+                hi:.{x:9.0,y:6.0,z:4.0},k:0.05,r:3.8,round:true}
+    for y in [-6.2f64,-0.001,0.0,0.001,5.4] {
+        let span=sd_span(s,y)
+        let a=sd_field(s,span.x,y)
+        let b=sd_field(s,span.y,y)
+        assert rx_len(a)<1e-12
+        assert std.f64.abs(b.z-s.k*y*span.y)<1e-12
+        assert std.f64.abs(b.x-s.k*y)<1e-12
+        assert std.f64.abs(b.y-s.k*span.y)<1e-12
+        if y!=0.0 {
+            let profile=sd_field(s,0.0,y)
+            assert sd_gap(s,.{x:0.0,y,z:profile.z})==0.0
+            assert profile.z*y>0.0
+        }
+    }
+}
+
+test "complementary run-on reliefs displace the same volume with unequal waist radii" {
+    let pad=Brick{lo:pr_xy(-12.0,-4.0),hi:.{x:0.0,y:30.0,z:8.0}}
+    let s=NeckBlend{f:rb_origin_frame(),pad,low:6.0,high:3.0,length:22.0,
+                    width:25.0,height:8.0,extra:5.0,convex:false}
+    let roll=NeckBlend{r:2.2,..s}
+    let cap=NeckBlend{convex:true,..s}
+    let trim=NeckBlend{r:2.2,..cap}
+    let filled=nw_size(roll).x-nw_size(s).x
+    let cut=nw_size(cap).x-nw_size(trim).x
+    assert std.f64.abs(nw_mass(roll).v-nw_size(roll).x)<1e-8
+    assert std.f64.abs(nw_mass(trim).v-nw_size(trim).x)<1e-8
+    assert filled>0.0 && std.f64.abs(filled-cut)<1e-10
+    let p=XYZ{x:0.2,y:11.0,z: -0.2}
+    assert nw_gap(s,p)>0.0 && nw_gap(roll,p)<0.0
+    let q=XYZ{z:s.height+s.extra+p.z,..p}
+    assert nw_gap(cap,q)<0.0 && nw_gap(trim,q)>0.0
+    assert nw_gap(roll,.{y:0.1,..p})>0.0
+}
+
+test "ellipse equators of drafted inside rolls keep their contact under a reflection" {
+    let s=ElbowBlend{f:rb_origin_frame(),end:.{x:22.0,y:17.0,z:8.0},
+                     leg:pr_xy(5.0,6.0),slope:0.05,rho:1.5,r:1.25}
+    let f=Placement{origin:pr_xy(2.0,7.0),x:pr_xy(0.0,3.0),y:pr_xy(3.0,0.0),z:.{x:0.0,y:0.0,z:3.0}}
+    let .Extended(.Elbow(t))=flr_transform(s,f,3.0) else {fail RectError.Failed}
+    let a=flr_axis(s)?
+    let b=flr_axis(t)?
+    let x=flr_size(s,a)
+    let y=flr_size(t,b)
+    assert std.f64.abs(y.x-27.0*x.x)<1e-9 && std.f64.abs(y.y-9.0*x.y)<1e-9
+    let z=s.end.z-s.r
+    let angle=0.37*a.angle
+    let center=flr_arc(a,z,s.rho+s.r,angle)
+    let outward=rx_sub(vc_axis(2),flr_dir(a,angle))
+    let p=rx_add(center,rx_scale(rb_unit(outward)?,s.r))
+    assert flr_query(s,"classify",[p])?==r#"["on"]"#
+    assert flr_query(t,"classify",[rx_world(f,p)])?==r#"["on"]"#
+}
+
+// For fixed x both y and z support intervals are independent. Integrate
+// the rectangle exactly, splitting at each arc tangent and substituting
+// x=t^2 to remove the common square-root singularity at the wall.
+priv fn nw_rise(x:f64,r:f64) -> f64 {
+    if x>=r {r} else {std.f64.sqrt(x*(2.0*r-x))}
+}
+
+priv fn nw_mass(s:NeckBlend) -> Moments {
+    let p=s.pad
+    let low=if s.convex {0.0} else {-s.extra}
+    let a=XYZ{x: -p.lo.x,y:p.hi.y-p.lo.y,z:s.height-low}
+    let m=moments(s.f.origin)
+    let v=a.x*a.y*a.z
+    let c=XYZ{x:0.5*p.lo.x,y:0.5*(p.hi.y+p.lo.y),z:0.5*(s.height+low)}
+    lump(mut m,rx_world(s.f,c),v)
+    dyad(mut m,s.f.x,v*a.x*a.x/12.0)
+    dyad(mut m,s.f.y,v*a.y*a.y/12.0)
+    dyad(mut m,s.f.z,v*a.z*a.z/12.0)
+    let cuts:Vec<f64>=[0.0,s.r,s.low,s.high,s.length]
+    cuts.sort()
+    for j in 1..cuts.len() {
+        let lo=std.f64.sqrt(cuts[j-1])
+        let hi=std.f64.sqrt(cuts[j])
+        if hi==lo {continue}
+        for i in 0..16 {
+            let pair=pr_gauss(i)
+            let t=lo+pair[0]*(hi-lo)
+            let x=t*t
+            let y0=nw_rise(x,s.low)
+            let y1=s.width-nw_rise(x,s.high)
+            let delta=s.r-nw_rise(x,s.r)
+            let z0=if s.convex {0.0} else {-delta}
+            let z1=if s.convex {s.height+s.extra-delta} else {s.height}
+            let point=XYZ{x,y:0.5*(y0+y1),z:0.5*(z0+z1)}
+            let dv=2.0*t*pair[1]*(hi-lo)*(y1-y0)*(z1-z0)
+            lump(mut m,rx_world(s.f,point),dv)
+            dyad(mut m,s.f.y,dv*(y1-y0)*(y1-y0)/12.0)
+            dyad(mut m,s.f.z,dv*(z1-z0)*(z1-z0)/12.0)
+        }
+    }
+    move m
+}
+
+// The bore is a concave trim, so its support cannot exceed that of
+// the untrimmed inside vertex's convex hull with the two outer legs.
+// A uniform offset of the core adds r in each coordinate direction.
+priv fn flr_bounds(s:ElbowBlend) -> Vec<Vec<f64>> {
+    let lo=fb_ones(1e300)
+    let hi=fb_ones(-1e300)
+    for z in [s.r,s.end.z-s.r] {
+        for p in flr_ring(s,z) {
+            let q=rx_world(s.f,p)
+            lo=rx_min(q,lo)
+            hi=rx_max(q,hi)
+        }
+    }
+    [rx_array(rx_sub(lo,fb_ones(s.r))),rx_array(rx_add(hi,fb_ones(s.r)))]
+}

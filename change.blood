@@ -1,0 +1,200 @@
+namespace garnet
+
+/// Face editing dispatches by supporting geometry. The unmodified handle
+/// stays immutable, even if a simultaneous edit removes entire faces.
+pub enum ChangeShape { Gear(ChGear), Mill(ChMill), Swell(ChSwell), Oblique(ChOblique), Crown(ChCrown), Ridge(ChRidge), Cross(ChCross), Lone(ChLone), Valley(ChValley), Eave(ChEave), Ramp(ChRamp), Pocket(ChPocket), Ring(ChRing), Hull(ConvexBody), Cavity(ChTurn,ChTurn), Grown(ChTray,f64), Tray(ChTray), Turn(ChTurn), Skin(RoundBody,f64) }
+
+pub fn change_solid(s:WireSolid,cmd:str,points:[XYZ],value:f64,origin:XYZ,pull:XYZ) -> WireSolid fails {RectError} {
+    if !std.f64.is_finite(value) {fail .Invalid}
+    if cmd!="offset" && cmd!="shell" && points.is_empty() {fail .Invalid}
+    if (cmd=="offset" || cmd=="shell") && value<=0.0 {fail .Invalid}
+    if (cmd=="thicken" || cmd=="offset_faces") && value==0.0 {fail .Invalid}
+    if cmd=="draft" && !(value>0.0 && value<std.f64.HALF_PI) {fail .Invalid}
+    if cmd=="draft" && (s is .Pair(_) || s is .Bores(_) || s is .Swept(_)) {
+        if (try cq_draft(s,points,value,origin,pull)) is .Ok(result) {return move result}
+    }
+    if s is .Change(.Tray(a)) && cmd=="shell" {return ch_hollow_rolled(a,points,value)?}
+    if s is .Round(a) {return change_round(a,cmd,points,value)?}
+    if cmd=="offset_faces" || cmd=="delete_faces" {
+        if s is .Rect(a) {
+            if cmd=="offset_faces" && a.cells.len()==1 {return change_rect(a,cmd,points,value,origin,pull)?}
+        }
+        return direct_faces(s,cmd,points,value)?
+    }
+    if s is .Swept(swept) {
+        if swept.mode=="revolve" {return ch_meridian_edit(swept,cmd,points,value)?}
+        if cmd=="shell" && swept.profile.len()==1 {return ch_swept_tray(swept,points,value)?}
+        if (try de_bores(swept)) is .Ok(wire) {
+            if wire is .Pair(pair) {return ch_bore_change(pair,cmd,points,value)?}
+        }
+    }
+    if s is .Pair(pair) {return ch_bore_change(pair,cmd,points,value)?}
+    if s is .Rect(a) {
+        if a.cells.len()>1 && cmd=="offset" {return .Change(.Grown(ch_from_rect(a)?,value))}
+        if a.cells.len()>1 && cmd=="thicken" {
+            let moved=direct_faces(s,"offset_faces",points,value)?
+            if moved is .Rect(b) {
+                return if value>0.0 {.Rect(rect_boolean(b,.Cut,a)?)} else {.Rect(rect_boolean(a,.Cut,b)?)}
+            }
+            fail .Unsupported
+        }
+        if a.cells.len()>1 && cmd=="shell" {
+            let tray=ch_from_rect(a)?
+            let p=ch_nodes(tray.outer)?
+            for point in points {
+                let q=rb_local(tray.f,rx_sub(point,tray.f.origin))
+                if q.z>1e-7 && q.z<tray.h-1e-7 {return ch_ledge(tray.f,tray.h,p,points,value)?}
+            }
+            return ch_tray_make(move tray,p,Vec.filled<f64>(p.len(),0.0),points,value)?
+        }
+        return change_rect(a,cmd,points,value,origin,pull)?
+    }
+    if s is .Blend(b) {
+        if b is .Prism(a) && cmd=="offset" {
+            let tray=ChTray {f:a.f,h:a.h,outer:a.path.clone()}
+            return .Change(.Grown(move tray,value))
+        }
+        if b is .Prism(a) && cmd=="shell" {
+            let tray=ChTray {f:a.f,h:a.h,outer:a.path.clone()}
+            return ch_tray_make(move tray,a.polygon,a.treatments,points,value)?
+        }
+        if b is .Full(a) {
+            if cmd=="offset" && a.round {return .Blend(.Full(.{r:a.r+value,..a}))}
+        }
+        if b is .Rim(a) {
+            if cmd=="offset" && a.rounded && a.stock.inner==0.0 {
+                let v=change_cylinder_offset(a.stock,value)?
+                return .Blend(.Rim(.{low:v.low+a.low,high:v.high+a.high,..v}))
+            }
+        }
+    }
+    fail .Unsupported
+}
+
+pub fn change_query(s:ChangeShape,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    match s {
+        .Cross(r) => ch_cross_query(r,cmd,points)?
+        .Ridge(r) => ch_ridge_query(r,cmd,points)?
+        .Crown(r) => ch_crown_query(r,cmd,points)?
+        .Oblique(r) => ch_oblique_query(r,cmd,points)?
+        .Swell(r) => ch_swell_query(r,cmd,points)?
+        .Mill(r) => ch_mill_query(r,cmd,points)?
+        .Gear(r) => ch_gear_query(r,cmd,points)?
+        .Lone(r) => ch_lone_query(r,cmd,points)?
+        .Valley(r) => ch_valley_query(r,cmd,points)?
+        .Eave(r) => ch_eave_query(r,cmd,points)?
+        .Ramp(r) => ch_ramp_query(r,cmd,points)?
+        .Pocket(z) => ch_pocket_query(z,cmd,points)?
+        .Ring(r) => ch_ring_query(r,cmd,points,tol)?
+        .Cavity(a,b) => ch_void_query(a,b,cmd,points,tol)?
+        .Grown(a,d) => ch_expand_query(a,d,cmd,points,tol)?
+        .Tray(a) => ch_tray_query(a,cmd,points,tol)?
+        .Turn(a) => ch_turn_query(a,cmd,points,tol)?
+        .Hull(a) => change_hull_query(a,cmd,points,tol)?
+        .Skin(a,r) => change_skin_query(a,r,cmd,points,tol)?
+    }
+}
+
+pub fn change_transform(s:ChangeShape,matrix:[Vec<f64>]) -> ChangeShape fails {RectError} {
+    match s {
+        .Lone(r) => {
+            let marker=round_transform(round_make("sphere",r.e.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.e.f=marker.frame
+            .Lone(move result)
+        }
+        .Valley(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Valley(move result)
+        }
+        .Eave(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Eave(move result)
+        }
+        .Cross(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Cross(move result)
+        }
+        .Ridge(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Ridge(move result)
+        }
+        .Crown(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Crown(move result)
+        }
+        .Oblique(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Oblique(move result)
+        }
+        .Swell(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Swell(move result)
+        }
+        .Mill(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Mill(move result)
+        }
+        .Gear(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Gear(move result)
+        }
+        .Ramp(r) => {
+            let marker=round_transform(round_make("sphere",r.f,1.0,0.0)?,matrix)?
+            if std.f64.abs(marker.r-1.0)>1e-12 {fail .Unsupported}
+            let result=r.clone()
+            result.f=marker.frame
+            .Ramp(move result)
+        }
+        .Pocket(z) => .Pocket(ch_pocket_transform(z,matrix)?)
+        .Ring(r) => ch_ring_transform(r,matrix)?
+        .Cavity(a,b) => .Cavity(ch_turn_transform(a,matrix)?,ch_turn_transform(b,matrix)?)
+        .Grown(a,d) => {
+            let b=ch_tray_transform(a,matrix)?
+            let radius=d*b.h/a.h
+            .Grown(move b,radius)
+        }
+        .Tray(a) => .Tray(ch_tray_transform(a,matrix)?)
+        .Turn(a) => .Turn(ch_turn_transform(a,matrix)?)
+        .Hull(a) => {
+            let f=wire_transform(matrix)?
+            let vertices:Vec<XYZ>=[]
+            for p in a.vertices {vertices.push(rx_world(f,p))}
+            .Hull(convex_hull(vertices)?)
+        }
+        .Skin(a,r) => {
+            let b=round_transform(a,matrix)?
+            .Skin(b,r*b.r/a.r)
+        }
+    }
+}
+
+

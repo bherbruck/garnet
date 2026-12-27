@@ -1,0 +1,182 @@
+namespace garnet
+
+// Radial support of an analytically trimmed line or circular arc.
+priv fn ap_radius(e:DirectSpan,o:XYZ) -> BoreSpan {
+    let a=rx_len(rx_sub(e.a,o))
+    let b=rx_len(rx_sub(e.b,o))
+    let lo=std.num.min(a,b)
+    let hi=std.num.max(a,b)
+    if e.radius==0.0 {
+        lo=rx_len(rx_sub(o,rx_clamp_segment(e.a,e.b,o)))
+    } else {
+        let c=rx_sub(e.center,o)
+        let r=rx_len(c)
+        if r>1e-15 {
+            for sign in [-1.0f64,1.0] {
+                let v=rx_scale(c,sign/r)
+                let phi=de_angle(rx_sub(e.a,e.center),v,e.sweep)
+                if std.f64.abs(phi)<=std.f64.abs(e.sweep)+1e-12 {
+                    let d=std.f64.abs(r+sign*e.radius)
+                    lo=std.num.min(lo,d)
+                    hi=std.num.max(hi,d)
+                }
+            }
+        }
+    }
+    .{lo,hi}
+}
+
+priv fn ap_range(s:SweptBody,o:XYZ) -> BoreSpan fails {RectError} {
+    let lo=1e100
+    let hi=0.0
+    for ring in s.profile {for edge in ring {
+        let d=ap_radius(de_span(edge)?,o)
+        lo=std.num.min(lo,d.lo)
+        hi=std.num.max(hi,d.hi)
+    }}
+    .{lo,hi}
+}
+
+// A solid round land throughout an axial interval. Every trim other than
+// the rotational axis must lie outside that interval or on the outer land.
+priv fn ap_land(s:SweptBody,lo:f64,hi:f64) -> f64 fails {RectError} {
+    let radius=0.0
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        let z=ad_range(e,ly_xy(0.0,1.0))
+        if z.lo>hi || z.hi<lo {continue}
+        if e.radius>0.0 || std.f64.abs(e.a.x-e.b.x)>1e-10 {fail .Unsupported}
+        if e.a.x<=1e-10 {continue}
+        if radius>0.0 || e.a.y>=lo || e.b.y<=hi {fail .Unsupported}
+        radius=e.a.x
+    }}
+    if radius<=0.0 {fail .Unsupported}
+    radius
+}
+
+priv fn ap_transverse(mut p:AdPart,s:SweptBody,d:AdDrill) fails {RectError} {
+    let v=s.frame.z
+    let t=rx_cross(v,d.n)
+    let a=rx_sub(d.a,s.frame.origin)
+    let b=rx_sub(d.b,s.frame.origin)
+    if std.f64.abs(rx_dot(v,d.n))>1e-11 || std.f64.abs(rx_dot(a,t))+std.f64.abs(rx_dot(b,t))>1e-10 {fail .Unsupported}
+    let lo=std.num.min(rx_dot(a,v),rx_dot(b,v))-d.r
+    let hi=std.num.max(rx_dot(a,v),rx_dot(b,v))+d.r
+    let radius=ap_land(s,lo,hi)?
+    if d.r>=radius*0.95 {fail .Unsupported}
+    for i in 1..p.terms.len() {
+        let previous=p.terms[i]
+        if previous.add {
+            let .Profile(.Extruded(tip))=previous.shape else {fail .Unsupported}
+            if pr_local(s.frame,tip.frame.origin).z<=hi {fail .Unsupported}
+        } else if previous.shape is .Profile(.Extruded(q)) {
+            let u=rb_local(q.frame,v)
+            if std.f64.abs(u.z)>1e-11 {fail .Unsupported}
+            let offset=pr_local(s.frame,q.frame.origin).z
+            for ring in q.profile {for edge in ring {
+                let range=ad_range(de_span(edge)?,u)
+                if offset+range.hi>=lo && offset+range.lo<=hi {fail .Unsupported}
+            }}
+        } else {fail .Unsupported}
+    }
+    let depth=rx_dot(a,d.n)
+    if depth+d.h<radius {fail .Unsupported}
+    let through=depth<= -radius
+    let r=d.r
+    let rim=std.f64.sqrt(radius*radius-r*r)
+    if !through && std.f64.abs(depth)>=rim {fail .Unsupported}
+    let count=if through {2.0} else {1.0}
+    let floor=if through {0.0} else {depth}
+    let length=rx_len(rx_sub(b,a))
+    let vol=0.0
+    let da=2.0*length*(count*rim-floor)
+    if !through {da+=std.f64.PI*r*r+2.0*length*r}
+    // x = r sin(theta) regularizes both semicircular ends of the slot.
+    // The cylindrical Jacobian is R/sqrt(R^2-x^2) on each exit.
+    for j in 0..64 {
+        let half=std.f64.PI/16.0
+        let angle=half*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))-std.f64.HALF_PI
+        let w=half*slab_weight(j%8)
+        let x=r*std.f64.sin(angle)
+        let y=r*std.f64.cos(angle)
+        let z=std.f64.sqrt(radius*radius-x*x)
+        let h=count*z-floor
+        let dx=(length+2.0*y)*w*y
+        vol+=dx*h
+        da+=2.0*r*w*h-count*dx*radius/z
+    }
+    p.volume-=vol
+    p.area+=da
+}
+
+priv fn ap_key(mut p:AdPart,s:SweptBody,b:PrimitivePatch) fails {RectError} {
+    let o=pr_local(b.f,s.frame.origin)
+    let lo=rx_sub(b.lo,o)
+    let hi=rx_sub(b.hi,o)
+    let w=hi.y
+    let x=hi.x
+    let r=s.section.low.x
+    let h=s.section.high.y-s.section.low.y
+    if p.terms.len()!=1 || b.kind!=0 || rx_len(rx_sub(b.f.z,s.frame.z))>1e-11 ||
+       std.f64.abs(lo.y+w)>1e-10 || std.f64.abs(lo.x)>1e-10 || w<=0.0 || w>=r || x<=r ||
+       lo.z>s.section.low.y || hi.z<s.section.high.y {fail .Unsupported}
+    let limit=std.f64.hypot(x,w)
+    let bore=false
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        if ad_range(e,ly_xy(1.0,0.0)).lo>limit {continue}
+        if e.radius>0.0 {fail .Unsupported}
+        if std.f64.abs(e.a.x-r)+std.f64.abs(e.b.x-r)<1e-10 && std.f64.abs(e.a.y-e.b.y-h)<1e-10 {bore=true;continue}
+        if e.a.y!=e.b.y || (e.a.y!=s.section.low.y && e.a.y!=s.section.high.y) {fail .Unsupported}
+    }}
+    if !bore {fail .Unsupported}
+    let phi=std.f64.asin(w/r)
+    let c=std.f64.sqrt(r*r-w*w)
+    let a=2.0*w*x-w*c-r*r*phi
+    ap_term(mut p,.Solid(b),false,h*a,2.0*h*(w+x-c-r*phi)-2.0*a)?
+}
+
+priv fn ap_shaft(mut p:AdPart,s:SweptBody,b:WireSolid,cmd:str) fails {RectError} {
+    if cmd=="union" {
+        let t=ap_profile(b)?
+        let o=pr_local(s.frame,t.frame.origin)
+        if t.mode!="extrude" || p.terms.len()!=1 || rx_len(rx_sub(t.frame.z,s.frame.z))>1e-11 ||
+            std.f64.hypot(o.x,o.y)>1e-10 || std.f64.abs(o.z-s.section.high.y)>1e-10 {fail .Unsupported}
+        let r=ap_range(t,rx_zero())?.hi
+        for ring in s.profile {for edge in ring {
+            let e=de_span(edge)?
+            if e.radius==0.0 && e.a.x>=r && e.b.x==0.0 && e.a.y==o.z && e.b.y==o.z {
+                ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.volume,t.area-2.0*t.section.area)?
+                return
+            }
+        }}
+        fail .Unsupported
+    }
+    if b is .Rect(_) {return ap_key(mut p,s,patch(b)?)?}
+    let tools=ad_tools(b)?
+    if tools.is_empty() {fail .Unsupported}
+    if rx_len(rx_cross(tools[0].n,s.frame.z))<1e-10 {
+        if p.terms.len()!=2 {fail .Unsupported}
+        let .Solid(key)=p.terms[1].shape else {fail .Unsupported}
+        if key.kind!=0 {fail .Unsupported}
+        let k=pr_local(key.f,s.frame.origin)
+        let bound=std.f64.hypot(key.hi.x-k.x,key.hi.y-k.y)
+        let cuts:Vec<PrimitivePatch>=[]
+        ad_members(mut cuts,b)?
+        for i in 0..tools.len() {
+            let d=ad_clip(s,tools[i])?
+            let q=pr_local(s.frame,d.a)
+            if std.f64.hypot(q.x,q.y)<=bound+d.r {fail .Unsupported}
+            for j in 0..i {
+                if rx_len(rx_cross(rx_sub(tools[j].a,d.a),d.n))<=d.r+tools[j].r {fail .Unsupported}
+            }
+            let area=std.f64.PI*d.r*d.r
+            ap_term(mut p,.Solid(cuts[i]),false,area*d.h,2.0*std.f64.PI*d.r*d.h-2.0*area)?
+        }
+        return
+    }
+    if tools.len()!=1 {fail .Unsupported}
+    ap_transverse(mut p,s,tools[0])?
+    let shape:ApAtom=if b is .Swept(q) {.Profile(.Extruded(q.clone()))} else {.Solid(patch(b)?)}
+    p.terms.push(.{shape:move shape,add:false})
+}

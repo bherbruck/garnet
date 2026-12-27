@@ -1,0 +1,64 @@
+namespace garnet
+
+@derive(Copy)
+priv struct CqLink {a:u64,b:u64,op:Op}
+
+priv fn cq_origin(s:WireSession,id:u64,depth:u64) -> Vec<ChainTerm> fails {RectError} {
+    if depth>=64 {fail .Unsupported}
+    let item=wire_handle(s,id)?
+    if item is .Chained(c) {return c.nodes.clone()}
+    if s.links[id-s.base] is .Some(l) {
+        return cq_sequence(s,l.a,l.b,l.op,depth+1)?
+    }
+    if item is .Swept(x) {return cq_sleeve(x)?}
+    [ChainTerm{p:patch(item)?,op:.Union}]
+}
+priv fn cq_sequence(s:WireSession,a:u64,b:u64,op:Op,depth:u64) -> Vec<ChainTerm> fails {RectError} {
+    let l=cq_origin(s,a,depth)?
+    let r=cq_origin(s,b,depth)?
+    if r.len()==1 {l.push(.{p:r[0].p,op});return l}
+    // A union of cutting tools distributes over sequential subtraction.
+    // Preserve order for a union. Never flatten common or reversed cuts.
+    if op==.Union || op==.Cut {
+        let group=true
+        for tool in r {if tool.op!=.Union || tool.reverse {group=false}}
+        if group {
+            for tool in r {l.push(.{p:tool.p,op})}
+            return l
+        }
+    }
+    if l.len()!=1 {fail .Unsupported}
+    r.push(.{p:l[0].p,op,reverse:op==.Cut})
+    r
+}
+priv fn cq_build(s:WireSession,l:CqLink,cmd:str) -> WireSolid fails {RectError} {
+    let a=wire_handle(s,l.a)?
+    let b=wire_handle(s,l.b)?
+    if hx_candidate(a,b,l.op) {if (try hx_session(s,l)) is .Ok(part) {return move part}}
+    if a is .Change(.Tray(_)) || a is .Housing(_) {
+        if (try hr_boolean(a,b,cmd)) is .Ok(t) {return .Housing(move t)}
+    }
+    if cmd=="difference" && a is .Drilled(_) && s.links[l.b-s.base] is .Some(tools) && tools.op==.Union {
+        if (try fdr_tree(s,a,l.b,0)) is .Ok(result) {return move result}
+    }
+    if cmd=="difference" && a is .Blend(.Extended(.Sketch(c))) && (try fdr_beam(c)) is .Ok(beam) {
+        if (try ad_cut(beam,b)) is .Ok(q) {return .Drilled(move q)}
+    }
+    if cmd=="difference" && b is .Chained(_) && (a is .Swept(_) || a is .Drilled(_)) {
+        if (try ad_cut(a,b)) is .Ok(q) {return .Drilled(move q)}
+    }
+    if cmd=="difference" && b is .Chained(_) && a is .Feature(_) {
+        if (try ap_boolean(a,b,cmd)) is .Ok(part) {return .Feature(move part)}
+    }
+    if !(a is .Chained(_) || b is .Chained(_)) {
+        return solid_boolean(a,b,cmd) catch {
+            RectError.Invalid=>fail .Invalid
+            RectError.Failed | RectError.Unsupported=>{
+                let nodes=cq_sequence(s,l.a,l.b,l.op,0)?
+                .Chained(cq_make(move nodes)?)
+            }
+        }
+    }
+    let nodes=cq_sequence(s,l.a,l.b,l.op,0)?
+    .Chained(cq_make(move nodes)?)
+}

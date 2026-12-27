@@ -1,0 +1,99 @@
+{
+  "pitch": 1.25,
+  "stop": 0,
+  "features": [
+    {
+      "id": "wave",
+      "kind": "spline",
+      "op": "base",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "axis": {
+        "x": -0.12,
+        "y": -0.12,
+        "z": 1
+      },
+      "ref": {
+        "x": 1,
+        "y": 0.65,
+        "z": 0
+      },
+      "length": 160,
+      "width": 17,
+      "height": 18,
+      "amplitude": 34,
+      "rim": 1.4,
+      "blend": 0,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "passage",
+      "kind": "box",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.13,
+        "y": -0.08,
+        "z": 1
+      },
+      "ref": {
+        "x": -0.6,
+        "y": 1,
+        "z": 0
+      },
+      "length": 160,
+      "width": 20,
+      "height": 17,
+      "amplitude": 0,
+      "rim": 3.5,
+      "blend": 1.5,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    },
+    {
+      "id": "bore",
+      "kind": "circle",
+      "op": "join",
+      "at": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "axis": {
+        "x": 0.13,
+        "y": -0.17,
+        "z": 1
+      },
+      "ref": {
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      "length": 28,
+      "width": 28,
+      "height": 150,
+      "amplitude": 0,
+      "rim": 0,
+      "blend": 1.8,
+      "chamfer": 0,
+      "edge": "both",
+      "anchor": "",
+      "face": "center",
+      "profile": ""
+    }
+  ]
+}

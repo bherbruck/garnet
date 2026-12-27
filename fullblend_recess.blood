@@ -1,0 +1,169 @@
+namespace garnet
+
+// An outward offset at the mouth of a pocket or at the root of a post.
+// The same family of parallel sections is swept upward or downward.
+// The horizontal plane loses the footprint between the two profiles.
+pub struct RecessBlend {
+    b:Brick,p:CurvePrism,chosen:Vec<bool>,boss:bool,
+    round:bool,r:f64,volume:f64,area:f64,sequence:Vec<f64>=[],mass:Option<PrMoments> = .None
+}
+
+priv fn rc_make(b:Brick,p:CurvePrism,boss:bool,move chosen:Vec<bool>,r:f64,round:bool)
+    -> RecessBlend fails {RectError} {
+    if !(r>=0.0 && r<p.h) {fail .Unsupported}
+    let s=rx_sub(b.hi,b.lo)
+    let base=gd_section(p.path,chosen)
+    let sign=if boss {1.0} else {-1.0}
+    let volume=rx_volume(b)+sign*base.area*(p.h-r)
+    let area=2.0*(s.x*s.y+s.y*s.z+s.x*s.z)+(p.h-r)*(base.run+base.rest)
+    if !boss && b.lo.z==0.0 {area-=2.0*base.area}
+    if r>0.0 {
+        let mouth=gd_slice(p.path,chosen,-r)?
+        if !sk_simple(mouth)? {fail .Unsupported}
+        for e in mouth {
+            if e.a.x<=b.lo.x || e.a.x>=b.hi.x || e.a.y<=b.lo.y || e.a.y>=b.hi.y {fail .Unsupported}
+        }
+        area+=base.area-gd_section(mouth,chosen).area
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            let a=g[0]*std.f64.HALF_PI
+            let rise=if round {1.0-std.f64.cos(a)} else {g[0]}
+            let w=r*g[1]
+            let dz=if round {w*std.f64.HALF_PI*std.f64.cos(a)} else {w}
+            let length=if round {w*std.f64.HALF_PI} else {w*std.f64.sqrt(2.0)}
+            let profile=gd_slice(p.path,chosen,-r*rise)?
+            let q=gd_section(profile,chosen)
+            volume+=sign*dz*q.area
+            area+=q.run*length+q.rest*dz
+        }
+    }
+    let path:Vec<SkEdge>=[]
+    for e in p.path {path.push(e)}
+    let copy=sk_build(p.f,p.h,move path)?
+    .{b,p:move copy,chosen:move chosen,boss,round,r,volume,area}
+}
+
+priv fn rc_rim(b:Brick,p:CurvePrism,boss:bool,marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let n=p.path.len()
+    let chosen=Vec.filled(n,false)
+    let r=values[0]
+    for k in 0..marks.len() {
+        if values[k]!=r {fail .Unsupported}
+        let q=pr_local(p.f,marks[k])
+        if std.f64.abs(q.z-(if boss {0.0} else {p.h}))>1e-7 {fail .Unsupported}
+        let hit=pr_xy(q.x,q.y)
+        let found=false
+        for i in 0..n {
+            if rx_len(rx_sub(sk_nearest(p.path[i],hit),hit))<1e-7 {
+                found=true
+                chosen[i]=true
+            }
+        }
+        if !found {fail .Unsupported}
+    }
+    for _ in 0..n {
+        let changed=false
+        for i in 0..n {
+            let j=(i+1)%n
+            if chosen[i]==chosen[j] {continue}
+            let a=p.path[i]
+            let c=p.path[j]
+            if rx_dot(sk_tangent(a,a.b)?,sk_tangent(c,c.a)?)<1.0-1e-10 {continue}
+            chosen[i]=true
+            chosen[j]=true
+            changed=true
+        }
+        if !changed {break}
+    }
+    .Extended(.Recess(rc_make(b,p,boss,move chosen,r,round)?))
+}
+
+priv fn rc_lines(x:Brick) -> Vec<SkEdge> {
+    let u=pr_xy(x.lo.x,x.lo.y)
+    let v=pr_xy(x.hi.x,x.lo.y)
+    let w=pr_xy(x.hi.x,x.hi.y)
+    let q=pr_xy(x.lo.x,x.hi.y)
+    [sk_line(u,v),sk_line(v,w),sk_line(w,q),sk_line(q,u)]
+}
+
+priv fn rc_cut(s:RectBody,b:Brick,tool:RectBody,marks:[XYZ],values:[f64],round:bool)
+    -> BlendBody fails {RectError} {
+    let x=ss_whole_box(tool)?
+    if x.hi.z!=b.hi.z || x.lo.x<=b.lo.x || x.hi.x>=b.hi.x || x.lo.y<=b.lo.y || x.hi.y>=b.hi.y {fail .Unsupported}
+    let f=Placement {origin:rx_add(s.frame.origin,rx_scale(s.frame.z,x.lo.z)),..s.frame}
+    let slope=rx_scale(vc_axis(2),x.lo.z)
+    let stock=Brick{lo:rx_sub(b.lo,slope),hi:rx_sub(b.hi,slope)}
+    let profile=rc_lines(x)
+    let h=x.hi.z-x.lo.z
+    let q=pr_local(f,marks[0])
+    if std.f64.abs(q.z-h)<1e-7 {return rc_rim(stock,sk_build(f,h,move profile)?,false,marks,values,round)?}
+    if q.z<=1e-7 || q.z>=h-1e-7 {fail .Unsupported}
+    let .Extended(.Sketch(p))=sk_cut(f,h,profile,marks,values,round)? else {fail .Unsupported}
+    let mask=Vec.filled(p.path.len(),false)
+    .Extended(.Recess(rc_make(stock,p,false,move mask,0.0,round)?))
+}
+
+priv fn rc_boss(s:RectBody,b:Brick,marks:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let z=pr_local(s.frame,marks[0]).z
+    if z<=b.lo.z+1e-7 || z>=b.hi.z-1e-7 {fail .Unsupported}
+    let slab=Brick{lo:b.lo,hi:.{z,..b.hi}}
+    let tool=rx_body(s.frame,s.cells,[slab],.Cut)?
+    let post=ss_whole_box(tool)?
+    if std.f64.abs(s.volume()-rx_volume(slab)-rx_volume(post))>1e-9 || std.f64.abs(post.lo.z-z)>1e-8 {fail .Unsupported}
+    if post.lo.x<=b.lo.x || post.lo.y<=b.lo.y || post.hi.x>=b.hi.x || post.hi.y>=b.hi.y {fail .Unsupported}
+    let f=Placement {origin:rx_add(s.frame.origin,rx_scale(s.frame.z,z)),..s.frame}
+    let a=rx_scale(vc_axis(2),z)
+    let stock=Brick {lo:rx_sub(slab.lo,a),hi:rx_sub(slab.hi,a)}
+    let p=sk_build(f,b.hi.z-z,rc_lines(post))?
+    rc_rim(stock,p,true,marks,values,round)?
+}
+
+
+priv fn rc_gap(s:RecessBlend,p:XYZ) -> f64 fails {RectError} {
+    let q=pr_local(s.p.f,p)
+    let base=vc_max(rx_max(rx_sub(s.b.lo,q),rx_sub(q,s.b.hi)))
+    if base>1e-7 && !s.boss {return base}
+    let d=if s.boss {q.z} else {s.p.h-q.z}
+    let shift:f64=0.0
+    if d<s.r {
+        let reach=std.num.min(s.r,s.r-d)
+        shift=if s.round {s.r-std.f64.sqrt(rb_sqdiff(s.r,reach))} else {reach}
+    }
+    let path=if s.sequence.is_empty() {gd_slice(s.p.path,s.chosen,-shift)?} else {rq_slice(s.p.path,s.sequence,std.num.max(0.0,d))?}
+    let xy=pr_xy(q.x,q.y)
+    let winding=0i64
+    let gap=1e300
+    for e in path {
+        winding+=sk_winding(e,xy)
+        gap=std.num.min(gap,rx_len(rx_sub(xy,sk_nearest(e,xy))))
+    }
+    if winding!=0 {gap= -gap}
+    if s.boss {
+        if q.z<0.0 {return base}
+        return std.num.min(base,std.num.max(gap,q.z-s.p.h))
+    }
+    if s.b.lo.z!=0.0 {gap=std.num.max(gap,-q.z)}
+    std.num.max(base,-gap)
+}
+
+priv fn rc_query(s:RecessBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "centroid" | "inertia" => pr_mass_reply(s.p.f,rc_moments(s)?,cmd)?
+        "write_step" => std.json.encode(rc_step(s)?)
+        "area" => std.json.encode(s.area)
+        "volume" => std.json.encode(s.volume)
+        "check" => {
+            if !(s.area>0.0 && s.volume>0.0 && std.f64.is_finite(s.area+s.volume)) {fail .Failed}
+            "[]"
+        }
+        "classify" => {
+            let data:Vec<str>=[]
+            for p in points {
+                let gap=rc_gap(s,p)?
+                data.push(if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"})
+            }
+            std.json.encode(data)
+        }
+        _ => fail .Unsupported
+    }
+}

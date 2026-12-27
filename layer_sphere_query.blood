@@ -1,0 +1,69 @@
+namespace garnet
+
+priv fn lg_hit(s:PolySolid,f:[u64],p:XYZ,normal:XYZ,eps:f64) -> bool {
+    let q=lg_square(p)
+    if std.f64.abs(rx_dot(normal,rx_sub(q,lg_square(s.vertices[f[0]]))))>4.0*eps {return false}
+    for i in 0..f.len() {
+        let a=lg_square(s.vertices[f[i]])
+        let b=lg_square(s.vertices[f[(i+1)%f.len()]])
+        let dir=rx_sub(b,a)
+        if rx_dot(normal,rx_cross(dir,rx_sub(q,a)))< -eps*rx_len(dir) {return false}
+    }
+    true
+}
+
+priv fn lg_out(s:PolySolid,f:[u64]) -> XYZ {
+    let n=rx_zero()
+    for id in f {n=rx_add(n,s.vertices[id])}
+    let sign=lg_sense(s,f)
+    .{x:if n.x<0.0 {-sign} else {sign},y:if n.y<0.0 {-sign} else {sign},z:if n.z<0.0 {-sign} else {sign}}
+}
+
+priv fn lg_ray(s:PolySolid,r:f64,o:XYZ,dir:XYZ) -> Vec<f64> fails {RectError} {
+    if rx_len(dir)==0.0 {fail .Invalid}
+    let d=placed_unit(dir)?
+    let eps=std.num.max(pp_eps(s)*4.0,r*1e-12)
+    let hits:Vec<f64>=[]
+    let h=r*r-rx_square(rx_cross(o,d))
+    let t0= -rx_dot(o,d)
+    let tol=eps*(rx_len(o)+r)
+    for f in s.facets {
+        if lg_skin_face(s,f,r,eps) {
+            if h<0.0 {continue}
+            let root=std.f64.sqrt(h)
+            for t in [t0-root,t0+root] {
+                if t>=0.0 && lg_hit(s,f,rx_add(o,rx_scale(d,t)),lg_out(s,f),tol) {hits.push(t)}
+            }
+        } else {
+            let plane=pp_plane(s,f)?
+            let v=rx_dot(d,plane.n)
+            if std.f64.abs(v)<1.0e-15 {continue}
+            let t=rx_dot(rx_sub(plane.p,o),plane.n)/v
+            if t>=0.0 && lg_hit(s,f,rx_add(o,rx_scale(d,t)),plane.n,tol) {hits.push(t)}
+        }
+    }
+    ly_levels(mut hits,eps)
+}
+
+priv fn lg_classify(body:LayerBody,s:PolySolid,points:[XYZ]) -> str fails {RectError} {
+    let eps=std.num.max(pp_eps(s)*4.0,body.radius*1e-12)
+    let words:Vec<str>=[]
+    for world in points {
+        let p=pr_local(body.frame,world)
+        let near=for f in s.facets {
+            if lg_skin_face(s,f,body.radius,eps) {
+                if std.f64.abs(rx_len(p)-body.radius)>1.0e-7 {continue}
+                if lg_hit(s,f,p,lg_out(s,f),2.0e-7*body.radius) {break true}
+            } else {
+                let plane=pp_plane(s,f)?
+                if pp_side(plane,p,1e-7)!=0.0 {continue}
+                if lg_hit(s,f,p,plane.n,2.0e-7*rx_len(p)) {break true}
+            }
+        } else {false}
+        if near {words.push("on");continue}
+        let ray=lg_ray(s,body.radius,p,.{x:0.83534,y:0.63297,z:0.231619})?
+        words.push(if ray.len()%2==0 {"out"} else {"in"})
+    }
+    std.json.encode(words)
+}
+

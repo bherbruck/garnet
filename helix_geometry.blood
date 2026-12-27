@@ -1,0 +1,197 @@
+namespace garnet
+
+// Exact cylindrical coordinates. A profile edge is a segment or a
+// circular arc. Its second coordinate is height for meridian sweeps,
+// and the local y coordinate for straight and twisted extrusions.
+@derive(Copy)
+priv struct HxSpan {a:XYZ,b:XYZ,c:XYZ,r:f64=0.0,start:f64=0.0,sweep:f64=0.0}
+priv struct HxNode {
+    kind:u64,path:Vec<HxSpan>=[],z:f64=0.0,h:f64=0.0,
+    phi:f64=0.0,angle:f64=0.0,rise:f64=0.0,op:Op = .Union
+}
+priv struct HxBody {nodes:Vec<HxNode>,mass:Moments,area:f64,angular:bool}
+priv fn hx_tau() -> f64 {2.0*std.f64.PI}
+priv fn hx_wrap(t:f64) -> f64 {t-hx_tau()*std.f64.floor(t/hx_tau())}
+priv fn hx_line(a:XYZ,b:XYZ) -> HxSpan {.{a,b,c:rx_zero()}}
+priv fn hx_edges(p:[Vec<SwEdge>]) -> Vec<HxSpan> fails {RectError} {
+    let edges:Vec<HxSpan>=[]
+    for ring in p {
+        for e in ring {
+            if e.arc is .Some(a) {
+                let v=sw_jet(e,0,0.0)?.p
+                let w=sw_jet(e,0,1.0)?.p
+                edges.push(.{a:v,b:w,c:sw_xy(a.center)?,r:a.radius,start:a.start,sweep:a.sweep})
+            } else if e.line.len()==2 {
+                edges.push(hx_line(sw_xy(e.line[0])?,sw_xy(e.line[1])?))
+            } else {fail .Unsupported}
+        }
+    }
+    if edges.is_empty() || edges.len()>256 {fail .Unsupported}
+    edges
+}
+priv fn hx_polygon(p:[XYZ]) -> Vec<HxSpan> {
+    let edges:Vec<HxSpan>=[]
+    for i in 0..p.len() {
+        let a=p[i]
+        let b=p[(i+1)%p.len()]
+        if rx_len(rx_sub(a,b))>1e-13 {edges.push(hx_line(a,b))}
+    }
+    edges
+}
+priv fn hx_arc(a:HxSpan,t:f64) -> bool {
+    let d=hx_wrap(if a.sweep>0.0 {t-a.start} else {a.start-t})
+    d<=std.f64.abs(a.sweep)+1e-12 || d>hx_tau()-1e-12
+}
+priv fn hx_profile(path:[HxSpan],x:f64,y:f64) -> bool {
+    let inside=false
+    for e in path {
+        if e.r==0.0 {
+            if (e.a.y>y)!=(e.b.y>y) && x<e.a.x+(e.b.x-e.a.x)*(y-e.a.y)/(e.b.y-e.a.y) {inside= !inside}
+        } else {
+            let v=y-e.c.y
+            if std.f64.abs(v)>=e.r {continue}
+            let d=std.f64.sqrt(e.r*e.r-v*v)
+            for u in [d,-d] {
+                if u+e.c.x<=x {continue}
+                let theta=std.f64.atan2(v,u)
+                let t=hx_wrap(if e.sweep>0.0 {theta-e.start} else {e.start-theta})
+                if t>hx_tau()-1e-12 {t=0.0}
+                if std.f64.abs(e.sweep)>=hx_tau()-1e-12 || sw_endpoint(t,std.f64.abs(e.sweep),u*e.sweep>0.0) {inside= !inside}
+            }
+        }
+    }
+    inside
+}
+priv fn hx_truth(op:Op,a:bool,b:bool) -> bool {
+    if op==.Union {a || b} else if op==.Common {a && b} else {a && !b}
+}
+priv fn hx_contains(nodes:[HxNode],p:XYZ) -> bool {
+    let r=std.f64.hypot(p.x,p.y)
+    let t=std.f64.atan2(p.y,p.x)
+    let stack:Vec<bool>=[]
+    for a in nodes {
+        if a.kind==3 {
+            let n=stack.len()
+            let b=stack.pop() ?? return false
+            stack[n-2]=hx_truth(a.op,stack[n-2],b)
+        } else if a.kind==0 {
+            stack.push(hx_profile(a.path,r,p.z-a.z))
+        } else if a.kind==1 {
+            let u=hx_wrap(t-a.phi)
+            let inside=false
+            while u<=a.angle+1e-10 {
+                if hx_profile(a.path,r,p.z-a.z-a.rise*u) {
+                    inside=true
+                    break
+                }
+                u+=hx_tau()
+            }
+            stack.push(inside)
+        } else {
+            let z=p.z-a.z
+            let phi=t-a.phi-z*a.angle/a.h
+            stack.push(z>=0.0 && z<=a.h && hx_profile(a.path,r*std.f64.cos(phi),r*std.f64.sin(phi)))
+        }
+    }
+    stack[0]
+}
+priv fn hx_frame(item:WireSolid) -> Placement fails {RectError} {
+    if item is .Round(a) {return a.frame}
+    if item is .Swept(a) {return a.frame}
+    if item is .Blend(.Prism(p)) {return p.f}
+    fail .Unsupported
+}
+priv fn hx_capture(item:WireSolid,f:Placement,mut out:Vec<HxNode>) fails {RectError} {
+    let base=hx_frame(item)?
+    let o=pr_local(f,base.origin)
+    if std.f64.hypot(o.x,o.y)>1e-8 || rx_len(rx_sub(base.z,f.z))>1e-8 {fail .Unsupported}
+    let phi=std.f64.atan2(rx_dot(f.y,base.x),rx_dot(f.x,base.x))
+    if item is .Round(a) {
+        if a.kind!=2 && a.kind!=4 {fail .Unsupported}
+        let path=hx_polygon([pr_xy(a.inner,0.0),pr_xy(a.r,0.0),pr_xy(a.top,a.h),pr_xy(a.inner,a.h)])
+        out.push(.{kind:0,path:move path,z:o.z})
+        return
+    }
+    if item is .Blend(.Prism(p)) {
+        if p.polygon.len()<3 || p.polygon.len()!=p.path.len() {fail .Unsupported}
+        for seg in p.path {if seg.arc!=0 {fail .Unsupported}}
+        out.push(.{kind:2,path:hx_polygon(p.polygon),z:o.z,h:p.h,phi})
+        return
+    }
+    let .Swept(s)=item else {fail .Unsupported}
+    if s.helix is .Some(body) {
+        for n in body.nodes {
+            let m=n.clone()
+            m.z+=o.z
+            m.phi+=phi
+            out.push(move m)
+        }
+        return
+    }
+    if s.clip is .Some(_) || s.net is .Some(_) || s.pipe is .Some(_) || s.zone is .Some(_) || !s.lips.is_empty() {fail .Unsupported}
+    if s.mode=="revolve" && std.f64.abs(s.angle-hx_tau())<1e-10 {
+        out.push(.{kind:0,path:hx_edges(s.profile)?,z:o.z})
+    } else if s.mode=="extrude" || s.mode=="axial_twist" {
+        out.push(.{kind:2,path:hx_edges(s.profile)?,z:o.z,h:s.height,phi,angle:s.angle})
+    } else {fail .Unsupported}
+}
+priv fn hx_collect(session:WireSession,id:u64,f:Placement,mut out:Vec<HxNode>,depth:u64) fails {RectError} {
+    if depth>20 || out.len()>64 {fail .Unsupported}
+    let item=wire_handle(session,id)?
+    if item is .Swept(s) && s.helix is .Some(_) {
+        hx_capture(item,f,mut out)?
+        return
+    }
+    if session.links[id-session.base] is .Some(l) {
+        hx_collect(session,l.a,f,mut out,depth+1)?
+        hx_collect(session,l.b,f,mut out,depth+1)?
+        out.push(.{kind:3,op:l.op})
+        return
+    }
+    hx_capture(item,f,mut out)?
+}
+priv fn hx_active(item:WireSolid) -> bool {
+    if item is .Swept(s) {return s.helix is .Some(_) || s.mode=="axial_twist"}
+    false
+}
+priv fn hx_candidate(a:WireSolid,b:WireSolid,op:Op) -> bool {
+    if hx_active(a) || hx_active(b) {return true}
+    if op==.Cut && a is .Blend(.Prism(p)) && b is .Swept(t) {
+        return t.mode=="revolve" && p.polygon.len()>=3 && t.profile.len()==1 && t.profile[0].len()==3
+    }
+    false
+}
+priv fn hx_result(f:Placement,move nodes:Vec<HxNode>) -> WireSolid fails {RectError} {
+    let h=hx_measure(move nodes)?
+    let section=SwProfile{low:rx_zero(),high:rx_zero()}
+    .Swept(SweptBody{frame:f,mode:"cylindrical",height:0.0,angle:0.0,rise:0.0,scale:1.0,profile:[],section:move section,
+            area:h.area,volume:h.mass.v,helix:.Some(move h)})
+}
+priv fn hx_session(session:WireSession,l:CqLink) -> WireSolid fails {RectError} {
+    let a=wire_handle(session,l.a)?
+    let b=wire_handle(session,l.b)?
+    if !hx_candidate(a,b,l.op) {fail .Unsupported}
+    let f=if hx_active(b) {hx_frame(b)?} else {hx_frame(a)?}
+    let nodes:Vec<HxNode>=[]
+    hx_collect(session,l.a,f,mut nodes,0)?
+    hx_collect(session,l.b,f,mut nodes,0)?
+    nodes.push(.{kind:3,op:l.op})
+    hx_result(f,move nodes)?
+}
+priv fn hx_thread(line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<SwRequest>(line) ?? fail .Invalid
+    if !(r.rise>0.0 && r.angle>hx_tau() && r.angle<=1024.0*std.f64.PI && r.profile.len()==1 && r.profile[0].len()==4) {fail .Unsupported}
+    let p=sw_profile(r.profile,r.rise,0.0)?
+    if !(p.low.x>0.0 && p.high.y-p.low.y<hx_tau()*r.rise) {fail .Unsupported}
+    let path=hx_edges(r.profile)?
+    let vertical:u64=0
+    for e in path {
+        if e.r!=0.0 {fail .Unsupported}
+        if e.a.x==e.b.x {vertical+=1}
+        else if e.a.y==e.b.y {fail .Unsupported}
+    }
+    if vertical!=2 {fail .Unsupported}
+    let nodes:Vec<HxNode>=[HxNode{kind:1,path:move path,rise:r.rise,angle:r.angle}]
+    hx_result(sw_axis(r.frame)?,move nodes)?
+}
+

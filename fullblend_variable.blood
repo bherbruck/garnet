@@ -1,0 +1,152 @@
+namespace garnet
+
+// A circular blend with linearly varying radius has a straight locus
+// of section centres. Its generators form an oblique cone. Slicing
+// perpendicular to the original edge preserves both lines of contact.
+pub struct VariableBlend {
+    prism:Prism, index:u64, start:f64, end:f64, c:XYZ, u:XYZ, v:XYZ,
+    m:PrMoments, area:f64
+}
+
+priv fn var_build(p:Prism,i:u64,r:f64,t:f64) -> VariableBlend fails {RectError} {
+    let n=p.polygon.len()
+    let corner=p.polygon[i]
+    let x=rb_unit(rx_sub(corner,p.polygon[(i+n-1)%n]))?
+    let y=rb_unit(rx_sub(p.polygon[(i+1)%n],corner))?
+    let u=pr_xy(x.y,-x.x)
+    let v=pr_xy(y.y,-y.x)
+    let den=1.0+rx_dot(u,v)
+    if den<=1e-12 {fail .Unsupported}
+    let c=rx_scale(rx_add(u,v),-1.0/den)
+    let off=rx_cross(u,v).z/den
+    let h=p.h
+    let slope=(t-r)/h
+    let theta=std.f64.atan2(rx_cross(u,v).z,rx_dot(u,v))
+    let slope_area=0.0
+    for j in 0..16 {
+        let pair=pr_gauss(j)
+        let a=theta*pair[0]
+        let normal=rx_add(rx_scale(u,std.f64.cos(a)),rx_scale(x,std.f64.sin(a)))
+        slope_area+=theta*pair[1]*std.f64.hypot(1.0,slope*(1.0+rx_dot(normal,c)))
+    }
+    let sizes:Vec<f64>=Vec.filled(n,0.0)
+    sizes[i]=std.num.max(r,t)
+    let _=pr_body(p.f,h,p.polygon,sizes)?
+    let m=PrMoments {}
+    // Through degree four, so three axial Gauss points suffice.
+    for j in 0..3 {
+        let z=h*(if j==0 {0.1127016653792583} else if j==1 {0.5} else {0.8872983346207417})
+        let weight=(if j==1 {8.0} else {5.0})*h/18.0
+        sizes[i]=r+z*slope
+        let section=pr_body(p.f,h,p.polygon,sizes)?
+        pr_layer(mut m,section,z,0.0,weight)
+    }
+    let area=2.0*p.area-(r*r+t*t)*(off-theta*0.5)+h*(p.perimeter+0.5*(r+t)*(slope_area-2.0*off))
+    let stock=pr_body(p.f,p.h,p.polygon,p.treatments)?
+    .{prism:move stock,index:i,start:r,end:t,c,u,v,m,area}
+}
+
+priv fn var_make(a:Prism,req:PrRequest,q:XYZ) -> BlendBody fails {RectError} {
+    let i=pr_vertex(a.polygon,q)?
+    let start=pr_local(a.f,wire_vector(req.from)?)
+    if start.z==a.h*0.5 {fail .Invalid}
+    let r=if start.z<a.h*0.5 {req.r_from} else {req.r_to}
+    let t=if start.z<a.h*0.5 {req.r_to} else {req.r_from}
+    .Extended(.Variable(var_build(a,i,r,t)?))
+}
+
+priv fn var_sample(s:VariableBlend,q:XYZ) -> SmoothPick fails {RectError} {
+    let h=s.prism.h
+    let best=SmoothPick{gap:if q.z<h/2.0 {-q.z} else {q.z-h},n:.{x:0.0,y:0.0,z:if q.z<h/2.0 {-1.0} else {1.0}},k:0.0}
+    let p=s.prism.polygon.view_of()
+    for i in 0..p.len() {
+        let e=rx_sub(p[(i+1)%p.len()],p[i])
+        let n=rb_unit(pr_xy(e.y,-e.x))?
+        best=sm_better(best,.{gap:rx_dot(n,rx_sub(q,p[i])),n,k:0.0})
+    }
+    let slope=(s.end-s.start)/h
+    let r=s.start+slope*q.z
+    let delta=rx_sub(rx_sub(pr_xy(q.x,q.y),p[s.index]),rx_scale(s.c,r))
+    let len=rx_len(delta)
+    if r>0.0 && len>0.0 && rx_cross(s.u,delta).z>=0.0 && rx_cross(delta,s.v).z>=0.0 {
+        let radial=rx_scale(delta,1.0/len)
+        let drift=rx_scale(rx_add(s.c,radial),slope)
+        let nz= -rx_dot(radial,drift)
+        let scale=std.f64.hypot(1.0,nz)
+        let n=rx_scale(.{x:radial.x,y:radial.y,z:nz},1.0/scale)
+        let k=(1.0+rx_dot(drift,drift))/(r*scale*scale*scale)
+        best=sm_better(best,.{n,gap:(len-r)/scale,k})
+    }
+    best
+}
+
+priv fn var_ray(s:VariableBlend,points:[XYZ]) -> Vec<f64> fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let o=pr_local(s.prism.f,points[0])
+    let d=rb_local(s.prism.f,rb_unit(points[1])?)
+    let h=s.prism.h
+    let p=s.prism.polygon.view_of()
+    let roots:Vec<f64>=[]
+    if d.z!=0.0 {
+        rb_hit(mut roots,-o.z/d.z)
+        rb_hit(mut roots,(h-o.z)/d.z)
+    }
+    for i in 0..p.len() {
+        let side=rx_sub(p[(i+1)%p.len()],p[i])
+        let den=rx_cross(side,d).z
+        if den!=0.0 {rb_hit(mut roots,rx_cross(side,rx_sub(p[i],o)).z/den)}
+    }
+    let slope=(s.end-s.start)/h
+    let radius=s.start+o.z*slope
+    let dr=d.z*slope
+    let delta=rx_sub(rx_sub(pr_xy(o.x,o.y),p[s.index]),rx_scale(s.c,radius))
+    let v=rx_sub(pr_xy(d.x,d.y),rx_scale(s.c,dr))
+    let a=rx_dot(v,v)-dr*dr
+    let b=rx_dot(v,delta)-radius*dr
+    let c=rx_dot(delta,delta)-radius*radius
+    let disc=b*b-a*c
+    if a==0.0 {
+        if b!=0.0 {rb_hit(mut roots,-c/(2.0*b))}
+    } else if disc>=0.0 {
+        let q= -b-fb_sign(b)*std.f64.sqrt(disc)
+        rb_hit(mut roots,q/a)
+        if q!=0.0 && disc>0.0 {rb_hit(mut roots,c/q)}
+    }
+    let hits:Vec<f64>=[]
+    roots.sort()
+    for t in roots {
+        if !hits.is_empty() && t-hits[hits.len()-1]<1e-9 {continue}
+        if std.f64.abs(var_sample(s,rx_add(o,rx_scale(d,t)))?.gap)<=1.01e-7 {hits.push(t)}
+    }
+    hits
+}
+
+priv fn var_query(s:VariableBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume" => std.json.encode(s.m.v)
+        "area" => std.json.encode(s.area)
+        "inertia" | "centroid" => pr_mass_reply(s.prism.f,s.m,cmd)?
+        "raycast" => std.json.encode(var_ray(s,points)?)
+        "check" => {
+            if !(s.area>0.0 && s.m.v>0.0 && std.f64.is_finite(s.m.v+s.area)) {fail .Failed}
+            "[]"
+        }
+        "betti" => "[1,0,0]"
+        "normal" | "classify" | "curvature" => {
+            let result:Vec<str>=[]
+            for p in points {
+                let m=var_sample(s,pr_local(s.prism.f,p))?
+                if cmd=="classify" {
+                    result.push(if m.gap>1.01e-7 {r#""out""#} else if m.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if m.crease {result.push("null")}
+                else if cmd=="curvature" {result.push("[${m.k},0]")}
+                else if std.f64.abs(m.gap)>1.01e-7 {result.push("null")}
+                else {result.push(std.json.encode(rx_array(rx_vector(s.prism.f,m.n))))}
+            }
+            let words=std.text.join(result,",")
+            "[$words]"
+        }
+        _ => fail .Unsupported
+    }
+}
+

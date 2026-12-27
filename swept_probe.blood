@@ -1,0 +1,222 @@
+namespace garnet
+
+// Roots of unit normal n dot p(t) = d. Split at derivative roots before
+// bisection, so even a nonconvex cubic span can contribute three hits.
+priv fn swc_roots(c:SwCubic,n:XYZ,d:f64) -> Vec<f64> {
+    let turning=swc_extrema(rx_dot(n,c.a),rx_dot(n,c.b),rx_dot(n,c.c),rx_dot(n,c.d))
+    let out:Vec<f64>=[]
+    for i in 1..turning.len() {
+        let lo=turning[i-1]
+        let hi=turning[i]
+        let a=rx_dot(n,swc_at(c,lo).p)-d
+        let b=rx_dot(n,swc_at(c,hi).p)-d
+        if (a>0.0)==(b>0.0) {continue}
+        for j in 0..48 {
+            let u=0.5*(lo+hi)
+            if (rx_dot(n,swc_at(c,u).p)>d)==(a>0.0) {lo=u} else {hi=u}
+        }
+        out.push(0.5*(lo+hi))
+    }
+    out
+}
+priv fn swc_ray(f:Placement,m:SwWalls,p:XYZ,v:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_local(f,rb_unit(v)?)
+    let q=rb_local(f,rx_sub(p,f.origin))
+    let n=XYZ {x:-d.y,y:d.x,z:0.0}
+    let speed=rx_dot(n,n)
+    let cuts:Vec<f64>=[]
+    for wall in m.walls {
+        if speed>1e-26 {
+            for u in swc_roots(wall.curve,n,rx_dot(q,n)) {
+                let c=swc_at(wall.curve,u).p
+                let t=((c.x-q.x)*d.x+(c.y-q.y)*d.y)/speed
+                let z=q.z+t*d.z
+                if z>=wall.lo-1e-9 && z<=wall.hi+1e-9 {cuts.push(t)}
+            }
+        }
+        if std.f64.abs(d.z)>1e-13 {
+            cuts.push((wall.lo-q.z)/d.z)
+            cuts.push((wall.hi-q.z)/d.z)
+        }
+    }
+    cuts.sort_by {(a:f64,b:f64)->Ordering=>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    let row:Vec<f64>=[]
+    for t in cuts {if row.is_empty() || t>row[row.len()-1]+1e-9 {row.push(t)}}
+    let inside=false
+    let out:Vec<f64>=[]
+    for i in 0..row.len() {
+        let next=if i+1==row.len() {false} else {
+            let mid=0.5*(row[i]+row[i+1])
+            swc_location(f,m,rx_world(f,rx_add(q,rx_scale(d,mid))))=="in"
+        }
+        if next!=inside && row[i]>=0.0 {out.push(row[i])}
+        inside=next
+    }
+    out
+}
+// Green's theorem on a half-plane clip. Integrating (u-cut) dv makes
+// the new chord contribute exactly zero. Degree 5 is exact at three nodes.
+priv fn swc_tail(c:SwCubic,n:XYZ,d:f64) -> f64 {
+    let cuts=swc_roots(c,n,d)
+    cuts.push(1.0)
+    let a=0.0
+    let area=0.0
+    let nodes=[-0.7745966692414834f64,0.0,0.7745966692414834]
+    let weights=[5.0f64,8.0,5.0]
+    for b in cuts {
+        let mid=0.5*(a+b)
+        if rx_dot(swc_at(c,mid).p,n)>d {
+            for i in 0..3 {
+                let j=swc_at(c,mid+0.5*(b-a)*nodes[i])
+                area+=(b-a)*weights[i]*(rx_dot(j.p,n)-d)*rx_cross(n,j.t).z/18.0
+            }
+        }
+        a=b
+    }
+    area
+}
+priv fn swc_section(f:Placement,m:SwWalls,p:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let q=rb_local(f,rx_sub(p,f.origin))
+    let n=rb_local(f,rb_unit(normal)?)
+    let r=std.f64.hypot(n.x,n.y)
+    let h=rx_dot(n,q)
+    let area=0.0
+    for w in m.walls {
+        if r<1e-12 {
+            if q.z>=w.lo && q.z<w.hi {area+=swc_moments(w.curve).a}
+            continue
+        }
+        let axis=XYZ {x:n.x/r,y:n.y/r,z:0.0}
+        if std.f64.abs(n.z)<1e-10 {
+            for u in swc_roots(w.curve,axis,h/r) {
+                let j=swc_at(w.curve,u)
+                let dir=if rx_dot(j.t,axis)>0.0 {-1.0} else {1.0}
+                area+=dir*rx_cross(axis,j.p).z*(w.hi-w.lo)
+            }
+        } else {
+            let lo=(h-n.z*w.lo)/r
+            let hi=(h-n.z*w.hi)/r
+            area+=(swc_tail(w.curve,axis,hi)-swc_tail(w.curve,axis,lo))/n.z
+        }
+    }
+    std.num.max(0.0,area)
+}
+priv fn swc_turn(a:XYZ,b:XYZ,c:XYZ) -> f64 {rx_cross(rx_sub(b,a),rx_sub(c,a)).z}
+priv fn swc_ear(p:[XYZ],ring:[u64],next:[u64],i:u64,j:u64,k:u64,s:f64) -> bool {
+    let a=p[ring[i]]
+    let b=p[ring[j]]
+    let c=p[ring[k]]
+    if s*swc_turn(a,b,c)<=1.0e-16 {return false}
+    let t=next[k]
+    while t!=i {
+        if ring[t]==ring[i] || ring[t]==ring[j] || ring[t]==ring[k] {t=next[t];continue}
+        let x=p[ring[t]]
+        if s*swc_turn(a,b,x)>=0.0 && s*swc_turn(b,c,x)>=0.0 && s*swc_turn(c,a,x)>=0.0 {return false}
+        t=next[t]
+    }
+    true
+}
+priv fn swc_close(mut mesh:RbMesh,p:[XYZ],ring:[u64],up:bool) fails {RectError} {
+    let s=if up {1.0} else {-1.0}
+    let next:Vec<u64>=[]
+    for k in 0..ring.len() {next.push((k+1)%ring.len())}
+    let n=ring.len()
+    let i=0u64
+    let retries=0u64
+    while n>=3 {
+        let j=next[i]
+        let k=next[j]
+        if swc_ear(p,ring,next,i,j,k,s) {
+            mesh.triangles.push([ring[i],ring[j],ring[k]])
+            next[i]=k
+            n-=1
+            retries=0
+            i=k
+        } else {
+            i=j
+            retries+=1
+            if retries>=n {fail .Unsupported}
+        }
+    }
+}
+priv fn swc_mesh(f:Placement,walls:[SwWall],tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let g=swc_graph(walls)?
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let pts=g.points.clone()
+    let rows:Vec<Vec<u64>>=[]
+    for arc in g.arcs {
+        let c=arc.curve
+        let a=rx_len(rx_sub(rx_add(c.a,c.c),rx_scale(c.b,2.0)))
+        let b=rx_len(rx_sub(rx_add(c.b,c.d),rx_scale(c.c,2.0)))
+        let count=std.f64.ceil(std.f64.sqrt(1.5*std.num.max(a,b)/tol))
+        if !(count<=4096.0) {fail .Unsupported}
+        let n=std.num.max(count.to_u64(),2u64)
+        let ids:Vec<u64>=[arc.a]
+        for j in 1..n {
+            let p=swc_at(c,j.to_f64()/n.to_f64()).p
+            ids.push(pts.len())
+            pts.push(.{z:g.points[arc.a].z,..p})
+        }
+        ids.push(arc.b)
+        rows.push(move ids)
+    }
+    for p in pts {mesh.positions.push(rx_array(rx_world(f,p)))}
+    for w in g.walls {
+        let a=rows[w.low].view_of()
+        let b=rows[w.high].view_of()
+        if a.len()!=b.len() {fail .Failed}
+        for j in 1..a.len() {
+            mesh.triangles.push([a[j-1],a[j],b[j]])
+            mesh.triangles.push([a[j-1],b[j],b[j-1]])
+        }
+    }
+    let rings:Vec<Vec<u64>>=[]
+    for k in 0..g.caps.len() {
+        let ring:Vec<u64>=[]
+        for i in g.caps[k] {
+            let row=rows[i].view_of()
+            for j in 0..row.len()-1 {ring.push(if g.arcs[i].top {row[j]} else {row[row.len()-1-j]})}
+        }
+        rings.push(move ring)
+    }
+    for k in 0..g.caps.len() {
+        if g.parents[k]!=k {continue}
+        let ring=rings[k].clone()
+        // Bridge a hole at a shortest visible pair of vertices. The
+        // bridge appears twice, once in each direction, in the weakly
+        // simple polygon passed to ear clipping.
+        for j in 0..g.parents.len() {
+            if j==k || g.parents[j]!=k {continue}
+            let hole=rings[j].view_of()
+            let a=0u64
+            let b=0u64
+            let best=1e100
+            for u in 0..ring.len() {
+                for v in 0..hole.len() {
+                    let len=rx_len(rx_sub(pts[ring[u]],pts[hole[v]]))
+                    if len>=best {continue}
+                    let clear=true
+                    for loop_ids in rings {
+                        for i in 0..loop_ids.len() {
+                            if sw_crosses(pts[ring[u]],pts[hole[v]],pts[loop_ids[i]],pts[loop_ids[(i+1)%loop_ids.len()]]) {
+                                clear=false
+                                break
+                            }
+                        }
+                    }
+                    if clear {best=len;a=u;b=v}
+                }
+            }
+            if best>=1e100 {fail .Unsupported}
+            let next:Vec<u64>=[]
+            for i in 0..a+1 {next.push(ring[i])}
+            for i in 0..hole.len()+1 {next.push(hole[(i+b)%hole.len()])}
+            for i in a..ring.len() {next.push(ring[i])}
+            ring=move next
+        }
+        swc_close(mut mesh,pts,ring,g.cap_sense[k])?
+    }
+    mesh
+}
+

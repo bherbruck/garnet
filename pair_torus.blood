@@ -1,0 +1,218 @@
+namespace garnet
+
+// Parameterize the cutting plane by distance t along (nz,0,-nr)
+// and by y. Chord lengths are differences of two square roots. This
+// stays conditioned even for planes almost perpendicular to the axis.
+@derive(Copy)
+priv struct XtPlane {
+    r:f64,h:f64,q:f64,s:f64,d:f64,
+    radius:f64, low:f64, high:f64,
+    ax:f64=0.0,ay:f64=0.0
+}
+
+priv fn xt_segment(y:f64,x:f64,ax:f64,ay:f64) -> f64 {
+    if ay==0.0 {return if ax*x<0.0 {0.0} else {2.0*y}}
+    std.num.clamp(y+x*ax/std.f64.abs(ay),0.0,2.0*y)
+}
+
+priv fn xt_chord(f:XtPlane,t:f64) -> f64 {
+    let x=f.d*f.q+f.s*t
+    let z=f.d*f.s-f.q*t
+    if z<f.low || z>f.high {return 0.0}
+    let w=pm_width(f.h,z)
+    let hi=std.num.min(f.radius,f.r+w)
+    let lo=f.r-w
+    if hi<=lo || hi<=std.f64.abs(x) {return 0.0}
+    xt_segment(pm_width(hi,x),x,f.ax,f.ay)-xt_segment(pm_width(lo,x),x,f.ax,f.ay)
+}
+
+priv fn xt_panel(f:XtPlane,lo:f64,hi:f64) -> f64 {
+    let h=(hi-lo)*0.5
+    let q=0.0
+    for sign in [-1.0f64,1.0] {
+        q+=0.6521451548625461*xt_chord(f,lo+h*(1.0+sign*0.3399810435848563))
+        q+=0.3478548451374538*xt_chord(f,lo+h*(1.0+sign*0.8611363115940526))
+    }
+    h*q
+}
+
+priv fn xt_adapt(f:XtPlane,lo:f64,hi:f64,whole:f64,depth:u64) -> f64 {
+    let mid=(lo+hi)*0.5
+    let a=xt_panel(f,lo,mid)
+    let b=xt_panel(f,mid,hi)
+    if depth>=24 || std.f64.abs(a+b-whole)<=1e-12*(f.r*f.h+whole) {return a+b}
+    xt_adapt(f,lo,mid,a,depth+1)+xt_adapt(f,mid,hi,b,depth+1)
+}
+
+priv fn xt_insert(mut cuts:Vec<f64>,x:f64) {
+    let i=cuts.len()
+    cuts.push(x)
+    while i>0 && cuts[i-1]>x {cuts[i]=cuts[i-1];i-=1}
+    cuts[i]=x
+}
+
+priv fn xt_section(a:PrimitivePatch,o:XYZ,n:XYZ,low:f64,high:f64,limit:f64,side:XYZ) -> f64 {
+    let q=rx_len(rx_cross(n,a.f.z))
+    let d=rx_dot(n,rx_sub(o,a.f.origin))
+    let s=rx_dot(n,a.f.z)
+    let r=a.r
+    let h=a.h
+    let lo=std.num.max(low,-h)
+    let hi=std.num.min(high,h)
+    if lo>=hi || std.f64.abs(d)>=q*r+h {return 0.0}
+    if q<1e-14 {
+        let z=d/s
+        if z<lo || z>hi {return 0.0}
+        let w=pm_width(h,z)
+        let b=std.num.min(limit,r+w)
+        let c=r-w
+        let factor=if rx_len(side)>0.0 {0.5} else {1.0}
+        return factor*std.f64.PI*std.num.max(0.0,b-c)*(b+c)
+    }
+    let y=rx_scale(rx_cross(a.f.z,n),1.0/q)
+    let x=rx_cross(y,a.f.z)
+    let f=XtPlane{r,h,q,s,d,radius:limit,low:lo,high:hi,ax:rx_dot(x,side),ay:rx_dot(y,side)}
+    let cuts:Vec<f64>=[]
+    let bound=r+h
+    xt_insert(mut cuts,-bound)
+    xt_insert(mut cuts,bound)
+    for t in [lo,hi] {xt_insert(mut cuts,std.num.clamp((s*d-t)/q,-bound,bound))}
+    for u in [-r,r] {
+        let v=d-q*u
+        if std.f64.abs(v)<h {
+            let w=pm_width(h,v)
+            xt_insert(mut cuts,s*u-w)
+            xt_insert(mut cuts,s*u+w)
+        }
+    }
+    if limit<bound {
+        let w=pm_width(h,r-limit)
+        for z in [-w,w] {xt_insert(mut cuts,std.num.clamp((s*d-z)/q,-bound,bound))}
+        if s!=0.0 {
+            for t in [-limit,limit] {xt_insert(mut cuts,std.num.clamp((t-d*q)/s,-bound,bound))}
+        }
+    }
+    let area=0.0
+    for i in 1..cuts.len() {
+        let left=cuts[i-1]
+        let right=cuts[i]
+        if right>left {area+=xt_adapt(f,left,right,xt_panel(f,left,right),0)}
+    }
+    area
+}
+
+test "oblique torus sections preserve both annular chords" {
+    let a=patch(WireSolid.Round(round_make("torus",rb_origin_frame(),4.0,1.0)?))?
+    let s=xt_section(a,rx_zero(),a.f.x,-1.0,1.0,5.0,rx_zero())
+    assert std.f64.abs(s-2.0*std.f64.PI)<1e-8
+    let t=xt_section(a,rx_zero(),a.f.z,-1.0,1.0,5.0,rx_zero())
+    assert std.f64.abs(t-16.0*std.f64.PI)<1e-8
+}
+
+@derive(Copy)
+priv struct XtJoin { t:PrimitivePatch,c:PrimitivePatch,r:f64,h:f64,d:f64,w:f64,lo:f64,hi:f64 }
+
+priv fn xtc_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    (a.kind==2 && b.kind==3) || (a.kind==3 && b.kind==2)
+}
+
+priv fn xtc_setup(a:PrimitivePatch,b:PrimitivePatch) -> XtJoin fails {RectError} {
+    let t=if a.kind==3 {a} else {b}
+    let c=if a.kind==2 {a} else {b}
+    let p=rx_sub(c.f.origin,t.f.origin)
+    let eps=3e-14*(c.h+c.r+t.r+t.h)
+    if rx_len(rx_cross(c.f.z,t.f.z))>1e-13 || rx_len(rx_cross(p,t.f.z))>eps {fail .Unsupported}
+    let d=t.r-c.r
+    if d<=0.0 || d>=t.h {fail .Unsupported}
+    let w=pm_width(t.h,d)
+    let z=rx_dot(p,t.f.z)
+    let end=z+c.h*rx_dot(t.f.z,c.f.z)
+    let lo=std.num.min(z,end)
+    let hi=std.num.max(z,end)
+    if lo>= -w || hi<=w {fail .Unsupported}
+    .{t,c,r:t.r,h:t.h,d,w,lo,hi}
+}
+
+// Integrate annular disks at z=h sin(u). Near internal tangency
+// subtract squared radii as a product to keep the small overlap.
+priv fn xtc_integrate(mut m:Moments,f:XtJoin,k:f64) {
+    let theta=std.f64.atan2(f.w,f.d)
+    let c=f.c.r
+    for i in 0..16 {
+        let h=theta/16.0
+        let mid= -theta+h*(2.0*i.to_f64()+1.0)
+        for sign in [-1.0f64,1.0] {
+            for j in 0..2 {
+                let u=mid+sign*h*(if j==0 {0.3399810435848563} else {0.8611363115940526})
+                let q=if j==0 {0.6521451548625461} else {0.3478548451374538}
+                let z=f.h*std.f64.sin(u)
+                let width=f.h*std.f64.cos(u)
+                let inner=f.r-width
+                let v=k*std.f64.PI*h*q*width*(width-f.d)*(c+inner)
+                let p=rx_add(f.t.f.origin,rx_scale(f.t.f.z,z))
+                add_disk(mut m,p,f.t.f.z,c*c+inner*inner,v)
+            }
+        }
+    }
+}
+
+priv fn xtc_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let f=xtc_setup(a,b)?
+    let m=moments(f.t.f.origin)
+    xtc_integrate(mut m,f,1.0)
+    let wall=4.0*std.f64.PI*f.w*f.c.r
+    let skin=4.0*std.f64.PI*f.h*(f.r*std.f64.atan2(f.w,f.d)-f.w)
+    .{v:m.v,a:if a.kind==2 {wall} else {skin},b:if a.kind==2 {skin} else {wall}}
+}
+
+priv fn xtc_profile(f:XtJoin,op:Op,torus:bool) -> Vec<garnet.revolution.Node> {
+    let c=f.c.r
+    let r=f.r
+    let h=f.h
+    let w=f.w
+    let nodes:Vec<garnet.revolution.Node>=[]
+    if op==.Common {
+        nodes.push(.{r:c,z:-w})
+        nodes.push(.{r:c,z:w,cr:r,arc:1})
+        nodes.push(.{r:r-h,z:0.0,cr:r,arc:1})
+        return nodes
+    }
+    if op==.Union || !torus {
+        nodes.push(.{r:0.0,z:f.lo})
+        nodes.push(.{r:c,z:f.lo})
+    }
+    if op==.Cut && !torus {
+        nodes.push(.{r:c,z:-w,cr:r,arc:-1})
+        nodes.push(.{r:r-h,z:0.0,cr:r,arc:-1})
+    } else {
+        nodes.push(.{r:c,z:-w,cr:r,arc:1})
+        nodes.push(.{r,z:-h,cr:r,arc:1})
+        nodes.push(.{r:r+h,z:0.0,cr:r,arc:1})
+        nodes.push(.{r,z:h,cr:r,arc:1})
+    }
+    nodes.push(.{r:c,z:w})
+    if op==.Union || !torus {
+        nodes.push(.{r:c,z:f.hi})
+        nodes.push(.{r:0.0,z:f.hi})
+    }
+    nodes
+}
+
+priv fn xtc_step(s:PairBody) -> str fails {RectError} {
+    let f=xtc_setup(s.a,s.b)?
+    let body=rs_place(f.t.f,garnet.revolution.turn(xtc_profile(f,s.op,s.a.kind==3)))
+    garnet.revolution.step(body) catch {_=>fail .Unsupported}
+}
+
+test "annular intersection retains both analytic surfaces" {
+    let f=rb_origin_frame()
+    let t=WireSolid.Round(round_make("torus",f,4.0,1.0)?)
+    f.origin.z= -2.0
+    let c=WireSolid.Round(round_make("cylinder",f,3.1,4.0)?)
+    let cut=crossed(t,c,"intersection")?
+    assert cut.volume>0.0 && cut.volume<2.0
+    for cmd in ["union","intersection","difference"] {
+        let step=pair_step(crossed(c,t,cmd)?)?
+        assert step.contains("TOROIDAL_SURFACE") && step.contains("CYLINDRICAL_SURFACE")
+    }
+}

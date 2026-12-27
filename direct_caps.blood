@@ -1,0 +1,77 @@
+namespace garnet
+
+// Identify the chain member by the foot on the lateral support.
+// A face selection is complete only once every cylindrical and toroidal
+// patch on that end has been selected.
+priv fn de_strip_caps(s:CapBlend,faces:[XYZ]) -> WireSolid fails {RectError} {
+    let a=s.shaft
+    let n=a.path.len()
+    let marked=Vec.filled(2*n,false)
+    for v in a.treatments {
+        if v<=std.num.max(std.f64.abs(s.low),std.f64.abs(s.high)) {fail .Unsupported}
+    }
+    for p in faces {
+        let q=pr_local(a.f,p)
+        let xy=pr_xy(q.x,q.y)
+        let d=pr_gap(a,xy)?
+        let hits=0u64
+        for j in 0..2 {
+            let r=if j==0 {s.low} else {s.high}
+            let z=if j==0 {q.z} else {a.h-q.z}
+            if z<=1e-8 || z>=std.f64.abs(r)-1e-8 || d>= -1e-8 || std.f64.abs(pr_cap_gap(r,z,d))>1e-7 {continue}
+            for i in 0..n {
+                let node=a.path[i]
+                let next=a.path[(i+1)%n]
+                let u=pr_xy(node.r,node.z)
+                let v=pr_xy(next.r,next.z)
+                if node.arc==0 {
+                    let h=rb_unit(rx_sub(v,u))?
+                    let t=rx_dot(rx_sub(xy,u),h)
+                    if t<1e-8 || t>=rx_len(rx_sub(v,u))-1e-8 || std.f64.abs(rx_cross(rx_sub(xy,u),h).z-d)>1e-7 {continue}
+                } else {
+                    let c=pr_xy(node.cr,node.cz)
+                    let radial=rx_sub(xy,c)
+                    if rx_cross(rx_sub(u,c),radial).z<=0.0 || rx_cross(radial,rx_sub(v,c)).z<=0.0 {continue}
+                    if std.f64.abs(rx_len(radial)-rx_len(rx_sub(u,c))-d)>1e-7 {continue}
+                }
+                marked[j*n+i]=true
+                hits+=1
+            }
+        }
+        if hits!=1 {fail .Invalid}
+    }
+    let t=[s.low,s.high]
+    for j in 0..2 {
+        for i in 1..n {if marked[n*j+i]!=marked[n*j] {fail .Unsupported}}
+        if marked[j*n] {t[j]=0.0}
+    }
+    if t[0]==0.0 && t[1]==0.0 {return .Blend(.Prism(a.clone()))}
+    .Blend(pr_caps(a,t)?)
+}
+
+priv fn de_strip_vertex(s:CornerBlend,faces:[XYZ]) -> WireSolid fails {RectError} {
+    if s.w!=0.0 || !direct_near(s.core,s.rad.x) || !direct_near(s.core,s.rad.y) || !direct_near(s.core,s.rad.z) {fail .Unsupported}
+    let used=Vec.filled(4,false)
+    for p in faces {
+        let q=pr_local(s.f,p)
+        let key=3u64
+        let d2=0.0
+        for i in 0..3 {
+            let v=rx_at(q,i)
+            if v<=0.0 || v>=rx_at(s.width,i) || direct_near(v,s.core) {fail .Invalid}
+            if v>s.core {
+                if key!=3 {fail .Invalid}
+                key=i
+            } else {d2+=(s.core-v)*(s.core-v)}
+        }
+        if std.f64.abs(std.f64.sqrt(d2)-s.core)>1e-7 {fail .Invalid}
+        used[key]=true
+    }
+    for ok in used {if !ok {fail .Unsupported}}
+    let f=s.f
+    if rx_det(f)<0.0 {
+        f.origin=rx_add(f.origin,rx_scale(f.x,s.width.x))
+        f.x=rx_scale(f.x,-1.0)
+    }
+    .Rect(from_bricks(f,[Brick{lo:rx_zero(),hi:s.width}])?)
+}

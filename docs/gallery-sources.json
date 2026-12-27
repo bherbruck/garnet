@@ -1,0 +1,6201 @@
+{
+  "binary_sha256": "5d972424b6b05d9b74545e5f35ffd864e49ddbf813353907ca6feed25a1ae874",
+  "cases": [
+    {
+      "id": "boolean/block-drilled-through-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/block-drilled-through-aslant.step",
+      "sha256": "0a08987e5bb1d461d2c7bce0c354f1a412c27f3f40cfa5cadb0bbdeafce7e89c",
+      "matched": true
+    },
+    {
+      "id": "boolean/boss-on-a-lobe-of-the-same-radius",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boss-on-a-lobe-of-the-same-radius.step",
+      "sha256": "8c783eac14b536a08188431ad96b6714e3d2cc354e028e4df366d9eb6db91da4",
+      "matched": true
+    },
+    {
+      "id": "boolean/box-minus-through-cylinder",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/box-minus-through-cylinder.step",
+      "sha256": "7a6ec2a69445be0611b8bb29250f7e06fb767187508bd41b521e387b593f7b68",
+      "matched": true
+    },
+    {
+      "id": "boolean/boxes-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boxes-common.step",
+      "sha256": "8a35ece3cc4269c4859ed35c60c59a5c6546c3e9fb50d7b7fb93395704399a3f",
+      "matched": true
+    },
+    {
+      "id": "boolean/boxes-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boxes-cut.step",
+      "sha256": "86b48ffa00540dc44007e9039bd5e4297613dc1b8d382ce19a4fe62cbd55b5c8",
+      "matched": true
+    },
+    {
+      "id": "boolean/boxes-sharing-a-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boxes-sharing-a-face.step",
+      "sha256": "1a9097c77dea525d1920d99ef292697bb405a58fa7021766c6f462aa7ad94561",
+      "matched": true
+    },
+    {
+      "id": "boolean/boxes-sharing-part-of-a-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boxes-sharing-part-of-a-face.step",
+      "sha256": "1b53e9f651a76dc5296388c6c27953b9f9b054b5fdd5038086086d994b351c58",
+      "matched": true
+    },
+    {
+      "id": "boolean/boxes-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/boxes-union.step",
+      "sha256": "d91974ff327a45eeef60b782396342b5ac4d515cf8e4ec6a69f57d4b6d4bcb34",
+      "matched": true
+    },
+    {
+      "id": "boolean/chain-of-three-balls",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/chain-of-three-balls.step",
+      "sha256": "82faae564327847437fdacd1905d783aa58ee61d96227c51cda1132c23277ed9",
+      "matched": true
+    },
+    {
+      "id": "boolean/chain-of-three-balls-halved",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/chain-of-three-balls-halved.step",
+      "sha256": "132a400aa84f49225ea42c183990503e238594d09a16394c1924d1d37ca11630",
+      "matched": true
+    },
+    {
+      "id": "boolean/countersink-undercutting-a-counterbore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/countersink-undercutting-a-counterbore.step",
+      "sha256": "9fe21beb2f252864d3a2f5a39fb6d03f73ee7f4fb7ee7eb761528f092039c929",
+      "matched": true
+    },
+    {
+      "id": "boolean/cross-drilled-cube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/cross-drilled-cube.step",
+      "sha256": "2d5d999a478c2df3a3f0409e0f64dd1eef534413186e5546277c7f1c6e99a6e2",
+      "matched": true
+    },
+    {
+      "id": "boolean/crossed-cylinders-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/crossed-cylinders-common.step",
+      "sha256": "31dbdf3831efb48f5990d31beab1503a859998f714f0770ab19bf2e0d7d70850",
+      "matched": true
+    },
+    {
+      "id": "boolean/diamond-plug-square-bore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/diamond-plug-square-bore.step",
+      "sha256": "3f8b401751d5a94f1df4d80d029969c110562e5560fc892fef9b153a5b1b6ca3",
+      "matched": true
+    },
+    {
+      "id": "boolean/drilled-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/drilled-plate.step",
+      "sha256": "d0355884da375169b508077e76aabd02c01fc3f885a0b9cbd1af7c3d26ea58ba",
+      "matched": true
+    },
+    {
+      "id": "boolean/elbow-tighter-than-its-tube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/elbow-tighter-than-its-tube.step",
+      "sha256": "b7f0082162dbc9f7076a6501df4d9e0899722a1f64c4fb9e4f29169e82064720",
+      "matched": true
+    },
+    {
+      "id": "boolean/golf-ball",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/golf-ball.step",
+      "sha256": "2d79cdb418454d8ab89e110902ef5eed477bbf29a982b311ebf531ef394fcd3b",
+      "matched": true
+    },
+    {
+      "id": "boolean/half-cylinder-boss-tangent",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/half-cylinder-boss-tangent.step",
+      "sha256": "939e0d3b5cc740f435b2911ddc6b6403485244559e10b2b1adf7573bbccdc1e1",
+      "matched": true
+    },
+    {
+      "id": "boolean/half-torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/half-torus.step",
+      "sha256": "cae17ba13f77d575e9c6761a2ef0e80bcbb56fa82ca9e0e6059e6b9045a697f6",
+      "matched": true
+    },
+    {
+      "id": "boolean/hemisphere",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/hemisphere.step",
+      "sha256": "fe0811efeb1c3c52e8e7d82c5d259c7aade5999cf5989cbf2e4ef0f986b83d0c",
+      "matched": true
+    },
+    {
+      "id": "boolean/indexed-pattern",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/indexed-pattern.step",
+      "sha256": "594af1bec4d86f60653bedbfd9fc7e232018df229c34155a21961009ff8a0462",
+      "matched": true
+    },
+    {
+      "id": "boolean/indexed-pattern-of-any-count",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/indexed-pattern-of-any-count.step",
+      "sha256": "594af1bec4d86f60653bedbfd9fc7e232018df229c34155a21961009ff8a0462",
+      "matched": true
+    },
+    {
+      "id": "boolean/lever-bored-again-flush",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/lever-bored-again-flush.step",
+      "sha256": "ea9d70b87de263e1d2bfdf0a42c36bd3002bd13eb2d594eb1e4c37e016a46a00",
+      "matched": true
+    },
+    {
+      "id": "boolean/linked-tori",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/linked-tori.step",
+      "sha256": "a81d116722486f1f2137be64a399311c30ebeb2c7a3d1fe197b6687aa21e33ff",
+      "matched": true
+    },
+    {
+      "id": "boolean/meissner-body-round-a-corner",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/meissner-body-round-a-corner.step",
+      "sha256": "379d3bbfd72bc69b5841040839429575e45dcd4ef4e63155a60c44396daec3c4",
+      "matched": true
+    },
+    {
+      "id": "boolean/meissner-body-round-a-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/meissner-body-round-a-face.step",
+      "sha256": "07649e7eaea47e8398d24024d31d819201429ebefd3292f5d63968d792b82f96",
+      "matched": true
+    },
+    {
+      "id": "boolean/napkin-ring",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/napkin-ring.step",
+      "sha256": "d6c2e04f1ac631314b39466777d90d5678c3ba036e4031477447a9a554781cf7",
+      "matched": true
+    },
+    {
+      "id": "boolean/nested-shells",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/nested-shells.step",
+      "sha256": "3a95ebfbaad23c8ce550de6bdf3b49202c84052a8c376005e17c30af6edc1f9e",
+      "matched": true
+    },
+    {
+      "id": "boolean/offset-hole-sphere",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/offset-hole-sphere.step",
+      "sha256": "c45ac52b008ab75707a3e00fbd2e96b0970f8cfeabc2b4f60d36f1dcc2420269",
+      "matched": true
+    },
+    {
+      "id": "boolean/opposed-ball-end-bores",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/opposed-ball-end-bores.step",
+      "sha256": "1f8f0671b2d85d75931547deb920352415bb4b175f770d47a9ef380fe18b98bd",
+      "matched": true
+    },
+    {
+      "id": "boolean/pin-fin-heat-sink",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/pin-fin-heat-sink.step",
+      "sha256": "f458f6dc3e18e10b929ca6417acdab7d63d0a92d6bc07e260e906ef88e04aa86",
+      "matched": true
+    },
+    {
+      "id": "boolean/plate-cross-drilled-through-its-holes",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/plate-cross-drilled-through-its-holes.step",
+      "sha256": "acbfd0649c997e4464890eae9679ff612d6fbbe1c5aff31458fbc32e4d1533da",
+      "matched": true
+    },
+    {
+      "id": "boolean/reuleaux-tetrahedron",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/reuleaux-tetrahedron.step",
+      "sha256": "a4dd7eca1255d2a1a46ff561ec37f1482357bdec35a67564404013faf1417bb5",
+      "matched": true
+    },
+    {
+      "id": "boolean/ring-of-balls",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/ring-of-balls.step",
+      "sha256": "c3439659ab9f8a68a90d81b4450b848da6d70218c87216ee435f8b240fd8bea7",
+      "matched": true
+    },
+    {
+      "id": "boolean/ring-of-holes-freeing-its-core",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/ring-of-holes-freeing-its-core.step",
+      "sha256": "166c184c8e85eb44f1d8504745f249e4ab16cdbcd16c120a681de69abe6b0f90",
+      "matched": true
+    },
+    {
+      "id": "boolean/rotary-valve-ports",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/rotary-valve-ports.step",
+      "sha256": "232cdef9fb3b37ab95a64cf5d10c54bc9224979d3ca6bfd27d110f41eae40346",
+      "matched": true
+    },
+    {
+      "id": "boolean/skew-cylinders-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/skew-cylinders-united.step",
+      "sha256": "805c4cf3a395d529774547cc39119bc6cc89e26764b6d2cbb06ae7ae86d6ad83",
+      "matched": true
+    },
+    {
+      "id": "boolean/slotted-panel",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/slotted-panel.step",
+      "sha256": "1b01b4b31f962f4372b95a5dc462405bc2ef860a58680090fc1e5e31b77c1c8f",
+      "matched": true
+    },
+    {
+      "id": "boolean/sphere-lens",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/sphere-lens.step",
+      "sha256": "f5b6c0337b4d4ee51063c15e0832955ea722810cdee5d886e4abca2234f239ef",
+      "matched": true
+    },
+    {
+      "id": "boolean/sphere-pocket",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/sphere-pocket.step",
+      "sha256": "0a580d3036378d322f43379f04aa10376fb6063c20e45eddd0bda4f30c5cf5fe",
+      "matched": true
+    },
+    {
+      "id": "boolean/spheres-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/spheres-union.step",
+      "sha256": "c16fa32469b8576b013fb010caa9ea53a687aeadbbc97f88590d183339e890dd",
+      "matched": true
+    },
+    {
+      "id": "boolean/steinmetz-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/steinmetz-common.step",
+      "sha256": "31dbdf3831efb48f5990d31beab1503a859998f714f0770ab19bf2e0d7d70850",
+      "matched": true
+    },
+    {
+      "id": "boolean/steinmetz-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/steinmetz-union.step",
+      "sha256": "b2ab8f53ff15d593de341262965ae75e8a9bf1b01a946324e89c9bf1e1a857c8",
+      "matched": true
+    },
+    {
+      "id": "boolean/stepped-shaft",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/stepped-shaft.step",
+      "sha256": "4a80a1690ace8862f212b6fe6bc60760b5b89c30b482711874ec99e13bdff51b",
+      "matched": true
+    },
+    {
+      "id": "boolean/thread-crest-on-the-shank-across-its-runout",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/thread-crest-on-the-shank-across-its-runout.step",
+      "sha256": "8d833f1cf79a9f0e2687f218fb04f7677e9dc225ad19f5669fe7c9c96453ab9c",
+      "matched": true
+    },
+    {
+      "id": "boolean/tori-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/tori-common.step",
+      "sha256": "022fb75649fb1466011962c1d6b16998aa6a316f4a33b366f872be8e3e8086fa",
+      "matched": true
+    },
+    {
+      "id": "boolean/tube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/tube.step",
+      "sha256": "a097ed664f272afd412511de65e0418655aae0c311d1131a50fcdf577e2e3263",
+      "matched": true
+    },
+    {
+      "id": "boolean/tube-flush-ends",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/tube-flush-ends.step",
+      "sha256": "a097ed664f272afd412511de65e0418655aae0c311d1131a50fcdf577e2e3263",
+      "matched": true
+    },
+    {
+      "id": "boolean/two-balls-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/two-balls-common.step",
+      "sha256": "265d72c532d7346e3316299da01372a3d859e099ba3b98733617f0e61ac59710",
+      "matched": true
+    },
+    {
+      "id": "boolean/unequal-lens-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "boolean/unequal-lens-aslant.step",
+      "sha256": "265d72c532d7346e3316299da01372a3d859e099ba3b98733617f0e61ac59710",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-in-conical-seat-distance-1-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-in-conical-seat-distance-1-angle-45.step",
+      "sha256": "054c7bc4fd0a4959c55874ccbf5da0b417129566dd0fa7756d72d0c9af137dae",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-in-conical-seat-distance-2-angle-30",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-in-conical-seat-distance-2-angle-30.step",
+      "sha256": "89d8caf714a7c23310362c3952a068cf36fcd0f2e5da991afb1c71aeda682ac3",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-in-conical-seat-distance-3-angle-15",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-in-conical-seat-distance-3-angle-15.step",
+      "sha256": "d05949e7adcc4e37f66661d20536364691517d40c04d8d2152055c31e17b4bfb",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-on-plate-rim-distance-1-angle-50",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-on-plate-rim-distance-1-angle-50.step",
+      "sha256": "639c3187c5572c0ef015fa1631d4233cf47a5f5f613a1e986964fb75cc44fff9",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-on-plate-rim-distance-2-angle-40",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-on-plate-rim-distance-2-angle-40.step",
+      "sha256": "6373c676a0703779a5b1b9c9d67db1e27ca0f213974c851b2e467c39be41b109",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-on-plate-rim-distance-2-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-on-plate-rim-distance-2-angle-45.step",
+      "sha256": "ee246af6a75a816dc51860089ea73a22172d62f58ba4be9793adedeefca335f1",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-on-post-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-on-post-two-distances.step",
+      "sha256": "50dacf7e12cbbde79c0f20bd1dc081db5925e14c2d88ced8a8dc232990034138",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-segment-rim-chamfered-to-its-center",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-segment-rim-chamfered-to-its-center.step",
+      "sha256": "7cab5d7c9330b743a28ef535dcd8e6327e18ea6bf38993d91505acedf594d974",
+      "matched": true
+    },
+    {
+      "id": "chamfer/ball-segment-rim-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/ball-segment-rim-two-distances.step",
+      "sha256": "412a39d15b1eae2dccb0c64c1b7e1275492f165963ae061af6aa6d753f4edd3c",
+      "matched": true
+    },
+    {
+      "id": "chamfer/block-ridge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/block-ridge.step",
+      "sha256": "7f545dcceed1bb03fa49a39f435153bf35ac0a3a3b9af2d2b261e563ba5f641c",
+      "matched": true
+    },
+    {
+      "id": "chamfer/bored-ball-rim-chamfered-through-its-bore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/bored-ball-rim-chamfered-through-its-bore.step",
+      "sha256": "df2e5a577ad1c7dfee30e9524c1e583607caa21e45763c2b8924e8ec5dc1ec38",
+      "matched": true
+    },
+    {
+      "id": "chamfer/bored-ball-rim-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/bored-ball-rim-two-distances.step",
+      "sha256": "3bc6cb6e8a1d14f26898e4909d9ac5ce12fa1ffb357f7e9bf1775fd3e99f2693",
+      "matched": true
+    },
+    {
+      "id": "chamfer/box-top-asymmetric",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/box-top-asymmetric.step",
+      "sha256": "ba97cd9bfec52ac84ae0357d6ae0d4e60501f4bf601af04947c6a2f375492368",
+      "matched": true
+    },
+    {
+      "id": "chamfer/capped-frustum-rim-distance-1-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/capped-frustum-rim-distance-1-angle-45.step",
+      "sha256": "21bd355f511f5587d9f2144a6970f2cd3dae1d92e548a4f6fb4049edfd6ae374",
+      "matched": true
+    },
+    {
+      "id": "chamfer/capped-frustum-rim-distance-1-angle-60",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/capped-frustum-rim-distance-1-angle-60.step",
+      "sha256": "64a553f822f74b9760fa0d73b68d9bf3c72eb123375217fe0e6ece86e85f8c85",
+      "matched": true
+    },
+    {
+      "id": "chamfer/capped-frustum-rim-distance-2-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/capped-frustum-rim-distance-2-angle-45.step",
+      "sha256": "3d7daa6bb4dffcef622ce3ea523ca787c71af73b1530894168d2907f4d23e1a2",
+      "matched": true
+    },
+    {
+      "id": "chamfer/chamfer-run-over-a-rounds-end",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/chamfer-run-over-a-rounds-end.step",
+      "sha256": "cdcb6342470705d15d70f1d754998a972aa84fdb85fc5b7c6fd9113402f53737",
+      "matched": true
+    },
+    {
+      "id": "chamfer/cube-all-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/cube-all-edges.step",
+      "sha256": "1adc2d41f8c422d377336f41d2c0dbfc742f672cbb5e373e5230a5208006db37",
+      "matched": true
+    },
+    {
+      "id": "chamfer/cube-all-edges-mitered",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/cube-all-edges-mitered.step",
+      "sha256": "0913abd3b66635de98b4eeb128c5aea99b8ca60708401b363872a1b9ca99a074",
+      "matched": true
+    },
+    {
+      "id": "chamfer/cylinder-rim-to-point",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/cylinder-rim-to-point.step",
+      "sha256": "a8c548e713de8a50fac3cab42de987bab53f50031b4d34b8110cc93758a86e81",
+      "matched": true
+    },
+    {
+      "id": "chamfer/d-shaft-end-chamfered",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/d-shaft-end-chamfered.step",
+      "sha256": "f52708657c976224954ad05f34fa1754292ad9f826041fa357474e3a3cbd864a",
+      "matched": true
+    },
+    {
+      "id": "chamfer/drafted-boss-top-rim-chamfered",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/drafted-boss-top-rim-chamfered.step",
+      "sha256": "251b84fd1aa43816b2ff7db17724b804558b9477188aa92f50eace50c73b372f",
+      "matched": true
+    },
+    {
+      "id": "chamfer/edge-chamfer-across-a-bore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/edge-chamfer-across-a-bore.step",
+      "sha256": "46bc3689fe7055948cf440208a10a912b37f235580f61cbdd399ec1701c2b521",
+      "matched": true
+    },
+    {
+      "id": "chamfer/edge-chamfered-into-a-slanted-end",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/edge-chamfered-into-a-slanted-end.step",
+      "sha256": "aa4b56a1ade19b504965e06bb34264ef4146ecc081b8adcd79d921786a301879",
+      "matched": true
+    },
+    {
+      "id": "chamfer/elliptic-cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/elliptic-cylinder-rim.step",
+      "sha256": "89b4f0dc8c688971cf5756f6b4aacf0c44bc7e9659b2a1e75bd79567a164aab5",
+      "matched": true
+    },
+    {
+      "id": "chamfer/elliptic-hole-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/elliptic-hole-rim.step",
+      "sha256": "40c70b4459a6aa68103a7f4b79458167c7aba7be725cc6a702cb1088fcd5c9bd",
+      "matched": true
+    },
+    {
+      "id": "chamfer/half-round-groove-knife-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/half-round-groove-knife-edges.step",
+      "sha256": "5bdb482d4f3dd77f69664d0f90e77588369bdc4b42e15f8d3626de3c0cccc7d8",
+      "matched": true
+    },
+    {
+      "id": "chamfer/hemisphere-rim-chamfered-to-its-center",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/hemisphere-rim-chamfered-to-its-center.step",
+      "sha256": "b285fd5989a267f4df79202ddd643858129cbfba1ad36f6ee5e797e4557b0195",
+      "matched": true
+    },
+    {
+      "id": "chamfer/hemisphere-rim-distance-1-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/hemisphere-rim-distance-1-angle-45.step",
+      "sha256": "36810be8b06f5d11bde2804af0ef17bdaa87ee35fdb9c5b88f3916219ebd5e39",
+      "matched": true
+    },
+    {
+      "id": "chamfer/hemisphere-rim-distance-2-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/hemisphere-rim-distance-2-angle-45.step",
+      "sha256": "13cc6c51bc6a079927c6276c67bbb2e33bf4c571a769c8805a66096dcf5449cd",
+      "matched": true
+    },
+    {
+      "id": "chamfer/hemisphere-rim-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/hemisphere-rim-two-distances.step",
+      "sha256": "f94f03fd1cff6072e8f268b6b565ec8869587c09ec5c48d4c5cfc0108d6192d1",
+      "matched": true
+    },
+    {
+      "id": "chamfer/hole-through-post-at-plate-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/hole-through-post-at-plate-edge.step",
+      "sha256": "4a7d70baf96d93fef0f38b9e6039b6311e4fe6007ad96ed4c48de0eaa99132a6",
+      "matched": true
+    },
+    {
+      "id": "chamfer/l-block-inside-consumed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/l-block-inside-consumed.step",
+      "sha256": "e5ce7b14d9e68ca5e5731a944ec5716650d096681ad831314d5b8f56f13a7f87",
+      "matched": true
+    },
+    {
+      "id": "chamfer/lens-rim-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/lens-rim-two-distances.step",
+      "sha256": "5e7a6e8eebcb232ed46b5c28bb647f6cebb2522d59b9c189a3a1f2c61afe342f",
+      "matched": true
+    },
+    {
+      "id": "chamfer/narrow-sector-rim-distance-2-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/narrow-sector-rim-distance-2-angle-45.step",
+      "sha256": "61ccd0a699cc6f292064efff5ec249640fcb3d8bb55084535f0280f3a7d713d0",
+      "matched": true
+    },
+    {
+      "id": "chamfer/octahedron-all-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/octahedron-all-edges.step",
+      "sha256": "b50175dc084c7d44f3279e19a83809e315bf8e5d0eaa3edfed41cb4e3d0f777f",
+      "matched": true
+    },
+    {
+      "id": "chamfer/octahedron-all-edges-mitered",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/octahedron-all-edges-mitered.step",
+      "sha256": "70e58102448190e0eba0c2d6d277137ec6b18d17fd860a9fa44ed6e41ac541cf",
+      "matched": true
+    },
+    {
+      "id": "chamfer/rounded-l-plate-top-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/rounded-l-plate-top-rim.step",
+      "sha256": "7e398894fcad424350781c0625804142951db74192416dea0651a58b1c3e66b1",
+      "matched": true
+    },
+    {
+      "id": "chamfer/sector-rim-distance-angle",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/sector-rim-distance-angle.step",
+      "sha256": "61ccd0a699cc6f292064efff5ec249640fcb3d8bb55084535f0280f3a7d713d0",
+      "matched": true
+    },
+    {
+      "id": "chamfer/spherical-sector-rim-distance-1-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/spherical-sector-rim-distance-1-angle-45.step",
+      "sha256": "e40aaef20c4257fcfeedbcad95c1894d784bfd9550adcf4c4eda7f2ad438478d",
+      "matched": true
+    },
+    {
+      "id": "chamfer/spherical-sector-rim-distance-2-angle-60",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/spherical-sector-rim-distance-2-angle-60.step",
+      "sha256": "4c0f40efa6e27dc92a7236f7c68a22ff2c7150be48f2c634cd4083cfda664114",
+      "matched": true
+    },
+    {
+      "id": "chamfer/spherical-sector-rim-distance-3-angle-30",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/spherical-sector-rim-distance-3-angle-30.step",
+      "sha256": "e20bb62d830bf2281f359a748b901ff3cbddc6e43813edcd7e65a6c43a8e532f",
+      "matched": true
+    },
+    {
+      "id": "chamfer/spherical-sector-rim-two-distances",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/spherical-sector-rim-two-distances.step",
+      "sha256": "675c0a6982fa6e224729104a89e93866ca8ed4c2f426f26d85d6f5a0d883d2db",
+      "matched": true
+    },
+    {
+      "id": "chamfer/spline-boss-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/spline-boss-rim.step",
+      "sha256": "70dc0a2d880cbdd23e3ce95761f1c2e1b61fd9321cf043192db0e617694477c6",
+      "matched": true
+    },
+    {
+      "id": "chamfer/variable-distance-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/variable-distance-edge.step",
+      "sha256": "1e176c638c722d67f0e5b8d0370d83f5a725d5fd0a7fc73423559276743d7301",
+      "matched": true
+    },
+    {
+      "id": "chamfer/variable-distance-semicircular-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/variable-distance-semicircular-rim.step",
+      "sha256": "55b9e5bb54b5573f92e931fdb27ff082654cd0b61f4379f674b02740284db540",
+      "matched": true
+    },
+    {
+      "id": "chamfer/wide-sector-rim-distance-1-angle-45",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/wide-sector-rim-distance-1-angle-45.step",
+      "sha256": "5272464e36fa5797c57f68782400203a591b3bb1e0337edca352837d402f68c7",
+      "matched": true
+    },
+    {
+      "id": "chamfer/wide-sector-rim-distance-2-angle-30",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/wide-sector-rim-distance-2-angle-30.step",
+      "sha256": "636ddc85678009ddae4cea701cc2cb4b14f00eab9638d24bd4bb49a0960eb9be",
+      "matched": true
+    },
+    {
+      "id": "chamfer/wide-sector-rim-distance-3-angle-20",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "chamfer/wide-sector-rim-distance-3-angle-20.step",
+      "sha256": "07f56e68cccb57cda0e5a447c9ac1717e7bb4d9922972be2c7565aa674e38cb9",
+      "matched": true
+    },
+    {
+      "id": "cnc/ball-end-surface-raster",
+      "code": 0,
+      "step": false,
+      "stl": true,
+      "format": "native ASCII converted to binary STL",
+      "source": "cnc/ball-end-surface-raster.stl",
+      "sha256": "b31a1c05cc633dbd49bf9190e2a4de83fb4e69230c2fb3060f252c8288e6ff4e",
+      "matched": true
+    },
+    {
+      "id": "cnc/bull-nose-profile",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "cnc/bull-nose-profile.step",
+      "sha256": "9bf222457b775c8b77a6baa5273666b175952ced1678d02c9e2f9b4595beb526",
+      "matched": true
+    },
+    {
+      "id": "cnc/five-axis-dome",
+      "code": 0,
+      "step": false,
+      "stl": true,
+      "format": "native ASCII converted to binary STL",
+      "source": "cnc/five-axis-dome.stl",
+      "sha256": "9118b12ed4438bceb08ade8758648d2bdfd4d50c11cf44520417a7a532b762f0",
+      "matched": true
+    },
+    {
+      "id": "cnc/flat-end-mill-profile",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "cnc/flat-end-mill-profile.step",
+      "sha256": "9562c942631c05d0d680ff27350453b9752b9dfadc08a4e3f3a72d3bfc6e4a21",
+      "matched": true
+    },
+    {
+      "id": "cnc/pocket-with-an-island",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "cnc/pocket-with-an-island.step",
+      "sha256": "63cb6781016f3eda810a1f918a49eba6f4cb0c8c8107150fa607125ebc4f1168",
+      "matched": true
+    },
+    {
+      "id": "cnc/t-slot-round-a-corner",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "cnc/t-slot-round-a-corner.step",
+      "sha256": "8af19fff6370e7a2bcff34464d4aef62747337e281d8c9e0afed6d67404b4713",
+      "matched": true
+    },
+    {
+      "id": "draft/boss-on-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/boss-on-plate.step",
+      "sha256": "d8576a76a0c4efbf359c7610007085c00f18fdb41e6188190e73b9ee3e09be57",
+      "matched": true
+    },
+    {
+      "id": "draft/box-about-its-middle",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-about-its-middle.step",
+      "sha256": "0f3c263a4398dbcecab8d2802687e70a04bfaaa5979bab22407950aa89ee7313",
+      "matched": true
+    },
+    {
+      "id": "draft/box-cross-drilled",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-cross-drilled.step",
+      "sha256": "37c9e631e8d14c96f36ad32e534e13cd129b15490a884834e681e8af9f690ae3",
+      "matched": true
+    },
+    {
+      "id": "draft/box-four-sides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-four-sides.step",
+      "sha256": "354221726994a48bc9f41d527c56ae9ae8087e116e6e441723eb328b3e4cbbad",
+      "matched": true
+    },
+    {
+      "id": "draft/box-one-side",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-one-side.step",
+      "sha256": "013cb61af04ecf9b4bf1d0f98a8d64d25ccd2ed261a4237ec3f019871ac56f42",
+      "matched": true
+    },
+    {
+      "id": "draft/box-outward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-outward.step",
+      "sha256": "eedb91923ba9275c42238bb9d5d099cfd0d5398add36b8fe5aff234e44306ac6",
+      "matched": true
+    },
+    {
+      "id": "draft/box-sides-drafted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-sides-drafted.step",
+      "sha256": "354221726994a48bc9f41d527c56ae9ae8087e116e6e441723eb328b3e4cbbad",
+      "matched": true
+    },
+    {
+      "id": "draft/box-some-sides-drafted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-some-sides-drafted.step",
+      "sha256": "354221726994a48bc9f41d527c56ae9ae8087e116e6e441723eb328b3e4cbbad",
+      "matched": true
+    },
+    {
+      "id": "draft/box-top-drafted-away",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/box-top-drafted-away.step",
+      "sha256": "9a95041ee26a23e651adad7e05e95aa08eeb1ff42505bface85ccaeccfd7d2c5",
+      "matched": true
+    },
+    {
+      "id": "draft/cylinder-parted-both-ways",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/cylinder-parted-both-ways.step",
+      "sha256": "60ca8a424e7b111de05a76ffd4806f1f953d159fd5e594a953ffe9add7ca8583",
+      "matched": true
+    },
+    {
+      "id": "draft/hole-tapered",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/hole-tapered.step",
+      "sha256": "511385d555e09c9e1d193056e8146523bb58f835d99df8f6bcfe483b14ceb3b1",
+      "matched": true
+    },
+    {
+      "id": "draft/l-block-sides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/l-block-sides.step",
+      "sha256": "ff671cdd3ca449668e96f646ef92243fad0d2e84a19210e2712d697cdbe35060",
+      "matched": true
+    },
+    {
+      "id": "draft/l-block-sides-drafted-until-its-arms-close",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/l-block-sides-drafted-until-its-arms-close.step",
+      "sha256": "2fc44123f63f4a9307c920b94b46f6ac95c8bbb05d20fba677ecc204ed8e41ad",
+      "matched": true
+    },
+    {
+      "id": "draft/pocket-walls",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/pocket-walls.step",
+      "sha256": "55a195d9475065e806829f6575b58309a4d7c2ae9c50f82d127853e4a0dacf70",
+      "matched": true
+    },
+    {
+      "id": "draft/rounded-box-sides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/rounded-box-sides.step",
+      "sha256": "feaaaf6e88dbfe5aa7308cf4be186204dc8d512b1ee38879dc4b453d9e20a0c8",
+      "matched": true
+    },
+    {
+      "id": "draft/rounded-pocket-walls",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/rounded-pocket-walls.step",
+      "sha256": "69bdcd7b843d639da2ff0d0c408efdd319442c17e663c0dcd132c6c6f280d5ba",
+      "matched": true
+    },
+    {
+      "id": "draft/t-block-sides-drafted-until-its-bar-and-stem-close",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "draft/t-block-sides-drafted-until-its-bar-and-stem-close.step",
+      "sha256": "1812eed05aceaabd377294004408797724e8870ba3cd4ccd1731cf396909db1d",
+      "matched": true
+    },
+    {
+      "id": "edit/ball-flat-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/ball-flat-deleted.step",
+      "sha256": "23fccffe3bb7b6913ffd4881f8ce49f6107ab211912a19147d6db50ec8cfe4c4",
+      "matched": true
+    },
+    {
+      "id": "edit/ball-on-plate-root-bevel-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/ball-on-plate-root-bevel-deleted.step",
+      "sha256": "8e370a6152223713e917a8f02441085098ffe8b20abe175e4eb19df950f43f09",
+      "matched": true
+    },
+    {
+      "id": "edit/ball-on-plate-root-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/ball-on-plate-root-round-deleted.step",
+      "sha256": "8e370a6152223713e917a8f02441085098ffe8b20abe175e4eb19df950f43f09",
+      "matched": true
+    },
+    {
+      "id": "edit/bearing-bore-moved-through-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/bearing-bore-moved-through-rim.step",
+      "sha256": "1e6baaaf4c8f900ca67e5d2345241add3e860b2cb56958562535dc64815a22b8",
+      "matched": true
+    },
+    {
+      "id": "edit/blind-bore-floor-bevel-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/blind-bore-floor-bevel-deleted.step",
+      "sha256": "8dd14cdb29090b5b023231b377515d95c9a7644b58d5f791cc0c55af0b755598",
+      "matched": true
+    },
+    {
+      "id": "edit/blind-bore-floor-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/blind-bore-floor-round-deleted.step",
+      "sha256": "8dd14cdb29090b5b023231b377515d95c9a7644b58d5f791cc0c55af0b755598",
+      "matched": true
+    },
+    {
+      "id": "edit/block-bevel-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/block-bevel-deleted.step",
+      "sha256": "22ee1174768260b5d4e8a161415832f454e6a0585362961fec79d3483d1864b6",
+      "matched": true
+    },
+    {
+      "id": "edit/block-edge-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/block-edge-round-deleted.step",
+      "sha256": "22ee1174768260b5d4e8a161415832f454e6a0585362961fec79d3483d1864b6",
+      "matched": true
+    },
+    {
+      "id": "edit/block-end-moved-into-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/block-end-moved-into-its-hole.step",
+      "sha256": "1f8f27e7b5add9246a9b0eb9b71255f9b1c43d842dc91d1a6916cc2b97dd3a1a",
+      "matched": true
+    },
+    {
+      "id": "edit/block-top-moved-up",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/block-top-moved-up.step",
+      "sha256": "c61bbd0ee37c29cc62b8484526faf72528df81361d3225d11f05fc7bd51e6717",
+      "matched": true
+    },
+    {
+      "id": "edit/block-two-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/block-two-rounds-deleted.step",
+      "sha256": "82752f264a7cc425dabc0f82092e43746de9a173e1fdec2c24a1aa61ff64ad0a",
+      "matched": true
+    },
+    {
+      "id": "edit/boss-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/boss-deleted.step",
+      "sha256": "5c3aa7fa5ac1a26bdb94e107514f914b64e65e1f28f245ff4f2a830a977b5e1e",
+      "matched": true
+    },
+    {
+      "id": "edit/boss-root-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/boss-root-round-deleted.step",
+      "sha256": "d633d404bd76906c7f0e09fd05536d3370631831cef17532655e516b62b83da2",
+      "matched": true
+    },
+    {
+      "id": "edit/box-every-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/box-every-round-deleted.step",
+      "sha256": "c916bf7c91968c4f9e07e93bddda546657fb48553e0c669c5b0b8156e07f4536",
+      "matched": true
+    },
+    {
+      "id": "edit/countersink-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/countersink-deleted.step",
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "matched": true
+    },
+    {
+      "id": "edit/cube-corner-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/cube-corner-rounds-deleted.step",
+      "sha256": "a1d8351da4b247e60cb6759c869a86555292e7f9d4f6835b8443f8b1bcd8d1c7",
+      "matched": true
+    },
+    {
+      "id": "edit/cylinder-both-rims-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/cylinder-both-rims-rounds-deleted.step",
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "matched": true
+    },
+    {
+      "id": "edit/cylinder-rim-bevel-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/cylinder-rim-bevel-deleted.step",
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "matched": true
+    },
+    {
+      "id": "edit/cylinder-rim-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/cylinder-rim-round-deleted.step",
+      "sha256": "d110846cb8a477f6c18be05d7922a8b6cdc8af9671d43d9c0e740dec0499f345",
+      "matched": true
+    },
+    {
+      "id": "edit/domed-post-cap-turned-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/domed-post-cap-turned-rounds-deleted.step",
+      "sha256": "b005935dc23aaac6dc2592cb9f4d233ad7502fad77e4c6255341ea6d82618d3f",
+      "matched": true
+    },
+    {
+      "id": "edit/domed-post-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/domed-post-round-deleted.step",
+      "sha256": "b005935dc23aaac6dc2592cb9f4d233ad7502fad77e4c6255341ea6d82618d3f",
+      "matched": true
+    },
+    {
+      "id": "edit/double-frustum-ridge-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/double-frustum-ridge-round-deleted.step",
+      "sha256": "fc8eeb052e526d747754c4346b9a78704357f1d0662e8704a40e6ba00b1ccabb",
+      "matched": true
+    },
+    {
+      "id": "edit/double-frustum-turned-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/double-frustum-turned-rounds-deleted.step",
+      "sha256": "fc8eeb052e526d747754c4346b9a78704357f1d0662e8704a40e6ba00b1ccabb",
+      "matched": true
+    },
+    {
+      "id": "edit/drilled-block-hole-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/drilled-block-hole-deleted.step",
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "matched": true
+    },
+    {
+      "id": "edit/drilled-block-holes-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/drilled-block-holes-deleted.step",
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "matched": true
+    },
+    {
+      "id": "edit/flat-cone-foot-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/flat-cone-foot-round-deleted.step",
+      "sha256": "1d8a666c11820d4d7a3c36dc7162f38892b1feebf0254b79f48ad609ffe0a507",
+      "matched": true
+    },
+    {
+      "id": "edit/frustum-flat-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/frustum-flat-deleted.step",
+      "sha256": "2767661a9c3b4221306a0b8b7e56449b512eb9b5cc2824790d126d9e603937a7",
+      "matched": true
+    },
+    {
+      "id": "edit/frustum-rim-bevel-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/frustum-rim-bevel-deleted.step",
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "matched": true
+    },
+    {
+      "id": "edit/frustum-rim-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/frustum-rim-round-deleted.step",
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "matched": true
+    },
+    {
+      "id": "edit/frustum-ring-groove-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/frustum-ring-groove-deleted.step",
+      "sha256": "2767661a9c3b4221306a0b8b7e56449b512eb9b5cc2824790d126d9e603937a7",
+      "matched": true
+    },
+    {
+      "id": "edit/half-torus-both-rims-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/half-torus-both-rims-rounds-deleted.step",
+      "sha256": "0b4c7b6e33cf82f9bb758a5af9a32828bc754ff7d39275d627b28d98d9f99ce9",
+      "matched": true
+    },
+    {
+      "id": "edit/half-torus-flat-moved-down",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/half-torus-flat-moved-down.step",
+      "sha256": "febbedba56ee5c4f377f8c4b072d129c4232548fd7e3c14a5fa6207a17bfe4ef",
+      "matched": true
+    },
+    {
+      "id": "edit/half-torus-outer-rim-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/half-torus-outer-rim-round-deleted.step",
+      "sha256": "0b4c7b6e33cf82f9bb758a5af9a32828bc754ff7d39275d627b28d98d9f99ce9",
+      "matched": true
+    },
+    {
+      "id": "edit/hemisphere-rim-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hemisphere-rim-round-deleted.step",
+      "sha256": "fe0811efeb1c3c52e8e7d82c5d259c7aade5999cf5989cbf2e4ef0f986b83d0c",
+      "matched": true
+    },
+    {
+      "id": "edit/hole-both-rim-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hole-both-rim-rounds-deleted.step",
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "matched": true
+    },
+    {
+      "id": "edit/hole-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hole-deleted.step",
+      "sha256": "ac7ed97165d84f20d332b080c658455e385a0f5cbe86761f80336f914c8641f7",
+      "matched": true
+    },
+    {
+      "id": "edit/hole-rim-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hole-rim-round-deleted.step",
+      "sha256": "1bd590e78eb6a60032e3c4f59744c6f49057dc2cae1c56638453e0fb77150903",
+      "matched": true
+    },
+    {
+      "id": "edit/hole-widened",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hole-widened.step",
+      "sha256": "196b2f67100515c4afd8991c6fd9c08d7da5c51dda3c6f99606a711afb555911",
+      "matched": true
+    },
+    {
+      "id": "edit/holes-widened-until-merged",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/holes-widened-until-merged.step",
+      "sha256": "09eb20441ff7dd1b5047215cc05008231c30fe749109f5b6ae3293d5a11fb295",
+      "matched": true
+    },
+    {
+      "id": "edit/hub-keyway-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/hub-keyway-deleted.step",
+      "sha256": "f3e38edec0dcae6c95969912d682022c10999ad4f3854428e5a2e323edcb7304",
+      "matched": true
+    },
+    {
+      "id": "edit/l-block-inside-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/l-block-inside-round-deleted.step",
+      "sha256": "789edc9ff2fef8a7a95eeeb8d89057f1565cd886d8cbb4a264286cfcd8b60ee9",
+      "matched": true
+    },
+    {
+      "id": "edit/l-block-riser-moved",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/l-block-riser-moved.step",
+      "sha256": "06843c71f83ff3224cf7d5ca2b608cc7e9500159dfb4fc901de277c85c996b2b",
+      "matched": true
+    },
+    {
+      "id": "edit/l-block-step-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/l-block-step-deleted.step",
+      "sha256": "92d1e3b006931cfdade070040d83e96af1c0e493633acbe6a186f8209f17ae19",
+      "matched": true
+    },
+    {
+      "id": "edit/open-slot-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/open-slot-deleted.step",
+      "sha256": "d3bab1ef0b903cb357d9ca61ae3a82f28cad1d0c866f1591387f723f5eb2e44c",
+      "matched": true
+    },
+    {
+      "id": "edit/radial-boss-deleted-from-torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/radial-boss-deleted-from-torus.step",
+      "sha256": "41d1a3a036bd3a23e5d2c7c9af3b1d3c54c5f3628c88f18ba41ad346f9bb0038",
+      "matched": true
+    },
+    {
+      "id": "edit/rounded-block-top-moved-up",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/rounded-block-top-moved-up.step",
+      "sha256": "0cea224bc6f7c19c5ef9b1bbf1c86fd0cb10952e40db59c47f6681df129e5637",
+      "matched": true
+    },
+    {
+      "id": "edit/rounded-box-top-rim-chain-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/rounded-box-top-rim-chain-deleted.step",
+      "sha256": "c87df35b4002b3ab12af3d5b01e68f100ccf18a27ea911534b6cd778010e4e4f",
+      "matched": true
+    },
+    {
+      "id": "edit/rounded-frustum-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/rounded-frustum-rounds-deleted.step",
+      "sha256": "89b7a1627b81490f8c2a27865cbf6b9afd1a649fa03492531c2de17cdd806a0d",
+      "matched": true
+    },
+    {
+      "id": "edit/rounded-frustum-top-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/rounded-frustum-top-round-deleted.step",
+      "sha256": "574ea09fb3a0ce126fa70312cc15c6b66770bb0e684692556c595d75efaaf79e",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-flat-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-flat-deleted.step",
+      "sha256": "3d68805289187e1afc7a26cfef836b8ddb39829e24b89d42ff5bb82cef9be6a4",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-open-keyway-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-open-keyway-deleted.step",
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-ring-groove-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-ring-groove-deleted.step",
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-round-groove-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-round-groove-deleted.step",
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-shoulder-moved-into-groove",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-shoulder-moved-into-groove.step",
+      "sha256": "69632ac89257a5cdf8851df2c9f5a160ba961c2cba619dee3ffa4db06e850a12",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-two-flats-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-two-flats-deleted.step",
+      "sha256": "3d68805289187e1afc7a26cfef836b8ddb39829e24b89d42ff5bb82cef9be6a4",
+      "matched": true
+    },
+    {
+      "id": "edit/shaft-v-groove-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/shaft-v-groove-deleted.step",
+      "sha256": "a75a979878730d5d25a00057bba1f4118d86d576674d807ee91bfc297d25866b",
+      "matched": true
+    },
+    {
+      "id": "edit/side-notch-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/side-notch-deleted.step",
+      "sha256": "d3bab1ef0b903cb357d9ca61ae3a82f28cad1d0c866f1591387f723f5eb2e44c",
+      "matched": true
+    },
+    {
+      "id": "edit/tube-bore-ring-groove-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/tube-bore-ring-groove-deleted.step",
+      "sha256": "937f2b211ed2b8884cc163cec524dd4ba4d0fdf307b5b8d5f178a038ca95ecc7",
+      "matched": true
+    },
+    {
+      "id": "edit/turned-post-cone-turned-rounds-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/turned-post-cone-turned-rounds-deleted.step",
+      "sha256": "91c75e0880202a6f51e6e605a3f3f7018e0d4ac84dd6640acc81d0f04033442c",
+      "matched": true
+    },
+    {
+      "id": "edit/turned-post-round-deleted",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "edit/turned-post-round-deleted.step",
+      "sha256": "91c75e0880202a6f51e6e605a3f3f7018e0d4ac84dd6640acc81d0f04033442c",
+      "matched": true
+    },
+    {
+      "id": "feature/hole-aslant-across-a-step",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/hole-aslant-across-a-step.step",
+      "sha256": "4fce27e3f8417f9d06e675768495d983da0750ca47c085ad2b11963594228552",
+      "matched": true
+    },
+    {
+      "id": "feature/hole-through-the-upper-arm",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/hole-through-the-upper-arm.step",
+      "sha256": "e3b5bfecd55d5609d573fcd9ed66b04a0c67230d3ae0e86e1cada4416663ed23",
+      "matched": true
+    },
+    {
+      "id": "feature/pad-down-to-cylinder",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/pad-down-to-cylinder.step",
+      "sha256": "b49b01d0c9b83250925f5540696e903ea2f9694c8d98de5cd723bb6430063cc2",
+      "matched": true
+    },
+    {
+      "id": "feature/post-up-to-a-gabled-ceiling",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/post-up-to-a-gabled-ceiling.step",
+      "sha256": "c6b100c6bad256e860d2e8524a41ee5a0bb2e6925e2b9eadc35ce20e89266ccf",
+      "matched": true
+    },
+    {
+      "id": "feature/post-up-to-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/post-up-to-dome.step",
+      "sha256": "5ebba458737a5055bb85aa72bce992a7cadc7923b14d9187d05938a562813f77",
+      "matched": true
+    },
+    {
+      "id": "feature/rib-revolved-to-a-stop",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/rib-revolved-to-a-stop.step",
+      "sha256": "13c2fa6bcd694f3b661e4f89b9e6676a065895259b13b29acd52ea2a0b2e79d8",
+      "matched": true
+    },
+    {
+      "id": "feature/vent-aslant-into-a-void",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "feature/vent-aslant-into-a-void.step",
+      "sha256": "ecf3bedfe3704966d8097f258a4adf16c78f0b8be0e3d5a6db42b08173962a7a",
+      "matched": true
+    },
+    {
+      "id": "fill/coons-patch-of-four-lines",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fill/coons-patch-of-four-lines.step",
+      "sha256": "2fc72078b8ed314eb203b1a5f06c40a98111dd4f2202b4dc0e7a0187305e885f",
+      "matched": true
+    },
+    {
+      "id": "fill/coons-patch-of-four-parabolas",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fill/coons-patch-of-four-parabolas.step",
+      "sha256": "0ce97ba0c00c948d586a1a0ea21289958e15b9eefb7737aadf043d95903df924",
+      "matched": true
+    },
+    {
+      "id": "fill/tetrahedron-halved-by-a-coons-patch",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fill/tetrahedron-halved-by-a-coons-patch.step",
+      "sha256": "9f2985508535d43710f7be5018c1aef6f2b826dee6943ecf780e26455ed1b5d1",
+      "matched": true
+    },
+    {
+      "id": "fillet/ball-and-post",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/ball-and-post.step",
+      "sha256": "73dfd17d6181b22038e664aa6e905dd9f7f511e3cc856ed237d5ab0663f8df0c",
+      "matched": true
+    },
+    {
+      "id": "fillet/bezier-dome-one-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/bezier-dome-one-edge.step",
+      "sha256": "ecf6e05681e5d2ac52ce9c7131ead855f2a90d8961c4d152fa6f1d44a44916df",
+      "matched": true
+    },
+    {
+      "id": "fillet/block-edge-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/block-edge-rounded.step",
+      "sha256": "1d2b67f311747a5cc2842c6d6908857b012c5d97ca42953d1da4ad16cee52f8f",
+      "matched": true
+    },
+    {
+      "id": "fillet/block-upright-edges-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/block-upright-edges-rounded.step",
+      "sha256": "1d2b67f311747a5cc2842c6d6908857b012c5d97ca42953d1da4ad16cee52f8f",
+      "matched": true
+    },
+    {
+      "id": "fillet/boss-s-curve",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/boss-s-curve.step",
+      "sha256": "c53cbbdbfa0ecbc861a4c65e8c240c59f5cdfb381cad2e0384e358e15fde9461",
+      "matched": true
+    },
+    {
+      "id": "fillet/box-all-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/box-all-edges.step",
+      "sha256": "4340be500483b97193a6672745abca3b2232ddb928bf5ada698ba91d306b6ec0",
+      "matched": true
+    },
+    {
+      "id": "fillet/box-one-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/box-one-edge.step",
+      "sha256": "1d2b67f311747a5cc2842c6d6908857b012c5d97ca42953d1da4ad16cee52f8f",
+      "matched": true
+    },
+    {
+      "id": "fillet/conic-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/conic-edge.step",
+      "sha256": "4290af37d31a944d8c6d14513bbd031301eb9c6264189a5356364c64194e7fe5",
+      "matched": true
+    },
+    {
+      "id": "fillet/corner-cut-block-every-edge-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/corner-cut-block-every-edge-rounded.step",
+      "sha256": "b8e21008d3b44a5bbec6101d05cf246c42b66504b7145287b80473842d811d95",
+      "matched": true
+    },
+    {
+      "id": "fillet/corner-cut-block-every-edge-rounded-past-its-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/corner-cut-block-every-edge-rounded-past-its-cut.step",
+      "sha256": "916fd1cd02370ea4ee8156580893e2eeb710ce63c53062835c611526de11716f",
+      "matched": true
+    },
+    {
+      "id": "fillet/corner-cut-block-every-edge-rounded-to-its-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/corner-cut-block-every-edge-rounded-to-its-cut.step",
+      "sha256": "3139467a69cba08a4a16067434db92fee4885888aebb1dce8521df3a3446649e",
+      "matched": true
+    },
+    {
+      "id": "fillet/cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/cylinder-rim.step",
+      "sha256": "ad336909a0200c89acf8cc3b78b8b3c59f94b1dc67cdecc48e0b7eb0524314ce",
+      "matched": true
+    },
+    {
+      "id": "fillet/cylinder-rim-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/cylinder-rim-rounded.step",
+      "sha256": "ad336909a0200c89acf8cc3b78b8b3c59f94b1dc67cdecc48e0b7eb0524314ce",
+      "matched": true
+    },
+    {
+      "id": "fillet/cylinder-rim-to-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/cylinder-rim-to-dome.step",
+      "sha256": "41e242e39f434d4be843e8dde4d647af5ac178c1c81810a0e3ae0bb2c9703e33",
+      "matched": true
+    },
+    {
+      "id": "fillet/drafted-boss-root-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/drafted-boss-root-rounded.step",
+      "sha256": "b4de7fa77f31e6c21d61b63e6d938fae769c5a97b98455804663c83978a2f35e",
+      "matched": true
+    },
+    {
+      "id": "fillet/drafted-boss-top-rim-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/drafted-boss-top-rim-rounded.step",
+      "sha256": "bcf022e2a7741970b301820502c57caf7164499889da6e4ee9cd930b44291438",
+      "matched": true
+    },
+    {
+      "id": "fillet/drafted-pocket-floor-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/drafted-pocket-floor-rounded.step",
+      "sha256": "d282df8dabe44f51eb5bc2fb2cb222ba1d9619983f33591018d24a4e54626930",
+      "matched": true
+    },
+    {
+      "id": "fillet/edge-round-across-a-square-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/edge-round-across-a-square-hole.step",
+      "sha256": "ec2e9307c543b0b96c28ce12be1254f2c2fe9ef2fe42c5c2d90ddc91054491b9",
+      "matched": true
+    },
+    {
+      "id": "fillet/edge-rounded-into-a-slanted-end",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/edge-rounded-into-a-slanted-end.step",
+      "sha256": "8c02a7fcf19320caa2e733e7f9ec151773c215da7551754b342338ea20e4ec6e",
+      "matched": true
+    },
+    {
+      "id": "fillet/elliptic-boss-root",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/elliptic-boss-root.step",
+      "sha256": "a07cba6ea52ed18bda2519e5ee0af7b834c6a20ba3d189aa055143bb5d5f47dd",
+      "matched": true
+    },
+    {
+      "id": "fillet/elliptic-cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/elliptic-cylinder-rim.step",
+      "sha256": "df4b7f9ca7586605239ec566ec6612a6e6e8ffbfbb2652a8f55325aeb2ec7333",
+      "matched": true
+    },
+    {
+      "id": "fillet/elliptic-hole-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/elliptic-hole-rim.step",
+      "sha256": "3769873c94a3b6f126babe2508fccb023e1ea5f09052305fc9e5ef0c2034d4ad",
+      "matched": true
+    },
+    {
+      "id": "fillet/elliptic-section-cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/elliptic-section-cylinder-rim.step",
+      "sha256": "6006097deabdf6dbf0104cbd991e8377ac24f7acee470761ab0dd0d97fe1f9b9",
+      "matched": true
+    },
+    {
+      "id": "fillet/eye-across-a-bar",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/eye-across-a-bar.step",
+      "sha256": "56ad65c22026337137b5dad6f1a77f424d519a415c29f0fe77fe56a0a866876c",
+      "matched": true
+    },
+    {
+      "id": "fillet/frame-rim-lobe-into-reverse-arc",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/frame-rim-lobe-into-reverse-arc.step",
+      "sha256": "7209719e23f78a085cb687ffab25875d1faaa19578c615f6dbf3946fd666d92f",
+      "matched": true
+    },
+    {
+      "id": "fillet/g2-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/g2-edge.step",
+      "sha256": "680155ca9a82e77726c04567f32ef1cd3a4accc1c6643a25574bb9ce73934d00",
+      "matched": true
+    },
+    {
+      "id": "fillet/half-cylinder-every-edge-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/half-cylinder-every-edge-rounded.step",
+      "sha256": "f8ca00a2ca9f056b5c6c60d0c19f08efd1f839ce242e05bae2319e3abfcb7aa8",
+      "matched": true
+    },
+    {
+      "id": "fillet/half-round-groove-knife-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/half-round-groove-knife-edges.step",
+      "sha256": "be5671b9002051513e0b7c1d4435bdc57de1b02cef964cda52135b53262bce7d",
+      "matched": true
+    },
+    {
+      "id": "fillet/hole-waist",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/hole-waist.step",
+      "sha256": "366841d260b5d63b5c5bd0b51ac67b7c1fcce2d8b384b4d8af2f57a3162509d9",
+      "matched": true
+    },
+    {
+      "id": "fillet/knife-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/knife-edge.step",
+      "sha256": "50af2ee50093f2b85d74a213645f9b39a455e83d8f0d2320bef1524cdec3c435",
+      "matched": true
+    },
+    {
+      "id": "fillet/l-block-end-mixed-corner",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/l-block-end-mixed-corner.step",
+      "sha256": "e7da9082ec98848e67b7df27525cf8649cd5602a8bfa7e2810dc7c5872ab3d42",
+      "matched": true
+    },
+    {
+      "id": "fillet/l-block-inside-consumed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/l-block-inside-consumed.step",
+      "sha256": "1f289399fb8e7f51a0b925d58a831ff7ab65deeac60b114f0cddee6c071961a6",
+      "matched": true
+    },
+    {
+      "id": "fillet/l-pocket-floor-round-as-tight-as-its-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/l-pocket-floor-round-as-tight-as-its-corners.step",
+      "sha256": "0eff7db8ce270d462e11d6e6cf693ae5dadc2aad148f750b3ddac1fd0692b25e",
+      "matched": true
+    },
+    {
+      "id": "fillet/l-prism-convex-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/l-prism-convex-edges.step",
+      "sha256": "875a958785f639d47ec55d3b55110b24b84a29c549213a7d88866fc983a811f5",
+      "matched": true
+    },
+    {
+      "id": "fillet/lobed-plate-rims",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/lobed-plate-rims.step",
+      "sha256": "68800a5bfac41ee03e7614e5c49b69279813eafa14169555067ba6b4cdc3feb6",
+      "matched": true
+    },
+    {
+      "id": "fillet/nearly-flat-ridge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/nearly-flat-ridge.step",
+      "sha256": "4ec915c20f77beaaf2cae64812ef69c403434213f719f307b3100a9ac8dd4d33",
+      "matched": true
+    },
+    {
+      "id": "fillet/notched-cube-inside-corner",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/notched-cube-inside-corner.step",
+      "sha256": "70dc126410af03f65ad825b9d86d95e1199fffa279d1777750efef81b990fc9a",
+      "matched": true
+    },
+    {
+      "id": "fillet/nurbs-cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/nurbs-cylinder-rim.step",
+      "sha256": "8d409d719f3b13451a51d3750be0f1589d0822e26bcd8bead57a3165d87dfe5b",
+      "matched": true
+    },
+    {
+      "id": "fillet/octahedron-all-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/octahedron-all-edges.step",
+      "sha256": "ef80ef9ac8eccfd5a3dddf3742bced003f45611f20df5e7763625c30a8755295",
+      "matched": true
+    },
+    {
+      "id": "fillet/parabolic-cylinder-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/parabolic-cylinder-rim.step",
+      "sha256": "097692eb4296d3cb19c25e2f6b3f9944b5bdb49ff4e4e5b443363944b308f25e",
+      "matched": true
+    },
+    {
+      "id": "fillet/plate-full-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/plate-full-round.step",
+      "sha256": "c7050b19d607f2b9f77c7a9024284cb70cc22a49520ff31592de0c794121ccf2",
+      "matched": true
+    },
+    {
+      "id": "fillet/plate-rim-over-a-blended-lug",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/plate-rim-over-a-blended-lug.step",
+      "sha256": "ef6aafbb072dd76b391d41e8a633dfcc2aabb1a3dd2fd37ebef677e591fd2c4b",
+      "matched": true
+    },
+    {
+      "id": "fillet/pocket-floor-round-as-tight-as-its-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/pocket-floor-round-as-tight-as-its-corners.step",
+      "sha256": "c58d8af6a845edda4d237adf7c7ff22425dd2597f2cf6c1d2454c20246a9e5c5",
+      "matched": true
+    },
+    {
+      "id": "fillet/pocket-floor-round-eased-through-tighter-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/pocket-floor-round-eased-through-tighter-corners.step",
+      "sha256": "19cee6a75578a37ed34419d9d170b1bae7b6f6aafd88bfa1a8b0b9722b42b5d3",
+      "matched": true
+    },
+    {
+      "id": "fillet/polynomial-round-with-zero-end-curvature",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/polynomial-round-with-zero-end-curvature.step",
+      "sha256": "00408d184a56d4dd2a08f2f794e55b77d71691a3a3debeffe523d9296fd09b54",
+      "matched": true
+    },
+    {
+      "id": "fillet/rectangular-pyramid-all-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/rectangular-pyramid-all-edges.step",
+      "sha256": "26bd00600df6fb383eca31c44608fffd9b73fa587af2cc318c2732e9b4aa18d2",
+      "matched": true
+    },
+    {
+      "id": "fillet/rib-end-rounded-a-hair-under-half-its-width",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/rib-end-rounded-a-hair-under-half-its-width.step",
+      "sha256": "d17a714882200a1a7e55955024a8b4bd3269d760825027d5f329ce29b1dce7f7",
+      "matched": true
+    },
+    {
+      "id": "fillet/round-run-over-a-rounds-end",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/round-run-over-a-rounds-end.step",
+      "sha256": "761f226dc37a991feffae322f33633fee9db51858f7b435a8d46243ae92c0789",
+      "matched": true
+    },
+    {
+      "id": "fillet/round-swallowing-a-tiny-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/round-swallowing-a-tiny-face.step",
+      "sha256": "4fa47d8e17ec5ed2f55a56b13629b8b651703c4039c1a260c12797a53586e9bf",
+      "matched": true
+    },
+    {
+      "id": "fillet/rounded-block-top-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/rounded-block-top-rim.step",
+      "sha256": "65ad98824d593aee051c19c729e6e778575b94dc3fbfd28510c582783a952dd2",
+      "matched": true
+    },
+    {
+      "id": "fillet/slab-half-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/slab-half-round.step",
+      "sha256": "5280428b8bedef914916c4e4b182fca8c628bdf09cd77cad215f060a4448d8dd",
+      "matched": true
+    },
+    {
+      "id": "fillet/sliver-strip",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/sliver-strip.step",
+      "sha256": "52d5e7e83cae8651588f82ccd580a2b8dab7afb800e1150bc4002f0ce3b57c43",
+      "matched": true
+    },
+    {
+      "id": "fillet/spherical-octant-variable-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/spherical-octant-variable-round.step",
+      "sha256": "99ab50cd1402c9c8b7902b4a59d5f18658530ce2f22f0f4993dbeed068912d15",
+      "matched": true
+    },
+    {
+      "id": "fillet/spline-boss-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/spline-boss-rim.step",
+      "sha256": "b024c92c248a5154df77677fec728cd8f2d07cabdddd21df22ef28a87cb583df",
+      "matched": true
+    },
+    {
+      "id": "fillet/square-boss-root-mixed-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/square-boss-root-mixed-corners.step",
+      "sha256": "ef64304b47bc1eb3611df12ce6f960794044f4d533bd04d35ae6da4ea2ee0ce9",
+      "matched": true
+    },
+    {
+      "id": "fillet/tapered-block-every-edge-rounded-past-its-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/tapered-block-every-edge-rounded-past-its-top.step",
+      "sha256": "dbab9dc3e8019de67da4237e4e5d043da60d914a128487fbde0e10757a70a2b2",
+      "matched": true
+    },
+    {
+      "id": "fillet/tee-of-two-cylinders",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/tee-of-two-cylinders.step",
+      "sha256": "6d283064b975f8eedac34e5dc603ded4077d744cfdbfce7bfb38aab27428bb64",
+      "matched": true
+    },
+    {
+      "id": "fillet/vane-on-a-spherical-crown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/vane-on-a-spherical-crown.step",
+      "sha256": "571313d682aa54d8d59f6d1f31a53b1d9970f22f75fb48409781fcd74ab5e0bc",
+      "matched": true
+    },
+    {
+      "id": "fillet/variable-radius-concave-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/variable-radius-concave-edge.step",
+      "sha256": "feedcbe0a0fba50a2a9924e9a4b0754cc7eaa0b7e9d231789e9cf7cf8a84061e",
+      "matched": true
+    },
+    {
+      "id": "fillet/variable-radius-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/variable-radius-edge.step",
+      "sha256": "814d68b171259167f74726000bbfc678ebe2246e76b103ac90a958d9aa8de3ff",
+      "matched": true
+    },
+    {
+      "id": "fillet/variable-radius-obtuse-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/variable-radius-obtuse-edge.step",
+      "sha256": "0d14543973a544a5a6d980144f010115f8bded936841bcef13600a1c7714e249",
+      "matched": true
+    },
+    {
+      "id": "fillet/variable-radius-semicircular-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/variable-radius-semicircular-rim.step",
+      "sha256": "4cdd91c002b9bc8101c450fc1846c4932d6bf4e070f3273ee7ffa592007f7e18",
+      "matched": true
+    },
+    {
+      "id": "fillet/variable-radius-to-a-point",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "fillet/variable-radius-to-a-point.step",
+      "sha256": "6a2fbfa48ea4898ccead597ce33e14388df0afb9fcadee812fe27c6a2630022a",
+      "matched": true
+    },
+    {
+      "id": "geometry/ellipsoid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/ellipsoid.step",
+      "sha256": "ec4e0c718bd7535743faba1c3396d267419c8822df1a1eb0cd714794e8f776e3",
+      "matched": true
+    },
+    {
+      "id": "geometry/ellipsoid-half",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/ellipsoid-half.step",
+      "sha256": "22110f80046e881a202bacfd95b6103b537196db5d32a7e9ea34ef156fde22a2",
+      "matched": true
+    },
+    {
+      "id": "geometry/elliptic-cylinder",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/elliptic-cylinder.step",
+      "sha256": "25799cdff8d183c0379085cc317195933f21ecc5524f552fae95dede6ecc1455",
+      "matched": true
+    },
+    {
+      "id": "geometry/elliptic-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/elliptic-hole.step",
+      "sha256": "96fda3dd59ff8367cd3f42fcd751503073873566bc12a6d8c762182815baa776",
+      "matched": true
+    },
+    {
+      "id": "geometry/high-degree-bezier-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/high-degree-bezier-dome.step",
+      "sha256": "dd2b3069967c98bf5b3b8c3a857903d984120cb7f5bf59a3e963f40b27f44813",
+      "matched": true
+    },
+    {
+      "id": "geometry/horn-torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/horn-torus.step",
+      "sha256": "68ff3bbe0b8798554a8f54e4397705deb23391d5d5becff6c7445bdd2d9b3a76",
+      "matched": true
+    },
+    {
+      "id": "geometry/hyperboloid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/hyperboloid.step",
+      "sha256": "8fe8ed398ed3841611d2982e0671275f6ccec869c1ce12e640e0c94721219abb",
+      "matched": true
+    },
+    {
+      "id": "geometry/hyperboloid-of-two-sheets",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/hyperboloid-of-two-sheets.step",
+      "sha256": "4622996c692e144aa7a01fd409901762d522e9699af31f1a5ced19dd0fa28d79",
+      "matched": true
+    },
+    {
+      "id": "geometry/hyperboloid-ruled",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/hyperboloid-ruled.step",
+      "sha256": "58379ea87cac3fa38478f994015fc8eea7747e6d89296931eae81f5b0609756b",
+      "matched": true
+    },
+    {
+      "id": "geometry/lemon",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/lemon.step",
+      "sha256": "54d5f881fd04ad29a97b156c790a41e98e0b7cab4e273f9973c3f8089c23dafe",
+      "matched": true
+    },
+    {
+      "id": "geometry/nurbs-cone",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/nurbs-cone.step",
+      "sha256": "cf90f974771534da0ebd95d4c690e0eebc5e26d14a2df42c4b77eb6f28d43f4b",
+      "matched": true
+    },
+    {
+      "id": "geometry/nurbs-sphere",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/nurbs-sphere.step",
+      "sha256": "9c9049e280ad98febba39c27334b2728bf893bc215d22c98e237b924af7081f5",
+      "matched": true
+    },
+    {
+      "id": "geometry/oblate-spheroid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/oblate-spheroid.step",
+      "sha256": "265b74aa69aecc5686bcf8b1c5cf8020dae31dc22bafce517e8bf3fd5c875054",
+      "matched": true
+    },
+    {
+      "id": "geometry/oloid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/oloid.step",
+      "sha256": "539bd6d3da36fdcf5d18e3b7f64ad389b4ccf0be623f2f4733133153c6d465f1",
+      "matched": true
+    },
+    {
+      "id": "geometry/paraboloid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/paraboloid.step",
+      "sha256": "e0128390606733f9a093e674176d30242a85ccd44d22c96d9332d4266e56d2ba",
+      "matched": true
+    },
+    {
+      "id": "geometry/periodic-bspline-prism",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/periodic-bspline-prism.step",
+      "sha256": "ec61a5c2f40b9c657d0bc7303c374d68c151ee43a0736f07631692defd70febf",
+      "matched": true
+    },
+    {
+      "id": "geometry/periodic-bspline-ring",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/periodic-bspline-ring.step",
+      "sha256": "d0a546dff3dae559b8f1210ed8bd7a23cd267b42ed5ec90665066444069ed7fc",
+      "matched": true
+    },
+    {
+      "id": "geometry/saddle-drum",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/saddle-drum.step",
+      "sha256": "305e1a374dd54852124a9f8f3062d42ac468ad0df5ce6267b7c842a4a2333a21",
+      "matched": true
+    },
+    {
+      "id": "geometry/saddle-drum-bored",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/saddle-drum-bored.step",
+      "sha256": "169f945a8a0f0f4982ebab83bcf5e97cc614c75e210d332da3bcb3900860a1f6",
+      "matched": true
+    },
+    {
+      "id": "geometry/spindle-torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/spindle-torus.step",
+      "sha256": "5904c9c839cdc8a394942645116b484b360796dde1b6519732911228122fef0b",
+      "matched": true
+    },
+    {
+      "id": "geometry/torus-nearly-horn",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "geometry/torus-nearly-horn.step",
+      "sha256": "b7fcc69ceb65eed1ec869dbed1645044a2eb2fa2fe1f029c2dccbb68dd003fff",
+      "matched": true
+    },
+    {
+      "id": "integration/benchy",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/benchy.step",
+      "sha256": "076658088b3c0a10b3c0ae3b831040b795b79a161d937e930dac7eba9c6e04e5",
+      "matched": true
+    },
+    {
+      "id": "integration/ctc-03-metric-enclosure",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/ctc-03-metric-enclosure.step",
+      "sha256": "c09b29a3c357ff98dc23413326b03311e1d7b9ed78476005b43eeb3335916bcf",
+      "matched": true
+    },
+    {
+      "id": "integration/nist-ctc-01",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/nist-ctc-01.step",
+      "sha256": "aaf4d95e24b2576b4fb31f1f4f89b1f129b28b743d9be25865c65e7efaa4a253",
+      "matched": true
+    },
+    {
+      "id": "integration/nist-ctc-02",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/nist-ctc-02.step",
+      "sha256": "5f4504519561d63a5882eaddcc781d70b038d26d18eb808b3bfd735dc37c8b11",
+      "matched": true
+    },
+    {
+      "id": "integration/nist-ctc-03",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/nist-ctc-03.step",
+      "sha256": "6091aa7b14671da958b61386c704ba9d00e86bd4271c97e70be70bd89cf7257f",
+      "matched": true
+    },
+    {
+      "id": "integration/nist-ctc-04",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/nist-ctc-04.step",
+      "sha256": "7474c727783572143a124c7e4386249e464cf1dd6f0dbbf9f101fb35967b7724",
+      "matched": true
+    },
+    {
+      "id": "integration/nist-ctc-05",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/nist-ctc-05.step",
+      "sha256": "8b70522d63d2a55992e6d02921ce3465507e82429414989d40626e8b959b525a",
+      "matched": true
+    },
+    {
+      "id": "integration/utah-teapot",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "integration/utah-teapot.step",
+      "sha256": "8390c25f65498d3c402aeab1b34890cae6045c3de7195242e1251c60e9408cb9",
+      "matched": true
+    },
+    {
+      "id": "loft/slab-pinched-on-four-guides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/slab-pinched-on-four-guides.step",
+      "sha256": "2b6d35df960b46a4da5ccdef36bf3fd14d1b62e73f6b1203d9173a4dce7a1399",
+      "matched": true
+    },
+    {
+      "id": "loft/square-joined-a-corner-on",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/square-joined-a-corner-on.step",
+      "sha256": "6f1b3f38af4bbfd8cbd61c41594de74c7dffc70984e8aa2a56def6ab401a7ede",
+      "matched": true
+    },
+    {
+      "id": "loft/square-spire-on-four-guides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/square-spire-on-four-guides.step",
+      "sha256": "3e89b68a8e377f968e220d6cef637b9207b9b280010de849ec230696151acade",
+      "matched": true
+    },
+    {
+      "id": "loft/square-to-octagon",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/square-to-octagon.step",
+      "sha256": "37ae10562f9bbad423fee518dc826c2f1e13bbb66add29cf2dc9f90ae2ba099d",
+      "matched": true
+    },
+    {
+      "id": "loft/square-to-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/square-to-round.step",
+      "sha256": "6f485be7715a1b5ed1fee711b7f4981cc4459ade2050f69de68abbd8299c2a0b",
+      "matched": true
+    },
+    {
+      "id": "loft/square-to-round-three-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/square-to-round-three-times-larger.step",
+      "sha256": "9deb5e06629d45ea9eb09b2cf9256c5bf7dc72bd4988c9942a962ad8359c93b5",
+      "matched": true
+    },
+    {
+      "id": "loft/three-rectangles-with-a-round-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/three-rectangles-with-a-round-hole.step",
+      "sha256": "456ad316927e6a8c9922cb53231efbd6589fb129d0c1aec460a5c4735d452354",
+      "matched": true
+    },
+    {
+      "id": "loft/twisted-rotor-with-open-keyway",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/twisted-rotor-with-open-keyway.step",
+      "sha256": "3052ad203f95a9e4be257c51aa38fba6bb9ab149e90aad00c7e91aaef1c175f6",
+      "matched": true
+    },
+    {
+      "id": "loft/twisted-tapering-square",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/twisted-tapering-square.step",
+      "sha256": "b36b86a17d209896ffe46ce3b293892ab70625dc79580a9b59b57c429b51f65b",
+      "matched": true
+    },
+    {
+      "id": "loft/twisted-thin-blade",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "loft/twisted-thin-blade.step",
+      "sha256": "5bf08fda6d29e0d70e0590947137c8e5e4e088200d6d5fe5c869e67472cb8d67",
+      "matched": true
+    },
+    {
+      "id": "nurbs/bezier-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/bezier-dome.step",
+      "sha256": "2d31d42831e8929ab0940ca2ed90f67947c0038eb7a94006c77225ccd074caa0",
+      "matched": true
+    },
+    {
+      "id": "nurbs/bspline-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/bspline-dome.step",
+      "sha256": "7fd9ea077adb3f3b5f465bfbb09f7a98c38f546bfef40ee5e28ba0831b9b7532",
+      "matched": true
+    },
+    {
+      "id": "nurbs/cuspidal-patch-sliced-through-its-cusp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/cuspidal-patch-sliced-through-its-cusp.step",
+      "sha256": "382939995bdef832d772607d1058f9714a03285f6bcdb2df8e7ee045ba77c670",
+      "matched": true
+    },
+    {
+      "id": "nurbs/drilled-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/drilled-dome.step",
+      "sha256": "bdac733fadf9ee9c344b10ede2d1c0b7c32dd5c1cb59fef5bf780c3b34aba2a7",
+      "matched": true
+    },
+    {
+      "id": "nurbs/drum-in-a-nurbs-sleeve",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/drum-in-a-nurbs-sleeve.step",
+      "sha256": "3c3ca7c8b6934c8d8540ddbea560bae4db4c1e30b431e920e0dcebfeeed508eb",
+      "matched": true
+    },
+    {
+      "id": "nurbs/flat-bspline-slabs-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/flat-bspline-slabs-united.step",
+      "sha256": "3b56413cfad0c88fc624c7762a2298e79c25b3b4d1b2abacb219bbf9e082cf0e",
+      "matched": true
+    },
+    {
+      "id": "nurbs/folded-patch-notched-at-its-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/folded-patch-notched-at-its-rim.step",
+      "sha256": "0375c0837a8f576770ce812ecfdc0e13b78879cfb45dc8614e88418c82d0e96a",
+      "matched": true
+    },
+    {
+      "id": "nurbs/groin-vault",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/groin-vault.step",
+      "sha256": "81677b9c1e768968de78ce1d056ec2f46e55026607606739a94c7467204ec689",
+      "matched": true
+    },
+    {
+      "id": "nurbs/lens-of-two-nurbs-balls",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/lens-of-two-nurbs-balls.step",
+      "sha256": "6cda57b0ccad4622d8080f1e3333b63cd14d8a3db35a271bad22459b671630e7",
+      "matched": true
+    },
+    {
+      "id": "nurbs/oblique-hollow-pipe-cross",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/oblique-hollow-pipe-cross.step",
+      "sha256": "77335641b9cd1269732813750c67385eb2d5f7ab870ee48e69cdbe943a1e1727",
+      "matched": true
+    },
+    {
+      "id": "nurbs/patch-over-a-near-layer-pierced",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/patch-over-a-near-layer-pierced.step",
+      "sha256": "04b55ba5cb77cfd925e3eddfd3919370997cc77b65b0d5a2c6610b244fff9f0e",
+      "matched": true
+    },
+    {
+      "id": "nurbs/pinched-patch-sliced-beside-its-pinch",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/pinched-patch-sliced-beside-its-pinch.step",
+      "sha256": "061b89183be4f06ea976993a291e28caef95547fc286f743d68e95599ff41984",
+      "matched": true
+    },
+    {
+      "id": "nurbs/sliced-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/sliced-dome.step",
+      "sha256": "fb7f941f314ebc904c421381a070a942bb24d7588b29f5db150eac09e78a2b1f",
+      "matched": true
+    },
+    {
+      "id": "nurbs/vault-tangent-plane",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "nurbs/vault-tangent-plane.step",
+      "sha256": "0b07645bf00a001b4652f0d02cb7b2885f11d0d4571d33bbdc4c6f807216aea7",
+      "matched": true
+    },
+    {
+      "id": "offset/ball-tipped-cone-shrunk-past-its-tip",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/ball-tipped-cone-shrunk-past-its-tip.step",
+      "sha256": "97b5b86b6f35afdcd6f55194331a765d62594ed1d5f900896331fcf6bac0ca1e",
+      "matched": true
+    },
+    {
+      "id": "offset/ball-tipped-cone-shrunk-twice-its-tip",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/ball-tipped-cone-shrunk-twice-its-tip.step",
+      "sha256": "cd4da028e4d7f553ec28409c02aa4935f80e512a3adeb79ac6b3588faefd03a3",
+      "matched": true
+    },
+    {
+      "id": "offset/barrel-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/barrel-shrunk.step",
+      "sha256": "b35799c506b39162397d24e5e26eedc546919a7017ff21d3e833027a0800af6a",
+      "matched": true
+    },
+    {
+      "id": "offset/blind-bored-block-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/blind-bored-block-grown.step",
+      "sha256": "42e89a289ff56fa529b79548bbe342deedfe10812634ffae6806815d444dabba",
+      "matched": true
+    },
+    {
+      "id": "offset/blind-bored-block-grown-past-its-bore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/blind-bored-block-grown-past-its-bore.step",
+      "sha256": "42e89a289ff56fa529b79548bbe342deedfe10812634ffae6806815d444dabba",
+      "matched": true
+    },
+    {
+      "id": "offset/blind-bored-block-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/blind-bored-block-shrunk.step",
+      "sha256": "f80feb89bc7b695c4b01bc856a36dbdd07b7eff595a603e1b01c3ad75c180c3a",
+      "matched": true
+    },
+    {
+      "id": "offset/block-drilled-aslant-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/block-drilled-aslant-shrunk.step",
+      "sha256": "3b1c6aa0828c1a999e4101dd92682ba89f425adae67ca1f1ffde40c36d9de44b",
+      "matched": true
+    },
+    {
+      "id": "offset/box-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/box-grown.step",
+      "sha256": "6f1eb9b55b32bf36f56fe63d7d9859d3422e0d578cde727eae31d2b581d1e532",
+      "matched": true
+    },
+    {
+      "id": "offset/box-grown-by-oblate-spheroid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/box-grown-by-oblate-spheroid.step",
+      "sha256": "e9c8e054100aa33e9f592ea3cec1f750957ac4e24d38fd085e1b5b6f2d74c703",
+      "matched": true
+    },
+    {
+      "id": "offset/box-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/box-shrunk.step",
+      "sha256": "14ea2a0954a5a1c95b0de0250a8a688e30074aa9175438f9dc486cf7419a5f2d",
+      "matched": true
+    },
+    {
+      "id": "offset/box-with-a-spheroidal-cavity-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/box-with-a-spheroidal-cavity-grown.step",
+      "sha256": "0ee35cfcc6c7d25cec76ff91915dedacc17de9efcbeeff330308e43bd437d718",
+      "matched": true
+    },
+    {
+      "id": "offset/box-with-a-spheroidal-cavity-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/box-with-a-spheroidal-cavity-shrunk.step",
+      "sha256": "fcd941b0e195474310fc523759001e215961ea55ab1db55a8ba608cce3805485",
+      "matched": true
+    },
+    {
+      "id": "offset/cone-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/cone-grown.step",
+      "sha256": "7bc834e856fea651dcc64db6eeff9652dad5881845125f6199664d5d50cb81cb",
+      "matched": true
+    },
+    {
+      "id": "offset/corner-cut-block-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/corner-cut-block-shrunk.step",
+      "sha256": "99eb16b69f2103043bee1f97c0623cfd18ec4045a6555d8e13b69e30b5fc2177",
+      "matched": true
+    },
+    {
+      "id": "offset/corner-cut-block-shrunk-to-its-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/corner-cut-block-shrunk-to-its-cut.step",
+      "sha256": "fc59be9681af09d19f7268421413a69471c942adc80b1d9850d3f8a321cd6949",
+      "matched": true
+    },
+    {
+      "id": "offset/countersunk-plate-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/countersunk-plate-grown.step",
+      "sha256": "437c84e4ad88df6840de257ee7dc2b6f6fe21354869f6351f5d7f3c5033df15c",
+      "matched": true
+    },
+    {
+      "id": "offset/countersunk-plate-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/countersunk-plate-shrunk.step",
+      "sha256": "0b3779d3ced39d7f3753923a700e5a1ee219920edc32a32240be470220b757f0",
+      "matched": true
+    },
+    {
+      "id": "offset/cylinder-cut-at-thirty-degrees-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/cylinder-cut-at-thirty-degrees-grown.step",
+      "sha256": "ee0ee8146067d8026f7c39180d5edee2f2e99b5ad7e719dcf7a897a6bbf4d0bd",
+      "matched": true
+    },
+    {
+      "id": "offset/cylinder-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/cylinder-grown.step",
+      "sha256": "4324603157ae86b10c4ea3fd1df25456ee919a4e87a51f515faee67de58ef573",
+      "matched": true
+    },
+    {
+      "id": "offset/disphenoid-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/disphenoid-grown.step",
+      "sha256": "a9815990e9beb4ed6dc734c57eb6683a1f552ba698bbddc78d35e3e47dd23e5f",
+      "matched": true
+    },
+    {
+      "id": "offset/drafted-block-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/drafted-block-shrunk.step",
+      "sha256": "2bda2bfcf2a016e014164cc1545bdf903aaeebe941c1d3920e01e655e1a41c6f",
+      "matched": true
+    },
+    {
+      "id": "offset/drilled-plate-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/drilled-plate-grown.step",
+      "sha256": "8450618175e3501382f9f01e0a3ec954d144dc771cf500f1e878a10f0991d5a4",
+      "matched": true
+    },
+    {
+      "id": "offset/drilled-plate-grown-by-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/drilled-plate-grown-by-its-hole.step",
+      "sha256": "728bbfa53e2e9c56e652a38ed90f6f7ac0539342f02e8a82ebb0a5d741d2152e",
+      "matched": true
+    },
+    {
+      "id": "offset/drilled-plate-grown-past-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/drilled-plate-grown-past-its-hole.step",
+      "sha256": "ccf693dc64b0477258247def53b95d429529d0b44e82cf90c9775d6ca868d6e0",
+      "matched": true
+    },
+    {
+      "id": "offset/drilled-plate-with-posts-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/drilled-plate-with-posts-grown.step",
+      "sha256": "f3ec8b55f13ea223b03397dc6dfb493bfab43e2b0f03be164b8a21c274e02607",
+      "matched": true
+    },
+    {
+      "id": "offset/dumbbell-split",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/dumbbell-split.step",
+      "sha256": "2a666e5b792498fff75f2aa8b54de525eb2399be50fc30198e298edccf700652",
+      "matched": true
+    },
+    {
+      "id": "offset/elliptic-cylinder-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/elliptic-cylinder-grown.step",
+      "sha256": "b91d657832215dfd88a38bf9e59f922fa0b5ef6ffdb83c80e4c04adb15017d2f",
+      "matched": true
+    },
+    {
+      "id": "offset/elliptic-cylinder-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/elliptic-cylinder-shrunk.step",
+      "sha256": "bf51fdaa9ab2fad6e81b7ec49e2dd6aef02ae7e4e19e046bb36c072b6eed3036",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-ball-on-plate-grown-past-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-ball-on-plate-grown-past-its-fillet.step",
+      "sha256": "206f0a7804c38fff4ce499d7e5514829c9a5102f7d0c78af763c4ec038ea4635",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-ball-on-plate-grown-twice-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-ball-on-plate-grown-twice-its-fillet.step",
+      "sha256": "6ef65aed0edf2bf6f3860dd7180a6682e4edea721e8c95078d03fb893706df83",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-blind-bore-grown-past-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-blind-bore-grown-past-its-fillet.step",
+      "sha256": "157be4282fb0b9132a334965c2f95e390e4529ffbdd59df180ddbbc66ba6f7b7",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-cone-boss-grown-by-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-cone-boss-grown-by-its-fillet.step",
+      "sha256": "9f930eea3ff0219ea30ed320fb1405a48fef0233526295f57db608d56627bee3",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-cone-boss-grown-past-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-cone-boss-grown-past-its-fillet.step",
+      "sha256": "387617e205ff7b9640ba871feab90d3325a53a7b943d3f78f1fcc325fadbe434",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-cone-boss-grown-twice-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-cone-boss-grown-twice-its-fillet.step",
+      "sha256": "80ca520ebae120170dbfab0cdb7eab08c9412388e1d7c679888f781c527b2f4f",
+      "matched": true
+    },
+    {
+      "id": "offset/filleted-post-grown-past-its-fillet",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/filleted-post-grown-past-its-fillet.step",
+      "sha256": "b45245c765d87e23bf2c927609bfee5206f839b77489780cc04de1d579ed5ff5",
+      "matched": true
+    },
+    {
+      "id": "offset/flanged-drum-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/flanged-drum-shrunk.step",
+      "sha256": "6dc0b31d17d8d432fa93db419cce207613b0244b4136c4545444cbd400e6077d",
+      "matched": true
+    },
+    {
+      "id": "offset/flat-elliptic-cylinder-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/flat-elliptic-cylinder-grown.step",
+      "sha256": "d1f7adb9c660c7c48e91947a104f8dca153dcd324556b6a356c32f0fe658d193",
+      "matched": true
+    },
+    {
+      "id": "offset/frustum-top-rounded-shrunk-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/frustum-top-rounded-shrunk-past-its-round.step",
+      "sha256": "f2412ac93ac9a44e8683ed95c0d9883169aba12e638d34d826f9537987e99f7d",
+      "matched": true
+    },
+    {
+      "id": "offset/grooved-drum-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/grooved-drum-grown.step",
+      "sha256": "902f474a21abb8636b56328c159b6b1175286814708864e1a12cdda999935fde",
+      "matched": true
+    },
+    {
+      "id": "offset/l-block-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/l-block-grown.step",
+      "sha256": "01d1ccf1dce9431890a685a6c692f01cd906a81803b32d69495444f9765c14a0",
+      "matched": true
+    },
+    {
+      "id": "offset/l-block-grown-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/l-block-grown-sharp.step",
+      "sha256": "5becaa5c7921c00fd7077300e72267219e930d7b66f1e3f5933cedfc08c5eb0b",
+      "matched": true
+    },
+    {
+      "id": "offset/l-block-rounded-inside-grown-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/l-block-rounded-inside-grown-past-its-round.step",
+      "sha256": "ab2fed0731793e249a3e17cdb671f769d574eb0a93a56b4b37e415d610530215",
+      "matched": true
+    },
+    {
+      "id": "offset/l-block-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/l-block-shrunk.step",
+      "sha256": "21d0f8da9a8a39bee1de6397f4e3a5006556635c524b7f0988ba6f4c4e0314df",
+      "matched": true
+    },
+    {
+      "id": "offset/meissner-body-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/meissner-body-grown.step",
+      "sha256": "b08ff7bde3d78cf52649a77ab20e583a88d1212b7f90df2b77b51ae2e7ffcf08",
+      "matched": true
+    },
+    {
+      "id": "offset/napkin-ring-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/napkin-ring-grown.step",
+      "sha256": "8484c433a31ea755d26ff6c6b05236bc884b157596f40d8fa09fa5263bd46cd0",
+      "matched": true
+    },
+    {
+      "id": "offset/nurbs-ball-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/nurbs-ball-grown.step",
+      "sha256": "f108c119fb1d6f05069fa927aef78113d79006343a05b71b21b6e219483076cf",
+      "matched": true
+    },
+    {
+      "id": "offset/oblate-spheroid-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/oblate-spheroid-grown.step",
+      "sha256": "b0bf7c1c77589311198ebbdea03571affe67221f65b3aeec3fc9a41a1c72f5d3",
+      "matched": true
+    },
+    {
+      "id": "offset/plate-drilled-off-center-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/plate-drilled-off-center-grown.step",
+      "sha256": "8450618175e3501382f9f01e0a3ec954d144dc771cf500f1e878a10f0991d5a4",
+      "matched": true
+    },
+    {
+      "id": "offset/plate-with-a-square-hole-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/plate-with-a-square-hole-grown.step",
+      "sha256": "53e227c9a7a9db41ede0086d78b0b9170a8d8b1c474e8e278746435d1d8fbaa4",
+      "matched": true
+    },
+    {
+      "id": "offset/plus-shaped-plate-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/plus-shaped-plate-grown.step",
+      "sha256": "6e15f8f6299e84a8478b592902432a1fd793316426e34989c47dc3d9ef713250",
+      "matched": true
+    },
+    {
+      "id": "offset/plus-shaped-plate-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/plus-shaped-plate-shrunk.step",
+      "sha256": "e86c70c9b0cd3f8c9ff382b1b46393f0fc8ada1d0041e3196daf67856fd6b391",
+      "matched": true
+    },
+    {
+      "id": "offset/pocketed-block-grown-past-its-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/pocketed-block-grown-past-its-corners.step",
+      "sha256": "c462ca5fa20aab7900bf451165cdeda149629413704a130c6e978dc0729d5f71",
+      "matched": true
+    },
+    {
+      "id": "offset/recessed-plate-grown-past-its-recess",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/recessed-plate-grown-past-its-recess.step",
+      "sha256": "ef57f08212e9ae39ec491d972aee46c149b629cfce1301be15c7eb663a3b25eb",
+      "matched": true
+    },
+    {
+      "id": "offset/reuleaux-tetrahedron-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/reuleaux-tetrahedron-grown.step",
+      "sha256": "93cb79e5138918e04d03bc1b5034dbf1d4cb108b53d1496c12f39c52e662a716",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-block-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-block-shrunk.step",
+      "sha256": "34522ff95679f669ee758810d6f9bfc94f6936bd2235dedcae4af67bb7c7bbaa",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-boxes-in-translation",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-boxes-in-translation.step",
+      "sha256": "63bddf6a6c9dcbc5e40e2cdf2c6fc1ad17061b8aeb1aabab23fac44abe377151",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-frustum-shrunk-past-its-rounds",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-frustum-shrunk-past-its-rounds.step",
+      "sha256": "f2412ac93ac9a44e8683ed95c0d9883169aba12e638d34d826f9537987e99f7d",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-frustum-shrunk-to-a-stub",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-frustum-shrunk-to-a-stub.step",
+      "sha256": "d58c5659eb1eb29d26580292fedbf5566670d9bb5bfcf4514a6ead925de0342b",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-hemisphere-shrunk-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-hemisphere-shrunk-past-its-round.step",
+      "sha256": "d4afc76ca466d37bbf4e2fd44ee7057c8443159798ba705ad8bfaa77272c63ba",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-puck-shrunk-by-its-rounds",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-puck-shrunk-by-its-rounds.step",
+      "sha256": "32a6a3e5e487c9937dd6bdb560f07a33ca4878aa3fd8860c0aa711ec7f7b6a99",
+      "matched": true
+    },
+    {
+      "id": "offset/rounded-puck-shrunk-past-its-rounds",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/rounded-puck-shrunk-past-its-rounds.step",
+      "sha256": "183108771060b20278f45dade2117ae135a50e50782d0d205c69c790685daf3d",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown.step",
+      "sha256": "b2ce113c648fdbef106818e20acc2e56fa31524ac8c14648894a6443cd36f09d",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown-by-a-half",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown-by-a-half.step",
+      "sha256": "36e28b4348180d093303553522ddc0962e818aaebfd1183b44db50c8a7f8677c",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown-by-four",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown-by-four.step",
+      "sha256": "2716d9f85dd9e4dd6cf713636d9bf4de351173da9af3073c91fd704f864a3bc9",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown-by-one-and-a-half",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown-by-one-and-a-half.step",
+      "sha256": "757a409d5f0d7936b876e0b1e4eae88c063a2ebf2ba16b3473928e5aca4ffa17",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown-by-two",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown-by-two.step",
+      "sha256": "95a4dbb5f8c97a161cb4a625c271bc03eb6f067a8135459f228684d020cb9ee5",
+      "matched": true
+    },
+    {
+      "id": "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature.step",
+      "sha256": "071284cf8ebfa394dcebab05b3fec3d3715b94c503b3a0585dab77a0030e1c1c",
+      "matched": true
+    },
+    {
+      "id": "offset/square-pocketed-block-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/square-pocketed-block-grown.step",
+      "sha256": "6bc059b61f0925752b330c86e102e8be4ea011d537174ac16abacee591a2e017",
+      "matched": true
+    },
+    {
+      "id": "offset/star-prism-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/star-prism-grown.step",
+      "sha256": "70cf1ebff5f12818b94ee9d08756df37eb35daffe67d7a6486cb6c8a4a9fbd47",
+      "matched": true
+    },
+    {
+      "id": "offset/tapered-block-shrunk-to-a-ridge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/tapered-block-shrunk-to-a-ridge.step",
+      "sha256": "9b96477df51b967941e335b75e0ec55b009217aa746c5e187b4a12963fabcb50",
+      "matched": true
+    },
+    {
+      "id": "offset/tetrahedron-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/tetrahedron-grown.step",
+      "sha256": "a9815990e9beb4ed6dc734c57eb6683a1f552ba698bbddc78d35e3e47dd23e5f",
+      "matched": true
+    },
+    {
+      "id": "offset/torus-grown-past-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/torus-grown-past-its-hole.step",
+      "sha256": "732b5a836a155f46563ca22fefa16b201e8ff6a2cd8c87e593f7ab1bac722308",
+      "matched": true
+    },
+    {
+      "id": "offset/torus-grown-to-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/torus-grown-to-its-hole.step",
+      "sha256": "5ba6386ad000160e670f99d79cee1127e0c5a805d768fb06ec8c1b78f910a22f",
+      "matched": true
+    },
+    {
+      "id": "offset/torus-shrunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/torus-shrunk.step",
+      "sha256": "0f4586edc4727abc39461433a30b3029c33f16a02e01556b362e5c9c58ea2a1e",
+      "matched": true
+    },
+    {
+      "id": "offset/turned-post-shrunk-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/turned-post-shrunk-past-its-round.step",
+      "sha256": "c2deac9868a84dc994e2d54f05026f9ec4278fbd7fd2da7babb1bb87c7c3a24e",
+      "matched": true
+    },
+    {
+      "id": "offset/turned-post-shrunk-twice-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/turned-post-shrunk-twice-past-its-round.step",
+      "sha256": "d1a17b7346fb2527b95f5ab70304f58efa9cfd65afe4bd569a6222d1bd82b3ab",
+      "matched": true
+    },
+    {
+      "id": "offset/u-shaped-plate-grown",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/u-shaped-plate-grown.step",
+      "sha256": "21f65572a0ca17a57f2c500a289cb2bf571c26f655248e6436842cf64f2ff147",
+      "matched": true
+    },
+    {
+      "id": "offset/wide-hole-plate-grown-by-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/wide-hole-plate-grown-by-its-hole.step",
+      "sha256": "155aaa015e67edbb86bc622401e83ff3303965cffa0ca6d56e1ed4d5220db9f9",
+      "matched": true
+    },
+    {
+      "id": "offset/windowed-plate-grown-past-its-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "offset/windowed-plate-grown-past-its-corners.step",
+      "sha256": "097e255d10f289cf340ef3e030dbd4973a531e39185e91362705855f2f1db0a5",
+      "matched": true
+    },
+    {
+      "id": "parts/clevis",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/clevis.step",
+      "sha256": "0a2a9bc77661688684d8b328cd138df9147c3c3d9c9c63bd478988fa8f966704",
+      "matched": true
+    },
+    {
+      "id": "parts/enclosure-with-corner-posts",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/enclosure-with-corner-posts.step",
+      "sha256": "73c899639e6d2fe0ad4336498d3fdffcc4fc896ff35d919bdc47a44432ce7adc",
+      "matched": true
+    },
+    {
+      "id": "parts/flange",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/flange.step",
+      "sha256": "7535f853f0fdf9cc24deed8d2989928236f9cb0cc1953ca8017d1514ad8d50d8",
+      "matched": true
+    },
+    {
+      "id": "parts/knurled-cap-threaded-inside",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/knurled-cap-threaded-inside.step",
+      "sha256": "526a65e5d5d4985a0ae84dbe55a8663631b4b06b2fe36fb1e1b9f11b0b6f9221",
+      "matched": true
+    },
+    {
+      "id": "parts/pin-lug",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/pin-lug.step",
+      "sha256": "a3291ffccffdce2f347ee5cacaf6e58abbbc3322f61bd6d07e47d61905e25bfc",
+      "matched": true
+    },
+    {
+      "id": "parts/pocketed-tray",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/pocketed-tray.step",
+      "sha256": "4f2e5082e8b469ddb4508462f64e4b0162e159064ffb1c9dc4a643e875fb3a1e",
+      "matched": true
+    },
+    {
+      "id": "parts/shelf-bracket",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/shelf-bracket.step",
+      "sha256": "b0b15b4e886b2560db37d9a27e14deb58238f2ba4eaae0a7dbc317f7e8246502",
+      "matched": true
+    },
+    {
+      "id": "parts/star-handle",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/star-handle.step",
+      "sha256": "9426d7b890f31b52866295b9eae6f9e424827f648f596772a6723f882a975ac6",
+      "matched": true
+    },
+    {
+      "id": "parts/threaded-nut-countersunk",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/threaded-nut-countersunk.step",
+      "sha256": "f3374e5630a7dd0eada18ead93b9530f1fa3844f69ce0479744e7cddc9b8d3c7",
+      "matched": true
+    },
+    {
+      "id": "parts/threaded-shank-run-out-and-pointed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/threaded-shank-run-out-and-pointed.step",
+      "sha256": "685e81ecb2d142a468fc0ba86ff8e8e6062b2a5ea69cda337ca3cd13e34d6cf1",
+      "matched": true
+    },
+    {
+      "id": "parts/turned-shaft",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/turned-shaft.step",
+      "sha256": "85e1dbad853462c687c8800eef491baf37d49cf018487a5d0a8949972e12ba44",
+      "matched": true
+    },
+    {
+      "id": "parts/v-belt-pulley",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "parts/v-belt-pulley.step",
+      "sha256": "721a86b4e37367a581271e30c45de17d6c9bb876909b96b7d108458b9a3503ab",
+      "matched": true
+    },
+    {
+      "id": "primitives/box",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/box.step",
+      "sha256": "8a4062da7c5c9c37688631ee7a277f3ba46a1e3fb08c80313a11b9d1510861ec",
+      "matched": true
+    },
+    {
+      "id": "primitives/cone-frustum",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/cone-frustum.step",
+      "sha256": "95b5a49a5290c83ea3f28c7d6e6ed11baa167b395c1c8f1ebd59507f6754f754",
+      "matched": true
+    },
+    {
+      "id": "primitives/cylinder",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/cylinder.step",
+      "sha256": "14781806974d6d158e3a075be454ea7e9c39ec2923bdcaa7122f34e2dd8a20f9",
+      "matched": true
+    },
+    {
+      "id": "primitives/extruded-l",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/extruded-l.step",
+      "sha256": "789edc9ff2fef8a7a95eeeb8d89057f1565cd886d8cbb4a264286cfcd8b60ee9",
+      "matched": true
+    },
+    {
+      "id": "primitives/extruded-l-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/extruded-l-aslant.step",
+      "sha256": "926d3e291c3b5e464deeff5d8475820528582cfcec97de5210db66e76270db91",
+      "matched": true
+    },
+    {
+      "id": "primitives/revolved-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/revolved-sector.step",
+      "sha256": "1bcfd73cacb1d2c7e862f7de5c4fa692eb2c61c744160f46c2564e199b84c47d",
+      "matched": true
+    },
+    {
+      "id": "primitives/revolved-washer",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/revolved-washer.step",
+      "sha256": "a083d79b65df890a9f32d33437f5c056d8a39a1ec35702f116b8c979c088e167",
+      "matched": true
+    },
+    {
+      "id": "primitives/sphere",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/sphere.step",
+      "sha256": "23fccffe3bb7b6913ffd4881f8ce49f6107ab211912a19147d6db50ec8cfe4c4",
+      "matched": true
+    },
+    {
+      "id": "primitives/torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "primitives/torus.step",
+      "sha256": "3a3da9555cd89dd7617743197b080411ca9180aaa6c9b51caf402e1755c4040b",
+      "matched": true
+    },
+    {
+      "id": "scale/ball-screwed-round-a-tight-helix-ten-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/ball-screwed-round-a-tight-helix-ten-times-larger.step",
+      "sha256": "682730a3682f78f9c0fa95bac6bf75d8c042be7a1b838a52baf32e42ee23d0fb",
+      "matched": true
+    },
+    {
+      "id": "scale/balls-united-a-million-from-the-origin",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/balls-united-a-million-from-the-origin.step",
+      "sha256": "11ead588730ef9e7d69b89f5a08ecc3fb7f044e719321a5a239d0a668d0759fb",
+      "matched": true
+    },
+    {
+      "id": "scale/balls-united-tens-of-metres-across",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/balls-united-tens-of-metres-across.step",
+      "sha256": "1b42c787c3da6f224342e3bfc9a6a0189576628dcf1c18f610734ed0555c40ee",
+      "matched": true
+    },
+    {
+      "id": "scale/box-screwed-inside-a-rod-a-hundred-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/box-screwed-inside-a-rod-a-hundred-times-larger.step",
+      "sha256": "e61f677122299e38dfaa05919aa6e825f7da753ec6adcff29d23a7c062fdd1a1",
+      "matched": true
+    },
+    {
+      "id": "scale/cone-spun-about-a-line-through-it-ten-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/cone-spun-about-a-line-through-it-ten-times-larger.step",
+      "sha256": "dcccddc1f966c31996386cac7d763e043279bd9dfa03cece99ffc434bb170b0e",
+      "matched": true
+    },
+    {
+      "id": "scale/cylinders-crossed-a-million-from-the-origin",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/cylinders-crossed-a-million-from-the-origin.step",
+      "sha256": "0a01619f6da530493be17f63277aa10c8e9a9cb1a8bacbdd3ddd098da29b8fd7",
+      "matched": true
+    },
+    {
+      "id": "scale/drilled-plate-grown-by-its-hole-ten-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/drilled-plate-grown-by-its-hole-ten-times-larger.step",
+      "sha256": "c22dc92f115ae20359e828b1dc9c340e51cc6a3f44f2b6b1c5c77a8e72da237e",
+      "matched": true
+    },
+    {
+      "id": "scale/micro-cylinder-rim-rounded-unequally",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/micro-cylinder-rim-rounded-unequally.step",
+      "sha256": "376eb37d462b75becfb7f6a612284bea2013210af9fec59c8dce1a441741d3e7",
+      "matched": true
+    },
+    {
+      "id": "scale/micron-balls-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/micron-balls-united.step",
+      "sha256": "567e472ac7b167b3dc2eb047d24d33f7a462701cd95971858ecbc1dd6f985f1d",
+      "matched": true
+    },
+    {
+      "id": "scale/micron-cylinders-crossed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/micron-cylinders-crossed.step",
+      "sha256": "cce2a4a5aca79a0f932640606d78ed1e2a92a3ffcf1ef4d0d4c992dd4b9ac6ec",
+      "matched": true
+    },
+    {
+      "id": "scale/plate-drilled-with-ten-thousand-holes",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/plate-drilled-with-ten-thousand-holes.step",
+      "sha256": "298c8132066fab0cce7d712d548ae005ecc78bf1aa407de9369ca73be02f52dc",
+      "matched": true
+    },
+    {
+      "id": "scale/spline-bar-screwed-through-rod-ten-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/spline-bar-screwed-through-rod-ten-times-larger.step",
+      "sha256": "f301d38c54a50c0f9b6298ab63a853742719efa62e1d680e78e674b7c8357a04",
+      "matched": true
+    },
+    {
+      "id": "scale/villarceau-half-torus-ten-thousand-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/villarceau-half-torus-ten-thousand-times-larger.step",
+      "sha256": "1ed4df51543b9751c87a9f38c5f7a6729dddd6c0551cb03ee93c7e3098f5d97c",
+      "matched": true
+    },
+    {
+      "id": "scale/viviani-common-a-thousand-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/viviani-common-a-thousand-times-larger.step",
+      "sha256": "43d550827c32609affb34fcac86af1ca36f257b27051de60fc2af6cc16e25074",
+      "matched": true
+    },
+    {
+      "id": "scale/viviani-cut-a-thousand-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/viviani-cut-a-thousand-times-larger.step",
+      "sha256": "18e802b3f4e2f7f2b0333f6f89478aae4fa9d46973b2b987aad5f7a84e291666",
+      "matched": true
+    },
+    {
+      "id": "scale/viviani-union-a-thousand-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "scale/viviani-union-a-thousand-times-larger.step",
+      "sha256": "a92224a5aa186d6172182329e610ea688e6803314eb1e61f62910115bf7d0310",
+      "matched": true
+    },
+    {
+      "id": "sew/elbow-with-staggered-seams",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sew/elbow-with-staggered-seams.step",
+      "sha256": "80ed9660409b44890800ee038567c0c49b2a6c8e2509ff94bd806c76710276c4",
+      "matched": true
+    },
+    {
+      "id": "shell/ball-tipped-cone-hollowed-past-its-tip",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/ball-tipped-cone-hollowed-past-its-tip.step",
+      "sha256": "f4d88e06d99aadf381429a771980d75f5502e46a8e8e9e06b4bc3041b0252e68",
+      "matched": true
+    },
+    {
+      "id": "shell/ball-tipped-cone-shelled-open-past-its-tip",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/ball-tipped-cone-shelled-open-past-its-tip.step",
+      "sha256": "73c82b81cadd3f3801ed25122f88e088affc1741ca609f59cfcc7b2c2922c563",
+      "matched": true
+    },
+    {
+      "id": "shell/bored-frustum-sealed-below-its-opening",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/bored-frustum-sealed-below-its-opening.step",
+      "sha256": "c46941db9ebfb11886a75444eaf5f03f85ef91fe11b8249490995d80bee68686",
+      "matched": true
+    },
+    {
+      "id": "shell/bored-frustum-sealed-below-its-opening-at-three-point-one-times-the-size",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/bored-frustum-sealed-below-its-opening-at-three-point-one-times-the-size.step",
+      "sha256": "a465b49eb9702b4c66b43c5cc1573403db8591d78306208e688b12f3dfb6f770",
+      "matched": true
+    },
+    {
+      "id": "shell/box-five-faces-open",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-five-faces-open.step",
+      "sha256": "91b704227f6e3b26750c220e7753bb6ffd96a87e260cdd8069aae5a86e7ff3cc",
+      "matched": true
+    },
+    {
+      "id": "shell/box-hairline-cavity",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-hairline-cavity.step",
+      "sha256": "38931784405fd784ec13ff110c310dcd6b1ce448695bd04fc535e1b8a9ed8c7e",
+      "matched": true
+    },
+    {
+      "id": "shell/box-hollowed",
+      "code": 0,
+      "step": false,
+      "stl": true,
+      "format": "native ASCII converted to binary STL",
+      "source": "shell/box-hollowed.stl",
+      "sha256": "9a5e3be17224c51868263223ec73f2e666138e1e6de5c8d7bb7e576f6e33d669",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-at-its-faces",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-at-its-faces.step",
+      "sha256": "b6755b285a962198fb19ffcc3b049d42be31daaf455047b9df22f9ec83722a8d",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-top.step",
+      "sha256": "18d515f506c2dbc35d530f9dde0a7a65d5e930eefe16c12fc0e7cf998781c3c0",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-top-and-bottom",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-top-and-bottom.step",
+      "sha256": "58a398bfad3c24b06feccc09e135e781bb5c1380253bbc4f23ff55ba7b0ad7e3",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-top-and-front",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-top-and-front.step",
+      "sha256": "bbe694858b408c318e24908bfc5769b6eb776e282d29789ea7d40a4af16c67d7",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-top-outward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-top-outward.step",
+      "sha256": "c68b0e7f6a67699e181181970c26b381dfefd9b1e4e7ce77b07360f5795d61ff",
+      "matched": true
+    },
+    {
+      "id": "shell/box-open-top-outward-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-open-top-outward-sharp.step",
+      "sha256": "a38ab4a811638218a40f89839d1d6c442235bfedb657ecbdb9893af7db8aa977",
+      "matched": true
+    },
+    {
+      "id": "shell/box-paper-thin",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-paper-thin.step",
+      "sha256": "0675042e992655af2e76c52453d0ca7dd27994cadc47a6a0920b9d0fd84ad038",
+      "matched": true
+    },
+    {
+      "id": "shell/box-walls-meeting",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/box-walls-meeting.step",
+      "sha256": "70f7829a34bb2ab4aab0b502a11e1824dbc7d677a6741444642bcd1bea749c21",
+      "matched": true
+    },
+    {
+      "id": "shell/capsule-open-at-its-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/capsule-open-at-its-dome.step",
+      "sha256": "e45b17cf449f450745e873af7fb4c87427db418514d01a4fc7eb2aecbd841e6c",
+      "matched": true
+    },
+    {
+      "id": "shell/capsule-open-base",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/capsule-open-base.step",
+      "sha256": "3a220f7e19f47cf2fc46af6b9f2e1d33db294901bc5b14141f77c2f4f59b39e0",
+      "matched": true
+    },
+    {
+      "id": "shell/cone-open-base",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/cone-open-base.step",
+      "sha256": "a0760bf86937b6ef3a5c3202b0baddcecbe9a5cde18c8c957cde2de460367bf1",
+      "matched": true
+    },
+    {
+      "id": "shell/cylinder-open-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/cylinder-open-top.step",
+      "sha256": "ec5f80b0a989fe9bb0f627df8d404573a8f6ba9c4ca742c63ef2ec11bc162745",
+      "matched": true
+    },
+    {
+      "id": "shell/cylinder-side-open",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/cylinder-side-open.step",
+      "sha256": "3fae85676660a47daddb6fc4dedd5c19d0ea595e43a129e2cf85bc5f4ecc4eac",
+      "matched": true
+    },
+    {
+      "id": "shell/d-shaped-cup-with-a-thicker-back",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/d-shaped-cup-with-a-thicker-back.step",
+      "sha256": "9aadec6a878961c23b0acc56e812db2f5e4837e79698719f96419a3969d54d27",
+      "matched": true
+    },
+    {
+      "id": "shell/drafted-tub-with-rounded-corners",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/drafted-tub-with-rounded-corners.step",
+      "sha256": "e21a4d41f4f17f4534938e9bfb0f84d191d1e99aa5eddbd6793d0e6df6119fe2",
+      "matched": true
+    },
+    {
+      "id": "shell/drilled-block-open-at-its-bore",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/drilled-block-open-at-its-bore.step",
+      "sha256": "b7dd6c678fbb86b6e42dc0cb31c4de972123ec2bda7c4c168786f8659e642b59",
+      "matched": true
+    },
+    {
+      "id": "shell/drilled-block-open-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/drilled-block-open-top.step",
+      "sha256": "1dba2f4631fa93c3ae1ff063c38b8e6cc9b353f73b31f178f8159744945dcd04",
+      "matched": true
+    },
+    {
+      "id": "shell/dumbbell-neck-filled",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/dumbbell-neck-filled.step",
+      "sha256": "a1b2d7be7fb2bfd16843947f665a401882dbb362e94ecb0d3277fb8dfe0bca88",
+      "matched": true
+    },
+    {
+      "id": "shell/frustum-bottom-rounded-shelled-open-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/frustum-bottom-rounded-shelled-open-past-its-round.step",
+      "sha256": "fdc48e3b93970e50c13e9a97e041d77224ec249d18d97f4bffe87442cdc25934",
+      "matched": true
+    },
+    {
+      "id": "shell/frustum-open-at-both-ends-closing-below-its-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/frustum-open-at-both-ends-closing-below-its-top.step",
+      "sha256": "c1bdbd7e3d967f6dae23db2b686cd36a62ede8a68f373b06299a6e63d9c23e64",
+      "matched": true
+    },
+    {
+      "id": "shell/frustum-sealed-below-its-opening",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/frustum-sealed-below-its-opening.step",
+      "sha256": "dbecd77d10b487c826bc404e3827815b148eff84733d6b905c10a46c276c8da4",
+      "matched": true
+    },
+    {
+      "id": "shell/frustum-too-thick-to-hollow",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/frustum-too-thick-to-hollow.step",
+      "sha256": "499e39cb2404c652db3b64e151b192ead23d07977060dd48b1a5f7914afa4bb5",
+      "matched": true
+    },
+    {
+      "id": "shell/half-torus-open-ends",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/half-torus-open-ends.step",
+      "sha256": "cdc33fbdf50ac15e36062288e6cf13f96fc0b0ecf44d193e84255ca35625125e",
+      "matched": true
+    },
+    {
+      "id": "shell/hemisphere-open",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hemisphere-open.step",
+      "sha256": "6858a30210465e87cb3b3127671b9c2dee643cff5fc9c1d6d60187bc09300fc7",
+      "matched": true
+    },
+    {
+      "id": "shell/hemisphere-shelled-outward-open-at-its-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hemisphere-shelled-outward-open-at-its-dome.step",
+      "sha256": "4725e70e1bb8d3d1c317fc90c9176b592c67189cee38b99ac917c8470e21f493",
+      "matched": true
+    },
+    {
+      "id": "shell/hemisphere-shelled-outward-open-at-its-dome-by-a-half",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hemisphere-shelled-outward-open-at-its-dome-by-a-half.step",
+      "sha256": "7ef6d0e033e6b6a9ce9c3c90a2a12e1403a28f8f1182685b27fbec67122215bf",
+      "matched": true
+    },
+    {
+      "id": "shell/hemisphere-shelled-outward-open-at-its-dome-by-two",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hemisphere-shelled-outward-open-at-its-dome-by-two.step",
+      "sha256": "a7295e1c6e40762e6fd363f8fe89095ba6702401f880ede3eaeb469ffcdf13b4",
+      "matched": true
+    },
+    {
+      "id": "shell/hole-skin-merging-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hole-skin-merging-wall.step",
+      "sha256": "e1300485d274f71a8c1916d57826f7abf8b8444f742784bdef31edebb06f775c",
+      "matched": true
+    },
+    {
+      "id": "shell/hopper-open-at-both-ends",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/hopper-open-at-both-ends.step",
+      "sha256": "586c1443a3113e347774108ef06251b0ffa9871c08946d2b20ab0b374afd4938",
+      "matched": true
+    },
+    {
+      "id": "shell/l-block-open-at-its-step-outward-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/l-block-open-at-its-step-outward-sharp.step",
+      "sha256": "fa750bcbb1c4cb079ab3b03b05077ca245d9e9f2c030170db597a7543d3c73a2",
+      "matched": true
+    },
+    {
+      "id": "shell/l-block-open-at-its-step-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/l-block-open-at-its-step-sharp.step",
+      "sha256": "567fbb22afc452c6fb523f16a47b1d0c3e327711fba052e7854ccb5001d6306c",
+      "matched": true
+    },
+    {
+      "id": "shell/l-block-open-top",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/l-block-open-top.step",
+      "sha256": "49e9554eaefceaf8e6c8abda138cd2a441dfc99dc5b079f5cf70f8d40f0178a7",
+      "matched": true
+    },
+    {
+      "id": "shell/l-block-open-top-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/l-block-open-top-sharp.step",
+      "sha256": "b36734557d38d58c3e56dc33ae21aaafb0e353db6440b90325ea0c5792247bc2",
+      "matched": true
+    },
+    {
+      "id": "shell/l-tray-with-a-rounded-floor",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/l-tray-with-a-rounded-floor.step",
+      "sha256": "023f3e14178418426a187f2deb06a0587f9604d6caedbb738278e7dbfb7efe5d",
+      "matched": true
+    },
+    {
+      "id": "shell/oblate-spheroid-hollowed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/oblate-spheroid-hollowed.step",
+      "sha256": "16451712d5fe66f2a50cb475102823f8a1cdbb89d073d69a0d6f658e3e2049bf",
+      "matched": true
+    },
+    {
+      "id": "shell/prolate-spheroid-hollowed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/prolate-spheroid-hollowed.step",
+      "sha256": "7deef9eec8d9889e5d693ce385901b70935f144f40c9e41a4122706714b2cff1",
+      "matched": true
+    },
+    {
+      "id": "shell/prolate-spheroid-past-its-tip-curvature",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/prolate-spheroid-past-its-tip-curvature.step",
+      "sha256": "88a72129b6ba82ae190a1e5ae6289ccdef32c3d6fc7127cbb511bbc1115daa3a",
+      "matched": true
+    },
+    {
+      "id": "shell/puck-bottom-rounded-shelled-open-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/puck-bottom-rounded-shelled-open-past-its-round.step",
+      "sha256": "2f932e6ade9ee6a9e8cadfddffda4e655152f9aaabae64c31c36dd4f88e90385",
+      "matched": true
+    },
+    {
+      "id": "shell/round-consumed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/round-consumed.step",
+      "sha256": "11ac74214c1e453ff23aec50ab16098cd0a72c1164e8509a8196a7a72c1805d3",
+      "matched": true
+    },
+    {
+      "id": "shell/round-shrunk-to-an-edge",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/round-shrunk-to-an-edge.step",
+      "sha256": "8c8843f8803dbb0814f17b593d8b593168db9e0bd466a920c9d7efe85acbef38",
+      "matched": true
+    },
+    {
+      "id": "shell/rounded-frustum-hollowed-past-its-rounds",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/rounded-frustum-hollowed-past-its-rounds.step",
+      "sha256": "4e433af527038bc142267ee1afe3af15c15b2b60afe0719c4247e2a7ecefba6d",
+      "matched": true
+    },
+    {
+      "id": "shell/rounded-hemisphere-hollowed-past-its-round",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/rounded-hemisphere-hollowed-past-its-round.step",
+      "sha256": "aecdec7843d332418fc63e5cba49adbedf191ec063893c1b49ad00451186215e",
+      "matched": true
+    },
+    {
+      "id": "shell/rounded-puck-hollowed-past-its-rounds",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/rounded-puck-hollowed-past-its-rounds.step",
+      "sha256": "fba7bd0dd464a05b8644fec1136e2bbb2b255d51f84a5a86b3e39c84a6d6bd43",
+      "matched": true
+    },
+    {
+      "id": "shell/rounded-tray",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/rounded-tray.step",
+      "sha256": "a2dd14c214580499bc1bff0c48b041ded256cb39a5176813b77e76f75d1e160f",
+      "matched": true
+    },
+    {
+      "id": "shell/sphere-hollowed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/sphere-hollowed.step",
+      "sha256": "4d6d36f4f0313e0e557d0550432f8e5c92d561ae3290e12941b6d057208f1dc1",
+      "matched": true
+    },
+    {
+      "id": "shell/sphere-open-at-a-cap",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/sphere-open-at-a-cap.step",
+      "sha256": "41f9eee9d5cc27d1883162cd929dfcb12043575882f42317e49edbc26063b898",
+      "matched": true
+    },
+    {
+      "id": "shell/sphere-open-at-a-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/sphere-open-at-a-cut.step",
+      "sha256": "41f9eee9d5cc27d1883162cd929dfcb12043575882f42317e49edbc26063b898",
+      "matched": true
+    },
+    {
+      "id": "shell/sphere-opening-sealed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/sphere-opening-sealed.step",
+      "sha256": "2421f32162981911fd1542848023f63d612230ee1fe10e4d96d08a9d98d0dd57",
+      "matched": true
+    },
+    {
+      "id": "shell/sphere-pinhole-opening",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/sphere-pinhole-opening.step",
+      "sha256": "54e6a4253cec28118acb0e19747e2536db3a64e53fe63afc3bc808867236caad",
+      "matched": true
+    },
+    {
+      "id": "shell/tall-frustum-sealed-below-its-opening",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/tall-frustum-sealed-below-its-opening.step",
+      "sha256": "252a76a83c9ddefc051a7498ab40b92919dfd2cfe14edab3f160aa31e9646753",
+      "matched": true
+    },
+    {
+      "id": "shell/torus-hollowed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/torus-hollowed.step",
+      "sha256": "89af06d2a960693de6d38020b43762d046d06b159746c0143225f8c213f66c02",
+      "matched": true
+    },
+    {
+      "id": "shell/tray-with-a-rounded-floor",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "shell/tray-with-a-rounded-floor.step",
+      "sha256": "a0696114383cd9a4d58dc23893c4c37da7055e7e11d6c27e6d60984128eb75d7",
+      "matched": true
+    },
+    {
+      "id": "singular/ball-cut-aslant-through-a-pole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/ball-cut-aslant-through-a-pole.step",
+      "sha256": "8cd98faca587c3716c11cbaa900383e92d0f58086cf5791a23368ae564fa144f",
+      "matched": true
+    },
+    {
+      "id": "singular/ball-dimpled-a-hair-from-its-cutters-pole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/ball-dimpled-a-hair-from-its-cutters-pole.step",
+      "sha256": "fb0d1453aeb4ee70fe5cf73e2ed450f0037b28a27b2105104ebdc1768af6d5a0",
+      "matched": true
+    },
+    {
+      "id": "singular/ball-halved-through-its-poles",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/ball-halved-through-its-poles.step",
+      "sha256": "fb11f7e174b2ff97ced958b291d4c44a2bd7a2114d08493b430deb80c68f554b",
+      "matched": true
+    },
+    {
+      "id": "singular/balls-meeting-through-a-pole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/balls-meeting-through-a-pole.step",
+      "sha256": "4ae702044a893c1acf6a54fef0a8013e5a79eeffa793e972340d3591ffd8d815",
+      "matched": true
+    },
+    {
+      "id": "singular/block-partitioned-by-saddle-and-plane",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/block-partitioned-by-saddle-and-plane.step",
+      "sha256": "5d7e4bd8788f47d722574364488f7f42b8580c7af3a855ded8c494ebd5566624",
+      "matched": true
+    },
+    {
+      "id": "singular/cone-cut-aslant-through-its-apex",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/cone-cut-aslant-through-its-apex.step",
+      "sha256": "191c9727c30353b650ab9131439a30ca5ea661fe71a6b9dbd8a86e952585ce60",
+      "matched": true
+    },
+    {
+      "id": "singular/cone-halved-through-its-apex",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/cone-halved-through-its-apex.step",
+      "sha256": "a2e8c1273649f03dc652e7fb3e0057123841aad4ebdd403fd85705b9564101cc",
+      "matched": true
+    },
+    {
+      "id": "singular/crossed-parabolic-vaults",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/crossed-parabolic-vaults.step",
+      "sha256": "0aea8854a54ce51779869899ba5f6151005817b5dc42562a48093a925ec0ff85",
+      "matched": true
+    },
+    {
+      "id": "singular/cylinder-hoof",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/cylinder-hoof.step",
+      "sha256": "5b3334344ff59fd5cdb4151fd5dc2280d690d0c4c9f33625b10c74688d109bbd",
+      "matched": true
+    },
+    {
+      "id": "singular/napkin-ring-poles-near-its-rims",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/napkin-ring-poles-near-its-rims.step",
+      "sha256": "5b9199191ae2510132fe6f509e195e81f3441b88ac749847b10d58229285f29a",
+      "matched": true
+    },
+    {
+      "id": "singular/napkin-ring-poles-on-its-rims",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/napkin-ring-poles-on-its-rims.step",
+      "sha256": "96cce1eef0ba26f6076e4980e1b3d754c463aae6d5d89d690832abcdaccbaa31",
+      "matched": true
+    },
+    {
+      "id": "singular/saddle-drum-cut-level-through-its-saddle",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/saddle-drum-cut-level-through-its-saddle.step",
+      "sha256": "0fbd96ee3bc7ecca2174e2718516519ffcd3c4efb90b69a1cae742f355cac33e",
+      "matched": true
+    },
+    {
+      "id": "singular/sectors-sharing-an-apex",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/sectors-sharing-an-apex.step",
+      "sha256": "0417cc2b766fca21f714d98f5d21ee0e5656152d3d3adf2b9fadc160b71b70c3",
+      "matched": true
+    },
+    {
+      "id": "singular/sectors-sharing-an-apex-ten-times-larger",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "singular/sectors-sharing-an-apex-ten-times-larger.step",
+      "sha256": "dc933b21fa520489ae7a49ba1539af2fd27e19a5fba8f40bffb56e33ac459692",
+      "matched": true
+    },
+    {
+      "id": "spline/peanut-prism",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/peanut-prism.step",
+      "sha256": "b934785bbe0fc87aee55749743bc0d6cbbeb2f37fda198b2d99c0acafd2f8ebf",
+      "matched": true
+    },
+    {
+      "id": "spline/pipe-on-planar-cubic",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/pipe-on-planar-cubic.step",
+      "sha256": "113c9a99c02a074d12cf9c3d067c13f2c50b931080c52fd68b125d658e354f10",
+      "matched": true
+    },
+    {
+      "id": "spline/pipe-on-twisted-cubic",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/pipe-on-twisted-cubic.step",
+      "sha256": "e73d2fc1aaa0de072fc5f0fd178fe75075723a4d0d2b938509810a5ceaca07bb",
+      "matched": true
+    },
+    {
+      "id": "spline/rational-cap",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/rational-cap.step",
+      "sha256": "d5c51245f884c4dd6ea618a8c2be68ce5b955de3bba9fc0a8c0ddf619f6835f1",
+      "matched": true
+    },
+    {
+      "id": "spline/rational-spheroid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/rational-spheroid.step",
+      "sha256": "e8fe7dad81b72b4c275881883aefcbde55a597da2e6740de540376768c5bae48",
+      "matched": true
+    },
+    {
+      "id": "spline/revolved-cubic-dome",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/revolved-cubic-dome.step",
+      "sha256": "7442f27e53a3565e60704fe0083943bff0890976aa06b40fe933e906ab51a552",
+      "matched": true
+    },
+    {
+      "id": "spline/square-on-planar-cubic",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "spline/square-on-planar-cubic.step",
+      "sha256": "4518f861f1f8f4ad8c6a42922f7aeba46b265b7ec73abfef475a6439f5301855",
+      "matched": true
+    },
+    {
+      "id": "sweep/circle-along-a-nearly-full-arc",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/circle-along-a-nearly-full-arc.step",
+      "sha256": "f8f664333404a507a12b16d6b3e51384e4752e9c010077968385503dc7e45d0c",
+      "matched": true
+    },
+    {
+      "id": "sweep/circle-along-arc",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/circle-along-arc.step",
+      "sha256": "865b9ee77a0006bafddb6b5f2f7c2edd53faf5518aeb0f2563fed9475248f88d",
+      "matched": true
+    },
+    {
+      "id": "sweep/coil-united-with-a-leaning-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/coil-united-with-a-leaning-rod.step",
+      "sha256": "616701897c2f8751a8a68abd789d3817b6aaff726b57e271774a42993a00043f",
+      "matched": true
+    },
+    {
+      "id": "sweep/duct-elbow",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/duct-elbow.step",
+      "sha256": "e2fa0cd909e212f55a31595d935acc03c37ec44f6594cb3fda19a6e19ce67371",
+      "matched": true
+    },
+    {
+      "id": "sweep/helical-pipe",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/helical-pipe.step",
+      "sha256": "3cf5f012c702218aae426469490e7c77ca40b7ee52b41bba151c199e4f5f0da4",
+      "matched": true
+    },
+    {
+      "id": "sweep/helical-pipe-forty-turns",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/helical-pipe-forty-turns.step",
+      "sha256": "bc3b1b2cc03a56bcee51aa920a96f2447bfcd6263880757779059f1f2b7b38ba",
+      "matched": true
+    },
+    {
+      "id": "sweep/helical-pipe-round-ends",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/helical-pipe-round-ends.step",
+      "sha256": "4c18f76f61eb1d0b691fca96f16eb24ea6294c2689ee8ba3ce2009a3122e2b9e",
+      "matched": true
+    },
+    {
+      "id": "sweep/hollow-reducer",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/hollow-reducer.step",
+      "sha256": "3a6a644be4bbd3a4e21a7dfdcaaf297375bdd652e91a08b86b0683b65b23cee4",
+      "matched": true
+    },
+    {
+      "id": "sweep/mitered-elbow",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/mitered-elbow.step",
+      "sha256": "6cb7e8ca70ac54bd7cf50520ec7972d6852c2db5060d010f9085763b94b21542",
+      "matched": true
+    },
+    {
+      "id": "sweep/mitered-picture-frame",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/mitered-picture-frame.step",
+      "sha256": "90db6b72671e32bffe32d9178a4a435fc8f78ba6c7d8062c189040a5688110f8",
+      "matched": true
+    },
+    {
+      "id": "sweep/mitered-pipe-on-cube-edges",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/mitered-pipe-on-cube-edges.step",
+      "sha256": "3c55f189279a4c1541a644fdf6bab007ec94902b88dac5fcc40d423c1c7990e3",
+      "matched": true
+    },
+    {
+      "id": "sweep/narrowing-bend",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/narrowing-bend.step",
+      "sha256": "0bf77f846ff03513fbbc4abb304d3195b24855d2259f1b01d12523f291d573d8",
+      "matched": true
+    },
+    {
+      "id": "sweep/pipe-along-a-helix",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/pipe-along-a-helix.step",
+      "sha256": "3cf5f012c702218aae426469490e7c77ca40b7ee52b41bba151c199e4f5f0da4",
+      "matched": true
+    },
+    {
+      "id": "sweep/pipe-along-a-trefoil",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/pipe-along-a-trefoil.step",
+      "sha256": "74ca72d994f39be315bb8709f967b412437665eb2ee395ef884cfa2006d984fc",
+      "matched": true
+    },
+    {
+      "id": "sweep/round-cornered-pipe",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/round-cornered-pipe.step",
+      "sha256": "5fcff864108a818e9d38e83cc4713137b06f69ba538b14b4c3e4991dff02dbdf",
+      "matched": true
+    },
+    {
+      "id": "sweep/square-along-a-nearly-full-arc",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/square-along-a-nearly-full-arc.step",
+      "sha256": "4cd19b09d54d7aa0e14a4ea9aa66f258c25d836e210fb82243454943d075c34b",
+      "matched": true
+    },
+    {
+      "id": "sweep/twisted-duct",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "sweep/twisted-duct.step",
+      "sha256": "889fd7aee5758b4f6734fb26132c6b5799cb90bfb7408e4ea08a51b5c87ec745",
+      "matched": true
+    },
+    {
+      "id": "swept/annular-sector-screwed-into-itself",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/annular-sector-screwed-into-itself.step",
+      "sha256": "3c4c3d03cd70eb30a4e3228e4d5b7b1837a4a5c34edf7f61313c354f0ee04c4c",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-along-spline-groove",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-along-spline-groove.step",
+      "sha256": "4491f1f980154016cc90865bd38075895f53a9e65d6ac843d954df55c9911ff4",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-end-mill-screwed-across-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-end-mill-screwed-across-ring-sector.step",
+      "sha256": "6d02529adfecc6b04225ecbafcbfc0d053673d809f1c53d13f1f422037f8b94f",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-on-a-leaning-stem-swung-partway",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-on-a-leaning-stem-swung-partway.step",
+      "sha256": "9aa7bc3b238189cdf18e926dccfbbd9a0ab6cb951c60adb9c91ca8b4843c9d69",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-screwed-round-a-tight-helix",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-screwed-round-a-tight-helix.step",
+      "sha256": "ad153f05a2e9b5200f28bcddaa0491fa5077b6510149f5c5520dae819352b8c2",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-screwed-round-a-tight-helix-on-a-tilted-axis",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-screwed-round-a-tight-helix-on-a-tilted-axis.step",
+      "sha256": "d5cfadf2f9282d36ca3899b3eaeb4d6429b649c5dadde6f7fcf8d91444098954",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-swung-across-its-own-center-line",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-swung-across-its-own-center-line.step",
+      "sha256": "af235edf784fffee6b5e97046a713646fba7d89a8d25f90e4e9dda7f8a2bfe1e",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-swung-groove",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-swung-groove.step",
+      "sha256": "7b7d55e6491a1c754750dc8654a8a04e059cfeb6ec83c8ed0ba501dd9694f8ec",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-thread-groove",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-thread-groove.step",
+      "sha256": "bd389bdab8e0cb6be45614752945c8d7b0ae1f23fba0afbb6ee6dd54d926e662",
+      "matched": true
+    },
+    {
+      "id": "swept/ball-turned-while-slid",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ball-turned-while-slid.step",
+      "sha256": "294f9e805a346810d5be586e54a75416750ccba65dec345ef89fc4477ad36b11",
+      "matched": true
+    },
+    {
+      "id": "swept/bar-end-turned-into-a-floor",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bar-end-turned-into-a-floor.step",
+      "sha256": "59492b4bbde54a3224fd70d0fc94a45c67fc9b61fc2f264bed87c802824c6ae1",
+      "matched": true
+    },
+    {
+      "id": "swept/bar-plunged-aslant-into-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bar-plunged-aslant-into-plate.step",
+      "sha256": "0dbc9fb12bd8c970da553f61034904f18cbafa137676af56a63301502e3079b5",
+      "matched": true
+    },
+    {
+      "id": "swept/bar-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bar-swung-partway-into-ring-sector.step",
+      "sha256": "30a85d2e1be185994b7c2065e8c0520af2e6691038aa3fb40803850d929d10d6",
+      "matched": true
+    },
+    {
+      "id": "swept/bar-turned-facing-the-axis",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bar-turned-facing-the-axis.step",
+      "sha256": "bc1df32cc6eb716b79740d6d23f60d3a407b41ed7a7c70879e8a6887fd5146dc",
+      "matched": true
+    },
+    {
+      "id": "swept/box-screwed-inside-a-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/box-screwed-inside-a-rod.step",
+      "sha256": "561fb10cc710444a6471f951c18b1f49ef971aa61fefc09a388fb037e5598f52",
+      "matched": true
+    },
+    {
+      "id": "swept/box-screwed-inside-a-tilted-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/box-screwed-inside-a-tilted-rod.step",
+      "sha256": "cfacacbe321a6add54db74827bafafb2d3aec40c6cc9ffdc24524e873acafeba",
+      "matched": true
+    },
+    {
+      "id": "swept/box-slid-along-its-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/box-slid-along-its-face.step",
+      "sha256": "681656e8ef88accd5c0dc68033740a91275f4859f12035366d08f68d63fbe5e6",
+      "matched": true
+    },
+    {
+      "id": "swept/box-slid-any-way",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/box-slid-any-way.step",
+      "sha256": "7e50558c503ca0829b7934ceabaab14b23645ac04bc49d08dee066838e55d15d",
+      "matched": true
+    },
+    {
+      "id": "swept/box-slid-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/box-slid-aslant.step",
+      "sha256": "1eac8ddc4fddaae21403b71ebd16f728960776b3fd84b2713b13046e2ee96d03",
+      "matched": true
+    },
+    {
+      "id": "swept/bull-nose-along-line-arc-line",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bull-nose-along-line-arc-line.step",
+      "sha256": "d3da94c492abc83e4985b83d73fd060c3ef188225a3d4a2be3c15fd9fd0ef28c",
+      "matched": true
+    },
+    {
+      "id": "swept/bull-nose-carried-along-a-spline",
+      "code": 0,
+      "step": false,
+      "stl": true,
+      "format": "native ASCII converted to binary STL",
+      "source": "swept/bull-nose-carried-along-a-spline.stl",
+      "sha256": "dd40d4a136cc310b9d723097cac7068522b5d2de214312e4e79bcfa1e1c5cf25",
+      "matched": true
+    },
+    {
+      "id": "swept/bull-nose-pushed-in-at-a-lean",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bull-nose-pushed-in-at-a-lean.step",
+      "sha256": "16723c11ce315a106cca4e2c39d242bcd196cd8dc4e9dae68633a42090ca1d35",
+      "matched": true
+    },
+    {
+      "id": "swept/bull-nose-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/bull-nose-swung-partway-into-ring-sector.step",
+      "sha256": "efd3e4ecfc9ba4fd5659241dbc8ac5605c914d6f30e91444d42bcdbb686fa082",
+      "matched": true
+    },
+    {
+      "id": "swept/coil-spring-pushed-aslant-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/coil-spring-pushed-aslant-through-plate.step",
+      "sha256": "5d1b647b811c57db6469413bce77b8b4c9d19487cbdea7f83ce9baab884a6498",
+      "matched": true
+    },
+    {
+      "id": "swept/coin-turned-about-a-line-through-its-rim",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/coin-turned-about-a-line-through-its-rim.step",
+      "sha256": "28018d21931b66d9a60f01d41b0990d79041973b03a43866507d63749474ea9c",
+      "matched": true
+    },
+    {
+      "id": "swept/cone-point-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/cone-point-screwed-through-rod.step",
+      "sha256": "7b017d78f7e64d4c02b634acc3561dd24199d8a0aa26a50f4ea1b32c48849e66",
+      "matched": true
+    },
+    {
+      "id": "swept/cone-spun-about-a-line-through-it",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/cone-spun-about-a-line-through-it.step",
+      "sha256": "341ec2427545798e8d1e8117fe01a77b74eb13dc0bb11f63d5e2119fe20fe9e5",
+      "matched": true
+    },
+    {
+      "id": "swept/core-drill-pushed-aslant-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/core-drill-pushed-aslant-through-plate.step",
+      "sha256": "9b7eb486a8b036ab2793b0ca88a232c2bb9b36421a56e96548763fd65ea531a1",
+      "matched": true
+    },
+    {
+      "id": "swept/creased-bar-turned-through-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/creased-bar-turned-through-ring-sector.step",
+      "sha256": "37fdac7abff709bccd44913124ed0d42c750819c698cb0f3b7a65efefb167a6f",
+      "matched": true
+    },
+    {
+      "id": "swept/cube-spun-on-its-diagonal-inside-a-block",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/cube-spun-on-its-diagonal-inside-a-block.step",
+      "sha256": "e3075cb62bc4930fc0ed0147f7696ea9c89526312982ee4f9b0373c79b662c4a",
+      "matched": true
+    },
+    {
+      "id": "swept/domed-mill-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/domed-mill-swung-partway-into-ring-sector.step",
+      "sha256": "ca9e3a7f82446021a38fdd1ab7e370263c0ec8007d9b89498a2560332e3f500f",
+      "matched": true
+    },
+    {
+      "id": "swept/drafted-slot-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drafted-slot-screwed-through-rod.step",
+      "sha256": "bd0653691f5d72a74715d87f12ec60f47d1e974385cbb5a4e5d26989ecb5a662",
+      "matched": true
+    },
+    {
+      "id": "swept/drill-pushed-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drill-pushed-through-plate.step",
+      "sha256": "4476ab62f38e61b92c0d21b2e057bde3225c3b6a62dfbcb24ad432eb3e7564bc",
+      "matched": true
+    },
+    {
+      "id": "swept/drill-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drill-swung-partway-into-ring-sector.step",
+      "sha256": "d07809a28a59fcdbf09e633958532baaa1106840c7f6556376ddd8d8c45a0035",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-end-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-end-screwed-through-rod.step",
+      "sha256": "5c134e96769aaa3ac4849e32a90b127c10ba6a7867b346360c201db8eea5d92d",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-leaning-across-a-turn",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-leaning-across-a-turn.step",
+      "sha256": "b49d12d31ade4f4af42531083f69cb60eae480ae00e7e6cc1dba458347b9c60d",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-leaning-to-a-screw",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-leaning-to-a-screw.step",
+      "sha256": "296b6fbb61aa9c41b05a0f973b3ac8355406da7316f5bd6afd02d4816c87f477",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-plunged-aslant-into-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-plunged-aslant-into-plate.step",
+      "sha256": "b7902aa98a1b0adbbadd79d898da1d968e9c24a1db454e2375c088b662007450",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-pushed-aslant-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-pushed-aslant-through-plate.step",
+      "sha256": "028cf406f00afbd22a6210ab39d474d757f3a428a30c417ad179a0f8e65b975c",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-pushed-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-pushed-through-plate.step",
+      "sha256": "803d3417ede7a4906ce59cd27ad609a996fed3076f43f849c972fb962ea344cb",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-screwed-across-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-screwed-across-ring-sector.step",
+      "sha256": "17342df476e14c275f4f0574dd8b4d7ebf64a4e577ac238cb78032c577e760d9",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-swung-partway-into-ring-sector.step",
+      "sha256": "81c3609158cabe6e1fb01976bfe06d2401a611f4fe4e4bea2163d7d52e149fcb",
+      "matched": true
+    },
+    {
+      "id": "swept/drum-with-rounded-ends-pushed-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/drum-with-rounded-ends-pushed-through-plate.step",
+      "sha256": "028cf406f00afbd22a6210ab39d474d757f3a428a30c417ad179a0f8e65b975c",
+      "matched": true
+    },
+    {
+      "id": "swept/ellipsoid-pushed-aslant-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ellipsoid-pushed-aslant-through-plate.step",
+      "sha256": "28c792672f872af7fe179090d9393c06c40e4f9e1c1c88fef90eb14d08e54f68",
+      "matched": true
+    },
+    {
+      "id": "swept/end-mill-slid-across-block",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/end-mill-slid-across-block.step",
+      "sha256": "72066128d495244903202f73c8733ef4851999ad338774aa7815a759db6acf0b",
+      "matched": true
+    },
+    {
+      "id": "swept/end-mill-turned-about-a-line-through-its-end",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/end-mill-turned-about-a-line-through-its-end.step",
+      "sha256": "2911d897f43d4bf4ac95a3f55e8beee6ecbf53ebe5289fe0f758b9afc788fe09",
+      "matched": true
+    },
+    {
+      "id": "swept/fine-thread-with-sharp-crests",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/fine-thread-with-sharp-crests.step",
+      "sha256": "5e6d33682df59d4bcbb125b5ff7a5bb0e31abc970c3b70965578fe6d77b8ff4f",
+      "matched": true
+    },
+    {
+      "id": "swept/flat-ring-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/flat-ring-swung-partway-into-ring-sector.step",
+      "sha256": "fe848b6f97e192289074d49fc74ed9da8cc8356c0d9200eb29279d7b08aa6d63",
+      "matched": true
+    },
+    {
+      "id": "swept/frustum-screwed-across-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/frustum-screwed-across-ring-sector.step",
+      "sha256": "a65344474af3b19f31e2092e834e0d952ab724e2cffb7b6078bde879778a035e",
+      "matched": true
+    },
+    {
+      "id": "swept/half-drum-swung-partway-into-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/half-drum-swung-partway-into-ring-sector.step",
+      "sha256": "b8be6a674a13a65e912618f92af28b13c0cd93f53b11a8d17497ce7f52276008",
+      "matched": true
+    },
+    {
+      "id": "swept/hypoid-gear-cut-by-its-pinion",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/hypoid-gear-cut-by-its-pinion.step",
+      "sha256": "edfdd8e4814c2a2472477f686c41e9407a6e1a3680a2bd66b658152568cddff9",
+      "matched": true
+    },
+    {
+      "id": "swept/key-carried-along-a-spline",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/key-carried-along-a-spline.step",
+      "sha256": "7c26fcc9cd9a4f4d58533c56915251ad0e219fa758b2219cbd736dd4e7930ea0",
+      "matched": true
+    },
+    {
+      "id": "swept/pin-swung-through-ring-sector",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/pin-swung-through-ring-sector.step",
+      "sha256": "0250746da65e119ff439c6035cf7af280716517743d61cc936c58707a5d68025",
+      "matched": true
+    },
+    {
+      "id": "swept/plus-cut-wheel",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/plus-cut-wheel.step",
+      "sha256": "07d53afb4c87989bd1ac0f76e8bb032cf27ab14bca7f6c504e1928769a618972",
+      "matched": true
+    },
+    {
+      "id": "swept/rack-cut-tooth-space",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/rack-cut-tooth-space.step",
+      "sha256": "290b36c9b3f5044a5b93a1ea42394cc7701a03120592304f7aebbb66e31cf1c7",
+      "matched": true
+    },
+    {
+      "id": "swept/ring-lying-flat-turned-whole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ring-lying-flat-turned-whole.step",
+      "sha256": "61118bb87bcfef4db65ea54921d24c5f8a810d09884813544594d2b2eefc70d2",
+      "matched": true
+    },
+    {
+      "id": "swept/ring-pushed-in-at-a-lean",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ring-pushed-in-at-a-lean.step",
+      "sha256": "ad4a43bfae8d8d7d49e98b433df6cf47c99121d09f686fba4d6dbd9d2cbb8902",
+      "matched": true
+    },
+    {
+      "id": "swept/ring-pushed-in-past-its-fold",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ring-pushed-in-past-its-fold.step",
+      "sha256": "5132f69f3fd2b6faf1eb71b30864ba48bf1a03f2d4837aff11186694b9d7415b",
+      "matched": true
+    },
+    {
+      "id": "swept/ring-slid-flat-past-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ring-slid-flat-past-its-hole.step",
+      "sha256": "28c919f6f75c234a228080d97eca20fc008ba9407b739b4a9c77cdd14e07637f",
+      "matched": true
+    },
+    {
+      "id": "swept/ring-slid-flat-short-of-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/ring-slid-flat-short-of-its-hole.step",
+      "sha256": "0b8110f92d4bc955b681c22da36317d2931130573b9d90d20c0b8f6112625213",
+      "matched": true
+    },
+    {
+      "id": "swept/rod-spun-about-a-line-through-it",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/rod-spun-about-a-line-through-it.step",
+      "sha256": "674e02430d5cf89ab00d0c7c4169303dad651a48ff7c3e51ee15ce8aa050ee4b",
+      "matched": true
+    },
+    {
+      "id": "swept/rounded-block-slid-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/rounded-block-slid-aslant.step",
+      "sha256": "ad552a10bf78c4274774020ed56ec31dc864d9cd95bac997ecc7a9c3f020293f",
+      "matched": true
+    },
+    {
+      "id": "swept/short-bar-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/short-bar-screwed-through-rod.step",
+      "sha256": "fc67ac5b406613a438b458c16ced41b9789c3c331ab58dcf97f0ec8a6cdd7ff4",
+      "matched": true
+    },
+    {
+      "id": "swept/spheroid-wheel-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/spheroid-wheel-screwed-through-rod.step",
+      "sha256": "21784483afa3808deda54e7f6e09c7e68437a747920b06fa4155c94eaf619de9",
+      "matched": true
+    },
+    {
+      "id": "swept/spline-bar-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/spline-bar-screwed-through-rod.step",
+      "sha256": "911e4d7f2d6fd7b858d97ecb9efbb1e5f79888621f2ad631d67483b9cee813ea",
+      "matched": true
+    },
+    {
+      "id": "swept/square-bar-on-its-edge-swung",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-bar-on-its-edge-swung.step",
+      "sha256": "560d67f108166635b1ddf2ffc0aa2d90e6fd8077e9d17a33a46a6cfeca78424f",
+      "matched": true
+    },
+    {
+      "id": "swept/square-bar-screwed-partway-up-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-bar-screwed-partway-up-rod.step",
+      "sha256": "ff52154268ac156cd45a82c3d273c2b661204a26e5631f16f8f8d77b53bec41d",
+      "matched": true
+    },
+    {
+      "id": "swept/square-bar-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-bar-screwed-through-rod.step",
+      "sha256": "1d5da923c4175f2004bbbaf439df4b7e145b6cd677c93e790207b8190cdc92e5",
+      "matched": true
+    },
+    {
+      "id": "swept/square-on-a-planet-carrier",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-on-a-planet-carrier.step",
+      "sha256": "7adf9fc3c8de0072c95e0a794aedf462af090c2c18cf7b380f8884b136f722eb",
+      "matched": true
+    },
+    {
+      "id": "swept/square-thread-at-a-growing-lead",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-thread-at-a-growing-lead.step",
+      "sha256": "772add8691074298b67f12ef07c9f393ed17aff4c6e561929984adbc3fe24a2c",
+      "matched": true
+    },
+    {
+      "id": "swept/square-thread-with-a-run-out",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/square-thread-with-a-run-out.step",
+      "sha256": "f361ad4bdf7e3cfeeff08e6e31bb3ee3c2c01e7d52e1aeb1dd3f1c2db0ec2d25",
+      "matched": true
+    },
+    {
+      "id": "swept/tetrahedron-screwed",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tetrahedron-screwed.step",
+      "sha256": "a6953024508dbf5861a90f02a7d736dc6d240a4332b0974c69d4e26c16e9602c",
+      "matched": true
+    },
+    {
+      "id": "swept/tilted-box-pushed-aslant-through-plate",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tilted-box-pushed-aslant-through-plate.step",
+      "sha256": "e51182c79d782bfd43e38daca9f07ae4ed7f0691a0683e203d527e173c173d54",
+      "matched": true
+    },
+    {
+      "id": "swept/torus-screwed-through-a-tilted-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/torus-screwed-through-a-tilted-rod.step",
+      "sha256": "8263f583aa81655a0045e0bdb7c533d932998426f5743eac086280ff8241271f",
+      "matched": true
+    },
+    {
+      "id": "swept/torus-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/torus-screwed-through-rod.step",
+      "sha256": "401b19f11ced96de74463f589031f047091640776faa831d26294244ae3bb622",
+      "matched": true
+    },
+    {
+      "id": "swept/torus-slid-past-its-hole",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/torus-slid-past-its-hole.step",
+      "sha256": "4c2c734c2ea43303a3a3b1bbed3213c1de3392cef440c52eccae6a0e2c6ef9f7",
+      "matched": true
+    },
+    {
+      "id": "swept/torus-slid-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/torus-slid-through-rod.step",
+      "sha256": "e53560ee1b8ce75f1c295ee6c2d73aba7ffa966d0112673bcb0338d6c2779476",
+      "matched": true
+    },
+    {
+      "id": "swept/torus-turned-across-block",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/torus-turned-across-block.step",
+      "sha256": "431c7ef4ac9e804fce3a252927c06412ad3112c04c3a34767caaa07405c867ce",
+      "matched": true
+    },
+    {
+      "id": "swept/tumbling-cube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tumbling-cube.step",
+      "sha256": "35bbc56dd949898acee6ab542fc59fecb3d4aa3a2a33b5ffd8088f8a227ad1ef",
+      "matched": true
+    },
+    {
+      "id": "swept/tumbling-torus-crossed-forward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tumbling-torus-crossed-forward.step",
+      "sha256": "20f1eda71378d6b94a9d49a4e43007b5d2b0abb4d40db488b69222f94e322ca3",
+      "matched": true
+    },
+    {
+      "id": "swept/tumbling-torus-half-turn",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tumbling-torus-half-turn.step",
+      "sha256": "949a52290e0fb49c18704c27f2c548645a60d72a3027c68a426421b8ea657af6",
+      "matched": true
+    },
+    {
+      "id": "swept/tumbling-torus-thin",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/tumbling-torus-thin.step",
+      "sha256": "8788c4778dbcc54703f179c6511c3453a668d9000414b081393ef6171b776e06",
+      "matched": true
+    },
+    {
+      "id": "swept/two-beads-slid-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/two-beads-slid-through-rod.step",
+      "sha256": "e04abad5bac76a894092e423f36b09666afef4fa56042c5a971db1e2ac3db0d5",
+      "matched": true
+    },
+    {
+      "id": "swept/v-bit-engraving-stopped",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/v-bit-engraving-stopped.step",
+      "sha256": "bb51e6f0c84fa6113192c4674ca8f3be1dd17b390b043fb0e6ace5fffb85c0b9",
+      "matched": true
+    },
+    {
+      "id": "swept/v-wheel-screwed-through-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/v-wheel-screwed-through-rod.step",
+      "sha256": "1ddda2743a7c65965083dc56fd56048c2b46f23318daf85a846cda523585668c",
+      "matched": true
+    },
+    {
+      "id": "swept/v-wheel-slid-across-block",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/v-wheel-slid-across-block.step",
+      "sha256": "dc22a9ee894b15e7504d57869098ad02d668e69c4e1eb08e9df919ec17b331a8",
+      "matched": true
+    },
+    {
+      "id": "swept/v-wheel-turned-once-round-rod",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/v-wheel-turned-once-round-rod.step",
+      "sha256": "109187e2ba800824121a41b65c02f0e27a542a5e754a574ac104795c144a444e",
+      "matched": true
+    },
+    {
+      "id": "swept/worm-wheel-hobbed-by-its-worm",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "swept/worm-wheel-hobbed-by-its-worm.step",
+      "sha256": "de687c581dc80b9b4cfdb1f47f785b37f4330b2045104ca43854d5b1068f0b6e",
+      "matched": true
+    },
+    {
+      "id": "tangent/annular-dies-crossing-at-equal-curvature",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/annular-dies-crossing-at-equal-curvature.step",
+      "sha256": "c8fbb2a4ecc5de4cbc61c0abb1cf2e75c94c0f082d43435c87dabba016613faa",
+      "matched": true
+    },
+    {
+      "id": "tangent/ball-in-a-paraboloid-cup",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/ball-in-a-paraboloid-cup.step",
+      "sha256": "42802613f1a379241c4439704ae5dedf410a54cfaa8816d7e99ea1ab0d69e146",
+      "matched": true
+    },
+    {
+      "id": "tangent/ball-in-band",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/ball-in-band.step",
+      "sha256": "c0344675ca04f8f8d03c96c6beb5fab8b6d0c8180cebae30b31aa32bf30951f0",
+      "matched": true
+    },
+    {
+      "id": "tangent/bore-a-micron-from-the-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/bore-a-micron-from-the-wall.step",
+      "sha256": "748351fc9c55b250c8e1bb3c78da78863e0be62df4ef73a98b1c47f5cdd4dbac",
+      "matched": true
+    },
+    {
+      "id": "tangent/boxes-a-hair-apart-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/boxes-a-hair-apart-united.step",
+      "sha256": "013b3bb5d07e747f7f5e0e6bb088adf5466b9d7ef4fd872412f320de7ee30853",
+      "matched": true
+    },
+    {
+      "id": "tangent/coaxial-overlap",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/coaxial-overlap.step",
+      "sha256": "5112fc5de4523997719a0321b3169a3bc94078046106f8bd1b9f416253098745",
+      "matched": true
+    },
+    {
+      "id": "tangent/cone-hollowed-to-a-thousandth-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cone-hollowed-to-a-thousandth-wall.step",
+      "sha256": "f0d279bcff920791a846d7e425c865555296bfdde62b9fa614c7871afd806bee",
+      "matched": true
+    },
+    {
+      "id": "tangent/cone-tip-on-a-ball-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cone-tip-on-a-ball-aslant.step",
+      "sha256": "a0f237cee563951d2238167309560f49303bb0f296d9239f4a9b145cf69d8645",
+      "matched": true
+    },
+    {
+      "id": "tangent/cone-tip-on-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cone-tip-on-face.step",
+      "sha256": "12df3520209e8c1c4479921313ec285265b881184edb7e368757eceba1e8192c",
+      "matched": true
+    },
+    {
+      "id": "tangent/crossed-cylinders-a-hair-deep-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/crossed-cylinders-a-hair-deep-united.step",
+      "sha256": "b94cc8694440014367382dc204c14210558fa2c9bd97659368e92d4ec14b0f87",
+      "matched": true
+    },
+    {
+      "id": "tangent/cube-turned-a-hair",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cube-turned-a-hair.step",
+      "sha256": "dcad5b41e6547daedcc31e2cea9fb70c1a259b3d0ee5994196d433f622bf221c",
+      "matched": true
+    },
+    {
+      "id": "tangent/cylinder-bored-to-a-ten-thousandth-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cylinder-bored-to-a-ten-thousandth-wall.step",
+      "sha256": "bb7667321c0744009a3880ecea14ee3f0856b0f86ec873faf0671f9a05d77db1",
+      "matched": true
+    },
+    {
+      "id": "tangent/cylinder-bored-to-a-thirty-thousandth-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cylinder-bored-to-a-thirty-thousandth-wall.step",
+      "sha256": "38784236e12baf301c363268019a6b32a6c785372d28c67e887773445431222c",
+      "matched": true
+    },
+    {
+      "id": "tangent/cylinder-bored-to-a-thousandth-wall",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cylinder-bored-to-a-thousandth-wall.step",
+      "sha256": "0b45a445baac2122ea623b2d7e8fe43763f2d722853bcf63845a6346f6ce03a6",
+      "matched": true
+    },
+    {
+      "id": "tangent/cylinder-inscribed-through-a-cube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/cylinder-inscribed-through-a-cube.step",
+      "sha256": "8495b9a82f738a4f7ebb9623eb29fbb0cd79a80d76d8e1ec35eacae56c4cc749",
+      "matched": true
+    },
+    {
+      "id": "tangent/equal-cylinders-crossing-a-hair-apart",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/equal-cylinders-crossing-a-hair-apart.step",
+      "sha256": "81cbdef98e4ba05130820de6cf571c7d71713c13d322c0ee0f11ba3522a37939",
+      "matched": true
+    },
+    {
+      "id": "tangent/grazing-cylinders",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/grazing-cylinders.step",
+      "sha256": "eef9ebebb4507645acdc31fde5ca11c689f31146d4adfdb1733d49a4cc2c4c8d",
+      "matched": true
+    },
+    {
+      "id": "tangent/hairline-slot",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/hairline-slot.step",
+      "sha256": "0c48e3a08b174adab05e132f8b17538eca28be78e0893664106fd63b5e63900a",
+      "matched": true
+    },
+    {
+      "id": "tangent/half-balls-overlapping",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/half-balls-overlapping.step",
+      "sha256": "9c971107bfc524752842905406e00c025d159f6b80b38251b7df7e9dfc5232b0",
+      "matched": true
+    },
+    {
+      "id": "tangent/half-tori-overlapping",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/half-tori-overlapping.step",
+      "sha256": "95b85f7f1587984277bbc14d802f143867ab394d0e9a8bb868d391ea952bdfa3",
+      "matched": true
+    },
+    {
+      "id": "tangent/ice-cream-cone",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/ice-cream-cone.step",
+      "sha256": "d810743ef9c47161696a2032dd82a992ba318f9d3249098e31811e02026aa8be",
+      "matched": true
+    },
+    {
+      "id": "tangent/inscribed-ball-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/inscribed-ball-common.step",
+      "sha256": "dbcd5f2136f04d30c84ab26dedcec9ac6899b2f5ca611e8982094189fc22c7ca",
+      "matched": true
+    },
+    {
+      "id": "tangent/inscribed-ball-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/inscribed-ball-union.step",
+      "sha256": "8ba90e53eafbb6541ba6741a7d40fb919afa2ee5ac95542554a1cd8d79260ab1",
+      "matched": true
+    },
+    {
+      "id": "tangent/knife-edge-dish",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/knife-edge-dish.step",
+      "sha256": "30cc7137f51a9a4392e7e87732e76531dbec49bb87f63f89e84e5df5e547c265",
+      "matched": true
+    },
+    {
+      "id": "tangent/midsphere-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/midsphere-common.step",
+      "sha256": "b8532a2f51e50105bd5863849143439b48f5bf1129b620732990ab426d4f41f9",
+      "matched": true
+    },
+    {
+      "id": "tangent/paraboloid-tip-a-ten-thousandth-high",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/paraboloid-tip-a-ten-thousandth-high.step",
+      "sha256": "6b5403f379ef261349e80268aff8962956a6815e12ef27d83ee66a876ac4eac5",
+      "matched": true
+    },
+    {
+      "id": "tangent/paraboloid-tip-on-face",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/paraboloid-tip-on-face.step",
+      "sha256": "33b83d07ad5417d43ffc6adddb9b1f6f3da85a230fd53c478cc1894d789ec0ac",
+      "matched": true
+    },
+    {
+      "id": "tangent/pole-cap-a-ten-thousandth-high",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/pole-cap-a-ten-thousandth-high.step",
+      "sha256": "69f61ee6ac4236ab2a7b6b2ab1ddbf74a724cbb39bad9e64b45bfc80d8e14955",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-box-widened-a-hundredth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-box-widened-a-hundredth-cut.step",
+      "sha256": "90a038d901eb9c1623d90547ba57e6bd0071be454e03e20ef18eaab7eea99abb",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cone-widened-a-hundredth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cone-widened-a-hundredth-cut.step",
+      "sha256": "51628ddade0af30246003649ccc98923f1ee56d30348e380ad597a1154e1e425",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cube-raised-a-hundredth-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cube-raised-a-hundredth-common.step",
+      "sha256": "cc9658e1062c56f31df86595eb3d8b9baa753641a768d5b548f24fa52593a1e3",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cube-raised-a-hundredth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cube-raised-a-hundredth-cut.step",
+      "sha256": "b1c588e1ce2df8d52d7d51453c61097b4cd0ac759b2139ecfa0a8a60f99e8458",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cube-raised-a-hundredth-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cube-raised-a-hundredth-united.step",
+      "sha256": "0c441ff9169f25077210e8a67420040f5e71d07ccea00d620482926f35de4d70",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cube-turned-about-its-edge-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cube-turned-about-its-edge-common.step",
+      "sha256": "8a8ba54b12ae96fa022dc1278f85f734f676d2ddd415eae8262c35b2d733328e",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-raised-a-hundredth-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-raised-a-hundredth-common.step",
+      "sha256": "f9a64ad5356580f14da143af8e9c295a91ad45fea3d2307e8aebf39a0d60f507",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-raised-a-hundredth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-raised-a-hundredth-cut.step",
+      "sha256": "3d23a04a91884f21e39c298dbcc3064387588bb9837cc0756399f38b87b5821f",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-raised-a-hundredth-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-raised-a-hundredth-united.step",
+      "sha256": "adf1c87465a8275697c427c13c0aa05fd3420534c677af6a73db16250b16f8bb",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-slid-a-fiftieth-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-slid-a-fiftieth-common.step",
+      "sha256": "9783b9d0955327c2b64d7d704077b3610917859ac36d0c5505a0d6cf92399730",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-slid-a-fiftieth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-slid-a-fiftieth-cut.step",
+      "sha256": "fe5523b284f6973a57cb53c1dd1a42abeb99adc597be7a047c353aaa297ec458",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-slid-a-fiftieth-united",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-slid-a-fiftieth-united.step",
+      "sha256": "1bf78d2aa41742164c6d59587f7bd1a6037efe35bff4d1a572d4b48db3d7260f",
+      "matched": true
+    },
+    {
+      "id": "tangent/small-cylinder-widened-a-hundredth-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/small-cylinder-widened-a-hundredth-cut.step",
+      "sha256": "bb0fe905f28176874c6e540645165797ac4624eca70a80e1d29cda7b6e288165",
+      "matched": true
+    },
+    {
+      "id": "tangent/tangent-tee-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/tangent-tee-common.step",
+      "sha256": "512b2aedc99423d166b3d3d58597fd5f838be9b789435a304358f8cfd2c5dd93",
+      "matched": true
+    },
+    {
+      "id": "tangent/tangent-tee-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/tangent-tee-union.step",
+      "sha256": "97f54f53ca1eb265e8eb6b62d4ae8f1883a8890e44bffa3f02a295a3d96397b0",
+      "matched": true
+    },
+    {
+      "id": "tangent/thin-lens",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/thin-lens.step",
+      "sha256": "6507932209248227f94f4a6204068e63c6e7736844bcb670c1f4464d021e174c",
+      "matched": true
+    },
+    {
+      "id": "tangent/torus-in-drum",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/torus-in-drum.step",
+      "sha256": "8b89ef698b0f976235a84200a7961fb018fd9ccd21d1560ecd765187bc652666",
+      "matched": true
+    },
+    {
+      "id": "tangent/torus-through-a-square-slab",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/torus-through-a-square-slab.step",
+      "sha256": "7b779f4474617ba659e4c570ce51469beb999d4bcac3ecfd144cc76dd490b525",
+      "matched": true
+    },
+    {
+      "id": "tangent/villarceau-half-torus",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/villarceau-half-torus.step",
+      "sha256": "e6e07bd45efe13fde1d72568f9731251bcbaae83d6fc8e7e67f58d69e1c26fee",
+      "matched": true
+    },
+    {
+      "id": "tangent/viviani-common",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/viviani-common.step",
+      "sha256": "bf72b626fbaf0b54d10efb761e118294d62aa67d4b721aaebcd5f7eb87af1931",
+      "matched": true
+    },
+    {
+      "id": "tangent/viviani-cut",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/viviani-cut.step",
+      "sha256": "cadabc1ac6aaf2cb767ac7bb33e555ed534dcfbe6e2575b6bd6446e49b1c0043",
+      "matched": true
+    },
+    {
+      "id": "tangent/viviani-union",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/viviani-union.step",
+      "sha256": "41c2a45fb12ae51e88b3a5596873c9a756deb3d673e4471a313695a2ae66d93c",
+      "matched": true
+    },
+    {
+      "id": "tangent/wedge-a-millionth-steep",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/wedge-a-millionth-steep.step",
+      "sha256": "68f466156a6f0401ab4d0b2a8ce66f3c8679e3ce7cde56e1a080bc25f35f442c",
+      "matched": true
+    },
+    {
+      "id": "tangent/wide-cone-tip-on-a-block-aslant",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "tangent/wide-cone-tip-on-a-block-aslant.step",
+      "sha256": "c3b55ad2f3f540ed83c2d36a816e0533b6505d114002c5ad6161d19c4f0c9fc8",
+      "matched": true
+    },
+    {
+      "id": "thicken/angle-bracket-inward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/angle-bracket-inward.step",
+      "sha256": "f4360a79d8ffc6006d086a8d83d1d4726b4a012fb224573f23b9b2acda4fdb63",
+      "matched": true
+    },
+    {
+      "id": "thicken/angle-bracket-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/angle-bracket-rounded.step",
+      "sha256": "dbf4db3d6b91f66fdd91210a6eb7a2a6afff4e35533c5ce88716e839526d48bf",
+      "matched": true
+    },
+    {
+      "id": "thicken/angle-bracket-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/angle-bracket-sharp.step",
+      "sha256": "520576d71f9ba8f65a27fb3e448f6d43679300aa93ee14407aec49fc9dda7cab",
+      "matched": true
+    },
+    {
+      "id": "thicken/bent-flange",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/bent-flange.step",
+      "sha256": "7b2e7628bc83bca9db289052651642e7b09683b1db44e243e44e7bec2a8c3285",
+      "matched": true
+    },
+    {
+      "id": "thicken/bent-flange-past-its-bend",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/bent-flange-past-its-bend.step",
+      "sha256": "dcba4c7228a1f1ddc4be39946bdcb010048826ed0ce4f797401bb9777670c95c",
+      "matched": true
+    },
+    {
+      "id": "thicken/catenoid-both-ways",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/catenoid-both-ways.step",
+      "sha256": "6f3ddd275d81226a417745002b53aac5bcdab9f07b2f011abb4ce3a896a0640d",
+      "matched": true
+    },
+    {
+      "id": "thicken/cone-frustum",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/cone-frustum.step",
+      "sha256": "7c01cf10c8b33cbcd911763bad08acf42ba9f412337b204c26d4953c2655082a",
+      "matched": true
+    },
+    {
+      "id": "thicken/cup-past-its-bend",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/cup-past-its-bend.step",
+      "sha256": "2f932e6ade9ee6a9e8cadfddffda4e655152f9aaabae64c31c36dd4f88e90385",
+      "matched": true
+    },
+    {
+      "id": "thicken/half-pipe-inward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/half-pipe-inward.step",
+      "sha256": "cda00eec0654c4bd681fd08fedbc2efd435091a44a55942e68abe1f865b87ee3",
+      "matched": true
+    },
+    {
+      "id": "thicken/half-pipe-outward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/half-pipe-outward.step",
+      "sha256": "674ab61b6f0420915d2e9d8d743ff1563c06c3dc4596fc91070fbbee9d944a93",
+      "matched": true
+    },
+    {
+      "id": "thicken/hemisphere-both-sides",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/hemisphere-both-sides.step",
+      "sha256": "b3e45f2ac75c66ec8935c52c383eeba0f294d45b05d6774ae211168b827d36d1",
+      "matched": true
+    },
+    {
+      "id": "thicken/hemisphere-to-its-center",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/hemisphere-to-its-center.step",
+      "sha256": "fe0811efeb1c3c52e8e7d82c5d259c7aade5999cf5989cbf2e4ef0f986b83d0c",
+      "matched": true
+    },
+    {
+      "id": "thicken/narrow-cup-thickened-twice-its-bend",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/narrow-cup-thickened-twice-its-bend.step",
+      "sha256": "6ad4bc281821d7b5674b719193095b23a91241282c048115440fa784795a8e0d",
+      "matched": true
+    },
+    {
+      "id": "thicken/open-box-inward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/open-box-inward.step",
+      "sha256": "4ca4ff9d466febfe017612d9cf1a25f5210afabefa49eeec461f30b6998746d5",
+      "matched": true
+    },
+    {
+      "id": "thicken/open-box-outward-rounded",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/open-box-outward-rounded.step",
+      "sha256": "a5cc0c754e49759352447f6c9b3054a55e2369a03918537779e1445aa9cf6bdf",
+      "matched": true
+    },
+    {
+      "id": "thicken/open-box-outward-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/open-box-outward-sharp.step",
+      "sha256": "9ed62147bdefa95d604865f775b4c1c30f26bccfe1945c5004d2abbe9c3d857e",
+      "matched": true
+    },
+    {
+      "id": "thicken/pan-thickened-three-times-its-bend",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/pan-thickened-three-times-its-bend.step",
+      "sha256": "b8e815904957de0fb823ea33091e8d0b7d5090bc5f89dac7b78221e6299493e2",
+      "matched": true
+    },
+    {
+      "id": "thicken/parabolic-trough",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/parabolic-trough.step",
+      "sha256": "eaa35f228ec324f7783fdcbb03c021f50c420061ab734277305b03a6b27072a8",
+      "matched": true
+    },
+    {
+      "id": "thicken/plate-with-holes",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/plate-with-holes.step",
+      "sha256": "a86708a0b576ccea57db9d98aad53d42ebec5fe1da5a8d90d097c0d245ed16be",
+      "matched": true
+    },
+    {
+      "id": "thicken/rectangle",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/rectangle.step",
+      "sha256": "1ce216d54bb493214a81be9b78c5ba61297cf62220bdb2bb6a80fe7722563aad",
+      "matched": true
+    },
+    {
+      "id": "thicken/sphere-skin",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/sphere-skin.step",
+      "sha256": "6836a591e07d924967f526c8e093c044b1bcb74088e7ac64fb26009e83c122a1",
+      "matched": true
+    },
+    {
+      "id": "thicken/spherical-cap",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/spherical-cap.step",
+      "sha256": "57a9002ddfde4897a191d6a2646fa3d3d3d4c1d6d9b622042bb2e5bd447aa0a2",
+      "matched": true
+    },
+    {
+      "id": "thicken/spherical-cap-outward",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/spherical-cap-outward.step",
+      "sha256": "6b2ca92e68ad0eb06987dee60f2d361dcb9e016124e2fafd880ca9fba8cd4077",
+      "matched": true
+    },
+    {
+      "id": "thicken/torus-inner-half",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/torus-inner-half.step",
+      "sha256": "0202c649ab7a34165a033abb3933c1b5bfc6cac0fd4cd42fd7354d25ae24626f",
+      "matched": true
+    },
+    {
+      "id": "thicken/tube",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/tube.step",
+      "sha256": "b946b6e6c705a34c8cfce31a31363d48f82d502d683b82033ebc4bd236ae7940",
+      "matched": true
+    },
+    {
+      "id": "thicken/v-bracket-sharp",
+      "code": 0,
+      "step": true,
+      "stl": false,
+      "source": "thicken/v-bracket-sharp.step",
+      "sha256": "dd41b9c70bbcf3f3bb882dda66539f5926734033bc4e94583f9d2813e9925608",
+      "matched": true
+    }
+  ]
+}

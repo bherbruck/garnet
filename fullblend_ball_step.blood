@@ -1,0 +1,96 @@
+namespace garnet.revolution
+
+@derive(Copy)
+priv struct BallEdge {a:u64,b:u64,va:u64,vb:u64,id:u64,face:u64}
+@derive(Copy)
+priv struct BallCut {v:u64,f:u64,g:u64,id:u64,forward:bool}
+
+// A rolling ball leaves one plane per core facet, one cylindrical
+// strip per shared edge, and one spherical polygon at each vertex.
+// Each interface below has one EDGE_CURVE used by both incident faces.
+pub fn ball_shell(p:[V],loops:[Vec<u64>],n:[V],r:f64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let edges:Vec<BallEdge>=[]
+    let cuts:Vec<BallCut>=[]
+    for i in 0..loops.len() {
+        let f=loops[i]
+        let shift=mul(n[i],r)
+        let vertex:Vec<u64>=[]
+        for j in f {vertex.push(w.vertex(addv(p[j],shift)))}
+        let ids:Vec<u64>=[]
+        for j in 0..f.len() {
+            let k=(j+1)%f.len()
+            let a=f[j]
+            let b=f[k]
+            let tangent=addv(p[b],mul(p[a],-1.0))
+            let line=w.line(addv(p[a],shift),tangent)?
+            let edge=w.edge(vertex[j],vertex[k],line)
+            edges.push(.{a,b,va:vertex[j],vb:vertex[k],id:edge,face:i})
+            w.use_edge(mut ids,edge,true)
+        }
+        let axis=unit(addv(p[f[1]],mul(p[f[0]],-1.0)))?
+        let frame=w.frame(addv(p[f[0]],shift),n[i],axis)
+        let plane=w.record("PLANE('',#$frame)")
+        faces.push(w.face(ids,plane,true))
+    }
+    for edge in edges {
+        if edge.a>edge.b {continue}
+        let i=edge.face
+        let axis=unit(addv(p[edge.b],mul(p[edge.a],-1.0)))?
+        let found=false
+        for other in edges {
+            if other.a!=edge.b || other.b!=edge.a {continue}
+            let k=other.face
+            let ca=w.circle(p[edge.a],axis,n[i],r)
+            let cb=w.circle(p[edge.b],axis,n[i],r)
+            let a=w.edge(edge.va,other.vb,ca)
+            let b=w.edge(edge.vb,other.va,cb)
+            cuts.push(.{v:edge.a,f:k,g:i,id:a,forward:false})
+            cuts.push(.{v:edge.b,f:i,g:k,id:b,forward:true})
+            let ids:Vec<u64>=[]
+            w.use_edge(mut ids,a,true)
+            w.use_edge(mut ids,other.id,false)
+            w.use_edge(mut ids,b,false)
+            w.use_edge(mut ids,edge.id,false)
+            let frame=w.frame(p[edge.a],axis,n[i])
+            let cylinder=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(r)})")
+            faces.push(w.face(ids,cylinder,true))
+            found=true
+            break
+        }
+        if !found {fail Error{reason:"unpaired facet edge"}}
+    }
+    for i in 0..p.len() {
+        let direction=V{}
+        let incident:Vec<BallCut>=[]
+        for cut in cuts {
+            if cut.v==i {
+                incident.push(cut)
+                direction=addv(direction,n[cut.f])
+            }
+        }
+        if incident.len()<3 {fail Error{reason:"incomplete vertex fan"}}
+        let current=incident[0].f
+        let ids:Vec<u64>=[]
+        for _ in 0..incident.len() {
+            for c in incident {
+                if c.f==current {
+                    w.use_edge(mut ids,c.id,c.forward)
+                    current=c.g
+                    break
+                }
+            }
+        }
+        if current!=incident[0].f || ids.len()!=incident.len() {fail Error{reason:"open vertex fan"}}
+        let axis=unit(direction)?
+        let frame=w.frame(p[i],axis,unit(cross(axis,n[current]))?)
+        let sphere=w.record("SPHERICAL_SURFACE('',#$frame,${number(r)})")
+        faces.push(w.face(ids,sphere,true))
+    }
+    let shell=w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let solid=w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+

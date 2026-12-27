@@ -1,0 +1,169 @@
+namespace garnet.field
+
+// u = 2t - 1 turns the uniformly spaced Bezier abscissae into h*u.
+// The two boundaries have ordinate c*(u^3-u) + offset.
+// In this frame y already has the boundary offset removed.
+@derive(Copy)
+priv struct Rail { priv h: f64, priv c: f64, priv x: f64, priv y: f64 }
+
+priv fn rail_sq(q: Rail, u: f64) -> f64 {
+    let dx = q.h * u - q.x
+    let dy = q.c * u * (u * u - 1.0) - q.y
+    dx * dx + dy * dy
+}
+
+// Single negative-to-positive derivative crossing in [a,b].
+// Use Newton within the bracket, with a bisection fallback for poor steps.
+priv fn refine(q: Rail, a: f64, b: f64) -> f64 {
+    let lo = a
+    let hi = b
+    let t = q.x / q.h
+    let u = if t > a && t < b { t } else { (a + b) * 0.5 }
+    for i in 0..50 {
+        let uu = u * u
+        let dy = q.c * u * (uu - 1.0) - q.y
+        let slope = q.c * (3.0 * uu - 1.0)
+        let g = (q.h * u - q.x) * q.h + dy * slope
+        if g == 0.0 { break }
+        if g > 0.0 { hi = u } else { lo = u }
+        let gp = q.h * q.h + slope * slope + 6.0 * q.c * u * dy
+        if i < 10 && gp > 0.0 {
+            let step = g / gp
+            let next = u - step
+            if std.f64.abs(step) < 2e-15 { break }
+            if next > lo && next < hi {
+                u = next
+                continue
+            }
+        }
+        u = (lo + hi) * 0.5
+    }
+    rail_sq(q, u)
+}
+
+// Bernstein coefficients of half the squared distance derivative.
+// By variation diminution a same-sign interval has no interior minimum.
+// With one sign change the crossing is unique. Multiple sign changes
+// require subdivision, even when both endpoints have the same sign.
+priv fn isolate(q: Rail, a: f64, b: f64, d: [f64; 6], best: f64) -> f64 {
+    let positive = false
+    let negative = false
+    let falling = false
+    let rising = false
+    for v in d {
+        if v > 0.0 {
+            if negative { rising = true }
+            positive = true
+        }
+        if v < 0.0 {
+            if positive { falling = true }
+            negative = true
+        }
+    }
+    if !rising { return best }
+    if !falling && d[0] < 0.0 && d[5] > 0.0 {
+        let value = refine(q, a, b)
+        return if value < best { value } else { best }
+    }
+    let m = 0.5 * (a + b)
+    let mid = rail_sq(q, m)
+    let limit = if mid < best { mid } else { best }
+    if b - a <= 1e-13 { return limit }
+    let x0 = (d[0] + d[1]) * 0.5
+    let x1 = (d[1] + d[2]) * 0.5
+    let x2 = (d[2] + d[3]) * 0.5
+    let x3 = (d[3] + d[4]) * 0.5
+    let x4 = (d[4] + d[5]) * 0.5
+    let y0 = (x0 + x1) * 0.5
+    let y1 = (x1 + x2) * 0.5
+    let y2 = (x2 + x3) * 0.5
+    let y3 = (x3 + x4) * 0.5
+    let z0 = (y0 + y1) * 0.5
+    let z1 = (y1 + y2) * 0.5
+    let z2 = (y2 + y3) * 0.5
+    let w0 = (z0 + z1) * 0.5
+    let w1 = (z1 + z2) * 0.5
+    let center = (w0 + w1) * 0.5
+    let left = isolate(q, a, m, [d[0], x0, y0, z0, w0, center], limit)
+    isolate(q, m, b, [center, w1, z2, y3, x4, d[5]], left)
+}
+
+priv fn nearest_rail(q: Rail, best: f64) -> f64 {
+    let edge = std.f64.abs(q.y) - 0.288675134594813 * std.f64.abs(q.c / 0.75)
+    if edge > 0.0 && edge * edge >= best { return best }
+    let hh = q.h * q.h
+    let cc = q.c * q.c
+    let cy = q.c * q.y
+    let hx = q.h * q.x
+    let start = -hh - 2.0 * cy - hx
+    let end = hh - 2.0 * cy - hx
+    // g'(u) = h² + c²(15u⁴-12u²+1) - 6cyu >= h² - 1.4c² - 6|cy|.
+    // Thus the common, strictly convex case needs no subdivision.
+    if hh > 1.4 * cc + 6.0 * std.f64.abs(cy) {
+        if start >= 0.0 || end <= 0.0 { return best }
+        let value = refine(q, -1.0, 1.0)
+        return if value < best { value } else { best }
+    }
+    let p = 1.6 * cc - 0.6 * hh
+    let r = 4.0 * cc + 0.2 * hh
+    let s = 0.4 * cy - hx
+    let v = 1.6 * cy - hx
+    isolate(q, -1.0, 1.0, [start, s + p, v - r, v + r, s - p, end], best)
+}
+
+/// Signed Euclidean distance to an S extrusion's planar profile.
+/// Inputs use the same length unit. Supply finite, moderately scaled
+/// values and strictly positive length and width. No heap allocations.
+/// Negative in the interior, positive outside. Floating point subdivision
+/// stops at 1e-13 in u. Root signs near coincidences are not certified.
+pub fn s_distance(x: f64, y: f64, length: f64, width: f64, amplitude: f64) -> f64 {
+    let h = length * 0.5
+    let w = width * 0.5
+    let c = amplitude * 0.75
+    let dx = std.f64.abs(x) - h
+    let dy = std.f64.abs(y) - w
+    if dx >= 0.0 && dy <= 0.0 { return dx }
+    let beyond = if dy > 0.0 { dy } else { 0.0 }
+    // Distance to the nearest closing segment also bounds both end points
+    // of each rail. No endpoint minima can be missed by the derivative solve.
+    let best = dx * dx + beyond * beyond
+    let u = x / h
+    let rel = if dx <= 0.0 { y - c * u * (u * u - 1.0) } else { y }
+    // Inside the x interval, a segment from above to the lower rail must
+    // first meet the upper rail. Similarly for a query below the strip.
+    if dx > 0.0 || rel >= -w {
+        best = nearest_rail(.{ h, c, x, y: y - w }, best)
+    }
+    if dx > 0.0 || rel <= w {
+        best = nearest_rail(.{ h, c, x, y: y + w }, best)
+    }
+    let distance = std.f64.sqrt(best)
+    if dx < 0.0 && std.f64.abs(rel) < w { -distance } else { distance }
+}
+
+test "S profile signed domain and central inversion" {
+    for i in 0..=16 {
+        let x = i.to_f64() - 8.0
+        for j in 0..=10 {
+            let y = j.to_f64() - 5.0
+            let d = s_distance(x, y, 12.0, 3.0, 8.0)
+            let back = s_distance(-x, -y, 12.0, 3.0, 8.0)
+            assert std.f64.abs(d - back) < 1e-10
+            let t = (x + 6.0) / 12.0
+            let center = 24.0 * t * (1.0 - t) * (1.0 - 2.0 * t)
+            let inside = t > 0.0 && t < 1.0 && std.f64.abs(y - center) < 1.5
+            if inside { assert d <= 0.0 } else { assert d >= 0.0 }
+        }
+    }
+}
+
+test "S distance handles several stationary points and straight boundaries" {
+    // At this amplitude the upper quintic has four real roots in [-1,1].
+    // Reference from a separate companion matrix solve.
+    let d = s_distance(1.0, 0.0, 6.0, 3.0, 24.0)
+    assert std.f64.abs(d - 0.7375725161102322) < 1e-12
+    assert s_distance(0.0, 0.0, 12.0, 4.0, 0.0) == -2.0
+    assert s_distance(9.0, 6.0, 12.0, 4.0, 0.0) == 5.0
+    assert s_distance(-6.0, 1.5, 12.0, 3.0, 8.0) == 0.0
+    assert s_distance(0.0, 1.5, 12.0, 3.0, 8.0) == 0.0
+}

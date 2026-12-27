@@ -1,0 +1,95 @@
+namespace garnet.revolution
+
+priv fn has_shared_curve(mut s:PatchShell,mut w:Writer,a:V,b:V) -> bool {
+    let p=shell_point(mut s,mut w,a)
+    let q=shell_point(mut s,mut w,b)
+    for i in 0..s.starts.len() {
+        if (s.starts[i]==p && s.ends[i]==q) || (s.starts[i]==q && s.ends[i]==p) {return true}
+    }
+    false
+}
+
+/// The end of an equal-radius cross bore is clipped by two other bores.
+/// In axial / transverse coordinates (w,u,v), retaining both outside
+/// inequalities on u²+v²=r² gives |w| >= max(|u|,|v|). On each octant
+/// this is a linear lift, hence the exact trim is rational quadratic.
+priv fn junction(mut s:PatchShell,mut w:Writer,o:V,u:V,v:V,axis:V,r:f64,side:f64) -> Vec<V> fails {Error} {
+    let q=std.f64.sqrt(0.5)*r
+    let x:[f64;8]=[r,q,0.0,-q,-r,-q,0.0,q]
+    let y:[f64;8]=[0.0,q,r,q,0.0,-q,-r,-q]
+    let out:Vec<V>=[]
+    for i in 0..8 {
+        let p=addv(o,addv(mul(u,x[i]),mul(v,y[i])))
+        out.push(addv(p,mul(axis,side*(if i%2==0 {r} else {q}))))
+    }
+    for i in 0..8 {
+        let a=out[i]
+        let b=out[(i+1)%8]
+        if has_shared_curve(mut s,mut w,a,b) {continue}
+        if side==0.0 {register_minor(mut s,mut w,o,a,b)?}
+        else {
+            let control=addv(o,mul(addv(vminus(a,o),vminus(b,o)),1.0/(1.0+std.f64.sqrt(0.5))))
+            let ids:[u64;3]=[w.point(a),w.point(control),w.point(b)]
+            let curve=spline_edge(mut w,ids,"1.,0.9238795325112867,1.",bezier_basis(3))
+            add_curve(mut s,mut w,a,b,curve)
+        }
+    }
+    out
+}
+
+priv fn rectangle_bounds(mut s:PatchShell,mut w:Writer,o:V,a:V,b:V,n:V) -> Vec<u64> fails {Error} {
+    let ring=patch_loop(mut s,mut w,[o,addv(o,a),addv(addv(o,a),b),addv(o,b)],n)?
+    let id=bound_loop(mut w,ring,true)
+    [id]
+}
+
+priv fn bore_cross_axis(mut s:PatchShell,mut w:Writer,u:V,v:V,axis:V,size:f64,r:f64,rows:[f64],columns:[f64],stations:[f64]) fails {Error} {
+    let far=mul(axis,size)
+    let back=mul(axis,-1.0)
+    let lower=rectangle_bounds(mut s,mut w,V{},mul(u,size),mul(v,size),back)?
+    let upper=rectangle_bounds(mut s,mut w,far,mul(u,size),mul(v,size),axis)?
+    for x in rows {for y in columns {
+        let center=addv(mul(u,x),mul(v,y))
+        let cylinder=round_tube_face(mut w,center,axis,u,r)
+        for i in 0..=stations.len() {
+            let lo=if i==0 {0.0} else {stations[i-1]}
+            let hi=if i==stations.len() {size} else {stations[i]}
+            let x0=addv(center,mul(axis,lo))
+            let x1=addv(center,mul(axis,hi))
+            let p=junction(mut s,mut w,x0,u,v,axis,r,if i==0 {0.0} else {1.0})?
+            let q=junction(mut s,mut w,x1,u,v,axis,r,if i==stations.len() {0.0} else {-1.0})?
+            if i==0 {
+                let edges=patch_loop(mut s,mut w,p,axis)?
+                lower.push(bound_loop(mut w,edges,false))
+            }
+            if i==stations.len() {
+                let edges=patch_loop(mut s,mut w,q,back)?
+                upper.push(bound_loop(mut w,edges,false))
+            }
+            for j in 0..8 {
+                let k=(j+1)%8
+                let inward=vminus(x0,p[j])
+                patch_face(mut s,mut w,[p[j],p[k],q[k],q[j]],inward,cylinder,false)?
+            }
+        }
+    }}
+    let bottom=plane_at(mut w,V{},u,back)?
+    let top=plane_at(mut w,far,u,axis)?
+    s.faces.push(face_loops(mut w,lower,bottom))
+    s.faces.push(face_loops(mut w,upper,top))
+}
+
+/// All coordinate lines through a rectangular grid of triple junctions.
+/// The end clearances and spacing must keep consecutive junctions disjoint.
+pub fn drilled_grid_cube(size:f64,r:f64,x:[f64],y:[f64],z:[f64]) -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let a=V{x:1.0}
+    let b=V{y:1.0}
+    let c=V{z:1.0}
+    bore_cross_axis(mut s,mut w,b,c,a,size,r,y,z,x)?
+    bore_cross_axis(mut s,mut w,c,a,b,size,r,z,x,y)?
+    bore_cross_axis(mut s,mut w,a,b,c,size,r,x,y,z)?
+    seal_shell(move w,s)?
+}
+

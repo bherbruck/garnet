@@ -1,0 +1,57 @@
+namespace garnet
+
+// Reconstruct the virtual tangent intersection of each arc of a convex
+// rounded sketch. A support and its neighboring contacts must match the
+// reconstructed profile before it can be used for subsequent blends.
+priv fn pr_from_arcs(f:Placement,edges:[SketchEdge],h:f64) -> Prism fails {RectError} {
+    let n=edges.len()
+    if n<3 || n>512 {fail .Unsupported}
+    let corners:Vec<XYZ>=[]
+    let radii:Vec<f64>=[]
+    let starts:Vec<XYZ>=[]
+    let ends:Vec<XYZ>=[]
+    let curved:Vec<bool>=[]
+    for i in 0..n {
+        let prev=(i+n-1)%n
+        if edges[i].arc is .Some(a) {
+            if !edges[i].line.is_empty() || a.center.len()!=2 || a.radius<=0.0 ||
+               !(a.sweep>0.0 && a.sweep<std.f64.PI-1e-10) {fail .Unsupported}
+            let c=pr_xy(a.center[0],a.center[1])
+            let angle=a.start+a.sweep*0.5
+            let len=a.radius/std.f64.cos(0.5*a.sweep)
+            let t=a.start+a.sweep
+            corners.push(rx_add(c,pr_xy(len*std.f64.cos(angle),len*std.f64.sin(angle))))
+            radii.push(a.radius)
+            starts.push(rx_add(c,pr_xy(a.radius*std.f64.cos(a.start),a.radius*std.f64.sin(a.start))))
+            ends.push(rx_add(c,pr_xy(a.radius*std.f64.cos(t),a.radius*std.f64.sin(t))))
+            curved.push(true)
+        } else {
+            let l=edges[i].line.view_of()
+            if l.len()!=2 || l[0].len()!=2 || l[1].len()!=2 {fail .Unsupported}
+            let a=pr_xy(l[0][0],l[0][1])
+            starts.push(a)
+            ends.push(pr_xy(l[1][0],l[1][1]))
+            curved.push(false)
+            if edges[prev].arc is .None {
+                corners.push(a)
+                radii.push(0.0)
+            }
+        }
+    }
+    if corners.len()<3 {fail .Unsupported}
+    let p=pr_body(f,h,corners,radii) ?? fail .Unsupported
+    if p.path.len()!=n {fail .Unsupported}
+    let first=p.path[0]
+    let index=0u64
+    for i in 0..n {
+        if rx_len(rx_sub(starts[i],pr_xy(first.r,first.z)))<1e-8 {index=i;break}
+    }
+    for k in 0..n {
+        let i=(k+index)%n
+        let node=p.path[k]
+        if (node.arc!=0)!=curved[i] || rx_len(rx_sub(starts[i],pr_xy(node.r,node.z)))>1e-8 ||
+           rx_len(rx_sub(starts[i],ends[(i+n-1)%n]))>1e-8 {fail .Unsupported}
+    }
+    p
+}
+

@@ -1,0 +1,87 @@
+namespace garnet.revolution
+
+/// Finish an axis-aligned billet around one or two previously sewn
+/// contours. A void boundary is oriented opposite to the outside wire.
+priv fn stock_caps(mut s:PatchShell,mut w:Writer,lo:V,hi:V,bottom:[V],top:[V]) fails {Error} {
+    let u=V{x:hi.x-lo.x}
+    let v=V{y:hi.y-lo.y}
+    let ring:[V;4]=[lo,addv(lo,u),addv(addv(lo,u),v),addv(lo,v)]
+    let z=V{z:1.0}
+    for i in 0..4 {
+        let p=ring[i]
+        let q=ring[(i+1)%4]
+        z_flat(mut s,mut w,p,q,lo.z,hi.z,cross(vminus(q,p),z))?
+    }
+    let a=rectangle_bounds(mut s,mut w,lo,u,v,V{z:-1.0})?
+    let b=rectangle_bounds(mut s,mut w,z_at(lo,hi.z),u,v,z)?
+    if !bottom.is_empty() {
+        let edges=patch_loop(mut s,mut w,bottom,z)?
+        a.push(bound_loop(mut w,edges,false))
+    }
+    if !top.is_empty() {
+        let edges=patch_loop(mut s,mut w,top,V{z:-1.0})?
+        b.push(bound_loop(mut w,edges,false))
+    }
+    close_rectangle(mut s,mut w,a,lo,u,V{z:-1.0})?
+    close_rectangle(mut s,mut w,b,hi,u,z)?
+}
+
+priv fn ruled_guide(mut w:Writer,a:[V],b:[V],basis:Basis) -> u64 {
+    let coords:Vec<V>=[]
+    for j in 0..a.len() {coords.push(a[j]);coords.push(b[j])}
+    polynomial_patch(mut w,coords,2,basis,bezier_basis(2))
+}
+
+pub enum LipKind {Outside,Root,Hole}
+
+/// Normal-plane chamfer or quarter-round on the elliptical rim. A
+/// cylinder's material is inside the ellipse. Both a boss root and
+/// a bore rim move the plane-side contact outward on the stock.
+pub fn elliptic_lip(a:f64,b:f64,h:f64,d:f64,stock:V,kind:LipKind,chamfer:bool) -> str fails {Error} {
+    let boss=kind is .Root
+    let hole=kind is .Hole
+    let spans:u64=12
+    if !(a>=b && b>0.0 && d>0.0 && h>d && (hole || boss || d*a<b*b)) {
+        fail Error{reason:"invalid elliptical rim"}
+    }
+    let u=equal_spans(8,spans)
+    let original=parallel_quadrant(ConicOffset{a,b,d:0.0},spans)?
+    let inset=parallel_quadrant(ConicOffset{a,b,d:if hole || boss {d} else {-d}},spans)?
+    let w=raised(false)
+    let s=PatchShell{}
+    let bottom:Vec<V>=[]
+    let top:Vec<V>=[]
+    let z=V{z:1.0}
+    let level=if boss {stock.z} else {h}
+    let wall=if boss {level+d} else {level-d}
+    let last=original.len()-1
+    for i in 0..4 {
+        let floor=place_quadrant(original,i,if boss {h} else {0.0})
+        let middle=place_quadrant(original,i,wall)
+        let lip=place_quadrant(inset,i,level)
+        bottom.push(floor[0])
+        top.push(lip[0])
+        quadrant_trim(mut s,mut w,floor,u)
+        quadrant_trim(mut s,mut w,middle,u)
+        quadrant_trim(mut s,mut w,lip,u)
+        let normal=z_at(addv(floor[0],floor[last]),0.0)
+        let side=if boss {ruled_guide(mut w,middle,floor,u)} else {ruled_guide(mut w,floor,middle,u)}
+        patch_face(mut s,mut w,[floor[0],floor[last],middle[last],middle[0]],if hole {mul(normal,-1.0)} else {normal},side,!hole)?
+        let support=if chamfer {
+            if boss {ruled_guide(mut w,lip,middle,u)} else {ruled_guide(mut w,middle,lip,u)}
+        } else {
+            for j in [0u64,last] {ensure_minor(mut s,mut w,z_at(lip[j],wall),lip[j],middle[j])?}
+            radius_strip(mut w,lip,middle,boss,u)
+        }
+        patch_face(mut s,mut w,[middle[0],middle[last],lip[last],lip[0]],z,support,!hole)?
+    }
+    if kind is .Outside {
+        flat_face(mut s,mut w,bottom,V{z:-1.0})?
+        flat_face(mut s,mut w,top,z)?
+    } else {
+        if boss {flat_face(mut s,mut w,bottom,z)?;bottom=[]}
+        stock_caps(mut s,mut w,V{x:-stock.x,y:-stock.y},stock,bottom,top)?
+    }
+    seal_shell(move w,s)?
+}
+

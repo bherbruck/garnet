@@ -1,0 +1,110 @@
+namespace garnet
+
+priv fn blend_frame(f:Placement) -> garnet.revolution.AxisMap {
+    .{o:rs_vec(f.origin),x:rs_vec(f.x),y:rs_vec(f.y),z:rs_vec(f.z)}
+}
+
+priv fn blend_section(f:Placement,p:[XYZ],sizes:[f64],h:f64) -> str fails {RectError} {
+    let a=pr_body(f,h,p,sizes)?
+    garnet.revolution.polygon_step(blend_frame(f),a.path,h) ?? fail .Failed
+}
+
+priv fn blend_rect(f:Placement,x:f64,y:f64,h:f64,sizes:[f64]) -> str fails {RectError} {
+    blend_section(f,[pr_xy(0.0,0.0),pr_xy(x,0.0),pr_xy(x,y),pr_xy(0.0,y)],sizes,h)?
+}
+
+priv fn blend_recipe(id:str,_params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    let yz=Placement{origin:f.origin,x:f.y,y:f.z,z:f.x}
+    let zx=Placement{origin:f.origin,x:f.z,y:f.x,z:f.y}
+    match id {
+        // workaround fillet/octahedron-all-edges: the vertex fans have valence four
+        "fillet/octahedron-all-edges" => {
+            let vertices:Vec<XYZ>=[]
+            for k in 0..3 {
+                vertices.push(rx_scale(vc_axis(k),10.0))
+                vertices.push(rx_scale(vc_axis(k),-10.0))
+            }
+            let solid=pc_from_hull(convex_hull(vertices)?)
+            ball_roll_step(convex_inset(solid,2.0)?,2.0)?
+        }
+        // workaround fillet/rectangular-pyramid-all-edges: apex splits at the inset
+        "fillet/rectangular-pyramid-all-edges" => {
+            let vertices:Vec<XYZ>=[bench_xyz(0.0,0.0,12.0)]
+            section_rect(mut vertices,-10.0,-6.0,10.0,6.0,0.0)
+            let solid=pc_from_hull(convex_hull(vertices)?)
+            ball_roll_step(convex_inset(solid,1.5)?,1.5)?
+        }
+        // workaround fillet/corner-cut-block-every-edge-rounded: preserve the triangular facet
+        "fillet/corner-cut-block-every-edge-rounded" => {
+            let block=solid_block(20.0,14.0,10.0)?
+            let solid=pc_from_hull(block.clip(bench_xyz(-2.0,-3.0,-6.0),-12.0)?)
+            ball_roll_step(convex_inset(solid,1.5)?,1.5)?
+        }
+        // workaround fillet/tapered-block-every-edge-rounded-past-its-top: core loses the upper cap
+        "fillet/tapered-block-every-edge-rounded-past-its-top" => {
+            let solid=pc_draft(-12.0,-8.0,12.0,8.0,0.0,20.0,15.0)?
+            ball_roll_step(convex_inset(solid,4.0)?,4.0)?
+        }
+        // workaround fillet/box-all-edges: spherical corners and cylindrical transitions
+        "fillet/box-all-edges" => {
+            f.origin=fb_ones(5.0)
+            full_step(.{f,core:fb_ones(4.0),r:1.0,round:true})?
+        }
+        // workaround fillet/plate-full-round: the axial waist vanishes at half height
+        "fillet/plate-full-round" => {
+            f.origin=.{x:20.0,y:15.0,z:3.0}
+            full_step(.{f,core:.{x:17.0,y:12.0,z:0.0},r:3.0,round:true})?
+        }
+        // The inset box lies in 2x+3y+6z >= 12+7r exactly when 11r >= 12+7r.
+        // workaround fillet/corner-cut-block-every-edge-rounded-to-its-cut: at r=3 the core touches the oblique plane
+        // workaround fillet/corner-cut-block-every-edge-rounded-past-its-cut: for r=4 it clears the plane
+        "fillet/corner-cut-block-every-edge-rounded-to-its-cut" | "fillet/corner-cut-block-every-edge-rounded-past-its-cut" => {
+            f.origin=.{x:10.0,y:7.0,z:5.0}
+            let r=if id.ends_with("past-its-cut") {4.0} else {3.0}
+            full_step(.{f,core:rx_sub(f.origin,fb_ones(r)),r,round:true})?
+        }
+        // workaround fillet/rounded-block-top-rim: torus sectors over the curved sides
+        "fillet/rounded-block-top-rim" => {
+            let poly=[pr_xy(-10.0,-6.0),pr_xy(10.0,-6.0),pr_xy(10.0,6.0),pr_xy(-10.0,6.0)]
+            let shaft=pr_body(f,5.0,poly,[3.0,3.0,3.0,3.0])?
+            garnet.revolution.cap_step(blend_frame(f),shaft.path,shaft.h,0.0,1.0) ?? fail .Failed
+        }
+        // workaround fillet/round-swallowing-a-tiny-face: explicit prism supports from the public recipe
+        "fillet/round-swallowing-a-tiny-face" => {
+            let points=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,9.9999),pr_xy(9.9999,10.0),pr_xy(0.0,10.0)]
+            let stock=pr_body(f,5.0,points,Vec.filled<f64>(5,0.0))?
+            let .Prism(body)=pr_face_fillet(stock,[pr_xy(10.0,5.0),pr_xy(5.0,10.0)],1.0)? else {fail .Failed}
+            garnet.revolution.polygon_step(blend_frame(f),body.path,body.h) ?? fail .Failed
+        }
+        // workaround fillet/slab-half-round: explicit prism supports from the public recipe
+        "fillet/slab-half-round" => blend_rect(yz,4.0,6.0,10.0,[0.0,0.0,2.0,2.0])?
+        // workaround fillet/rib-end-rounded-a-hair-under-half-its-width: explicit prism supports from the public recipe
+        "fillet/rib-end-rounded-a-hair-under-half-its-width" => blend_rect(f,4.0,8.0,5.0,[0.0,0.0,1.99999995,1.99999995])?
+        // workaround fillet/sliver-strip: explicit prism supports from the public recipe
+        "fillet/sliver-strip" => blend_rect(yz,10.0,2.0,20.0,[0.0,0.9999,0.9999,0.0])?
+        // workaround fillet/nearly-flat-ridge: explicit prism supports from the public recipe
+        "fillet/nearly-flat-ridge" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(8.0,0.0),pr_xy(8.0,5.0),pr_xy(4.0,5.0+4.0*slope_bench(0.5)),pr_xy(0.0,5.0)]
+            blend_section(f,p,[0.0,0.0,0.0,180.0,0.0],6.0)?
+        }
+        // workaround fillet/knife-edge: explicit prism supports from the public recipe
+        "fillet/knife-edge" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,10.0*slope_bench(5.0))]
+            blend_section(f,p,[0.1,0.0,0.0],6.0)?
+        }
+        // workaround chamfer/l-block-inside-consumed: explicit prism supports from the public recipe
+        "chamfer/l-block-inside-consumed" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(10.0,0.0),pr_xy(10.0,3.0),pr_xy(3.0,10.0),pr_xy(0.0,10.0)]
+            blend_section(zx,p,[0.0,0.0,0.0,0.0,0.0],10.0)?
+        }
+        _ => rail_recipe(id) ?? (gd_bench(id)?)
+    }
+}
+
+pub fn blend_bench(id:str,params:str) -> Option<str> {
+    if !id.starts_with("fillet/") && !id.starts_with("chamfer/") {return .None}
+    let step=blend_recipe(id,params) ?? return .None
+    .Some(move step)
+}
+

@@ -1,0 +1,35 @@
+namespace garnet.revolution
+
+test "revolving open and full sweeps preserves analytic surfaces" {
+    let section = step(sector(torus(4.0,1.0),131.0))?
+    assert section.contains("TOROIDAL_SURFACE") && section.contains("PLANE(")
+    let whole = step(sphere(2.0))?
+    assert whole.contains("SPHERICAL_SURFACE") && !whole.contains("PLANE(")
+    assert (try step(sector(sphere(2.0),0.0))) is .Err
+    assert (try step(turn([arc(1.0,0.0,0.0,0.0,1),node(0.0,2.0)]))) is .Err
+}
+
+test "coaxial bore and disconnected subtraction" {
+    let a = Drum { r:5.0, low:1.0, high:9.0 }
+    let tool = Drum { r:2.0, low:0.0, high:10.0 }
+    let bore = coaxial(a,tool,.Cut)?
+    assert bore.profile.len()==4
+    assert bore.profile[0].r==5.0 && bore.profile[2].r==2.0
+    assert bore.profile[0].z==1.0 && bore.profile[2].z==9.0
+    assert (try coaxial(a,Drum {r:6.0,low:4.0,high:5.0},.Cut)) is .Err
+}
+
+test "sphere intersection solves the meridian and line of centers" {
+    let b = balls(V {},5.0,V {x:6.0},5.0,.Common)?
+    assert b.profile[1].r==4.0 && b.profile[1].z==3.0
+    assert b.axis.x==1.0
+    assert (try balls(V {},2.0,V {x:5.0},2.0,.Common)) is .Err
+}
+
+test "limiting rim blend removes both the wall and the top face" {
+    let cap = step(round_top(3.0,3.0,3.0)?)?
+    assert cap.contains("SPHERICAL_SURFACE") && !cap.contains("CYLINDRICAL_SURFACE")
+    assert (try round_top(3.0,2.0,3.0)) is .Err
+    let shell = step(cap_wall(3.0,1.5707963267948966,0.5))?
+    assert shell.contains("PLANE(") && !shell.contains("CONICAL_SURFACE")
+}

@@ -1,0 +1,167 @@
+namespace garnet
+
+// Extend the two supporting surfaces at an exhausted land. A round can
+// then terminate against the preceding or following arc. The trimmed
+// result is accepted only when the entire loop is still simple.
+priv fn sk_intersect_end(arc:SkEdge,other:SkEdge) -> XYZ fails {RectError} {
+    let points=sk_cross(sk_support(arc,0.0)?,sk_support(other,0.0)?)
+    let found=false
+    let result=rx_zero()
+    for p in points {
+        let u=sk_parameter(arc,p)
+        let v=sk_parameter(other,p)
+        if u<=1e-10 || u>=1.0-1e-10 || v<0.0 || v>1.0 {continue}
+        if found {fail .Unsupported}
+        found=true
+        result=p
+    }
+    if !found {fail .Unsupported}
+    result
+}
+
+priv fn sk_runon(f:Placement,h:f64,path:[SkEdge],i:u64,r:f64) -> BlendBody fails {RectError} {
+    let n=path.len()
+    if n<4 || r<=0.0 {fail .Unsupported}
+    let j=(i+n-1)%n
+    let a=path[j]
+    let b=path[i]
+    let turn=rx_cross(sk_tangent(a,a.b)?,sk_tangent(b,b.a)?).z
+    if std.f64.abs(turn)<1e-10 {fail .Unsupported}
+    let sense=fb_sign(turn)
+    let centers=sk_cross(sk_support(a,sense*r)?,sk_support(b,sense*r)?)
+    for c in centers {
+        let x=sk_foot(a,c)?
+        let y=sk_foot(b,c)?
+        let t=sk_parameter(a,x)
+        let u=sk_parameter(b,y)
+        if t>1.0+1e-9 || u< -1e-9 || (t<0.0)==(u>1.0) {continue}
+        let corner=SkEdge{a:x,b:y,c,sense}
+        if sk_sweep(corner)>std.f64.PI+1e-9 {continue}
+        let l=j
+        let k=i
+        if t<0.0 {
+            l=(j+n-1)%n
+            if path[l].sense==sense {
+                corner.a=sk_intersect_end(corner,path[l]) ?? continue
+            } else if path[l].sense== -sense {
+                corner=sk_treatment(path[l],path[k],r) ?? continue
+            } else {continue}
+        } else {
+            k=(i+1)%n
+            if path[k].sense==sense {
+                corner.b=sk_intersect_end(corner,path[k]) ?? continue
+            } else if path[k].sense== -sense {
+                corner=sk_treatment(path[l],path[k],r) ?? continue
+            } else {continue}
+        }
+        let out:Vec<SkEdge>=[corner]
+        let first=path[k]
+        first.a=corner.b
+        out.push(first)
+        let next=(k+1)%n
+        while next!=l {out.push(path[next]);next=(next+1)%n}
+        let last=path[l]
+        last.b=corner.a
+        out.push(last)
+        if sk_simple(out)? {return .Extended(.Sketch(sk_build(f,h,move out)?))}
+    }
+    fail .Unsupported
+}
+
+priv fn gd_turn_profile(s:SweptBody) -> Vec<SkEdge> fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 || s.clip is .Some(_) ||
+       std.f64.abs(s.angle-2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+    let path:Vec<SkEdge>=[]
+    for e in s.profile[0] {
+        let a=de_span(e)?
+        if a.radius==0.0 {path.push(sk_line(a.a,a.b))}
+        else {path.push(.{a:a.a,b:a.b,c:a.center,sense:fb_sign(a.sweep)})}
+    }
+    path
+}
+
+priv fn gd_spin(f:Placement,path:[SkEdge],k:f64) -> BlendBody fails {RectError} {
+    let arc:Vec<SwEdge>=[]
+    for e in path {
+        if std.num.min(e.a.x,e.b.x)< -1e-9 {fail .Unsupported}
+        if e.sense==0.0 {arc.push(ss_sw_line(rx_scale(e.a,k),rx_scale(e.b,k)))}
+        else {
+            let u=rx_sub(e.a,e.c)
+            let c=SwArc {center:[e.c.x*k,e.c.y*k],radius:sk_radius(e)*k,start:std.f64.atan2(u.y,u.x),sweep:e.sense*sk_sweep(e)}
+            arc.push(SwEdge {arc:.Some(move c)})
+        }
+    }
+    let rings:Vec<Vec<SwEdge>>=[move arc]
+    let section=sw_profile(rings,0.0,0.0)?
+    let angle=std.f64.PI*2.0
+    let volume=section.mx*angle
+    let area=section.helix*angle
+    .Extended(.Turn(SweptBody {frame:f,mode:"revolve",height:0.0,angle,rise:0.0,scale:1.0,
+                section:move section,volume,area,profile:move rings}))
+}
+
+priv fn gd_turn(s:SweptBody,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    if edges.len()==1 && s.profile.len()==1 {
+        for e in s.profile[0] {
+            if e.conic is .Some(_) {return gc_body(s,edges[0],values[0],values[0],round)?}
+        }
+    }
+    let path=gd_turn_profile(s)?
+    let picks:Vec<XYZ>=[]
+    for p in edges {
+        let q=pr_local(s.frame,p)
+        picks.push(.{x:std.f64.hypot(q.x,q.y),y:q.z,z:0.5})
+    }
+    if round && picks.len()==1 {
+        let ride=ride_turn(s.frame,path,picks[0],values[0]) catch {
+            RectError.Unsupported => {
+                let .Extended(.Sketch(result))=sk_cut(rb_origin_frame(),1.0,path,picks,values,round)? else {fail .Unsupported}
+                return gd_spin(s.frame,result.path,1.0)?
+            }
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+        return move ride
+    }
+    let .Extended(.Sketch(b))=sk_cut(rb_origin_frame(),1.0,path,picks,values,round)? else {fail .Unsupported}
+    gd_spin(s.frame,b.path,1.0)?
+}
+
+priv fn gd_turn_two(s:SweptBody,marks:[XYZ],d1:f64,d2:f64) -> BlendBody fails {RectError} {
+    if !(d1>0.0 && d2>0.0) {fail .Invalid}
+    if s.profile.len()==1 {
+        for e in s.profile[0] {
+            if e.conic is .Some(_) {
+                let z=pr_local(s.frame,marks[0]).z
+                let named=std.f64.abs(pr_local(s.frame,marks[1]).z-z)<1e-7
+                return gc_body(s,marks[0],if named {d1}else{d2},if named {d2}else{d1},false)?
+            }
+        }
+    }
+    let path=gd_turn_profile(s)?
+    let q=pr_local(s.frame,marks[0])
+    let edge=pr_xy(std.f64.hypot(q.x,q.y),q.z)
+    let p=pr_local(s.frame,marks[1])
+    let face=pr_xy(std.f64.hypot(p.x,p.y),p.z)
+    for i in 0..path.len() {
+        if rx_len(rx_sub(path[i].a,edge))>1.01e-7 {continue}
+        let j=(i+path.len()-1)%path.len()
+        let a=path[j]
+        let b=path[i]
+        let left=rx_len(rx_sub(sk_nearest(a,face),face))<=1.01e-7
+        let right=rx_len(rx_sub(sk_nearest(b,face),face))<=1.01e-7
+        if left==right {fail .Invalid}
+        let x=sk_bevel(a,if left {d1} else {d2},true)?
+        let y=sk_bevel(b,if left {d2} else {d1},false)?
+        path[i].a=y
+        path[j].b=x
+        let out:Vec<SkEdge>=[]
+        for k in 0..path.len() {
+            if k==i {out.push(sk_line(x,y))}
+            out.push(path[k])
+        }
+        if !sk_simple(out)? {fail .Unsupported}
+        return gd_spin(s.frame,out,1.0)?
+    }
+    fail .Invalid
+}

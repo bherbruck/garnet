@@ -1,0 +1,151 @@
+namespace garnet.loft
+
+// All sections share one monotone quintic blend fraction s in [0,1].
+// In that coordinate each sampled vertex moves on a straight line.
+@derive(Copy)
+priv struct Trace2 {
+    priv x: f64, priv y: f64,
+    priv u: f64, priv v: f64,
+}
+
+@derive(Copy)
+priv struct MotionPoly { priv a: f64, priv b: f64, priv c: f64 }
+
+priv fn MotionPoly.value(q: MotionPoly, s: f64) -> f64 {
+    (q.a * s + q.b) * s + q.c
+}
+
+// Relative motion q-p. Divide each ray by its own constant scale. Both
+// determinant and dot product acquire the same positive scale factor.
+priv fn ray_trace(low: [P], high: [P], p: u64, q: u64) -> Trace2 {
+    let x0 = low[q].x - low[p].x
+    let y0 = low[q].y - low[p].y
+    let x1 = high[q].x - high[p].x
+    let y1 = high[q].y - high[p].y
+    let scale = std.num.max(std.num.max(std.f64.abs(x0), std.f64.abs(y0)),
+                            std.num.max(std.f64.abs(x1), std.f64.abs(y1)))
+    if scale == 0.0 { return Trace2 { x: 0.0, y: 0.0, u: 0.0, v: 0.0 } }
+    let x = x0 / scale
+    let y = y0 / scale
+    Trace2 { x, y, u: x1 / scale - x, v: y1 / scale - y }
+}
+
+// For a nonadjacent point, opposite rays mean a hit within the segment.
+// For rays from a shared vertex, equal directions mean backtracking.
+// Treat an unresolved sign near zero as a possible contact.
+priv fn motion_hit(cross: MotionPoly, dot: MotionPoly, adjacent: bool, s: f64) -> bool {
+    let eps = 1e-13
+    if !(s >= -eps && s <= 1.0 + eps) { return false }
+    let t = std.num.clamp(s, 0.0, 1.0)
+    if std.f64.abs(cross.value(t)) > eps { return false }
+    if adjacent { dot.value(t) >= -eps } else { dot.value(t) <= eps }
+}
+
+priv fn ray_contact(r: Trace2, t: Trace2, adjacent: bool) -> bool {
+    let cross = MotionPoly {
+        a: r.u*t.v - r.v*t.u,
+        b: r.u*t.y + r.x*t.v - r.v*t.x - r.y*t.u,
+        c: r.x*t.y - r.y*t.x,
+    }
+    let dot = MotionPoly {
+        a: r.u*t.u + r.v*t.v,
+        b: r.u*t.x + r.x*t.u + r.v*t.y + r.y*t.v,
+        c: r.x*t.x + r.y*t.y,
+    }
+    // Persistent collinearity reduces to the extrema of the dot product.
+    if motion_hit(cross, dot, adjacent, 0.0) || motion_hit(cross, dot, adjacent, 1.0) {
+        return true
+    }
+    if dot.a != 0.0 && motion_hit(cross, dot, adjacent, -0.5 * dot.b / dot.a) {
+        return true
+    }
+    if cross.a == 0.0 {
+        return cross.b != 0.0 && motion_hit(cross, dot, adjacent, -cross.c / cross.b)
+    }
+    // Check a grazing contact even when rounding made the discriminant
+    // slightly negative. For two roots, use their product to recover the
+    // smaller one without subtracting two nearly equal numbers.
+    if motion_hit(cross, dot, adjacent, -0.5 * cross.b / cross.a) { return true }
+    let disc = cross.b * cross.b - 4.0 * cross.a * cross.c
+    if disc <= 0.0 { return false }
+    let d = std.f64.sqrt(disc)
+    let q = -0.5 * (if cross.b >= 0.0 { cross.b + d } else { cross.b - d })
+    motion_hit(cross, dot, adjacent, q / cross.a) ||
+        (q != 0.0 && motion_hit(cross, dot, adjacent, cross.c / q))
+}
+
+// Strict separation in the same order at both ends holds throughout
+// because every endpoint difference is affine in the blend fraction.
+priv fn ordered_boxes(a: RingBox, b: RingBox, c: RingBox, d: RingBox) -> bool {
+    (a.max_x < b.min_x && c.max_x < d.min_x) ||
+    (a.min_x > b.max_x && c.min_x > d.max_x) ||
+    (a.max_y < b.min_y && c.max_y < d.min_y) ||
+    (a.min_y > b.max_y && c.min_y > d.max_y)
+}
+
+priv fn hits_chord(low: [P], high: [P], p: u64, i: u64, j: u64) -> bool {
+    ray_contact(ray_trace(low, high, p, i), ray_trace(low, high, p, j), false)
+}
+
+// Caller has checked that both end polygons are simple. The first contact
+// of two initially disjoint moving segments must involve an endpoint.
+priv fn check_motion(low: [P], high: [P]) fails { LoftError } {
+    let n = low.len()
+    let start: Vec<RingBox> = Vec.with_capacity(n)
+    let end: Vec<RingBox> = Vec.with_capacity(n)
+    for i in 0..n {
+        let prev = (i + n - 1) % n
+        let next = (i + 1) % n
+        let edge = ray_trace(low, high, i, next)
+        // Identical rays give a zero determinant and squared edge length.
+        if ray_contact(edge, edge, false) {
+            fail LoftError { reason: "Loft chord $i collapses during the transition" }
+        }
+        if ray_contact(edge, ray_trace(low, high, i, prev), true) {
+            fail LoftError { reason: "Loft chords $prev and $i fold back during the transition" }
+        }
+        start.push(ring_box(i, low[i], low[next]))
+        end.push(ring_box(i, high[i], high[next]))
+    }
+    for i in 0..(n - 2) {
+        let u = i + 1
+        for j in (i + 2)..n {
+            let v = (j + 1) % n
+            if i == v || ordered_boxes(start[i], start[j], end[i], end[j]) { continue }
+            if hits_chord(low, high, i, j, v) || hits_chord(low, high, u, j, v) ||
+                hits_chord(low, high, j, i, u) || hits_chord(low, high, v, i, u) {
+                fail LoftError { reason: "Loft chords $i and $j touch during the transition" }
+            }
+        }
+    }
+}
+
+test "moving chords detect a grazing contact between all 33 sampled slices" {
+    // The top chord grazes the notch (0,0) only at s = 1/3.
+    let low: Vec<P> = [
+        P { x: 8.0, y: -2.0 }, P { x: -6.0, y: 2.0 },
+        P { x: -8.0, y: -16.0 }, P { x: 0.0, y: 0.0 }, P { x: 8.0, y: -16.0 },
+    ]
+    let high = low.clone()
+    high[0] = P { x: 8.0, y: 4.0 }
+    high[1] = P { x: -12.0, y: -4.0 }
+    let ring: Vec<P> = []
+    for i in 0..33 {
+        blend_ring(mut ring, low, high, i.to_f64() / 32.0)
+        validate_section(ring)?
+    }
+    assert (try validate_rings(low, high)) is .Err
+    high[0].y += 0.01
+    validate_rings(low, high)?
+}
+
+test "motion roots distinguish overlap from continuing through a shared vertex" {
+    let x = Trace2 { x: 1.0, y: 0.0, u: 0.0, v: 0.0 }
+    let y = Trace2 { x: 1.0, y: -1.0, u: 0.0, v: 3.0 }
+    assert ray_contact(x, y, true)
+    assert !ray_contact(x, y, false)
+    let opposite = Trace2 { x: -1.0, y: 0.0, u: 0.0, v: 0.0 }
+    assert !ray_contact(x, opposite, true)
+    let shrinking = Trace2 { x: -1.0, y: 0.0, u: 3.0, v: 0.0 }
+    assert ray_contact(shrinking, shrinking, false)
+}

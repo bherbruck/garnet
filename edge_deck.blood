@@ -1,0 +1,137 @@
+namespace garnet
+
+// An oblique post continuing over the tangent line of a swept
+// flat and cylindrical deck. Its outward offset intersects the deck's
+// outward offset at the same generator as the unrounded support.
+// F=z*Z has zero flux over the deck, whose extrusion direction is Z.
+priv fn xw_span(g:XhBody,t:f64) -> XYZ fails {RectError} {
+    let p=xh_jet(g,t)?
+    let r=g.r
+    let contact=rx_sub(p.c,rx_scale(p.e,r))
+    let length=g.h-p.t
+    let end=rx_add(contact,rx_scale(g.axis.z,length))
+    if p.c.z<=r || p.c.z>=g.height-r || p.c.x<=r || p.c.x>=g.base_x-r ||
+       p.t<=0.0 || length<=0.0 {fail .Unsupported}
+    let factor=if p.flat {1.0} else {g.corner/(g.corner+r)}
+    let along=factor*(p.n.y*p.d.x-p.n.x*p.d.y)
+    let area=length*g.radius-p.c.z*along
+    let flux=p.e.z*length*g.radius*(contact.z+end.z)*0.5
+    if r>0.0 {
+        let ct=rx_dot(p.n,p.e)
+        let st=pm_width(1.0,ct)
+        let w=rx_scale(rx_sub(p.e,rx_scale(p.n,ct)),1.0/st)
+        let speed=rx_len(p.d)
+        let h=std.f64.atan2(st,ct)/4.0
+        for j in 0..16 {
+            let phi=h*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let m=rx_add(rx_scale(p.n,std.f64.cos(phi)),rx_scale(w,std.f64.sin(phi)))
+            let width=speed+r*rx_dot(p.dd,m)/speed
+            if width<=0.0 {fail .Unsupported}
+            let da=h*slab_weight(j%8)*r*width
+            area+=da
+            flux+=da*m.z*(p.c.z-r*m.z)
+        }
+    }
+    .{x:flux,y:area,z:0.0}
+}
+priv fn xw_build(g:XhBody) -> XgBody fails {RectError} {
+    let disk=std.f64.PI*g.radius*g.radius
+    let area=g.base_a+disk
+    let volume=g.base_v+disk*g.axis.z.z*(g.axis.origin.z+g.h*g.axis.z.z)
+    let cuts:Vec<f64>=[0.0]
+    let flat=xh_jet(g,0.0)?.flat
+    for i in 1..=64 {
+        let t=i.to_f64()*std.f64.PI/32.0
+        if xh_jet(g,t)?.flat!=flat {
+            let lo=cuts[cuts.len()-1]
+            let hi=t
+            for _ in 0..50 {
+                let mid=0.5*(lo+hi)
+                if xh_jet(g,mid)?.flat==flat {lo=mid} else {hi=mid}
+            }
+            cuts.push(0.5*(lo+hi))
+            flat= !flat
+        }
+        cuts.push(t)
+    }
+    if cuts.len()!=67 {fail .Unsupported}
+    for i in 1..cuts.len() {
+        let h=0.5*(cuts[i]-cuts[i-1])
+        if h<1e-13 {continue}
+        for j in 0..8 {
+            let q=xw_span(g,cuts[i-1]+h*(1.0+slab_nodes(j)))?
+            let w=h*slab_weight(j)
+            volume+=w*q.x
+            area+=w*q.y
+        }
+    }
+    .{shape:.Deck(g),volume,area}
+}
+priv fn xw_gap(g:XhBody,p:XYZ) -> f64 {
+    let corner=g.corner
+    let d=std.num.max(-p.y,std.num.max(-p.x,p.x-g.base_x))
+    let h=if p.x<=g.length-corner {p.y-g.width}
+        else {std.f64.hypot(p.x-g.length+corner,p.y-g.width+corner)-corner}
+    std.num.max(d,std.num.max(h,std.num.max(-p.z,p.z-g.height)))
+}
+priv fn xw_deck(s:SweptBody,b:PrimitivePatch) -> XgBody fails {RectError} {
+    if b.kind!=2 || s.mode!="extrude" || s.profile.len()!=1 || s.profile[0].len()!=5 {fail .Unsupported}
+    let lines=s.profile[0].view_of()
+    let .Some(a)=lines[2].arc else {fail .Unsupported}
+    let lo=sw_jet(lines[0],0,0.0)?.p
+    let hi=sw_jet(lines[1],0,1.0)?.p
+    let left=sw_jet(lines[4],0,0.0)?.p
+    let corner=a.radius
+    let width=left.y-lo.y
+    let length=a.center[0]-lo.x+corner
+    if !(corner>width && hi.x>a.center[0] && hi.y>lo.y && a.start>0.0 && a.sweep>0.0 &&
+         std.f64.abs(a.start+a.sweep-std.f64.PI*0.5)<1e-10) {fail .Unsupported}
+    for i in 0..5 {
+        if i==2 {continue}
+        let j=sw_jet(lines[i],0,0.0)?
+        let across=if i==0 || i==3 {j.t.y} else {j.t.x}
+        if lines[i].line.len()!=2 || std.f64.abs(across)>1e-9 {fail .Unsupported}
+    }
+    let f=Placement{origin:rx_world(s.frame,lo),..s.frame}
+    let axis=Placement{origin:pr_local(f,b.f.origin),x:rb_local(f,b.f.x),y:rb_local(f,b.f.y),z:rb_local(f,b.f.z)}
+    if axis.z.y<0.6 {fail .Unsupported}
+    let g=XhBody{f,axis,length,width,height:s.height,corner,radius:b.r,h:b.h,r:0.0,base_v:s.volume,base_a:s.area,base_x:hi.x-lo.x}
+    for i in 0..64 {
+        let t=i.to_f64()*std.f64.PI/32.0
+        let p=rx_world(axis,pr_xy(b.r*std.f64.cos(t),b.r*std.f64.sin(t)))
+        if xw_gap(g,p)>=0.0 {fail .Unsupported}
+    }
+    xw_build(g)?
+}
+priv fn xw_edit(g:XhBody,edge:XYZ,r:f64) -> XgBody fails {RectError} {
+    let p=pr_local(g.f,edge)
+    let q=pr_local(g.axis,p)
+    if !(r>0.0 && g.r==0.0 && q.z>0.0 && q.z<g.h &&
+         std.f64.abs(xw_gap(g,p))<=1e-7 && std.f64.abs(std.f64.hypot(q.x,q.y)-g.radius)<=1e-7) {fail .Unsupported}
+    xw_build(XhBody{r,..g})?
+}
+priv fn xw_distance(g:XhBody,point:XYZ) -> f64 fails {RectError} {
+    let p=pr_local(g.f,point)
+    let q=pr_local(g.axis,p)
+    let post=std.num.max(std.f64.hypot(q.x,q.y)-g.radius,std.num.max(-q.z,q.z-g.h))
+    let d=std.num.min(xw_gap(g,p),post)
+    let r=g.r
+    if r==0.0 || d< -1e-7 || d>2.0*r || post>2.0*r {return d}
+    let t=std.f64.atan2(q.y,q.x)
+    for _ in 0..16 {
+        let j=xh_jet(g,t)?
+        let delta=rx_sub(j.c,p)
+        let h=rx_dot(j.d,j.d)+rx_dot(j.dd,delta)
+        if h<=0.0 {return d}
+        let step=rx_dot(j.d,delta)/h
+        t-=step
+        if std.f64.abs(step)<1e-13 {break}
+    }
+    let j=xh_jet(g,t)?
+    let delta=rx_sub(j.c,p)
+    let a=rx_dot(delta,j.n)
+    let b=rx_dot(delta,j.e)
+    let c=rx_dot(j.n,j.e)
+    if a<b*c-1e-8 || b<a*c-1e-8 {return d}
+    r-rx_len(delta)
+}

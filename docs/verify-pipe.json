@@ -1,0 +1,9 @@
+{
+  "step_sha256": "77335641b9cd1269732813750c67385eb2d5f7ab870ee48e69cdbe943a1e1727",
+  "valid": true,
+  "solids": 1,
+  "bore_axis_samples": 482,
+  "wall_samples": 770,
+  "nonmaterial_samples": 2230,
+  "mismatches": 0
+}

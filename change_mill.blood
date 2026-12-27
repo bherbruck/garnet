@@ -1,0 +1,220 @@
+namespace garnet
+
+// A rectangular cutter with independently rounded corners. Its walls
+// expand by t per unit height. A floor round is described by horizontal
+// offsets of the original profile. At a corner tighter than the local
+// offset the circular span vanishes and the two line traces intersect.
+priv struct ChMill {
+    f:Placement,x:f64,y:f64,h:f64,t:f64,radii:Vec<f64>,active:Vec<bool>,
+    stock:Option<Brick> = .None,d:f64=0.0
+}
+
+priv fn ch_mill_corner(mut s:ChMill,c:RoundBody) fails {RectError} {
+    if c.kind!=4 || rx_dot(c.frame.z,s.f.z)<1.0-1e-12 || std.f64.abs(c.r-s.radii[0])>1e-8 ||
+       std.f64.abs(c.top-c.r-s.t*s.h)>1e-8 || std.f64.abs(c.h-s.h)>1e-8 {fail .Unsupported}
+    let p=pr_local(s.f,c.frame.origin)
+    if std.f64.abs(p.z)>1e-8 || std.f64.abs(std.f64.abs(p.x)+c.r-s.x)>1e-8 ||
+       std.f64.abs(std.f64.abs(p.y)+c.r-s.y)>1e-8 {fail .Unsupported}
+    let k=(if p.x>0.0 {1u64} else {0u64})+(if p.y>0.0 {2u64} else {0u64})
+    s.active[k]=true
+}
+
+priv fn ch_mill_from_poly(p:PolySolid,c:RoundBody) -> ChMill fails {RectError} {
+    if c.kind!=4 || c.top<c.r || c.r<=0.0 || p.vertices.len()<16 {fail .Unsupported}
+    let f=c.frame
+    let lo=rx_zero()
+    let hi=rx_zero()
+    for point in p.vertices {
+        let q=pr_local(f,point)
+        lo=rx_min(lo,q)
+        hi=rx_max(hi,q)
+    }
+    let r=c.r
+    let t=(c.top-r)/c.h
+    let x=(hi.x-lo.x)*0.5-t*c.h
+    let y=(hi.y-lo.y)*0.5-t*c.h
+    if std.f64.abs(lo.z)>1e-8 || std.f64.abs(hi.z-c.h)>1e-8 || std.num.min(x,y)<r+c.top {fail .Unsupported}
+    f.origin=rx_world(f,pr_xy(0.5*(hi.x+lo.x),0.5*(hi.y+lo.y)))
+    let sx=x-r
+    let sy=y-r
+    let expected=4.0*c.h*(sx*sy+(sx+sy)*0.5*(r+c.top))
+    if std.f64.abs(pp_mass(p).v-expected)>1e-8*expected {fail .Unsupported}
+    for point in p.vertices {
+        let q=pr_local(f,point)
+        let a=std.f64.abs(q.x)-sx
+        let b=std.f64.abs(q.y)-sy
+        if std.num.min(a,b)>1e-8 || std.num.max(a,b)>r+t*q.z+1e-8 {fail .Unsupported}
+    }
+    let s=ChMill {f,x,y,h:c.h,t,radii:Vec.filled(4,r),active:Vec.filled(4,false)}
+    ch_mill_corner(mut s,c)?
+    move s
+}
+
+priv fn ch_mill_from_prism(p:Prism) -> ChMill fails {RectError} {
+    if p.polygon.len()!=4 || p.treatments.len()!=4 || p.path.len()!=8 {fail .Unsupported}
+    let f=p.f
+    let low=p.polygon[0]
+    let high=low
+    for pt in p.polygon {low=rx_min(low,pt);high=rx_max(high,pt)}
+    let mid=rx_scale(rx_add(low,high),0.5)
+    let x=high.x-mid.x
+    let y=high.y-mid.y
+    let radii=Vec.filled<f64>(4,0.0)
+    let varying=false
+    for i in 0..4 {
+        let q=rx_sub(p.polygon[i],mid)
+        if std.f64.abs(std.f64.abs(q.x)-x)>1e-8 || std.f64.abs(std.f64.abs(q.y)-y)>1e-8 || p.treatments[i]<=0.0 {fail .Unsupported}
+        let k=(if q.x>0.0 {1u64} else {0u64})+(if q.y>0.0 {2u64} else {0u64})
+        radii[k]=p.treatments[i]
+        if std.f64.abs(p.treatments[0]-p.treatments[i])>1e-7 {varying=true}
+    }
+    if !varying {fail .Unsupported}
+    for radius in radii {if radius>=std.num.min(x,y) {fail .Unsupported}}
+    f.origin=rx_world(f,mid)
+    .{f,x,y,h:p.h,t:0.0,radii:move radii,active:Vec.filled(4,true)}
+}
+
+priv fn ch_mill_join(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd=="union" && b is .Round(c) && c.kind==4 {
+        if a is .Poly(p) {return .Change(.Mill(ch_mill_from_poly(p,c)?))}
+        if a is .Change(.Mill(t)) && t.stock is .None {
+            let s=t.clone()
+            ch_mill_corner(mut s,c)?
+            return .Change(.Mill(move s))
+        }
+    }
+    if cmd!="difference" {fail .Unsupported}
+    let .Rect(block)=a else {fail .Unsupported}
+    let s=if b is .Change(.Mill(t)) {t.clone()} else if b is .Blend(.Prism(p)) {ch_mill_from_prism(p)?}
+        else {fail .Unsupported}
+    for closed in s.active {if !closed {fail .Unsupported}}
+    let stock=ch_box_limits(block,s.f)?
+    if stock.lo.z>=0.0 || stock.hi.z<=0.0 || stock.hi.z>s.h || std.num.min(-stock.lo.x,stock.hi.x)<=s.x+s.t*stock.hi.z ||
+       std.num.min(-stock.lo.y,stock.hi.y)<=s.y+s.t*stock.hi.z {fail .Unsupported}
+    s.h=stock.hi.z
+    s.stock=.Some(stock)
+    .Change(.Mill(move s))
+}
+
+priv fn ch_mill_round(s:ChMill,p:XYZ,r:f64) -> WireSolid fails {RectError} {
+    let q=pr_local(s.f,p)
+    if s.stock is .None || s.d!=0.0 || std.f64.abs(q.z)>1e-7 || std.f64.abs(ch_mill_level(s,q,0.0))>1e-7 ||
+       r>=std.num.min(std.num.min(s.x,s.y),s.h) {fail .Unsupported}
+    let v=s.clone()
+    v.d=r
+    .Change(.Mill(move v))
+}
+
+priv fn ch_mill_level(s:ChMill,p:XYZ,d:f64) -> f64 {
+    let k=(if p.x>0.0 {1u64} else {0u64})+(if p.y>0.0 {2u64} else {0u64})
+    let r=std.num.max(0.0,s.radii[k]-d)
+    let x=std.f64.abs(p.x)-s.x+d+r
+    let y=std.f64.abs(p.y)-s.y+d+r
+    if !s.active[k] {return std.num.max(std.num.min(x,y),std.num.max(x,y)-r)}
+    std.num.min(0.0,std.num.max(x,y))+std.f64.hypot(std.num.max(0.0,x),std.num.max(0.0,y))-r
+}
+
+
+priv fn ch_mill_section(s:ChMill,offset:f64) -> ChStrip {
+    let x=s.x-offset
+    let y=s.y-offset
+    let a=ChStrip {vol:4.0*x*y,area:4.0*(x+y)}
+    for k in 0..4 {
+        let r=std.num.max(0.0,s.radii[k]-offset)
+        if s.active[k] {
+            a.vol-=r*r*(1.0-std.f64.PI/4.0)
+            a.area-=2.0*r*(1.0-std.f64.PI/4.0)
+        } else {
+            a.vol-=r*r
+            a.area+=2.0*r*(1.0/std.f64.hypot(1.0,s.t)-1.0)
+        }
+    }
+    a
+}
+
+priv fn ch_mill_mass(s:ChMill) -> ChStrip {
+    let slant=std.f64.hypot(1.0,s.t)
+    let inset=s.d*(slant-s.t)
+    let z=s.d*(1.0-s.t/slant)
+    let start=ch_mill_section(s,inset)
+    let end=ch_mill_section(s,-s.t*s.h)
+    let m=ChStrip {area:start.vol+end.vol}
+    for i in 0..16 {
+        let g=ch_gauss(i)
+        let q=ch_mill_section(s,-s.t*(z+(s.h-z)*g.x))
+        m.vol+=q.vol*(s.h-z)*g.y
+        m.area+=q.area*(s.h-z)*g.y*slant
+    }
+    if s.d>0.0 {
+        let end=std.f64.atan2(1.0,s.t)
+        let lo=0.0f64
+        for _ in 0..5 {
+            let hi=end
+            for r in s.radii {
+                if r>=inset {continue}
+                let angle=std.f64.asin((inset-r)/s.d)
+                if angle>lo && angle<hi {hi=angle}
+            }
+            for i in 0..16 {
+                let g=ch_gauss(i)
+                let t=lo+(hi-lo)*g.x
+                let a=ch_mill_section(s,inset-s.d*std.f64.sin(t))
+                let ds=(hi-lo)*g.y*s.d
+                m.vol+=a.vol*ds*std.f64.sin(t)
+                m.area+=a.area*ds
+            }
+            lo=hi
+            if hi==end {break}
+        }
+    }
+    if s.stock is .Some(stock) {
+        let b=rx_sub(stock.hi,stock.lo)
+        m.vol=b.x*b.y*b.z-m.vol
+        m.area+=2.0*(b.x*b.y+b.y*b.z+b.x*b.z-end.vol)
+    }
+    m
+}
+
+priv fn ch_mill_gap(s:ChMill,p:XYZ) -> f64 {
+    let q=pr_local(s.f,p)
+    let slant=std.f64.hypot(1.0,s.t)
+    let limit=s.d*(1.0-s.t/slant)
+    let offset=if q.z<limit {s.d*(slant-s.t)-std.f64.sqrt(std.num.max(0.0,q.z*(2.0*s.d-q.z)))}
+        else {-s.t*q.z}
+    let d=std.num.max(-q.z,ch_mill_level(s,q,offset))
+    if s.stock is .Some(stock) {return std.num.max(gd_block(s.f,stock,p),-d)}
+    std.num.max(d,q.z-s.h)
+}
+
+priv fn ch_mill_query(s:ChMill,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(ch_mill_mass(s).vol)
+        "area"=>std.json.encode(ch_mill_mass(s).area)
+        "check"=>if ch_mill_mass(s).vol>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let v:Vec<str>=[]
+            for p in points {
+                let gap=ch_mill_gap(s,p)
+                v.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(v)
+        }
+        "normal"=>{
+            let values:Vec<Vec<f64>>=[]
+            for p in points {
+                let q=pr_local(s.f,p)
+                if std.f64.abs(q.z)<1e-7 {values.push(rx_array(s.f.z));continue}
+                let slant=std.f64.hypot(1.0,s.t)
+                if std.f64.abs(std.f64.abs(q.y)-s.y-s.t*q.z)<1e-7 {
+                    let sign=if q.y>0.0 {-1.0f64} else {1.0}
+                    values.push(rx_array(rx_vector(s.f,.{x:0.0,y:sign/slant,z:s.t/slant})))
+                } else if std.f64.abs(std.f64.abs(q.x)-s.x-s.t*q.z)<1e-7 {
+                    let sign=if q.x>0.0 {-1.0f64} else {1.0}
+                    values.push(rx_array(rx_vector(s.f,.{x:sign/slant,y:0.0,z:s.t/slant})))
+                } else {fail .Unsupported}
+            }
+            std.json.encode(values)
+        }
+        _=>fail .Unsupported
+    }
+}

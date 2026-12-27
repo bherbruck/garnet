@@ -1,0 +1,141 @@
+namespace garnet.revolution
+
+/// Height and physical first derivatives of a bicubic height patch.
+/// The rolling center at a lateral trim can touch the polynomial
+/// extension of the support outside the original parameter rectangle.
+priv fn cubic_jet(z:[f64],side:f64,x:f64,y:f64) -> V {
+    let u=x/side
+    let v=y/side
+    let a=1.0-u
+    let b=1.0-v
+    let bx:[f64;4]=[a*a*a,3.0*a*a*u,3.0*a*u*u,u*u*u]
+    let by:[f64;4]=[b*b*b,3.0*b*b*v,3.0*b*v*v,v*v*v]
+    let dx:[f64;4]=[-3.0*a*a,3.0*a*(a-2.0*u),3.0*u*(2.0*a-u),3.0*u*u]
+    let dy:[f64;4]=[-3.0*b*b,3.0*b*(b-2.0*v),3.0*v*(2.0*b-v),3.0*v*v]
+    let p=V{}
+    for i in 0..4 {for j in 0..4 {
+        let h=z[i*4+j]
+        p.x+=h*dx[i]*by[j]/side
+        p.y+=h*bx[i]*dy[j]/side
+        p.z+=h*bx[i]*by[j]
+    }}
+    p
+}
+
+/// A normal section has directions -Y and normalize(-dz/dx,0,1).
+/// Solve two contact constraints jointly: the center is at y=r and
+/// the blend point at the requested x. Trimming the ball centers to
+/// the side planes instead would produce incorrect end curves.
+priv fn dome_roll(z:[f64],side:f64,r:f64,x:f64,f:f64) -> V fails {Error} {
+    let u=x
+    let v=r
+    for i in 0..42 {
+        let j=cubic_jet(z,side,u,v)
+        let m=std.f64.sqrt(1.0+j.x*j.x)
+        let n=std.f64.sqrt(m*m+j.y*j.y)
+        let phi=f*std.f64.acos(j.y/n)
+        let s=if f==1.0 {m/n} else {std.f64.sin(phi)}
+        let next_u=if f==1.0 {x} else {x-r*j.x*(1.0/n-s/m)}
+        let next_v=r*(1.0-j.y/n)
+        if std.f64.abs(u-next_u)+std.f64.abs(v-next_v)<1e-13*side {
+            let y=if f==1.0 {next_v} else {r*(1.0-std.f64.cos(phi))}
+            return V{x,y,z:j.z+r*(s/m-1.0/n)}
+        }
+        u=next_u
+        v=next_v
+    }
+    fail Error{reason:"rolling contact did not converge"}
+}
+
+priv fn dome_profile(z:[f64],side:f64,r:f64,x:f64,basis:[Vec<f64>]) -> Vec<V> fails {Error} {
+    let cp:Vec<V>=[]
+    for i in 0..3 {
+        let a:Vec<V>=[]
+        for j in 0..=8 {a.push(dome_roll(z,side,r,x,(8*i+j).to_f64()/24.0)?)}
+        let row=interpolating_control(a,basis)
+        for j in 0..8 {cp.push(row[j])}
+        if i==2 {cp.push(row[8])}
+    }
+    cp
+}
+
+priv fn dome_roll_net(z:[f64],side:f64,r:f64,n:u64) -> Vec<V> fails {Error} {
+    let cp:Vec<V>=[]
+    let basis=cardinal(8)
+    for i in 0..n {
+        let rows:Vec<Vec<V>>=[]
+        for j in 0..=8 {
+            let x=side*(8*i+j).to_f64()/(8*n).to_f64()
+            rows.push(dome_profile(z,side,r,x,basis)?)
+        }
+        let columns:Vec<Vec<V>>=[]
+        for j in 0..25 {
+            let samples:Vec<V>=[]
+            for k in 0..=8 {samples.push(rows[k][j])}
+            columns.push(interpolating_control(samples,basis))
+        }
+        for k in 0..8 {for j in 0..25 {cp.push(columns[j][k])}}
+        if i==n-1 {for j in 0..25 {cp.push(columns[j][8])}}
+    }
+    cp
+}
+
+/// Trim a rolling-ball blend to an upright block on the lower-y edge
+/// of its bicubic roof. The roof retains its original 4 by 4 control net.
+pub fn fillet_bicubic(side:f64,heights:[f64],r:f64) -> str fails {Error} {
+    if !(side>0.0 && r>0.0 && r<side && heights.len()==16) {fail Error{reason:"invalid dome blend"}}
+    let s=PatchShell{}
+    let w=raised(false)
+    let n:u64=12
+    let cp=dome_roll_net(heights,side,r,n)?
+    let u=equal_spans(8,n)
+    let v=equal_spans(8,3)
+    let bv=bezier_basis(4)
+    let blend=polynomial_patch(mut w,cp,25,u,v)
+    let wall:Vec<V>=[]
+    let top:Vec<V>=[]
+    let end0:Vec<V>=[]
+    let end1:Vec<V>=[]
+    for i in 0..=8*n {wall.push(cp[25*i]);top.push(cp[25*i+24])}
+    for j in 0..25 {end0.push(cp[j]);end1.push(cp[8*n*25+j])}
+    quadrant_trim(mut s,mut w,wall,u)
+    quadrant_trim(mut s,mut w,top,u)
+    quadrant_trim(mut s,mut w,end0,v)
+    quadrant_trim(mut s,mut w,end1,v)
+    let coords:Vec<V>=[]
+    let back:Vec<V>=[]
+    for i in 0..4 {for j in 0..4 {
+        let p=V{x:side*i.to_f64()/3.0,y:side*j.to_f64()/3.0,z:heights[i*4+j]}
+        coords.push(p)
+        if j==3 {back.push(p)}
+    }}
+    let roof=polynomial_patch(mut w,coords,4,bv,bv)
+    quadrant_trim(mut s,mut w,back,bv)
+    let z=V{z:1.0}
+    for k in [0u64,1u64] {
+        let x=side*k.to_f64()
+        let a=wall[8*n*k]
+        let b=top[8*n*k]
+        let c=back[3*k]
+        let row:Vec<V>=[]
+        for i in 0..4 {
+            let y=b.y+(side-b.y)*i.to_f64()/3.0
+            row.push(V{x,y,z:cubic_jet(heights,side,x,y).z})
+        }
+        row[0]=b
+        row[3]=c
+        let edge=interpolating_control(row,cardinal(3))
+        quadrant_trim(mut s,mut w,edge,bv)
+        flat_face(mut s,mut w,[V{x},a,b,c,V{x,y:side}],V{x:if k==0 {-1.0} else {1.0}})?
+    }
+    let p=V{x:side}
+    let q=V{x:side,y:side}
+    let d=V{y:side}
+    flat_face(mut s,mut w,[V{},p,q,d],V{z:-1.0})?
+    flat_face(mut s,mut w,[V{},p,wall[n*8],wall[0]],V{y:-1.0})?
+    flat_face(mut s,mut w,[d,q,back[3],back[0]],V{y:1.0})?
+    patch_face(mut s,mut w,[wall[0],wall[n*8],top[n*8],top[0]],z,blend,true)?
+    patch_face(mut s,mut w,[top[0],top[n*8],back[3],back[0]],z,roof,true)?
+    seal_shell(move w,s)?
+}
+

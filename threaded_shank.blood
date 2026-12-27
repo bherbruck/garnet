@@ -1,0 +1,134 @@
+namespace garnet.revolution
+
+/// Metric trapezoidal crest, with a linear runout taper on the shank.
+/// Unroll the cylindrical parameter by measuring azimuth in turns. The
+/// cone, flanks, and constant-radius parts are planes in (turn,r,z).
+/// Their intersection traces are therefore straight in this space.
+@derive(Copy)
+pub struct ThreadRidge {
+    pub major:f64,pub pitch:f64,pub shoulder:f64,pub taper:f64,pub cutoff:f64,pub end:f64,
+}
+@derive(Copy)
+priv struct ScrewPoint {t:f64,r:f64,z:f64}
+
+priv fn rolled(p:ScrewPoint) -> V {
+    rotate_flat(V{x:p.r,z:p.z},6.283185307179586*p.t)
+}
+
+priv fn thread_station(h:ThreadRidge,z:f64) -> [ScrewPoint;5] {
+    let taper=if z>=h.taper {1.0} else {(z-h.shoulder)/(h.taper-h.shoulder)}
+    let radius=h.major-5.0*std.f64.sqrt(3.0)*h.pitch/16.0*taper
+    let half=0.0625
+    let width=half+0.3125*taper
+    let center=z/h.pitch
+    [ScrewPoint{r:radius,t:center-width,z},ScrewPoint{r:h.major,t:center-half,z},
+     ScrewPoint{r:h.major,t:center+half,z},ScrewPoint{r:radius,t:center+width,z},
+     ScrewPoint{r:radius,t:center+0.5,z}]
+}
+
+/// The image of a line on the unwrapped diagram is a tapered helix.
+priv fn thread_path(p:ScrewPoint,q:ScrewPoint,n:u64) -> Vec<V> {
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for i in 0..n {
+        let samples:Vec<V>=[]
+        for j in 0..=8 {
+            let u=(8*i+j).to_f64()/(8*n).to_f64()
+            samples.push(rolled(ScrewPoint{t:p.t+u*(q.t-p.t),r:p.r+u*(q.r-p.r),z:p.z+u*(q.z-p.z)}))
+        }
+        let row=interpolating_control(samples,basis)
+        for j in 0..8 {cp.push(row[j])}
+    }
+    cp[0]=rolled(p)
+    cp.push(rolled(q))
+    cp
+}
+
+priv fn thread_wire(mut s:PatchShell,mut w:Writer,p:ScrewPoint,q:ScrewPoint) {
+    let cp=thread_path(p,q,8)
+    quadrant_trim(mut s,mut w,cp,equal_spans(8,8))
+}
+
+priv fn thread_ring(mut s:PatchShell,mut w:Writer,points:[ScrewPoint]) fails {Error} {
+    for i in 0..5 {
+        let p=points[i]
+        let q=points[(i+1)%5]
+        if p.r!=q.r {thread_wire(mut s,mut w,p,q)}
+        else if p.t!=q.t {register_minor(mut s,mut w,V{z:p.z},rolled(p),rolled(q))?}
+    }
+}
+
+priv fn flank_row(h:ThreadRidge,lo:f64,hi:f64,r:f64,sign:f64) -> Vec<V> {
+    let dz=sign*(h.pitch/16.0+(h.major-r)/std.f64.sqrt(3.0))
+    thread_path(ScrewPoint{r,t:lo,z:h.pitch*lo-dz},ScrewPoint{r,t:hi,z:h.pitch*hi-dz},16)
+}
+
+/// Helicoid parameterized by turn and radius. Each radial ruling is
+/// exact. The axial bounds of the tapered section are trimming curves.
+priv fn screw_flank(mut w:Writer,h:ThreadRidge,p:[ScrewPoint],q:[ScrewPoint],i:u64) -> u64 {
+    let sign=if i==0 {-1.0} else {1.0}
+    let lo=p[i].t
+    let hi=q[i+1].t
+    let radius=if i==0 {q[i].r} else {q[i+1].r}
+    let a=flank_row(h,lo,hi,radius,sign)
+    let b=flank_row(h,lo,hi,h.major,sign)
+    ruled_guide(mut w,a,b,equal_spans(8,16))
+}
+
+priv fn screw_course(mut s:PatchShell,mut w:Writer,h:ThreadRidge,p:[ScrewPoint],q:[ScrewPoint],core:u64,crest:u64) fails {Error} {
+    thread_ring(mut s,mut w,q)?
+    for i in 0..5 {thread_wire(mut s,mut w,p[i],q[i])}
+    for i in 0..5 {
+        let j=(i+1)%5
+        let skin=if i==0 || i==2 {screw_flank(mut w,h,p,q,i)}
+            else if i==1 {crest} else {core}
+        signed_skin(mut s,mut w,[rolled(p[i]),rolled(p[j]),rolled(q[j]),rolled(q[i])],skin,i!=0,1.0)?
+    }
+}
+
+/// Unite a metric thread with a shank. Below the shoulder the crest is
+/// buried or coincident. Above it the exposed width increases linearly
+/// until the flank meets the constant-radius core.
+pub fn threaded_shank(h:ThreadRidge) -> str fails {Error} {
+    let r=h.major-5.0*std.f64.sqrt(3.0)*h.pitch/16.0
+    if !(r>0.0 && h.pitch>0.0 && h.shoulder>0.0 && h.taper-h.shoulder>h.pitch &&
+        h.cutoff>h.taper && h.end>h.cutoff) {fail Error{reason:"invalid thread dimensions"}}
+    let s=PatchShell{}
+    let w=raised(false)
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let p=thread_station(h,h.shoulder)
+    let a=rolled(p[0])
+    let b=rolled(p[2])
+    let c=rolled(p[4])
+    z_strip(mut s,mut w,V{},a,b,0.0,h.shoulder,true)?
+    z_strip(mut s,mut w,V{},b,c,0.0,h.shoulder,true)?
+    z_strip(mut s,mut w,V{},c,a,0.0,h.shoulder,true)?
+    flat_face(mut s,mut w,[z_at(a,0.0),z_at(b,0.0),z_at(c,0.0)],V{z:-1.0})?
+    let crest=round_tube_face(mut w,V{},z,x,h.major)
+    let core=round_tube_face(mut w,V{},z,x,r)
+    let angle=std.f64.atan((h.major-r)/(h.taper-h.shoulder))
+    let taper=conic_generator(mut w,V{z:h.taper},V{z:-1.0},x,r,angle)
+    for part in 0..2 {
+        let lo=if part==0 {h.shoulder} else {h.taper}
+        let hi=if part==0 {h.taper} else {h.cutoff}
+        let n=std.f64.ceil(4.0*(hi-lo)/h.pitch).to_u64()
+        for i in 1..=n {
+            let v=if i==n {hi} else {lo+(hi-lo)*i.to_f64()/n.to_f64()}
+            let q=thread_station(h,v)
+            screw_course(mut s,mut w,h,p,q,if part==0 {taper} else {core},crest)?
+            p=q
+        }
+    }
+    let mid=rolled(ScrewPoint{t:h.cutoff/h.pitch,r,z:h.cutoff})
+    let rim:[V;4]=[rolled(p[0]),mid,rolled(p[3]),rolled(p[4])]
+    let cap:Vec<V>=[]
+    for i in 0..4 {
+        z_strip(mut s,mut w,V{},rim[i],rim[(i+1)%4],h.cutoff,h.end,true)?
+        cap.push(z_at(rim[i],h.end))
+    }
+    flat_face(mut s,mut w,[rolled(p[0]),rolled(p[1]),rolled(p[2]),rolled(p[3]),mid],z)?
+    flat_face(mut s,mut w,cap,z)?
+    seal_shell(move w,s)?
+}
+

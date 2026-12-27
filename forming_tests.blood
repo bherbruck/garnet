@@ -1,0 +1,25 @@
+namespace garnet.revolution
+
+test "a marked fold must have a neighbor" {
+    let pending=FoldedSheet.new()
+    let lower:Vec<SheetVertex>=[sh_point(0.0,0.0),sh_fold(8.0,0.0),sh_point(8.0,10.0),sh_point(0.0,10.0)]
+    pending.panel(sh_xy(0.0),1.0,lower,[])?
+    let joined=pending.clone()
+    assert (try pending.step()) is .Err
+    joined.bend(V{x:8.0,z:3.0},V{x:8.0,y:10.0,z:3.0},V{z:-1.0},V{x:1.0},2.0,1.0)?
+    let upright:Vec<SheetVertex>=[sh_fold(0.0,3.0),sh_point(10.0,3.0),sh_point(10.0,8.0),sh_point(0.0,8.0)]
+    joined.panel(sh_yz(10.0),1.0,upright,[])?
+    let text=joined.step()?
+    assert text.contains("CYLINDRICAL_SURFACE") && text.contains("MANIFOLD_SOLID_BREP")
+}
+
+test "flank normals are perpendicular to the screw velocity" {
+    let q=ThreadTool{kind:"cone",half:0.0,slope:std.f64.tan(std.f64.PI/6.0)}
+    let k=q.lead/(2.0*std.f64.PI)
+    for i in 1..9 {
+        let p=thread_contact(q,"wall",q.root+0.1*i.to_f64())
+        let normal=V{x:-(p.x-q.root)*q.slope*q.slope,y:p.y,z:p.z}
+        let velocity=V{x:-p.y,y:p.x,z:k}
+        assert std.f64.abs(inner3(normal,velocity))<1.0e-12
+    }
+}

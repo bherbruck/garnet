@@ -1,0 +1,129 @@
+namespace garnet.revolution
+
+/// Parallel curve of a planar ellipse. Positive distance follows the
+/// outward unit normal. For inward offsets past the first cusp the
+/// two branches meet on the major axis. Keep only the exposed arc.
+@derive(Copy)
+priv struct ConicOffset {a:f64,b:f64,d:f64}
+
+priv fn cut_angle(e:ConicOffset) -> f64 fails {Error} {
+    if !(e.a>0.0 && e.b>0.0 && e.a+e.d>0.0 && e.b+e.d>0.0) {
+        fail Error{reason:"ellipse offset collapsed"}
+    }
+    if e.a<=e.b {
+        if e.a*e.a < -e.b*e.d {fail Error{reason:"rotate ellipse to trim short-axis reversal"}}
+        return 0.0
+    }
+    let t= -e.d*e.a/e.b
+    if t<=e.b {return 0.0}
+    std.f64.acos(std.f64.sqrt((e.a*e.a-t*t)/(e.a*e.a-e.b*e.b)))
+}
+
+priv fn parallel_sample(e:ConicOffset,t:f64) -> V {
+    let c=std.f64.cos(t)
+    let s=std.f64.sin(t)
+    let inv=e.d/std.f64.sqrt(e.b*e.b*c*c+e.a*e.a*s*s)
+    V{x:(e.a+e.b*inv)*c,y:(e.b+e.a*inv)*s}
+}
+
+/// Control points of the surviving first-quadrant arc.
+priv fn parallel_quadrant(e:ConicOffset,spans:u64) -> Vec<V> fails {Error} {
+    let start=cut_angle(e)?
+    let len=1.5707963267948966-start
+    let basis=cardinal(8)
+    let cp:Vec<V>=[]
+    for j in 0..spans {
+        let samples:Vec<V>=[]
+        for i in 0..=8 {
+            samples.push(parallel_sample(e,start+len*(8*j+i).to_f64()/(8*spans).to_f64()))
+        }
+        let c=interpolating_control(samples,basis)
+        for i in 0..8 {cp.push(c[i])}
+    }
+    cp[0]=V{x:cp[0].x}
+    // At the first cusp the radial coordinate has a third-order zero.
+    // Its first two Bernstein coefficients must vanish too. Pin those
+    // exactly so roundoff cannot introduce an inverted polar control ring.
+    if -e.d*e.a==e.b*e.b {
+        cp[1]=cp[0]
+        cp[2]=cp[0]
+    }
+    cp.push(V{y:e.b+e.d})
+    cp
+}
+
+priv fn parallel_ellipsoid(mut w:Writer,a:f64,b:f64,d:f64) -> u64 fails {Error} {
+    let faces:Vec<u64>=[]
+    let sec:Vec<Oval>=[]
+    if d==0.0 {
+        let q=std.f64.sqrt(0.5)
+        sec.push(parallel(0.0,-b))
+        sec.push(Oval{a,b:a,z:-b,weight:q})
+        sec.push(parallel(a,0.0))
+        sec.push(Oval{a,b:a,z:b,weight:q})
+        sec.push(parallel(0.0,b))
+        let unused=oval_side(mut w,sec,quadrant_pair(),mut faces,true)?
+    } else {
+        let n:u64=12
+        let cp=parallel_quadrant(ConicOffset{a:b,b:a,d},n)?
+        for p in cp {sec.push(parallel(p.y,-p.x))}
+        for i in 1..cp.len() {
+            let p=cp[cp.len()-1-i]
+            sec.push(parallel(p.y,p.x))
+        }
+        let unused=oval_side(mut w,sec,equal_spans(8,n*2),mut faces,true)?
+    }
+    w.record("CLOSED_SHELL('',(${refs(faces)}))")
+}
+
+/// Optional interior boundary uses the opposite shell orientation,
+/// with one BREP_WITH_VOIDS identifying both boundary components.
+priv fn offset_solid(move w:Writer,outer:u64,cavity:u64) -> str {
+    let item=if cavity==0 {w.record("MANIFOLD_SOLID_BREP('Garnet',#$outer)")} else {
+        let inner=w.record("ORIENTED_CLOSED_SHELL('',*,#$cavity,.F.)")
+        w.record("BREP_WITH_VOIDS('Garnet',#$outer,(#$inner))")
+    }
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$item),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+pub fn offset_spheroid(a:f64,c:f64,d:f64,wall:bool) -> str fails {Error} {
+    let w=raised(false)
+    let base=parallel_ellipsoid(mut w,a,c,d)?
+    if wall {
+        if d>=0.0 {fail Error{reason:"inward wall required"}}
+        let outer=parallel_ellipsoid(mut w,a,c,0.0)?
+        return offset_solid(move w,outer,base)
+    }
+    offset_solid(move w,base,0)
+}
+
+@derive(std.Json)
+priv struct WallParam {thickness:f64=2.0}
+
+pub fn conic_offset_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        "scale/micro-cylinder-rim-rounded-unequally" => oval_loft([
+            parallel(0.05,0.0),parallel(0.05,0.035),parallel(0.05,0.07),
+            Oval{a:0.05,b:0.05,z:0.1,weight:std.f64.sqrt(0.5)},parallel(0.04,0.1)])?,
+        "fillet/elliptic-cylinder-rim" | "chamfer/elliptic-cylinder-rim" => elliptic_lip(10.0,6.0,8.0,2.0,V{},.Outside,id.starts_with("chamfer/"))?,
+        "fillet/elliptic-boss-root" => elliptic_lip(10.0,6.0,10.0,2.0,V{x:20.0,y:15.0,z:4.0},.Root,false)?,
+        "fillet/elliptic-hole-rim" | "chamfer/elliptic-hole-rim" => elliptic_lip(6.0,3.0,4.0,1.0,V{x:15.0,y:10.0,z:4.0},.Hole,id.starts_with("chamfer/"))?,
+        "offset/box-grown-by-oblate-spheroid" => ellipsoid_padded_box(V{x:6.0,y:4.0,z:2.5},V{x:3.0,y:3.0,z:2.0})?,
+        "offset/box-with-a-spheroidal-cavity-grown" => cube_with_oblate_cavity(10.0,6.0,3.0,1.0)?,
+        "offset/box-with-a-spheroidal-cavity-shrunk" => cube_with_oblate_cavity(10.0,6.0,3.0,-1.0)?,
+        "offset/elliptic-cylinder-grown" => elliptic_offset(5.0,3.0,10.0,1.0)?,
+        "offset/elliptic-cylinder-shrunk" => elliptic_offset(5.0,3.0,10.0,-1.0)?,
+        "offset/elliptic-cylinder-shrunk-past-its-curvature" => elliptic_offset(5.0,3.0,10.0,-2.5)?,
+        "offset/flat-elliptic-cylinder-grown" => elliptic_offset(10.0,2.0,10.0,1.0)?,
+        "offset/oblate-spheroid-grown" => offset_spheroid(6.0,3.0,1.0,false)?,
+        "shell/oblate-spheroid-hollowed" => offset_spheroid(6.0,3.0,-1.0,true)?,
+        "shell/prolate-spheroid-hollowed" => offset_spheroid(3.0,6.0,-1.0,true)?,
+        "shell/prolate-spheroid-past-its-tip-curvature" => {
+            let p=if params.is_empty() {WallParam{}} else {std.json.decode<WallParam>(params) catch {_=>fail Error{reason:"invalid wall parameter"}}}
+            offset_spheroid(4.0,10.0,-p.thickness,true)?
+        }
+        _ => fail Error{reason:"unsupported conic offset"}
+    }
+}
+

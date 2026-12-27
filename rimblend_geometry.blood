@@ -1,0 +1,137 @@
+namespace garnet
+
+priv fn rim_trim(rounded:bool,d:f64,height:f64) -> f64 {
+    if height>=d {return 0.0}
+    if !rounded {return d-height}
+    let x=d-height
+    x*x/(d+std.f64.sqrt(height*(2.0*d-height)))
+}
+
+priv fn rim_radii(s:RimBlend,z:f64) -> Vec<f64> {
+    if s.stock.kind==4 {return [0.0,rim_cone_radius(rim_profile(s),z)]}
+    let h=s.stock.h
+    let a=rim_trim(s.rounded,s.low,z)+rim_trim(s.rounded,s.high,h-z)
+    let b=rim_trim(s.rounded,s.bore_low,z)+rim_trim(s.rounded,s.bore_high,h-z)
+    [s.stock.inner+b,s.stock.r-a]
+}
+
+// Project onto each trimmed generator in the query's meridian plane.
+// Bracket the radial projection between the two endpoint rays.
+priv fn rim_near(a:garnet.revolution.Node,b:garnet.revolution.Node,r:f64,z:f64) -> RimSample {
+    if a.arc==0 {
+        let x=b.r-a.r
+        let y=b.z-a.z
+        let t=((r-a.r)*x+(z-a.z)*y)/(x*x+y*y)
+        return rim_eval(a,b,std.num.clamp(t,0.0,1.0))
+    }
+    let u=(r-a.cr)*(a.r-a.cr)+(z-a.cz)*(a.z-a.cz)
+    let v=(r-a.cr)*(b.r-a.cr)+(z-a.cz)*(b.z-a.cz)
+    let start=(a.r-a.cr)*(z-a.cz)-(a.z-a.cz)*(r-a.cr)
+    let end=(b.z-a.cz)*(r-a.cr)-(b.r-a.cr)*(z-a.cz)
+    let t=if start<=0.0 || end<=0.0 {if u>=v {0.0} else {1.0}} else {std.f64.atan2(start,u)/rim_sweep(a,b)}
+    rim_eval(a,b,t)
+}
+
+priv fn rim_point(s:RimBlend,p:[garnet.revolution.Node],cmd:str,point:XYZ) -> str {
+    let f=s.stock.frame
+    let q=rb_local(f,rx_sub(point,f.origin))
+    let r=std.f64.hypot(q.x,q.y)
+    let z=q.z
+    let inside=false
+    if z>=0.0 && z<=s.stock.h {
+        let radii=rim_radii(s,z)
+        inside=r>=radii[0] && r<=radii[1]
+    }
+    let best:f64=1e300
+    let foot=rim_eval(p[0],p[1],0.0)
+    let crease=false
+    let bend=0.0
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        if a.r==0.0 && b.r==0.0 {continue}
+        let m=rim_near(a,b,r,z)
+        let d=std.f64.hypot(r-m.r,z-m.z)
+        if std.f64.hypot(m.r-foot.r,m.z-foot.z)<=1e-9 && best<1e300 {
+            if std.f64.hypot(m.nr-foot.nr,m.nz-foot.nz)>1e-8 {crease=true}
+            best=std.num.min(best,d)
+        } else if d<best {
+            best=d
+            foot=m
+            crease=false
+            bend=if a.arc==0 {0.0} else {rim_sweep(a,b)/m.speed}
+        }
+    }
+    if cmd=="classify" {
+        if best<=1.01e-7 {return r#""on""#}
+        return if inside {r#""in""#} else {r#""out""#}
+    }
+    let radial=if r==0.0 {f.x} else {rb_world(f,.{x:q.x/r,y:q.y/r,z:0.0})}
+    if cmd=="closest" {
+        if inside {return std.json.encode(rx_array(point))}
+        let offset=rx_add(rx_scale(radial,foot.r),rx_scale(f.z,foot.z))
+        return std.json.encode(rx_array(rx_add(f.origin,offset)))
+    }
+    if crease || (foot.r<=1e-10 && std.f64.abs(foot.nr)>1e-8) {return "null"}
+    if cmd=="curvature" {
+        let k=if foot.r<=1e-10 {bend} else {foot.nr/foot.r}
+        return "[${std.num.max(k,bend)},${std.num.min(k,bend)}]"
+    }
+    if best>1e-6 {return "null"}
+    std.json.encode(rx_array(rx_add(rx_scale(radial,foot.nr),rx_scale(f.z,foot.nz))))
+}
+
+priv fn rim_support(p:[garnet.revolution.Node],u:f64,v:f64) -> f64 {
+    let m= -1e300
+    for k in 0..p.len() {
+        let a=p[k]
+        let b=p[(k+1)%p.len()]
+        m=std.num.max(m,u*a.r+v*a.z)
+        if a.arc!=0 && v*(a.r-a.cr)-u*(a.z-a.cz)>0.0 && u*(b.z-a.cz)-v*(b.r-a.cr)>0.0 {
+            m=std.num.max(m,u*a.cr+v*a.cz+std.f64.hypot(a.r-a.cr,a.z-a.cz)*std.f64.hypot(u,v))
+        }
+    }
+    m
+}
+
+priv fn rim_bounds(f:Placement,p:[garnet.revolution.Node]) -> Vec<Vec<f64>> {
+    let origin=rx_array(f.origin)
+    let x=rx_array(f.x)
+    let y=rx_array(f.y)
+    let z=rx_array(f.z)
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    for k in 0..3 {
+        let u=std.f64.hypot(x[k],y[k])
+        lo.push(origin[k]-rim_support(p,u,-z[k]))
+        hi.push(origin[k]+rim_support(p,u,z[k]))
+    }
+    [move lo,move hi]
+}
+
+priv fn rim_section(s:RimBlend,points:[XYZ],cmd:str,tol:f64) -> str fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let f=s.stock.frame
+    let n=rb_unit(points[1])?
+    let u=rx_len(rx_cross(n,f.z))
+    let v=rx_dot(n,f.z)
+    let offset=rx_dot(n,rx_sub(points[0],f.origin))
+    if u>1e-12 {
+        if cmd=="section_area" {return std.json.encode(rim_oblique(s,u,v,offset)?)}
+        if std.f64.abs(v)<1e-12 && std.f64.abs(offset)<1e-12 {return rim_meridian(s,n,tol)?}
+        fail .Unsupported
+    }
+    let z=rx_dot(rx_sub(points[0],f.origin),f.z)
+    if z<0.0 || z>s.stock.h {return if cmd=="section_area" {"0.0"} else {"[]"}}
+    let radii=rim_radii(s,z)
+    if cmd=="section_area" {return std.json.encode(std.f64.PI*rb_sqdiff(radii[1],radii[0]))}
+    if !(tol>0.0) {fail .Invalid}
+    let c=rx_add(f.origin,rx_scale(f.z,z))
+    let rings:Vec<Vec<Vec<f64>>>=[]
+    for r in radii {
+        if r>0.0 {rings.push(rb_ellipse(c,rx_scale(f.x,r),rx_scale(f.y,r),tol)?)}
+    }
+    std.json.encode(rings)
+}
+
+

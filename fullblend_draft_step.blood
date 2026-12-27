@@ -1,0 +1,66 @@
+namespace garnet.revolution
+
+priv fn db_table(mut w:Writer,outer:RollRow,inner:RollRow) -> u64 {
+    let a:Vec<u64>=[]
+    let b:Vec<u64>=[]
+    for id in outer.rims {w.use_edge(mut a,id,true)}
+    for i in 0..inner.rims.len() {w.use_edge(mut b,inner.rims[inner.rims.len()-1-i],false)}
+    let ea=w.record("EDGE_LOOP('',(${refs(a)}))")
+    let eb=w.record("EDGE_LOOP('',(${refs(b)}))")
+    let la=w.record("FACE_OUTER_BOUND('',#$ea,.T.)")
+    let lb=w.record("FACE_BOUND('',#$eb,.T.)")
+    let frame=w.frame(V{z:outer.z},V{z:1.0},V{x:1.0})
+    let plane=w.record("PLANE('',#$frame)")
+    w.record("ADVANCED_FACE('',(#$la,#$lb),#$plane,.T.)")
+}
+
+pub fn drafted_step(x:f64,y:f64,height:f64,path:[Node],lo:f64,hi:f64,angle:f64,
+                    radius:f64,inside:bool,root:bool,chamfer:bool) -> str fails {Error} {
+    db_shell(x,y,height,path,lo,hi,angle,radius,inside,root,chamfer,.None,0.0)?
+}
+
+pub fn db_shell(x:f64,y:f64,height:f64,path:[Node],lo:f64,hi:f64,angle:f64,
+                radius:f64,inside:bool,root:bool,chamfer:bool,frame:Option<AxisMap>,crown:f64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15,position:frame}
+    let faces:Vec<u64>=[]
+    let stock=[Node{r:-x,z:-y},Node{r:x,z:-y},Node{r:x,z:y},Node{r:-x,z:y}]
+    let bottom=roll_row(mut w,stock,0.0,0.0)?
+    let table=roll_row(mut w,stock,height,0.0)?
+    faces.push(roll_cap(mut w,bottom,false)?)
+    roll_faces(mut w,mut faces,stock,bottom,table,false)?
+    let sine=std.f64.sin(angle)
+    let cosine=std.f64.cos(angle)
+    let slope=sine/cosine
+    let d=radius*(1.0-sine)/cosine
+    let dz=radius*(1.0-sine)
+    let run=(hi-lo)*slope
+    if inside {
+        let floor=roll_row(mut w,path,lo,d)?
+        let turn=roll_row(mut w,path,lo+dz,-dz*slope)?
+        let mouth=roll_row(mut w,path,hi,-run)?
+        faces.push(db_table(mut w,table,mouth))
+        faces.push(roll_cap(mut w,floor,true)?)
+        roll_join(mut w,mut faces,path,floor,turn,true,[],radius,d,lo+radius,false,true)?
+        roll_join(mut w,mut faces,path,turn,mouth,false,[],run-dz*slope,0.0,0.0,false,true)?
+    } else if root {
+        let base=roll_row(mut w,path,lo,-d)?
+        let turn=roll_row(mut w,path,lo+dz,dz*slope)?
+        let top=roll_row(mut w,path,hi,run+crown)?
+        faces.push(db_table(mut w,table,base))
+        roll_join(mut w,mut faces,path,base,turn,true,[],radius,-d,lo+radius,true,false)?
+        roll_faces(mut w,mut faces,path,turn,top,crown>0.0)?
+        faces.push(roll_cap(mut w,top,true)?)
+    } else {
+        let end=if chamfer {radius} else {d}
+        let down=if chamfer {radius*cosine} else {dz}
+        let base=roll_row(mut w,path,lo,0.0)?
+        let turn=roll_row(mut w,path,hi-down,run-down*slope)?
+        let top=roll_row(mut w,path,hi,run+end)?
+        faces.push(db_table(mut w,table,base))
+        roll_faces(mut w,mut faces,path,base,turn,false)?
+        if chamfer {roll_faces(mut w,mut faces,path,turn,top,false)?}
+        else {roll_join(mut w,mut faces,path,turn,top,true,[],radius,run+d,hi-radius,false,false)?}
+        faces.push(roll_cap(mut w,top,true)?)
+    }
+    finish_faces(move w,faces)
+}

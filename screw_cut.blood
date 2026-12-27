@@ -1,0 +1,266 @@
+namespace garnet.revolution
+
+// Intersect a tool's screw envelope with z = 0. Its two walls are mirror
+// images for tools symmetric about x. The angular phase is atan2(y,x)-z/k
+// for k mm per radian. Rise and rotation then carry this entire section
+// along the axis. Use the same Bernstein spans for every shared boundary.
+pub struct ThreadTool {
+    pub kind:str,pub lead:f64=6.0,pub root:f64=4.0,pub outer:f64=5.0,pub half:f64=1.0,
+    pub reach:f64=8.0,pub start:f64=0.0,pub height:f64=20.0,
+    pub offset:f64=0.0,pub lean:f64=0.0,pub major:f64=0.0,pub radial:f64=1.0,pub axial:f64=1.0,pub slope:f64=0.0,
+    pub poles:Vec<V>=[],
+}
+priv struct ThreadSpan { kind:str, lo:f64,hi:f64,pieces:u64=1 }
+priv struct ThreadEdge { cp:Vec<V>,basis:Basis }
+
+// Solve A sin(b)+B cos(b)=C on the branch with positive derivative.
+priv fn thread_angle(a:f64,b:f64,c:f64) -> f64 {
+    std.f64.asin(c/std.f64.sqrt(a*a+b*b))-std.f64.atan2(b,a)
+}
+
+// At a regular contact the screw velocity (-y,x,k) is tangent to
+// the cutter. This gives a single sinusoid in wheel azimuth beta.
+priv fn thread_wheel(q:ThreadTool,t:f64,rim:bool) -> V {
+    let k=q.lead/(2.0*std.f64.PI)
+    let offset=q.offset
+    let h=std.f64.atan2(q.lean,k)
+    let c=std.f64.cos(h)
+    let s=std.f64.sin(h)
+    let cr=std.f64.cos(t)
+    let ca=std.f64.sin(t)
+    let r=q.major+q.radial*cr
+    let a=q.axial*ca
+    ca=ca*q.radial/q.axial
+    if q.kind=="wheel" {
+        cr=q.slope
+        ca=1.0
+        r=if rim {q.major} else {q.major-t}
+        a=if rim {0.0} else {cr*t}
+    }
+    let b=if q.kind=="ball" {0.0} else {thread_angle((offset*s+k*c)*cr,(a*cr-r*ca)*c,(k*s-offset*c)*ca)}
+    if rim {b=b*t}
+    let v=r*std.f64.sin(b)
+    V{x:offset-r*std.f64.cos(b),y:a*c+v*s,z:v*c-a*s}
+}
+
+priv fn thread_spline(p:[V],t:f64,k:f64) -> V {
+    // Uniform cubic supported at four consecutive poles. The second
+    // segment is needed only up to its contact with the outside radius.
+    let i:u64=if t<=1.0 {0} else {1}
+    let b=t-i.to_f64()
+    let a=1.0-b
+    let m=addv(mul(p[i],a*a*a),mul(p[i+1],4.0-6.0*b*b+3.0*b*b*b))
+    let n=addv(mul(p[i+2],4.0-6.0*a*a+3.0*a*a*a),mul(p[i+3],b*b*b))
+    let r=mul(addv(m,n),1.0/6.0)
+    let d=addv(addv(mul(vminus(p[i+1],p[i]),a*a),mul(vminus(p[i+2],p[i+1]),1.0+2.0*a*b)),
+               mul(vminus(p[i+3],p[i+2]),b*b))
+    V{x:r.x,y:k*d.x/d.z,z:-r.z}
+}
+
+priv fn thread_contact(q:ThreadTool,kind:str,t:f64) -> V {
+    let k=q.lead/(2.0*std.f64.PI)
+    if kind=="tip" {return V{x:q.root,y:t,z:-q.half}}
+    if q.kind=="square" {return V{x:t,y:q.reach,z:-q.half}}
+    if q.kind=="spline" {return thread_spline(q.poles,t,k)}
+    if q.kind=="cone" || q.kind=="drum" || q.kind=="slot" {
+        let slope=q.slope
+        let off=if q.kind=="slot" {q.reach} else {0.0}
+        let x=if kind=="rim" {q.root} else {t}
+        let r=q.half+(x-q.root)*slope
+        let b=thread_angle(k,-x-r*slope,off*slope)
+        if kind=="rim" {b=std.f64.HALF_PI*(1.0-t)+t*b}
+        return V{x,y:off+r*std.f64.cos(b),z:-r*std.f64.sin(b)}
+    }
+    thread_wheel(q,t,kind=="rim")
+}
+
+priv fn thread_radius(p:V) -> f64 {std.f64.sqrt(p.x*p.x+p.y*p.y)}
+
+priv fn thread_flank(q:ThreadTool) -> Vec<ThreadSpan> fails {Error} {
+    let out:Vec<ThreadSpan>=[]
+    if q.kind=="square" {
+        let y=std.f64.sqrt(q.outer*q.outer-q.root*q.root)
+        out.push(.{kind:"tip",lo:0.0,hi:std.num.min(y,q.reach)})
+        if y>q.reach {out.push(.{kind:"wall",lo:q.root,hi:std.f64.sqrt(q.outer*q.outer-q.reach*q.reach)})}
+        return out
+    }
+    if q.kind=="slot" {out.push(.{kind:"tip",lo:0.0,hi:q.reach})}
+    if q.kind=="drum" || q.kind=="slot" || q.kind=="wheel" {out.push(.{kind:"rim",lo:0.0,hi:1.0})}
+    let low=if q.kind=="cone" || q.kind=="drum" || q.kind=="slot" {q.root} else {0.0}
+    let high=if low>0.0 {q.outer} else if q.kind=="spheroid" {0.7}
+        else if q.kind=="spline" {1.18} else if q.kind=="ball" {std.f64.HALF_PI} else if q.kind=="wheel" {1.1} else {1.53}
+    if !(thread_radius(thread_contact(q,"wall",high))>=q.outer) {
+        fail Error{reason:"unbracketed crest"}
+    }
+    for i in 0..58 {
+        let m=0.5*(low+high)
+        if thread_radius(thread_contact(q,"wall",m))<q.outer {low=m} else {high=m}
+    }
+    let a=if q.kind=="cone" || q.kind=="drum" || q.kind=="slot" {q.root} else {0.0}
+    if q.kind=="spline" && high>1.0 {
+        out.push(.{kind:"wall",lo:a,hi:1.0,pieces:10})
+        a=1.0
+    }
+    out.push(.{kind:"wall",lo:a,hi:high,pieces:if q.kind=="spline" {10} else {5}})
+    out
+}
+
+priv fn thread_coordinate(q:ThreadTool,section:ThreadSpan,t:f64,mirror:bool) -> V {
+    let p=section.lo*(1.0-t)+section.hi*t
+    let k=q.lead/(2.0*std.f64.PI)
+    let angle=p
+    let r=if section.kind=="outer" {q.outer} else {q.root}
+    if section.kind!="outer" && section.kind!="root" {
+        let tool=thread_contact(q,section.kind,p)
+        angle=std.f64.atan2(tool.y,tool.x)-tool.z/k
+        r=thread_radius(tool)
+    }
+    let theta=if mirror {-angle} else {angle}
+    rotate_flat(V{x:r},theta-q.start/k)
+}
+
+priv fn thread_span(q:ThreadTool,section:ThreadSpan,mirror:bool,d:u64,basis:[Vec<f64>]) -> ThreadEdge {
+    let cp:Vec<V>=[]
+    let n=section.pieces
+    for j in 0..n {
+        let samples:Vec<V>=[]
+        for i in 0..=d {
+            let t=(j*d+i).to_f64()/(n*d).to_f64()
+            samples.push(thread_coordinate(q,section,if mirror {1.0-t} else {t},mirror))
+        }
+        let row=interpolating_control(samples,basis)
+        for i in 0..d {cp.push(row[i])}
+        if j==n-1 {cp.push(row[d])}
+    }
+    ThreadEdge{cp:move cp,basis:equal_spans(d,n)}
+}
+
+priv fn thread_boundary(q:ThreadTool) -> Vec<ThreadEdge> fails {Error} {
+    let d:u64=10
+    let basis=cardinal(d)
+    let parts=thread_flank(q)?
+    let path:Vec<ThreadEdge>=[]
+    let half=q.half*2.0*std.f64.PI/q.lead
+    if half>0.0 {
+        path.push(thread_span(q,ThreadSpan{kind:"root",lo:-half,hi:half,pieces:4},false,d,basis))
+    }
+    for s in parts {path.push(thread_span(q,s,false,d,basis))}
+    let last=parts[parts.len()-1]
+    let p=thread_contact(q,last.kind,last.hi)
+    let angle=std.f64.atan2(p.y,p.x)-2.0*std.f64.PI*p.z/q.lead
+    if angle<std.f64.PI-1e-12 {
+        let span=ThreadSpan{kind:"outer",lo:angle,hi:2.0*std.f64.PI-angle,pieces:4}
+        path.push(thread_span(q,span,false,d,basis))
+    }
+    for j in 0..parts.len() {path.push(thread_span(q,parts[parts.len()-1-j],true,d,basis))}
+    path
+}
+
+priv fn thread_rail(h:f64,lead:f64,spans:u64,d:u64) -> Vec<V> {
+    let basis=cardinal(d)
+    let cp:Vec<V>=[]
+    for j in 0..spans {
+        let samples:Vec<V>=[]
+        for i in 0..=d {
+            let z=h*(j*d+i).to_f64()/(spans*d).to_f64()
+            samples.push(rotate_flat(V{x:1.0,z},z*2.0*std.f64.PI/lead))
+        }
+        let row=interpolating_control(samples,basis)
+        for i in 0..d {cp.push(row[i])}
+        if j==spans-1 {cp.push(row[d])}
+    }
+    cp
+}
+
+priv fn thread_map(p:V,s:V) -> V {
+    V{x:p.x*s.x-p.y*s.y,y:p.x*s.y+p.y*s.x,z:p.z+s.z}
+}
+
+priv fn thread_strip(mut w:Writer,mut faces:Vec<u64>,path:[ThreadEdge],rail:[V],v:Basis) fails {Error} {
+    let a=rail[0]
+    let b=rail[rail.len()-1]
+    let nv=rail.len()
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    let seams:Vec<u64>=[]
+    for edge in path {
+        let p=edge.cp[0]
+        let line:Vec<V>=[]
+        for s in rail {line.push(thread_map(p,s))}
+        let start=w.vertex(line[0])
+        let end=w.vertex(line[nv-1])
+        let support=polynomial_curve(mut w,line,v)
+        seams.push(w.edge(start,end,support))
+        low.push(start)
+        high.push(end)
+    }
+    let bottom:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    for j in 0..path.len() {
+        let s=path[j]
+        let k=(j+1)%path.len()
+        let cp:Vec<V>=[]
+        let l:Vec<V>=[]
+        let r:Vec<V>=[]
+        for p in s.cp {
+            for t in rail {cp.push(thread_map(p,t))}
+            l.push(thread_map(p,a))
+            r.push(thread_map(p,b))
+        }
+        if norm(vminus(s.cp[s.cp.len()-1],path[k].cp[0]))>1.0e-9 {fail Error{reason:"profile gap"}}
+        let surf=polynomial_patch(mut w,cp,nv,s.basis,v)
+        let left=polynomial_curve(mut w,l,s.basis)
+        let right=polynomial_curve(mut w,r,s.basis)
+        let lo=w.edge(low[j],low[k],left)
+        let hi=w.edge(high[j],high[k],right)
+        let ring:Vec<u64>=[]
+        w.use_edge(mut ring,lo,true)
+        w.use_edge(mut ring,seams[k],true)
+        w.use_edge(mut ring,hi,false)
+        w.use_edge(mut ring,seams[j],false)
+        faces.push(w.face(ring,surf,true))
+        bottom.push(lo)
+        w.use_edge(mut top,hi,true)
+    }
+    let under:Vec<u64>=[]
+    for i in 0..bottom.len() {w.use_edge(mut under,bottom[bottom.len()-1-i],false)}
+    let base=plane_at(mut w,V{z:a.z},V{x:1.0},V{z:-1.0})?
+    let end=plane_at(mut w,V{z:b.z},V{x:1.0},V{z:1.0})?
+    faces.push(w.face(under,base,true))
+    faces.push(w.face(top,end,true))
+}
+
+priv fn thread_frame() -> AxisMap {
+    AxisMap{o:V{},x:mul(V{x:2.0,y:-2.0,z:1.0},1.0/3.0),
+        y:mul(V{x:2.0,y:1.0,z:-2.0},1.0/3.0),z:mul(V{x:1.0,y:2.0,z:2.0},1.0/3.0)}
+}
+
+/// Sweep a symmetric radial cutter through a round bar. This evaluator is
+/// for through cuts with one connected, monotone contact branch per side.
+/// Spline cutters supply the five active poles of a two-span cubic in x,z.
+/// Wheel lean is given as the helix radius, so tan(h)=lean/(lead/2pi).
+pub fn screw_cut(tool:ThreadTool,position:Option<AxisMap>) -> str fails {Error} {
+    let q=tool.clone()
+    if !(q.lead>0.0 && q.root>0.0 && q.outer>q.root && q.height>0.0 &&
+         q.half>=0.0 && q.half*2.0<q.lead && q.height/q.lead<=128.0) {
+        fail Error{reason:"invalid thread dimensions"}
+    }
+    if q.kind=="spline" && q.poles.len()!=5 {fail Error{reason:"invalid spline"}}
+    if !(q.kind=="square" || q.kind=="spline" || q.kind=="ball" || q.kind=="torus" ||
+         q.kind=="spheroid" || q.kind=="wheel" || q.kind=="cone" || q.kind=="slot" || q.kind=="drum") {
+        fail Error{reason:"unknown tool"}
+    }
+    if q.kind=="square" && q.half*4.0>q.lead {
+        let alpha=std.f64.PI*(1.0-2.0*q.half/q.lead)
+        let crest=q.root/std.f64.cos(alpha)
+        if q.reach>=q.root*std.f64.tan(alpha) {q.outer=std.num.min(q.outer,crest)}
+    }
+    let w=Writer{data:header(),id:15,position}
+    let faces:Vec<u64>=[]
+    let path=thread_boundary(q)?
+    let spans:u64=1
+    while spans.to_f64()*q.lead<q.height*4.0 {spans+=1}
+    let rail=thread_rail(q.height,q.lead,spans,10)
+    thread_strip(mut w,mut faces,path,rail,equal_spans(10,spans))?
+    finish_faces(move w,faces)
+}

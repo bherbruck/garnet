@@ -1,0 +1,223 @@
+namespace garnet
+
+// A straight and an inclined wall meet a common floor. The first
+// rounds are cylinders. The second centreline runs successively on
+// both cylinders, one cylinder and a plane, and finally on two planes.
+priv struct ChOblique {
+    f:Placement,lo:XYZ,size:XYZ,slope:f64,r:f64,d:f64=0.0,
+    angle:f64,a:f64,volume:f64=0.0,area:f64=0.0
+}
+@derive(Copy)
+priv struct ChContacts {c:XYZ,v:XYZ,l:XYZ,m:XYZ,dl:XYZ,dm:XYZ}
+
+priv fn ch_oblique_path(s:ChOblique,t:f64) -> ChContacts {
+    let sn=std.f64.sin(t)
+    let cs=std.f64.cos(t)
+    let k=s.r-s.d
+    let c=XYZ {x:s.a-k*sn,y:s.r-k*sn,z:s.r-k*cs}
+    let v=XYZ {x:-k*cs,y:-k*cs,z:k*sn}
+    let l=XYZ {x:-sn,y:0.0,z:-cs}
+    let dl=XYZ {x:-cs,y:0.0,z:sn}
+    let m=XYZ {x:0.0,y:-sn,z:-cs}
+    let dm=XYZ {x:0.0,y:-cs,z:sn}
+    if t>std.f64.HALF_PI {
+        c.y=s.d
+        v.y=0.0
+        m=pr_xy(0.0,-1.0)
+        dm=rx_zero()
+    }
+    if t>std.f64.HALF_PI+s.angle {
+        c.x=s.slope*c.z+s.d/std.f64.cos(s.angle)
+        v.x=s.slope*v.z
+        l=XYZ {x:-std.f64.cos(s.angle),y:0.0,z:std.f64.sin(s.angle)}
+        dl=rx_zero()
+    }
+    .{c,v,l,m,dl,dm}
+}
+
+// Use the volume flux (x-X,0,0) over the void. The three openings
+// of the pocket contribute no flux. Surface areas are accumulated from
+// the same two contact curves and interpolated unit normals.
+priv fn ch_oblique_rate(s:ChOblique,t:f64) -> ChStrip {
+    let q=ch_oblique_path(s,t)
+    let p=rx_add(q.c,rx_scale(q.l,s.d))
+    let u=rx_add(q.c,rx_scale(q.m,s.d))
+    let v=rx_add(q.v,rx_scale(q.dl,s.d))
+    let w=rx_add(q.v,rx_scale(q.dm,s.d))
+    let y=s.size.y-p.y
+    let x=s.size.x-u.x
+    let res=ChStrip {vol:(s.size.x-p.x)*v.z*y,
+        area:std.f64.hypot(v.x,v.z)*y+std.f64.hypot(w.y,w.z)*x}
+    if s.d==0.0 {return res}
+    for k in 0..16 {
+        let g=ch_gauss(k)
+        let a=sw_mix(q.l,q.m,g.x)
+        let n=rx_scale(a,1.0/rx_len(a))
+        let dt=sw_mix(q.dl,q.dm,g.x)
+        let db=rx_sub(q.m,q.l)
+        let velocity=rx_add(q.v,rx_scale(rx_sub(dt,rx_scale(n,rx_dot(n,dt))),s.d/rx_len(a)))
+        let tangent=rx_scale(rx_sub(db,rx_scale(n,rx_dot(n,db))),s.d/rx_len(a))
+        let normal=rx_cross(tangent,velocity)
+        res.area+=rx_len(normal)*g.y
+        res.vol+=(q.c.x+s.d*n.x-s.size.x)*normal.x*g.y
+    }
+    res
+}
+
+priv fn ch_oblique_measure(mut s:ChOblique) fails {RectError} {
+    let x=s.size.x
+    let y=s.size.y
+    let h=s.size.z
+    let r=s.r
+    let d=s.d
+    let cs=std.f64.cos(s.angle)
+    let sn=std.f64.sin(s.angle)
+    let top=std.f64.HALF_PI+s.angle
+    let high=std.num.max(std.f64.HALF_PI,top)
+    let low=std.num.min(std.f64.HALF_PI,top)
+    let end=ch_oblique_path(s,high)
+    let first=end.c.z+d*sn
+    let z=end.c.z
+    if h<=std.num.max(first,z) {fail .Unsupported}
+    let tall=rx_sub(s.size,s.lo)
+    let vol=0.0f64
+    let area=(x-s.a)*(y-r)
+    let width=x-s.slope*(h+first)*0.5
+    vol+=(y-d)*width*(h-first)
+    area+=(y-d)*(h-first)/cs+(h-z)*(x-d/cs-s.slope*(h+z)*0.5)
+    for j in 0..16 {
+        let g=ch_gauss(j)
+        let t=g.x*std.f64.HALF_PI
+        let ct=std.f64.cos(t)
+        let dz=h-z-d*sn*ct
+        let span=dz*d*std.f64.HALF_PI*g.y/cs
+        let middle=end.c.x-d*cs*ct+s.slope*dz*0.5
+        area+=span
+        vol+=span*cs*ct*(x-middle)
+    }
+    let limits=[0.0f64,low,high]
+    for i in 0..2 {
+        let width=(limits[i+1]-limits[i])/3.0
+        for k in 0..3 {for j in 0..16 {
+            let g=ch_gauss(j)
+            let dm=ch_oblique_rate(s,limits[i]+(k.to_f64()+g.x)*width)
+            area+=dm.area*g.y*width
+            vol+=dm.vol*g.y*width
+        }}
+    }
+    let factor=1.0-std.f64.PI/4.0
+    let opening_x=y*h-r*r*factor
+    let opening_top=y*(x-s.slope*h)-d*d*factor/cs
+    let height=r*(1.0+sn)
+    let curved=(x-s.a)*height+r*r*(top*0.5-std.f64.sin(2.0*top)*0.25)
+    let opening_y=curved+(h-height)*(x-s.slope*(h+height)*0.5)
+    s.volume=tall.x*tall.y*tall.z-vol
+    s.area=2.0*(tall.x*tall.y+tall.x*tall.z+tall.y*tall.z)+area-opening_x-opening_y-opening_top
+    if !(s.volume>0.0 && s.area>0.0) {fail .Failed}
+}
+
+priv fn ch_oblique_base(p:PolySolid,edges:[XYZ],r:f64) -> WireSolid fails {RectError} {
+    if edges.len()!=2 || p.vertices.len()<8 || std.f64.abs(edges[0].z-edges[1].z)>1e-8 ||
+       (edges[0].x-edges[1].x)*(edges[0].y-edges[1].y)>=0.0 {fail .Unsupported}
+    let f=rb_origin_frame()
+    f.origin=rx_min(edges[0],edges[1])
+    let lo=rx_zero()
+    let size=rx_zero()
+    for point in p.vertices {
+        let q=rx_sub(point,f.origin)
+        lo=rx_min(lo,q)
+        size=rx_max(size,q)
+    }
+    if std.num.max(std.num.max(lo.x,lo.y),lo.z)>=0.0 || std.num.min(std.num.min(size.x,size.y),size.z)<=2.0*r {fail .Unsupported}
+    let tall=rx_sub(size,lo)
+    let total=tall.x*tall.y*tall.z
+    let mass=pp_mass(p)
+    let slope=2.0*(size.x-(total-mass.v)/(size.y*size.z))/size.z
+    if std.f64.abs(slope)>0.75 || std.f64.abs(slope)<1e-9 || slope*size.z<=lo.x || slope*size.z>=size.x {fail .Unsupported}
+    // Each B-rep facet must be on one of the six stock or three cavity planes.
+    let found=false
+    for face in p.facets {
+        let ok=false
+        for i in 0..9 {
+            let entire=true
+            for id in face {
+                let q=rx_sub(p.vertices[id],f.origin)
+                let gap=if i<3 {rx_at(q,i)-rx_at(lo,i)} else if i<6 {rx_at(q,i-3)-rx_at(size,i-3)}
+                    else if i==6 {q.x-slope*q.z} else if i==7 {q.y} else {q.z}
+                if std.f64.abs(gap)>1e-7 {entire=false;break}
+            }
+            if entire {ok=true;if i==6 {found=true};break}
+        }
+        if !ok {fail .Unsupported}
+    }
+    if !found {fail .Unsupported}
+    let angle=std.f64.atan2(slope,1.0)
+    let a=r*(1.0+std.f64.sin(angle))/std.f64.cos(angle)
+    let s=ChOblique {f,lo,size,slope,r,angle,a}
+    ch_oblique_measure(mut s)?
+    .Change(.Oblique(move s))
+}
+
+priv fn ch_oblique_round(s:ChOblique,p:XYZ,r:f64) -> WireSolid fails {RectError} {
+    let q=pr_local(s.f,p)
+    if s.d>0.0 || r>s.r || q.z>s.size.z || q.z<s.r*(1.0+std.num.max(0.0,std.f64.sin(s.angle))) ||
+       std.f64.abs(q.y)>1e-7 || std.f64.abs(q.x-s.slope*q.z)>1e-7 {fail .Unsupported}
+    let result=s.clone()
+    result.d=r
+    ch_oblique_measure(mut result)?
+    .Change(.Oblique(move result))
+}
+
+priv fn ch_oblique_gap(s:ChOblique,p:XYZ) -> f64 {
+    let q=pr_local(s.f,p)
+    let b=rx_max(rx_sub(s.lo,q),rx_sub(q,s.size))
+    let box=std.num.max(b.x,std.num.max(b.y,b.z))
+    if box>1e-7 {return box}
+    let sn=std.f64.sin(s.angle)
+    let cs=std.f64.cos(s.angle)
+    let x=cs*q.x-sn*q.z
+    let gap=std.num.max(-q.z,std.num.max(-x,-q.y))
+    let a=s.r-q.z
+    if a>0.0 && q.y<s.r {gap=std.num.max(gap,std.f64.hypot(a,s.r-q.y)-s.r)}
+    if q.x<s.a && (q.x-s.a)*sn-a*cs<0.0 {gap=std.num.max(gap,std.f64.hypot(s.a-q.x,a)-s.r)}
+    if gap<=1e-7 && s.d>0.0 {
+        let top=std.f64.HALF_PI+std.num.max(0.0,s.angle)
+        let end=ch_oblique_path(s,top)
+        let touch=rx_dot(rx_sub(q,end.c),.{x:sn,y:0.0,z:cs})
+        if touch>=0.0 && end.v.z>0.0 {
+            if x<s.d && q.y<s.d {gap=std.num.max(gap,std.f64.hypot(s.d-x,s.d-q.y)-s.d)}
+        } else if q.y<s.r && q.x<s.a {
+            let lo=0.0f64
+            let hi=top
+            for _ in 0..42 {
+                let t=(lo+hi)*0.5
+                let u=ch_oblique_path(s,t)
+                if rx_dot(u.v,rx_sub(q,u.c))>0.0 {lo=t} else {hi=t}
+            }
+            let contact=ch_oblique_path(s,(lo+hi)*0.5)
+            let v=rx_sub(q,contact.c)
+            let a=rx_dot(v,contact.l)
+            let b=rx_dot(v,contact.m)
+            let c=rx_dot(contact.l,contact.m)
+            if a>=b*c && b>=a*c {gap=std.num.max(gap,rx_len(v)-s.d)}
+        }
+    }
+    std.num.max(box,-gap)
+}
+
+priv fn ch_oblique_query(s:ChOblique,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "check"=>if s.volume>0.0 && s.area>0.0 {"[]"} else {fail .Failed}
+        "classify"=>{
+            let labels:Vec<str>=[]
+            for p in points {
+                let gap=ch_oblique_gap(s,p)
+                labels.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            std.json.encode(labels)
+        }
+        _=>fail .Unsupported
+    }
+}

@@ -1,0 +1,209 @@
+namespace garnet
+
+// A trihedral blend is described in coordinates measured inward from
+// the selected vertex. Frame axes may be reflected. Section radii
+// approach a shared rolling-ball octant through a C2 quintic law.
+@derive(Copy)
+pub struct CornerBlend {f:Placement,width:XYZ,rad:XYZ,core:f64,extent:f64,w:f64=0.0}
+
+priv fn vc_max(v:XYZ) -> f64 {std.num.max(v.x,std.num.max(v.y,v.z))}
+priv fn vc_axis(i:u64) -> XYZ {fb_permute(i,1.0,0.0,0.0)}
+
+priv fn vc_corner(a:RectBody,marks:[XYZ],values:[f64],setback:f64) -> CornerBlend fails {RectError} {
+    if a.cells.len()!=1 || marks.len()!=3 || values.len()!=3 {fail .Unsupported}
+    let stock=rb_frame(a.frame) ?? fail .Unsupported
+    let b=a.cells[0]
+    let signs:Vec<f64>=Vec.filled(3,0.0)
+    let rad:Vec<f64>=Vec.filled(3,0.0)
+    for k in 0..3 {
+        let p=pr_local(stock,marks[k])
+        let axis=3u64
+        for i in 0..3 {
+            let x=rx_at(p,i)
+            let lo=rx_at(b.lo,i)
+            let hi=rx_at(b.hi,i)
+            if x>lo+1e-7 && x<hi-1e-7 {
+                if axis!=3 {fail .Invalid}
+                axis=i
+            } else {
+                let s:f64=if std.f64.abs(x-lo)<1.01e-7 {1.0} else if std.f64.abs(x-hi)<1.01e-7 {-1.0} else {0.0}
+                if s==0.0 {fail .Invalid}
+                if signs[i]!=0.0 && signs[i]!=s {fail .Unsupported}
+                signs[i]=s
+            }
+        }
+        if axis>2 || rad[axis]!=0.0 {fail .Unsupported}
+        if !(values[k]>0.0) {fail .Invalid}
+        rad[axis]=values[k]
+    }
+    let origin=XYZ{x:if signs[0]>0.0 {b.lo.x}else{b.hi.x},y:if signs[1]>0.0 {b.lo.y}else{b.hi.y},
+                   z:if signs[2]>0.0 {b.lo.z}else{b.hi.z}}
+    let f=Placement {origin:rx_world(stock,origin),x:rx_scale(stock.x,signs[0]),
+                     y:rx_scale(stock.y,signs[1]),z:rx_scale(stock.z,signs[2])}
+    let width=rx_sub(b.hi,b.lo)
+    let radii=XYZ{x:rad[0],y:rad[1],z:rad[2]}
+    let largest=vc_max(radii)
+    let core=if setback>0.0 {largest+0.3*(setback-largest)} else {largest}
+    let shortest=std.num.min(width.x,std.num.min(width.y,width.z))
+    let extent=if setback>0.0 {setback} else {std.num.min(shortest,2.0*core)}
+    if !(largest<=core && core<extent && extent<=shortest) {fail .Unsupported}
+    .{f,width,rad:radii,core,extent}
+}
+
+priv fn vc_bevel(a:RectBody,s:CornerBlend) -> BlendBody fails {RectError} {
+    let p=poly_from_rect(a)?
+    for i in 0..3 {
+        let n=rx_vector(s.f,rx_sub(fb_ones(1.0),vc_axis(i)))
+        let origin=rx_add(s.f.origin,rx_scale(n,rx_at(s.rad,i)*0.5))
+        let halves=poly_split(p,origin,n)?
+        p=move halves.positive
+    }
+    .Extended(.Beveled(move p))
+}
+
+@derive(Copy)
+priv struct VcSize {radius:f64,slope:f64}
+
+priv fn vc_size(s:CornerBlend,axis:u64,d:f64) -> VcSize {
+    let target=rx_at(s.rad,axis)
+    if d>=s.extent {return .{radius:target,slope:0.0}}
+    if d<=s.core || target==s.core {return .{radius:s.core,slope:0.0}}
+    let u=(d-s.core)/(s.extent-s.core)
+    let q=u*u*u*(10.0+u*(6.0*u-15.0))
+    let slope=(target-s.core)*30.0*u*u*(1.0-u)*(1.0-u)/(s.extent-s.core)
+    .{radius:s.core+(target-s.core)*q,slope}
+}
+
+priv fn vc_measure(s:CornerBlend) -> Vec<f64> {
+    if s.w>0.0 {return fv_measure(s)}
+    let w=s.width
+    let r=s.core
+    let pi=std.f64.PI
+    let oct=vc_octant(s.w)
+    let loss=(1.0-oct[0])*r*r*r
+    // Start with the stock. The central octant replaces three squares.
+    let area=2.0*(w.x*w.y+w.y*w.z+w.z*w.x)-(3.0-oct[1])*r*r
+    for k in 0..3 {
+        let h=rx_at(w,k)-s.extent
+        let end=rx_at(s.rad,k)
+        loss+=h*(1.0-pi/4.0)*end*end
+        let length=0.0
+        for i in 0..16 {
+            let g=pr_gauss(i)
+            length+=g[1]*vc_arc_factor(s.w,g[0],0.0)
+        }
+        area+=h*(length-2.0)*end
+        // Replace the contact strips on both side planes and trim the
+        // opposite flat end by the area removed from the cross-section.
+        area-=(1.0-pi/4.0)*end*end
+        for i in 0..16 {
+            let z=pr_gauss(i)
+            let size=vc_size(s,k,r+(s.extent-r)*z[0])
+            let weight=(s.extent-r)*z[1]
+            let a=size.radius
+            loss+=weight*(1.0-pi/4.0)*a*a
+            area-=2.0*weight*a
+            for j in 0..16 {
+                let t=pr_gauss(j)
+                area+=weight*a*t[1]*vc_arc_factor(s.w,t[0],size.slope)
+            }
+        }
+    }
+    [w.x*w.y*w.z-loss,area]
+}
+
+priv fn vc_pick(s:CornerBlend,p:XYZ) -> SmoothPick {
+    let i=if p.x>=p.y && p.x>=p.z {0u64} else if p.y>=p.z {1u64} else {2u64}
+    let size=vc_size(s,i,rx_at(p,i))
+    let r=size.radius
+    let q=rx_max(rx_zero(),rx_sub(fb_ones(r),p))
+    let l=rx_len(q)
+    let best=SmoothPick {gap:l-r,n:rx_zero(),k:0.0}
+    if s.w>0.0 {best=fv_pick(s,p)} else if l>0.0 {
+        let g=rx_add(rx_scale(q,-1.0/l),rx_scale(vc_axis(i),size.slope*(fb_sum(q)/l-1.0)))
+        let len=rx_len(g)
+        best.n=rx_scale(g,1.0/len)
+        best.gap/=len
+    }
+    for k in 0..3 {
+        best=sm_better(best,.{gap:rx_at(p,k)-rx_at(s.width,k),n:vc_axis(k),k:0.0})
+    }
+    best
+}
+
+// Intersect the ray with the stock first. Bracket boundary crossings on
+// the clipped segment and polish each to below the modelling tolerance.
+priv fn vc_ray(s:CornerBlend,points:[XYZ]) -> Vec<f64> fails {RectError} {
+    if points.len()!=2 {fail .Invalid}
+    let o=pr_local(s.f,points[0])
+    let d=rb_local(s.f,rb_unit(points[1])?)
+    let lo=0.0
+    let hi=1e300
+    for i in 0..3 {
+        let a=rx_at(o,i)
+        let b=rx_at(d,i)
+        let w=rx_at(s.width,i)
+        if b==0.0 {
+            if a<0.0 || a>w {return []}
+            continue
+        }
+        let u= -a/b
+        let v=(w-a)/b
+        lo=std.num.max(lo,std.num.min(u,v))
+        hi=std.num.min(hi,std.num.max(u,v))
+    }
+    if lo>hi {return []}
+    let hits:Vec<f64>=[]
+    let last=lo
+    let value=vc_pick(s,rx_add(o,rx_scale(d,lo))).gap
+    if std.f64.abs(value)<1e-10 {hits.push(lo)}
+    for j in 1..33 {
+        let t=lo+(hi-lo)*j.to_f64()/32.0
+        let q=vc_pick(s,rx_add(o,rx_scale(d,t))).gap
+        if value*q<0.0 {
+            let a=last
+            let b=t
+            for _ in 0..48 {
+                let m=0.5*(a+b)
+                let gap=vc_pick(s,rx_add(o,rx_scale(d,m))).gap
+                if (gap<0.0)==(value<0.0) {a=m} else {b=m}
+            }
+            let pos=0.5*(a+b)
+            if hits.is_empty() || pos-hits[hits.len()-1]>1e-9 {hits.push(pos)}
+        }
+        if std.f64.abs(q)<1e-10 && (hits.is_empty() || t-hits[hits.len()-1]>1e-9) {hits.push(t)}
+        last=t
+        value=q
+    }
+    hits
+}
+
+priv fn vc_query(s:CornerBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(vc_measure(s)[1])
+        "volume" => std.json.encode(vc_measure(s)[0])
+        "check" => {
+            let m=vc_measure(s)
+            if !(m[0]>0.0 && m[1]>0.0 && std.f64.is_finite(m[0]+m[1])) {fail .Failed}
+            "[]"
+        }
+        "betti" => "[1,0,0]"
+        "raycast" => std.json.encode(vc_ray(s,points)?)
+        "classify" | "normal" | "curvature" => {
+            let items:Vec<str>=[]
+            for p in points {
+                let q=vc_pick(s,pr_local(s.f,p))
+                if cmd=="classify" {
+                    items.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if q.crease {items.push("null")}
+                else if cmd=="curvature" {items.push(vc_curve(s,pr_local(s.f,p),q.n))}
+                else if std.f64.abs(q.gap)>1.01e-7 {items.push("null")}
+                else {items.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let result=std.text.join(items,",")
+            "[$result]"
+        }
+        _ => fail .Unsupported
+    }
+}
+

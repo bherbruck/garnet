@@ -1,0 +1,80 @@
+namespace garnet
+
+// Invert the projected contact at a given y. Parameter x stays
+// monotone on every regular patch, including across a C1 seam.
+priv fn fk_target(q:FkStation,y:f64,r:f64) -> f64 {
+    if q.angle==0.0 {return std.num.clamp(y/q.top.y,0.0,1.0)}
+    std.num.min(1.0,std.f64.acos(std.num.clamp(1.0-y/r,-1.0,1.0))/q.angle)
+}
+priv fn fk_pick(s:KnotBlend,p:XYZ) -> SmoothPick fails {RectError} {
+    let point=pr_local(s.f,p)
+    let side=SmoothPick {gap: -point.x,n:pr_xy(-1.0,0.0),k:0.0}
+    side=sm_better(side,.{gap:point.x-s.w,n:pr_xy(1.0,0.0),k:0.0})
+    side=sm_better(side,.{gap: -point.y,n:pr_xy(0.0,-1.0),k:0.0})
+    side=sm_better(side,.{gap:point.y-s.d,n:pr_xy(0.0,1.0),k:0.0})
+    side=sm_better(side,.{gap: -point.z,n:rx_scale(vc_axis(2),-1.0),k:0.0})
+    if side.gap>1.01e-7 {return side}
+    let x=std.num.clamp(point.x,0.0,s.w)
+    let y=std.num.clamp(point.y,0.0,s.d)
+    let g=fk_top(s,x,y)
+    let n=rb_unit(.{x: -g.du,y: -g.dv,z:1.0})?
+    let top=SmoothPick {gap:(point.z-g.z)*n.z,n,k:0.0}
+    if y>=2.0*s.r || top.gap>1.01e-7 {return sm_better(side,top)}
+    let left=0.0
+    let right=s.w
+    let u=x
+    for k in 0..72 {
+        let q=fk_station(s,u)?
+        let t=fk_target(q,y,s.r)
+        let a=fk_jet(q,t,s.r)
+        let du=a.p.x-x
+        if std.f64.abs(du)<1e-11 {
+            if y>=q.top.y {return sm_better(side,top)}
+            let normal=n
+            if s.round {normal=rb_unit(rx_sub(a.p,q.center))?}
+            else {
+                let i=fk_station(s,std.num.max(0.0,u-1e-5))?
+                let j=fk_station(s,std.num.min(s.w,u+1e-5))?
+                normal=rb_unit(rx_cross(rx_sub(fk_jet(j,t,s.r).p,fk_jet(i,t,s.r).p),a.dt))?
+            }
+            let gap=point.z-a.p.z
+            if s.round {
+                // At wall contact the envelope is vertical and the
+                // signed vertical error must not be scaled to zero.
+                if gap>0.0 {gap=rx_len(rx_sub(point,q.center))-s.r}
+                else {gap*=std.num.max(normal.z,1e-7)}
+            } else {gap*=normal.z}
+            return sm_better(side,.{gap,n:normal,k:0.0})
+        }
+        if du>0.0 {right=u} else {left=u}
+        let step=u-du
+        u=if k<10 && step>left && step<right {step} else {0.5*(left+right)}
+    }
+    fail .Failed
+}
+
+priv fn fk_query(s:KnotBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(s.volume)
+        "area"=>std.json.encode(s.area)
+        "betti"=>"[1,0,0]"
+        "check"=>{
+            if !(s.area>0.0 && s.volume>0.0 && std.f64.is_finite(s.area+s.volume)) {fail .Failed}
+            "[]"
+        }
+        "normal" | "classify"=>{
+            let out:Vec<str>=[]
+            for p in points {
+                let q=fk_pick(s,p)?
+                if cmd=="classify" {
+                    out.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if q.crease || std.f64.abs(q.gap)>1.01e-7 {out.push("null")}
+                else {out.push(std.json.encode(rx_array(rx_vector(s.f,q.n))))}
+            }
+            let result=std.text.join(out,",")
+            "[$result]"
+        }
+        _=>fail .Unsupported
+    }
+}
+

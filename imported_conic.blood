@@ -1,0 +1,121 @@
+namespace garnet
+
+// An extrusion bounded laterally by a conic branch and its chord.
+priv struct ImConic { f:Placement,h:f64,a:f64,b:f64,low:f64,high:f64,slope:f64,intercept:f64 }
+
+priv fn ic_x(a:f64,b:f64,y:f64) -> f64 {
+    if b==0.0 {y*y/(4.0*a)} else {a*std.f64.hypot(1.0,y/b)}
+}
+
+priv fn ic_location(c:ImConic,p:XYZ) -> str {
+    let d=pr_local(c.f,p)
+    let side=ic_x(c.a,c.b,d.y)-d.x
+    let chord=(d.x-c.intercept-c.slope*d.y)/std.f64.hypot(1.0,c.slope)
+    let gap=std.num.max(std.num.max(side,chord),std.num.max(-d.z,d.z-c.h))
+    if gap>1e-7 || d.y<c.low-1e-7 || d.y>c.high+1e-7 {"out"} else if gap>= -1e-7 {"on"} else {"in"}
+}
+
+priv fn ic_measure(c:ImConic) -> ImMass {
+    let nodes=im_nodes()
+    let weights=im_weights()
+    let section=0.0
+    let length=(c.high-c.low)*std.f64.hypot(1.0,c.slope)
+    // Composite Gaussian integration of branch length and chordal area.
+    let half=(c.high-c.low)/64.0
+    for i in 0..32 {
+        let mid=c.low+half*(2.0*i.to_f64()+1.0)
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0f64] {
+                let y=mid+half*nodes[j]*sign
+                let x=ic_x(c.a,c.b,y)
+                let slope=if c.b==0.0 {y/(2.0*c.a)} else {c.a*y/(c.b*std.f64.hypot(c.b,y))}
+                let w=half*weights[j]
+                section+=w*(c.intercept+c.slope*y-x)
+                length+=w*std.f64.hypot(1.0,slope)
+            }
+        }
+    }
+    .{area:2.0*section+c.h*length,vol:c.h*section}
+}
+
+priv fn ic_read(file:Map<u64,StepEntity>,uses:[EdgeUse],report:Inspection) -> ImConic fails {RectError} {
+    if report.shells!=1 || report.faces!=4 || report.edges!=6 || report.vertices!=4 ||
+       report.loops!=4 || uses.len()!=12 {fail .Unsupported}
+    let wall_id=0u64
+    for edge in uses {
+        let .Some(g)=file.get_view(edge.surface) else {fail .Invalid}
+        if g.kind=="SURFACE_OF_LINEAR_EXTRUSION" {wall_id=edge.surface}
+    }
+    let wall=require_entity(file,wall_id,"SURFACE_OF_LINEAR_EXTRUSION",2) ?? fail .Unsupported
+    let .Some(curve)=file.get_view(wall.refs[0]) else {fail .Invalid}
+    if curve.refs.len()!=1 || (curve.kind!="PARABOLA" && curve.kind!="HYPERBOLA") {fail .Unsupported}
+    let vector=require_entity(file,wall.refs[1],"VECTOR",1) ?? fail .Invalid
+    let z=rb_unit(ar_xyz(file,vector.refs[0],"DIRECTION")?)?
+    let f=im_frame(file,curve.refs[0])?
+    let param=if curve.kind=="PARABOLA" {1u64} else {2u64}
+    let a=ar_radius(curve,param)?
+    let b=if param==2 {ar_radius(curve,1)?} else {0.0}
+    if !sr_near(f.z,z) || ar_radius(vector,1)?<=0.0 || a<=0.0 || (param==2 && b<=0.0) {fail .Unsupported}
+    let h=0.0f64
+    let low=0.0f64
+    let high=0.0f64
+    let found=false
+    for edge in uses {
+        if edge.surface!=wall_id {continue}
+        let .Some(face)=file.get_view(edge.face) else {fail .Invalid}
+        if !(face.sense is .Some(false)) {fail .Unsupported}
+        let .Some(e)=file.get_view(edge.edge) else {fail .Invalid}
+        let .Some(g)=file.get_view(e.refs[2]) else {fail .Invalid}
+        if g.kind!=curve.kind {continue}
+        if g.refs.len()!=1 || ar_radius(g,param)?!=a || (param==2 && ar_radius(g,1)?!=b) {fail .Unsupported}
+        let t=im_frame(file,g.refs[0])?
+        if !sr_near(t.z,f.z) || !sr_near(t.x,f.x) {fail .Unsupported}
+        if e.refs[2]==wall.refs[0] {
+            let p=pr_local(f,ar_xyz(file,edge.start,"CARTESIAN_POINT")?)
+            let q=pr_local(f,ar_xyz(file,edge.end,"CARTESIAN_POINT")?)
+            low=q.y
+            high=p.y
+            if edge.forward==(e.sense is .Some(true)) || low>=high {fail .Invalid}
+            found=true
+        } else {
+            let d=pr_local(f,t.origin)
+            if std.f64.hypot(d.x,d.y)>1e-8 || d.z<=0.0 || edge.forward!=(e.sense is .Some(true)) {fail .Invalid}
+            h=d.z
+        }
+    }
+    if !found || h<=0.0 {fail .Unsupported}
+    let slope=(ic_x(a,b,high)-ic_x(a,b,low))/(high-low)
+    let intercept=ic_x(a,b,low)-slope*low
+    let back=rb_unit(rx_sub(f.x,rx_scale(f.y,slope)))?
+    let normal_count=0u64
+    let vertical=0u64
+    for edge in uses {
+        let .Some(e)=file.get_view(edge.edge) else {fail .Invalid}
+        let .Some(g)=file.get_view(e.refs[2]) else {fail .Invalid}
+        let p=pr_local(f,ar_xyz(file,edge.start,"CARTESIAN_POINT")?)
+        let q=pr_local(f,ar_xyz(file,edge.end,"CARTESIAN_POINT")?)
+        if std.f64.abs(p.x-ic_x(a,b,p.y))>1e-8 ||
+           std.num.min(std.f64.abs(p.y-low),std.f64.abs(p.y-high))>1e-8 ||
+           std.num.min(std.f64.abs(p.z),std.f64.abs(p.z-h))>1e-8 {fail .Invalid}
+        if g.kind=="LINE" {sr_line(file,edge)?}
+        else if g.kind!=curve.kind || std.f64.abs(q.z-p.z)>1e-8 {fail .Unsupported}
+        if edge.surface==wall_id {
+            if g.kind=="LINE" {
+                if std.f64.abs(q.y-p.y)>1e-8 {fail .Invalid}
+                vertical+=1
+            }
+            continue
+        }
+        let normal=sr_normal(file,edge)?
+        if sr_near(normal,back) {
+            if g.kind!="LINE" {fail .Invalid}
+            normal_count+=1
+        } else {
+            let expected=if p.z<h/2.0 {rx_scale(z,-1.0)} else {z}
+            if !sr_near(normal,expected) || std.f64.abs(q.z-p.z)>1e-8 {fail .Invalid}
+        }
+    }
+    if normal_count!=4 || vertical!=2 {fail .Unsupported}
+    .{f,h,a,b,low,high,slope,intercept}
+}
+

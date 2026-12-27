@@ -1,0 +1,64 @@
+{
+  "source": "bloom-socket.step",
+  "ocp": "8.0.1.1",
+  "valid": true,
+  "roots": 1,
+  "excluded_faces": 0,
+  "transferred": 1,
+  "solids": 1,
+  "outward": true,
+  "faces": 34,
+  "edges": 69,
+  "face_types": {
+    "Plane": 8,
+    "Torus": 1,
+    "BSplineSurface": 16,
+    "Cylinder": 9
+  },
+  "edge_types": {
+    "Circle": 4,
+    "BSplineCurve": 36,
+    "Line": 21,
+    "Ellipse": 8
+  },
+  "bounds_mm": [
+    -50.0,
+    -45.0,
+    -5.0,
+    50.0,
+    45.0,
+    76.00000010000029
+  ],
+  "area_mm2": 34045.586586912425,
+  "volume_mm3": 207351.84557791922,
+  "mesh": {
+    "points": 16999,
+    "triangles": 30802,
+    "volume_mm3": 207318.44083123494,
+    "area_mm2": 34043.73041734255,
+    "chord_mm": 0.02,
+    "angle_rad": 0.12
+  },
+  "obj": {
+    "points": 139280,
+    "triangles": 278556,
+    "volume_mm3": 207176.2888918837,
+    "area_mm2": 33939.39962400842,
+    "source": "bloom-socket.obj"
+  },
+  "sampled_distance_mm": {
+    "method": "Seed 42 vertices and centroids to triangles, not a Hausdorff bound",
+    "obj_to_mesh": {
+      "samples": 20000,
+      "maximum": 0.4011034985798391,
+      "p95": 0.023625661779067435,
+      "rms": 0.01633188026481776
+    },
+    "mesh_to_obj": {
+      "samples": 20000,
+      "maximum": 0.6115490903161597,
+      "p95": 0.10470118668157158,
+      "rms": 0.060612068780266336
+    }
+  }
+}

@@ -1,0 +1,51 @@
+namespace garnet
+
+// Edge treatments with contact on curved or interrupted stock.
+priv enum XgShape { Mouth(XgMouth), Foot(XgFoot), Wall(XgWall), Oval(XgOval), Sunk(XnBody), Tangent(XhBody), Deck(XhBody), Vane(XvBody), Eave(XeBody) }
+pub struct XgBody { shape:XgShape,volume:f64,area:f64 }
+
+priv fn xg_edit(s:WireSolid,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    if !(r>0.0 && std.f64.is_finite(r)) {fail .Invalid}
+    if s is .EdgeRoll(eave) && eave.shape is .Eave(house) {return xe_edit(eave,house,p,r,round)?}
+    if s is .EdgeRoll(rolled) && rolled.shape is .Vane(crown) {return xv_edit(crown,p,r,round)?}
+    if round && s is .EdgeRoll(stock) && stock.shape is .Deck(rod) {return xw_edit(rod,p,r)?}
+    if round && s is .Swept(stock) && stock.tangent_bore is .Some(bore) {return xh_edit(bore,p,r)?}
+    if round && s is .EdgeRoll(wall) && wall.shape is .Tangent(bore) {return xh_edit(bore,p,r)?}
+    if s is .Swept(sw) && sw.clip is .Some(_) {return xg_oval(sw,p,r,round)?}
+    if (try xg_consumed(s,p,r,round)) is .Ok(trim) {return move trim}
+    if round && s is .EdgeRoll(old) {return xg_ride(old,p,r)?}
+    if round && s is .Pair(pair) {
+        if (try xg_foot(pair,p,r)) is .Ok(post) {return move post}
+        let stock=if pair.a.kind==2 && pair.b.kind==2 {xg_drum(pair)?} else {xg_block(pair,p)?}
+        return xg_ride(stock,p,r)?
+    }
+    xg_mouth(xg_stock(s)?,p,r,round)?
+}
+priv fn xg_query(s:XgBody,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="write_step" && s.shape is .Vane(g) {return std.json.encode(xv_crown_step(g)?)}
+    if cmd=="volume" {return std.json.encode(s.volume)}
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="check" {
+        if !(s.volume>0.0 && s.area>0.0 && std.f64.is_finite(s.volume+s.area)) {
+            return r#"["edge treatment has nonpositive or nonfinite measures"]"#
+        }
+        return "[]"
+    }
+    if cmd!="classify" {fail .Unsupported}
+    let result:Vec<str>=[]
+    for p in points {
+        let d=match s.shape {
+            .Mouth(m)=>xg_mouth_distance(m,p)
+            .Foot(f)=>xg_foot_distance(f,p)
+            .Wall(g)=>xg_wall_distance(g,p)?
+            .Oval(e)=>xg_oval_distance(e,p)
+            .Sunk(a)=>xn_distance(a,p)
+            .Tangent(a)=>xh_distance(a,p)?
+            .Deck(a)=>xw_distance(a,p)?
+            .Vane(a)=>xv_gap(a,p)?
+            .Eave(a)=>xe_gap(a,p)?
+        }
+        result.push(if d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"})
+    }
+    std.json.encode(result)
+}

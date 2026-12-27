@@ -1,0 +1,46 @@
+namespace garnet
+
+// Preserve the analytic section, including signed interior rounds,
+// when a later transverse tool crosses the two remaining planar walls.
+priv fn fdr_beam(c:CurvePrism) -> WireSolid fails {RectError} {
+    let ring:Vec<SwEdge>=[]
+    for e in c.path {
+        if e.sense==0.0 {ring.push(.{line:[[e.a.x,e.a.y],[e.b.x,e.b.y]]})}
+        else {
+            let u=rx_sub(e.a,e.c)
+            ring.push(.{arc:.Some(.{center:[e.c.x,e.c.y],radius:rx_len(u),
+                        start:std.f64.atan2(u.y,u.x),sweep:e.sense*sk_sweep(e)})})
+        }
+    }
+    let profile:Vec<Vec<SwEdge>>=[move ring]
+    let section=sw_profile(profile,0.0,0.0)?
+    .Swept(SweptBody{frame:c.f,mode:"extrude",height:c.h,angle:0.0,rise:0.0,scale:1.0,
+                     section:move section,profile:move profile,volume:c.m.v,area:c.area})
+}
+
+// A disjoint union of slots is one compound cutter. Propagate each
+// constituent edge set independently through the same clipping and
+// interference checks as an individual slot.
+priv fn fdr_slots(parts:AdPart) -> Vec<AdDrill> fails {RectError} {
+    let tools:Vec<AdDrill>=[]
+    for term in parts.terms {
+        if !term.add {fail .Unsupported}
+        let .Profile(.Extruded(slot))=term.shape else {fail .Unsupported}
+        if slot.clip is .Some(_) || slot.patches is .Some(_) || slot.column is .Some(_) {fail .Unsupported}
+        for d in ad_tools(.Swept(slot.clone()))? {tools.push(d)}
+    }
+    if tools.is_empty() {fail .Unsupported}
+    move tools
+}
+// A regular difference distributes over a tool union. Replay only
+// disjoint, independently verified through-tools. If any leaf fails,
+// discard the temporary drilling and use the ordinary Boolean path.
+priv fn fdr_tree(s:WireSession,stock:WireSolid,id:u64,depth:u64) -> WireSolid fails {RectError} {
+    if depth>64 {fail .Unsupported}
+    let tool=wire_handle(s,id)?
+    if s.links[id-s.base] is .Some(link) && link.op==.Union {
+        let left=fdr_tree(s,stock,link.a,depth+1)?
+        return fdr_tree(s,left,link.b,depth+1)?
+    }
+    .Drilled(ad_cut(stock,tool)?)
+}

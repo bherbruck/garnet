@@ -1,0 +1,52 @@
+namespace garnet
+
+test "analytic seam integrates a translated spherical napkin ring" {
+    let f=rb_origin_frame()
+    f.origin=XYZ{x:7.0,y:-3.0,z:11.0}
+    let g=f
+    g.origin.z-=9.0
+    let stock=WireSolid.Round(round_make("sphere",f,5.0,0.0)?)
+    let cutter=WireSolid.Round(round_make("cylinder",g,3.0,18.0)?)
+    let .Pair(p)=aj_make(stock,cutter,"difference")? else {fail RectError.Failed}
+    // At elevation z the annulus has area π(16-z²), from -4 to 4.
+    // The outside is a spherical zone and the bore is cylindrical.
+    let pi=std.f64.PI
+    assert std.f64.abs(p.volume-pi*512.0/6.0)<1e-5
+    assert std.f64.abs(p.area-pi*128.0)<1e-5
+}
+
+test "analytic seam rolling strip agrees with a turned quarter circle" {
+    let f=rb_origin_frame()
+    let plate=PrimitivePatch{f,kind:0,r:0.0,h:0.0,lo:XYZ{x:-10.0,y:-10.0,z:-3.0},
+        hi:XYZ{x:10.0,y:10.0,z:0.0},volume:1200.0,area:1040.0}
+    let support=f
+    support.origin.z= -1.0
+    let post=patch(.Round(round_make("cylinder",support,3.0,5.0)?))?
+    let pair=aj_frame(plate,post,.Union)?
+    let seeds=aj_start(pair,0.0)?
+    let m=aj_totals(pair,seeds,0,AjBlend{r:1.0,d:1.0,round:true})?
+    // The added meridian is the unit square less its quarter disk.
+    // Integrating 2πρ over the section gives 23π/3 - 2π².
+    let pi=std.f64.PI
+    let vol=1200.0+36.0*pi+23.0*pi/3.0-2.0*pi*pi
+    let area=1040.0+24.0*pi+4.0*pi*pi-15.0*pi
+    assert std.f64.abs(m.vol-vol)<1e-5
+    assert std.f64.abs(m.area-area)<1e-5
+}
+
+test "analytic seam Hartmann section preserves endpoint tangents and mirror symmetry" {
+    let e=SwGn{a:[0.0,0.0],apex:[1.0,2.0],b:[2.0,0.0],order:3,w:-0.25}
+    let a=sw_gn(e,0.0)?
+    let b=sw_gn(e,1.0)?
+    assert rx_len(a.p)<1e-13 && rx_len(rx_sub(b.p,pr_xy(2.0,0.0)))<1e-13
+    assert std.f64.abs(a.t.y-2.0*a.t.x)<1e-12
+    assert std.f64.abs(b.t.y+2.0*b.t.x)<1e-12
+    for i in 0..33 {
+        let t=i.to_f64()/32.0
+        let x=sw_gn(e,t)?
+        let y=sw_gn(e,1.0-t)?
+        assert std.f64.abs(x.p.x+y.p.x-2.0)+std.f64.abs(x.p.y-y.p.y)<1e-12
+        assert std.f64.abs(x.t.x-y.t.x)+std.f64.abs(x.t.y+y.t.y)<1e-12
+    }
+}
+

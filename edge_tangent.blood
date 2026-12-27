@@ -1,0 +1,173 @@
+namespace garnet
+
+// A bore meeting a vertical face adjacent to a tangent quarter-
+// cylinder. A constant offset keeps the same tangent generator,
+// so splitting the angular integration there maintains smooth charts.
+@derive(Copy)
+priv struct XhBody {
+    f:Placement,axis:Placement,length:f64,width:f64,height:f64,corner:f64,
+    radius:f64,h:f64,r:f64,base_v:f64,base_a:f64,base_x:f64=0.0
+}
+@derive(Copy)
+priv struct XhJet {c:XYZ,d:XYZ,dd:XYZ,n:XYZ,e:XYZ,t:f64,flat:bool}
+
+priv fn xh_jet(g:XhBody,t:f64) -> XhJet fails {RectError} {
+    let e=rx_add(rx_scale(g.axis.x,std.f64.cos(t)),rx_scale(g.axis.y,std.f64.sin(t)))
+    let k=g.axis.z
+    let a=g.radius+g.r
+    let p=rx_add(g.axis.origin,rx_scale(e,a))
+    let sense=if k.y>0.0 {1.0} else {-1.0}
+    let r=g.corner+sense*g.r
+    let o=pr_xy(g.length-g.corner,g.width-g.corner)
+    let height=(g.width+sense*g.r-p.y)/k.y
+    let flat=p.x+height*k.x<=o.x
+    let n=pr_xy(0.0,1.0)
+    if !flat {
+        let v=pr_xy(p.x-o.x,p.y-o.y)
+        let b=rx_dot(v,k)
+        let h=k.x*k.x+k.y*k.y
+        let discriminant=b*b-h*(rx_dot(v,v)-r*r)
+        if discriminant<=0.0 {fail .Unsupported}
+        height=(-b+sense*std.f64.sqrt(discriminant))/h
+        n=pr_xy((v.x+height*k.x)/r,(v.y+height*k.y)/r)
+        if n.y<=0.0 || n.x< -1e-8 {fail .Unsupported}
+    }
+    let c=rx_add(p,rx_scale(k,height))
+    let slope=rx_dot(n,k)
+    if slope*sense<=1e-7 {fail .Unsupported}
+    let tangent=rx_scale(rx_cross(k,e),a)
+    let d=rx_sub(tangent,rx_scale(k,rx_dot(tangent,n)/slope))
+    let correction=if flat {0.0} else {(d.x*d.x+d.y*d.y)/r}
+    let dd=rx_sub(rx_scale(k,(a*rx_dot(e,n)-correction)/slope),rx_scale(e,a))
+    .{c,d,dd,n,e,t:height,flat}
+}
+
+// All exterior side faces have zero flux for F=z*Z. The incoming
+// hole's area on the developed wall is -integral z ds, and the
+// opposite mouth is an ellipse. Integrate the bore and the rolling
+// surface using the same contact circle parameter.
+priv fn xh_span(g:XhBody,t:f64) -> XYZ fails {RectError} {
+    let p=xh_jet(g,t)?
+    let r=g.r
+    let k=g.axis.z
+    let contact=rx_sub(p.c,rx_scale(p.e,r))
+    let length= -contact.y/k.y
+    let end=rx_add(contact,rx_scale(k,length))
+    if contact.z<=r || contact.z>=g.height-r || contact.x<=r || end.z<=0.0 ||
+       end.z>=g.height || end.x<=0.0 || end.x>=g.length || p.t<=0.0 ||
+       length<=0.0 || p.t+length>=g.h {fail .Unsupported}
+    let factor=if p.flat {1.0} else {g.corner/(g.corner-r)}
+    let along=factor*(p.n.y*p.d.x-p.n.x*p.d.y)
+    let area=p.c.z*along+length*g.radius
+    let flux= -p.e.z*length*g.radius*(contact.z+end.z)*0.5
+    if r>0.0 {
+        let u=rx_scale(p.n,-1.0)
+        let ct=rx_dot(u,p.e)
+        let st=pm_width(1.0,ct)
+        let w=rx_scale(rx_sub(p.e,rx_scale(u,ct)),1.0/st)
+        let speed=rx_len(p.d)
+        let h=std.f64.atan2(st,ct)/4.0
+        for j in 0..16 {
+            let phi=h*(2.0*(j/8).to_f64()+1.0+slab_nodes(j%8))
+            let m=rx_add(rx_scale(u,std.f64.cos(phi)),rx_scale(w,std.f64.sin(phi)))
+            let width=speed+r*rx_dot(p.dd,m)/speed
+            if width<=0.0 {fail .Unsupported}
+            let da=h*slab_weight(j%8)*r*width
+            area+=da
+            flux-=da*m.z*(p.c.z-r*m.z)
+        }
+    }
+    .{x:flux,y:area,z:0.0}
+}
+priv fn xh_build(g:XhBody) -> XgBody fails {RectError} {
+    let area=g.base_a+std.f64.PI*g.radius*g.radius/g.axis.z.y
+    let volume=g.base_v
+    let cuts:Vec<f64>=[0.0]
+    let flat=xh_jet(g,0.0)?.flat
+    for i in 1..=96 {
+        let t=i.to_f64()*std.f64.PI/48.0
+        if xh_jet(g,t)?.flat!=flat {
+            let lo=cuts[cuts.len()-1]
+            let hi=t
+            for _ in 0..50 {
+                let mid=0.5*(lo+hi)
+                if xh_jet(g,mid)?.flat==flat {lo=mid} else {hi=mid}
+            }
+            cuts.push(0.5*(lo+hi))
+            flat= !flat
+        }
+        cuts.push(t)
+    }
+    if cuts.len()!=99 {fail .Unsupported}
+    for i in 1..cuts.len() {
+        let h=0.5*(cuts[i]-cuts[i-1])
+        if h<1e-13 {continue}
+        for j in 0..8 {
+            let q=xh_span(g,cuts[i-1]+h*(1.0+slab_nodes(j)))?
+            let w=h*slab_weight(j)
+            volume+=w*q.x
+            area+=w*q.y
+        }
+    }
+    .{shape:.Tangent(g),volume,area}
+}
+priv fn xh_stock(pr:Prism,b:PrimitivePatch) -> XgBody fails {RectError} {
+    if pr.polygon.len()!=4 || pr.treatments.len()!=4 || b.kind!=2 {fail .Unsupported}
+    for i in 0..4 {
+        if pr.treatments[i]<=0.0 {continue}
+        let v=pr.polygon[(i+2)%4]
+        let dx=rx_sub(pr.polygon[(i+3)%4],v)
+        let dy=rx_sub(pr.polygon[(i+1)%4],v)
+        let length=rx_len(dx)
+        let width=rx_len(dy)
+        let corner=pr.treatments[i]
+        if pr.treatments[(i+1)%4]!=0.0 || pr.treatments[(i+2)%4]!=0.0 || pr.treatments[(i+3)%4]!=0.0 ||
+           std.f64.abs(rx_dot(dx,dy))>1e-9 || rx_len(rx_sub(rx_add(v,rx_add(dx,dy)),pr.polygon[i]))>1e-9 {fail .Unsupported}
+        let f=Placement{origin:rx_world(pr.f,v),x:rx_vector(pr.f,rb_unit(dx)?),y:rx_vector(pr.f,rb_unit(dy)?),z:pr.f.z}
+        let axis=Placement{origin:pr_local(f,b.f.origin),x:rb_local(f,b.f.x),y:rb_local(f,b.f.y),z:rb_local(f,b.f.z)}
+        if axis.z.y>= -0.5 {fail .Unsupported}
+        return xh_build(.{f,axis,length,width,height:pr.h,corner,radius:b.r,h:b.h,r:0.0,
+            base_v:pr.area*pr.h,base_a:2.0*pr.area+pr.perimeter*pr.h})?
+    }
+    fail .Unsupported
+}
+priv fn xh_base(g:XhBody,p:XYZ) -> f64 {
+    let x=p.x-(g.length-g.corner)
+    let y=p.y-(g.width-g.corner)
+    if x>0.0 && y>0.0 {return std.f64.hypot(x,y)-g.corner}
+    std.num.max(p.x-g.length,p.y-g.width)
+}
+priv fn xh_edit(g:XhBody,edge:XYZ,r:f64) -> XgBody fails {RectError} {
+    let p=pr_local(g.f,edge)
+    let q=pr_local(g.axis,p)
+    if !(r>0.0 && r<g.corner && g.r==0.0 && p.z>0.0 && p.z<g.height &&
+         std.f64.abs(xh_base(g,p))<=1e-7 && std.f64.abs(std.f64.hypot(q.x,q.y)-g.radius)<=1e-7) {fail .Unsupported}
+    xh_build(XhBody{r,..g})?
+}
+priv fn xh_distance(g:XhBody,point:XYZ) -> f64 fails {RectError} {
+    let p=pr_local(g.f,point)
+    let q=pr_local(g.axis,p)
+    let bore=g.radius-std.f64.hypot(q.x,q.y)
+    let wall=xh_base(g,p)
+    let rest=std.num.max(std.num.max(-p.x,-p.y),std.num.max(-p.z,p.z-g.height))
+    let d=std.num.max(rest,std.num.max(wall,bore))
+    let r=g.r
+    if r==0.0 || d>1e-7 || wall< -2.0*r || bore< -2.0*r {return d}
+    let t=std.f64.atan2(q.y,q.x)
+    for _ in 0..14 {
+        let j=xh_jet(g,t)?
+        let delta=rx_sub(j.c,p)
+        let h=rx_dot(j.d,j.d)+rx_dot(j.dd,delta)
+        if h<=0.0 {return d}
+        let step=rx_dot(j.d,delta)/h
+        t-=step
+        if std.f64.abs(step)<1e-13 {break}
+    }
+    let j=xh_jet(g,t)?
+    let delta=rx_sub(j.c,p)
+    let a= -rx_dot(delta,j.n)
+    let b=rx_dot(delta,j.e)
+    let c= -rx_dot(j.n,j.e)
+    if a<b*c-1e-8 || b<a*c-1e-8 {return d}
+    rx_len(delta)-r
+}

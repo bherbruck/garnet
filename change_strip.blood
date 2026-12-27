@@ -1,0 +1,168 @@
+namespace garnet.revolution
+
+priv fn catenary_normal(r:f64,u:f64,t:f64) -> V {
+    let p=std.f64.exp(u)
+    let c=0.5*(p+1.0/p)
+    let s=0.5*(p-1.0/p)
+    V{x:r*c+t/c,z:r*u-t*s/c}
+}
+
+priv fn cat_profile(r:f64,span:f64,t:f64,n:u64,d:u64) -> Vec<Oval> fails {Error} {
+    let basis=cardinal(d)
+    let out:Vec<Oval>=[]
+    for j in 0..n {
+        let x=span*(2.0*j.to_f64()/n.to_f64()-1.0)
+        let h=2.0*span/n.to_f64()
+        let sample:Vec<V>=[]
+        for i in 0..=d {
+            sample.push(catenary_normal(r,x+h*i.to_f64()/d.to_f64(),t))
+        }
+        let cp=interpolating_control(sample,basis)
+        // Verify off-node error in each interpolated interval. Holding
+        // the two boundary points exact gives identical rim trims.
+        for i in 0..d {
+            let s=(i.to_f64()+0.5)/d.to_f64()
+            let q=cp.clone()
+            for k in 0..d {
+                for a in 0..(d-k) {q[a]=addv(mul(q[a],1.0-s),mul(q[a+1],s))}
+            }
+            if norm(vminus(q[0],catenary_normal(r,x+h*s,t)))>1e-10 {fail Error {reason:"offset interpolation residual"}}
+        }
+        for k in 0..d {out.push(parallel(cp[k].x,cp[k].z))}
+        if j+1==n {out.push(parallel(cp[d].x,cp[d].z))}
+    }
+    move out
+}
+
+pub fn thicken_catenoid(r:f64,span:f64,d:f64) -> str fails {Error} {
+    if !(r>d && d>0.0 && span>0.0) {fail Error {reason:"invalid catenoid skin"}}
+    let degree=9u64
+    let count=8u64
+    let v=equal_spans(degree,count)
+    let a=cat_profile(r,span,d,count,degree)?
+    let b=cat_profile(r,span,-d,count,degree)?
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let outer=oval_side(mut w,a,v,mut faces,true)?
+    let inner=oval_side(mut w,b,v,mut faces,false)?
+    for k in 0..2 {
+        let up=k==1
+        let i=if up {a.len()-1} else {0}
+        let dir=if up {-1.0f64} else {1.0}
+        let axis=w.frame(V{z:b[i].z},V{z:dir},V{x:1.0})
+        let alpha=std.f64.atan((a[i].a-b[i].a)/std.f64.abs(a[i].z-b[i].z))
+        let surface=w.record("CONICAL_SURFACE('',#$axis,${number(b[i].a)},${number(alpha)})")
+        let lo=wall_bound(mut w,[outer[k]],up,false)
+        let hi=wall_bound(mut w,[inner[k]],!up,false)
+        faces.push(w.record("ADVANCED_FACE('',(#$lo,#$hi),#$surface,.T.)"))
+    }
+    deck_finish(mut w,faces)
+}
+
+
+priv struct ChSection {points:Vec<V>,weights:Vec<f64>}
+
+// The control polygon (-r,r/2),(0,-r/2),(r,r/2) generates
+// (ru,r*u²/2), -1<=u<=1. For u=A/B=2t/(1-t²) and C=1+t²,
+// its unit normal (-A,B)/C is rational. The same substitution on
+// the offset gives this degree-six rational Bézier with weight B²C.
+priv fn offset_quadratic(curve:ChSection,d:f64) -> ChSection fails {Error} {
+    let r=curve.points[2].x
+    if d>=r || d<=0.0 || curve.points[0].x!= -r || curve.points[1].x!=0.0 ||
+        curve.points[0].z!=r*0.5 || curve.points[1].z!= -r*0.5 || curve.points[2].z!=r*0.5 {
+        fail Error {reason:"invalid parabolic skin"}
+    }
+    let t=std.f64.sqrt(2.0)-1.0
+    let s=t*t
+    let a=[-2.0*t,0.0,2.0*t]
+    let b=[1.0-s,1.0+s,1.0-s]
+    let c=[1.0+s,1.0-s,1.0+s]
+    let bb=bernstein_product(b,b)
+    let wt=bernstein_product(bb,c)
+    let x=bernstein_product(bernstein_product(a,b),c)
+    let z=bernstein_product(bernstein_product(a,a),c)
+    let dx=bernstein_product(a,bb)
+    let dz=bernstein_product(b,bb)
+    let p:Vec<V>=[]
+    for i in 0..wt.len() {
+        p.push(.{x:(r*x[i]-d*dx[i])/wt[i],z:(0.5*r*z[i]+d*dz[i])/wt[i]})
+    }
+    .{points:move p,weights:move wt}
+}
+
+priv struct StripSkin {rims:Vec<u64>,starts:Vec<u64>,ends:Vec<u64>,lines:Vec<u64>}
+
+priv fn trough_skin(mut w:Writer,mut faces:Vec<u64>,s:ChSection,h:f64,upper:bool) -> StripSkin fails {Error} {
+    let net=""
+    let wt=""
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    let row=""
+    let u=bezier_basis(s.points.len())
+    for i in 0..s.points.len() {
+        let a=w.point(s.points[i])
+        let b=w.point(addv(s.points[i],V{y:h}))
+        lo.push(a)
+        hi.push(b)
+        let value=number(s.weights[i])
+        if i>0 {net.push(",");wt.push(",");row.push(",")}
+        net.push("(#$a,#$b)")
+        wt.push("($value,$value)")
+        row.push(value)
+    }
+    let support=net_surface(mut w,net,wt,u,bezier_basis(2))
+    let starts:Vec<u64>=[]
+    let ends:Vec<u64>=[]
+    let lines:Vec<u64>=[]
+    for p in [s.points[0],s.points[s.points.len()-1]] {
+        let a=w.vertex(p)
+        let b=w.vertex(addv(p,V{y:h}))
+        let l=w.line(p,V{y:1.0})?
+        starts.push(a)
+        ends.push(b)
+        lines.push(w.edge(a,b,l))
+    }
+    let c0=spline_edge(mut w,lo,row,u)
+    let c1=spline_edge(mut w,hi,row,u)
+    let rims:Vec<u64>=[w.edge(starts[0],starts[1],c0),w.edge(ends[0],ends[1],c1)]
+    let edge=[rims[0],lines[1],rims[1],lines[0]]
+    let ids:Vec<u64>=[]
+    for i in 0..4 {w.use_edge(mut ids,edge[if upper {i} else {3-i}],i<2)}
+    faces.push(w.face(ids,support,upper))
+    .{rims:move rims,starts:move starts,ends:move ends,lines:move lines}
+}
+
+pub fn thicken_trough(r:f64,h:f64,d:f64) -> str fails {Error} {
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let a=ChSection {points:[V{x:-r,z:r/2.0},V{z:-r/2.0},V{x:r,z:r/2.0}],weights:[1.0,1.0,1.0]}
+    let b=offset_quadratic(a,d)?
+    let lower=trough_skin(mut w,mut faces,a,h,false)?
+    let upper=trough_skin(mut w,mut faces,b,h,true)?
+    let ends:Vec<Vec<u64>>=[]
+    for i in 0..2 {
+        let p=a.points[i*2]
+        let delta=vminus(b.points[i*6],p)
+        let l=w.line(p,delta)?
+        let m=w.line(addv(p,V{y:h}),delta)?
+        let start=w.edge(lower.starts[i],upper.starts[i],l)
+        let stop=w.edge(lower.ends[i],upper.ends[i],m)
+        ends.push([start,stop])
+        let axis=w.frame(p,unit(cross(V{y:1.0},delta))?,V{y:1.0})
+        let surface=w.record("PLANE('',#$axis)")
+        let edges=[lower.lines[i],stop,upper.lines[i],start]
+        let ids:Vec<u64>=[]
+        for j in 0..4 {w.use_edge(mut ids,edges[if i==1 {j} else {3-j}],j<2)}
+        faces.push(w.face(ids,surface,i==1))
+    }
+    for i in 0..2 {
+        let axis=w.frame(V{y:i.to_f64()*h},V{y:-1.0},V{x:1.0})
+        let surface=w.record("PLANE('',#$axis)")
+        let edges=[lower.rims[i],ends[1][i],upper.rims[i],ends[0][i]]
+        let ids:Vec<u64>=[]
+        for j in 0..4 {w.use_edge(mut ids,edges[if i==0 {j} else {3-j}],j<2)}
+        faces.push(w.face(ids,surface,i==0))
+    }
+    deck_finish(mut w,faces)
+}
+

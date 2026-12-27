@@ -1,0 +1,275 @@
+namespace garnet.field
+
+@derive(Copy, std.Json, Show)
+pub struct V { pub x: f64, pub y: f64, pub z: f64 }
+
+@derive(std.Json)
+pub struct Feature {
+    pub id: str, pub op: str, pub kind: str = "box",
+    pub port:str = "upper", pub profile_scale:f64 = 1.0,
+    pub section: garnet.loft.Profile = .{kind:""},
+    pub lower: garnet.loft.Profile = .{kind:""}, pub upper: garnet.loft.Profile = .{kind:""},
+    pub neck:f64 = 10.0, pub collar:f64 = 10.0,
+    pub anchor: str = "", pub face: str = "center", pub profile: str = "",
+    pub at: V = V { x: 0.0, y: 0.0, z: 0.0 },
+    pub axis: V = V { x: 0.0, y: 0.0, z: 1.0 },
+    pub ref: V = V { x: 1.0, y: 0.0, z: 0.0 },
+    pub length: f64 = 0.0, pub width: f64 = 0.0, pub height: f64 = 0.0, pub amplitude: f64 = 0.0,
+    pub spans: Vec<garnet.loft.Span> = [],
+    pub corner: f64 = 0.0, pub rim: f64 = 0.0, pub blend: f64 = 0.0, pub chamfer: f64 = 0.0, pub edge: str = "both"
+}
+
+@derive(std.Json)
+pub struct History { pub features: Vec<Feature>, pub pitch: f64 = 1.0, pub stop: u64 = 0 }
+
+@derive(std.Json)
+pub struct Tool {
+    pub id: str, pub op: str, pub kind: str,
+    pub center: V, pub x: V, pub y: V, pub z: V,
+    pub inlet:Vec<garnet.loft.P> = [], pub outlet:Vec<garnet.loft.P> = [],
+    pub neck:f64 = 0.0, pub collar:f64 = 0.0, pub net:garnet.loft.Net = .{patches:[]},
+    pub lower:garnet.loft.Profile = .{kind:""}, pub upper:garnet.loft.Profile = .{kind:""},
+    pub length: f64, pub width: f64, pub height: f64, pub amplitude: f64,
+    pub spans: Vec<garnet.loft.Span> = [],
+    pub corner: f64 = 0.0, pub rim: f64, pub blend: f64, pub chamfer: f64, pub edge: str
+}
+
+@derive(std.Json)
+pub struct Plan { pub features: Vec<Tool>, pub pitch: f64 }
+
+@derive(Show)
+pub struct DesignError { pub id: str, pub reason: str }
+
+priv fn invalid(id: str, reason: str) -> DesignError {
+    DesignError { id: id.clone(), reason: reason.clone() }
+}
+
+priv fn plus(a: V, b: V) -> V { .{ x: a.x+b.x, y: a.y+b.y, z: a.z+b.z } }
+priv fn scale(v: V, k: f64) -> V { .{ x: v.x*k, y: v.y*k, z: v.z*k } }
+priv fn dot(a: V, b: V) -> f64 { a.x*b.x + a.y*b.y + a.z*b.z }
+priv fn cross(a: V, b: V) -> V { .{ x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x } }
+priv fn unit(v: V, id: str) -> V fails { DesignError } {
+    let d = std.f64.sqrt(dot(v,v))
+    if !(d > 1e-9 && d < 1e9) { fail invalid(id, "invalid or collinear frame axes") }
+    scale(v, 1.0/d)
+}
+
+priv struct Frame { c: V, x: V, y: V, z: V }
+
+priv fn rotate(f: Frame, v: V) -> V {
+    plus(plus(scale(f.x,v.x), scale(f.y,v.y)), scale(f.z,v.z))
+}
+
+priv fn lookup(tools: [Tool], id: str) -> u64 fails { DesignError } {
+    for i in 0..tools.len() {
+        if tools[i].id == id { return i }
+    }
+    fail invalid(id, "reference must name a preceding solid feature")
+}
+
+// Anchors are construction datums, stable even when a Boolean splits a face.
+// Only offer datums with a well-defined point and oriented tangent frame.
+priv fn datum(t: Tool, face: str) -> Frame fails { DesignError } {
+    let f = Frame { c: t.center, x: t.x, y: t.y, z: t.z }
+    if face == "center" { return f }
+    let hz = if t.kind == "sphere" { t.length/2.0 } else { t.height/2.0 }
+    if face == "top" { return .{ c: plus(t.center, scale(t.z,hz)), ..f } }
+    if face == "bottom" {
+        return .{ c: plus(t.center, scale(t.z,-hz)), x: t.x, y: scale(t.y,-1.0), z: scale(t.z,-1.0) }
+    }
+    if t.kind=="custom" || t.kind=="transition" { fail invalid(t.id,"profile has center, top and bottom datums") }
+    if face == "right" || face == "left" {
+        let sign = if face == "right" { 1.0 } else { -1.0 }
+        let n = scale(t.x,sign)
+        return .{ c: plus(t.center,scale(n,t.length/2.0)), x: scale(t.y,sign), y: t.z, z: n }
+    }
+    if face == "front" || face == "back" {
+        let sign = if face == "back" { 1.0 } else { -1.0 }
+        let radius = if t.kind == "sphere" || t.kind == "circle" { t.length/2.0 } else { t.width/2.0 }
+        let dy = if t.kind == "spline" { -1.5*t.amplitude/t.length } else { 0.0 }
+        let x = scale(unit(plus(t.x,scale(t.y,dy)),t.id)?, -sign)
+        return .{ c: plus(t.center,scale(t.y,sign*radius)), x, y: t.z, z: cross(x,t.z) }
+    }
+    if face == "chamfer" && t.chamfer > 0.0 {
+        let c = plus(plus(t.center,scale(t.x,(t.length-t.chamfer)/2.0)),scale(t.z,hz-t.chamfer/2.0))
+        let z = scale(plus(t.x,t.z),0.7071067811865476)
+        return .{ c, x: t.y, y: cross(z,t.y), z }
+    }
+    fail invalid(t.id, "unavailable anchor face")
+}
+
+priv fn check_tool(t: Tool) fails { DesignError } {
+    let sphere = t.kind == "sphere"
+    let round = sphere || t.kind == "circle"
+    if !round && t.kind != "transition" && t.kind != "custom" && t.kind != "spline" && t.kind != "box" { fail invalid(t.id,"unknown profile") }
+    if !(t.length > 0.0 && t.length <= 10000.0 && t.height <= 10000.0 && t.width <= 10000.0 &&
+         (round || t.width > 0.0) && (sphere || t.height > 0.0) &&
+         std.f64.abs(t.amplitude) <= 10000.0 && dot(t.center,t.center) <= 1e12) {
+        fail invalid(t.id,"invalid dimension or position")
+    }
+    if t.edge != "both" && t.edge != "top" && t.edge != "bottom" { fail invalid(t.id,"invalid rim selector") }
+    let w = if round { t.length } else { std.num.min(t.width,t.length) }
+    if !(t.rim >= 0.0 && t.blend >= 0.0 && t.blend <= w/2.0 && t.chamfer >= 0.0) {
+        fail invalid(t.id,"invalid radius")
+    }
+    if !(t.corner >= 0.0) || (t.corner > 0.0 && (t.kind != "spline" || 2.0*t.corner >= w)) {
+        fail invalid(t.id,"corner requires a spline and a radius below half the shorter profile dimension")
+    }
+    if t.rim > 0.0 && (sphere || t.kind=="transition" || t.rim*2.0 >= w || t.rim*2.0 >= t.height) {
+        fail invalid(t.id,"rim exceeds local stock")
+    }
+    if t.chamfer > 0.0 && (t.kind != "box" || t.chamfer >= std.num.min(t.height,t.length) || t.rim > 0.0) {
+        fail invalid(t.id,"chamfer requires an unrounded box and sufficient stock")
+    }
+    if t.op == "base" && t.blend > 0.0 { fail invalid(t.id,"base has no seam") }
+}
+
+priv fn resolve_tool(f: Feature, tools: [Tool]) -> Tool fails { DesignError } {
+    let world = Frame { c: .{x:0.0,y:0.0,z:0.0}, x: .{x:1.0,y:0.0,z:0.0},
+        y: .{x:0.0,y:1.0,z:0.0}, z: .{x:0.0,y:0.0,z:1.0} }
+    if f.anchor.is_empty() && f.face != "center" { fail invalid(f.id,"missing anchor") }
+    let parent = if f.anchor.is_empty() { world } else { datum(tools[lookup(tools,f.anchor)?],f.face)? }
+    let center = plus(parent.c,rotate(parent,f.at))
+    let z = unit(rotate(parent,f.axis),f.id)?
+    let y = unit(cross(z,rotate(parent,f.ref)),f.id)?
+    let x = cross(y,z)
+    let t = Tool { id:f.id.clone(), op:f.op.clone(), kind:f.kind.clone(), center, x, y, z,
+        length:f.length, width:f.width, height:f.height, amplitude:f.amplitude,
+        corner:f.corner, rim:f.rim, blend:f.blend, chamfer:f.chamfer, edge:f.edge.clone() }
+    let section = f.section.clone()
+    if !f.profile.is_empty() {
+        let i = lookup(tools,f.profile)?
+        t.kind = tools[i].kind.clone()
+        if t.kind == "sphere" { fail invalid(f.id,"sphere is not a planar profile") }
+        t.length = tools[i].length
+        t.width = tools[i].width
+        t.amplitude = tools[i].amplitude
+        t.spans = tools[i].spans.clone()
+        if f.corner == 0.0 { t.corner = tools[i].corner }
+        if t.kind=="transition" {
+            if f.port!="lower" && f.port!="upper" { fail invalid(f.id,"choose lower or upper port") }
+            section = if f.port=="upper" { tools[i].upper.clone() } else { tools[i].lower.clone() }
+            t.kind = "custom"
+        }
+    }
+    if t.kind=="transition" {
+        let tr = garnet.loft.prepare_sections(f) catch { err => fail invalid(f.id,err.reason) }
+        t.net = garnet.loft.resolve_net(tr,f) catch { err => fail invalid(f.id,err.reason) }
+        t.height = f.neck+f.height+f.collar
+        t.neck = f.neck
+        t.collar = f.collar
+        t.inlet = tr.a.clone()
+        t.outlet = tr.b.clone()
+        t.lower = f.lower.clone()
+        t.upper = f.upper.clone()
+        t.length = 0.0
+        t.width = 0.0
+        for patch in t.net.patches {
+            for row in patch.rows {
+                for q in row {
+                    t.length = std.num.max(t.length,2.0*std.f64.abs(q.x))
+                    t.width = std.num.max(t.width,2.0*std.f64.abs(q.y))
+                }
+            }
+        }
+    }
+    if t.kind=="custom" && (f.profile.is_empty() || t.spans.is_empty()) {
+        let p = if section.kind.is_empty() {
+            garnet.loft.Profile { kind:"custom",spans:f.spans.clone() }
+        } else { section.clone() }
+        let spans = garnet.loft.outline(p) catch { err => fail invalid(f.id,err.reason) }
+        // The positive-weight curve is inside the convex hull of its poles.
+        // Keep conservative symmetric bounds even for asymmetric loops.
+        let xlim = 0.0
+        let ylim = 0.0
+        let ring:Vec<garnet.loft.P> = []
+        for span in spans {
+            for q in span.points {
+                xlim = std.num.max(xlim,std.f64.abs(q.x))
+                ylim = std.num.max(ylim,std.f64.abs(q.y))
+            }
+            let n = if span.points.len()==2 { 1u64 } else { 48u64 }
+            for i in 0..n { ring.push(garnet.loft.evaluate(span,i.to_f64()/n.to_f64())) }
+        }
+        garnet.loft.validate_section(ring) catch { err => fail invalid(f.id,err.reason) }
+        t.length = 2.0*xlim
+        t.width = 2.0*ylim
+        t.spans = move spans
+    }
+    if f.profile_scale!=1.0 {
+        if f.profile.is_empty() || !(f.profile_scale>0.0) { fail invalid(f.id,"a positive scale needs a linked profile") }
+        t.length *= f.profile_scale
+        t.width *= f.profile_scale
+        t.amplitude *= f.profile_scale
+        if f.corner==0.0 { t.corner *= f.profile_scale }
+        for span in mut t.spans {
+            for q in mut span.points {
+                q.x *= f.profile_scale
+                q.y *= f.profile_scale
+            }
+        }
+    }
+    check_tool(t)?
+    t
+}
+
+/// Resolve from scratch. A modifier rewrites its owner's construction parameters
+/// before evaluating any dependent placements. No topology indices are persisted.
+pub fn resolve(h: History) -> Plan fails { DesignError } {
+    if h.features.is_empty() || h.features.len() > 128 || h.stop > h.features.len() ||
+       !(h.pitch >= 0.01 && h.pitch <= 100.0) { fail invalid("history","invalid pitch, count or stop") }
+    let count = if h.stop == 0 { h.features.len() } else { h.stop }
+    let ids: Set<str> = Set.new()
+    let ops: Vec<Feature> = []
+    for i in 0..count {
+        let f = h.features[i]
+        if f.id.is_empty() || !ids.insert(f.id.clone()) { fail invalid(f.id,"empty or duplicate ID") }
+        if f.op == "finish" {
+            let found = false
+            for source in mut ops {
+                if source.id != f.anchor { continue }
+                found = true
+                match f.kind {
+                    "rim" => { source.rim = f.rim; source.edge = f.edge.clone() }
+                    "corner" => { source.corner = f.corner }
+                    "seam" => { source.blend = f.blend }
+                    "chamfer" => { source.chamfer = f.chamfer }
+                    _ => fail invalid(f.id,"unknown finish")
+                }
+            }
+            if !found { fail invalid(f.id,"missing finish owner") }
+        } else {
+            if (i == 0 && f.op != "base") || (i != 0 && f.op != "cut" && f.op != "join") {
+                fail invalid(f.id,"expected one base, then cuts or joins")
+            }
+            ops.push(f.clone())
+        }
+    }
+    let features: Vec<Tool> = []
+    for f in ops {
+        let tool = resolve_tool(f,features)?
+        features.push(move tool)
+    }
+    Plan { features, pitch:h.pitch }
+}
+
+test "a bevel datum drives a reused profile after changing its parent" {
+    let h = History { features:[
+        .{id:"base", op:"base", length:60.0, width:40.0, height:30.0},
+        .{id:"pin", op:"join", kind:"circle", length:5.0, height:20.0},
+        .{id:"bevel", op:"finish", kind:"chamfer", anchor:"base", chamfer:10.0},
+        .{id:"copy", op:"join", profile:"pin", anchor:"base", face:"chamfer", height:10.0}
+    ] }
+    let p = resolve(h)?
+    assert p.features[2].center.x == 25.0
+    assert p.features[2].center.z == 10.0
+    assert p.features[2].length == 5.0
+    h.features[0].length = 70.0
+    h.features[1].length = 6.0
+    let q = resolve(h)?
+    assert q.features[2].center.x == 30.0 && q.features[2].length == 6.0
+    assert std.f64.abs(dot(q.features[2].x,q.features[2].z)) < 1e-12
+    h.features[3].anchor = "missing"
+    assert (try resolve(h)) is .Err
+}
+

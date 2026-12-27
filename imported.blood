@@ -1,0 +1,70 @@
+namespace garnet
+
+/// Retain the complete analytic boundary, including edge/surface geometry
+/// and directed incidence, for imported STEP solids outside primitive models.
+pub struct ImportedBrep {
+    file:Map<u64,StepEntity>, uses:Vec<EdgeUse>, report:Inspection,
+    volume:f64, area:f64, scale:f64, blend:Option<ImBlend> = .None,
+    conic:Option<ImConic> = .None, mom:Option<Moments> = .None, parts:Vec<PrimitivePatch> = [],
+    lens:Option<SewLens> = .None,
+    repairs:Map<u64,ImRepair> = Map.new()
+}
+
+pub fn imported_query(body:ImportedBrep,cmd:str,points:[XYZ],tolerance:f64) -> str fails {RectError} {
+    if cmd=="centroid" || cmd=="inertia" {
+        let .Some(m)=body.mom else {fail .Unsupported}
+        return im_result(m,body.scale,cmd)?
+    }
+    if cmd=="volume" {return std.json.encode(body.volume)}
+    if cmd=="area" {return std.json.encode(body.area)}
+    if !body.parts.is_empty() {
+        if cmd=="betti" {return "[${body.parts.len()},0,0]"}
+        if cmd=="classify" {
+            let answers:Vec<str>=[]
+            for point in points {
+                let gap=1e100f64
+                for p in body.parts {gap=std.num.min(gap,patch_distance(p,point))}
+                answers.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+            }
+            return std.json.encode(answers)
+        }
+    }
+    if body.lens is .Some(s) {
+        if cmd=="classify" {
+            let answers:Vec<str>=[]
+            for p in points {answers.push(sew_location(s,p))}
+            return std.json.encode(answers)
+        }
+        if cmd=="betti" {return "[1,0,0]"}
+    }
+    if body.conic is .Some(c) {
+        if cmd=="classify" {
+            let answers:Vec<str>=[]
+            for p in points {answers.push(ic_location(c,p))}
+            return std.json.encode(answers)
+        }
+        if cmd=="betti" {return "[1,0,0]"}
+    }
+    if body.blend is .Some(blend) {
+        if cmd=="classify" {
+            let answers:Vec<str>=[]
+            for p in points {answers.push(im_blend_location(blend,p))}
+            return std.json.encode(answers)
+        }
+        if cmd=="check" {
+            if !(body.area>0.0 && body.volume>0.0 && std.f64.is_finite(body.area+body.volume) &&
+                 blend.clip.len()>=4 && blend.chord>0.0) {return r#"["invalid edge treatment"]"#}
+            return "[]"
+        }
+        if cmd=="betti" {return "[1,0,0]"}
+    }
+    if cmd=="check" {
+        if body.report.solids<1 || body.report.shells<1 || body.report.vertices==0 ||
+           body.file.is_empty() || body.uses.is_empty() ||
+           !(body.volume>0.0 && body.area>0.0 && body.scale>0.0 && std.f64.is_finite(body.volume+body.area)) {
+            return r#"["invalid imported boundary"]"#
+        }
+        return "[]"
+    }
+    fail .Unsupported
+}

@@ -1,0 +1,199 @@
+namespace garnet
+
+// AP242 indexed triangles sharing one coordinate list. Merge adjacent
+// coplanar triangles to recover each face boundary. Interior diagonals
+// cancel only when carried once in each direction.
+priv fn tr_triples(a:str) -> Vec<str> fails {RectError} {
+    let start=a.find("((") ?? fail .Invalid
+    if !a.ends_with(")))") || start+5>=a.len() {fail .Invalid}
+    a[start+2..a.len()-3].clone().split("),(")
+}
+
+priv fn tr_points(list:StepEntity) -> Vec<XYZ> fails {RectError} {
+    let fields=list.args.split(",")
+    if fields.len()<3 {fail .Invalid}
+    let count=std.num.parse_u64(fields[1]) ?? fail .Unsupported
+    if count>200000 {fail .Unsupported}
+    let out:Vec<XYZ>=[]
+    for row in tr_triples(list.args)? {
+        let v=row.split(",")
+        if v.len()!=3 {fail .Invalid}
+        let x=step_number(v[0],0) ?? fail .Invalid
+        let y=step_number(v[1],0) ?? fail .Invalid
+        let z=step_number(v[2],0) ?? fail .Invalid
+        out.push(.{x,y,z})
+    }
+    if out.len()!=count {fail .Invalid}
+    out
+}
+
+priv struct TrPatch {origin:XYZ,normal:XYZ,edges:Vec<u64>}
+
+priv fn tr_ring(patch:TrPatch,pts:[XYZ],groups:Map<u64,u64>,group:u64) -> SrFace fails {RectError} {
+    let count=pts.len()
+    let next:Map<u64,u64>=Map.new()
+    let first=count
+    for edge in patch.edges {
+        let a=edge/count
+        let b=edge%count
+        let .Some(other)=groups.lookup(b*count+a) else {fail .Invalid}
+        if other==group {continue}
+        if next.contains(a) {fail .Unsupported}
+        next.insert(a,b)
+        first=a
+    }
+    if next.len()<3 {fail .Invalid}
+    let vertices:Vec<XYZ>=[]
+    let k=first
+    loop {
+        if vertices.len()==next.len() {fail .Invalid}
+        vertices.push(pts[k])
+        let .Some(end)=next.lookup(k) else {fail .Invalid}
+        k=end
+        if k==first {break}
+    }
+    if vertices.len()!=next.len() {fail .Unsupported}
+    .{normal:patch.normal,vertices:move vertices}
+}
+
+priv fn tr_facets(face:StepEntity,pts:[XYZ]) -> Vec<SrFace> fails {RectError} {
+    if !face.args.contains(",0,(),$,(),((") {fail .Unsupported}
+    let patches:Vec<TrPatch>=[]
+    let groups:Map<u64,u64>=Map.new()
+    let used:Set<u64>=Set.new()
+    let count=pts.len()
+    for row in tr_triples(face.args)? {
+        let ids:Vec<u64>=[]
+        for item in row.split(",") {
+            let id=std.num.parse_u64(item) ?? fail .Invalid
+            if id==0 || id>count {fail .Invalid}
+            ids.push(id-1)
+            let _=used.insert(id-1)
+        }
+        if ids.len()!=3 {fail .Invalid}
+        let a=pts[ids[0]]
+        let normal=rb_unit(rx_cross(rx_sub(pts[ids[1]],a),rx_sub(pts[ids[2]],a)))?
+        let group=patches.len()
+        for i in 0..patches.len() {
+            if sr_near(normal,patches[i].normal) && std.f64.abs(rx_dot(normal,rx_sub(a,patches[i].origin)))<1e-9 {
+                group=i
+                break
+            }
+        }
+        if group==patches.len() {patches.push(.{origin:a,normal,edges:[]})}
+        for k in 0..3 {
+            let code=ids[k]*count+ids[(k+1)%3]
+            if groups.contains(code) {fail .Invalid}
+            groups.insert(code,group)
+            patches[group].edges.push(code)
+        }
+    }
+    if used.len()!=count || 3*count!=groups.len()/2+6 {fail .Unsupported}
+    let faces:Vec<SrFace>=[]
+    for i in 0..patches.len() {faces.push(tr_ring(patches[i],pts,groups,i)?)}
+    faces
+}
+
+priv fn tr_solid(file:Map<u64,StepEntity>) -> WireSolid fails {RectError} {
+    let rep=0u64
+    for id in file.keys_view() {
+        let .Some(e)=file.get_view(id) else {fail .Invalid}
+        if e.kind.ends_with("SHAPE_REPRESENTATION") {
+            if rep!=0 || e.kind!="TESSELLATED_SHAPE_REPRESENTATION" {fail .Unsupported}
+            rep=id
+        }
+    }
+    let root=require_entity(file,rep,"TESSELLATED_SHAPE_REPRESENTATION",2) ?? fail .Unsupported
+    let solid=require_entity(file,root.refs[0],"TESSELLATED_SOLID",1) ?? fail .Unsupported
+    let face=require_entity(file,solid.refs[0],"TRIANGULATED_FACE",1) ?? fail .Unsupported
+    let list=require_entity(file,face.refs[0],"COORDINATES_LIST",0) ?? fail .Unsupported
+    let points=tr_points(list)?
+    let faces=tr_facets(face,points)?
+    sr_prism(faces)?
+}
+
+// Complex triangulated faces use a local index table into the shared
+// coordinate list. Repeated strip indices bridge disjoint strips without
+// generating a face. Every remaining triangle must be nondegenerate.
+priv fn tr_unpack(face:StepEntity,points:[XYZ],mut triangles:Vec<Vec<u64>>) fails {RectError} {
+    let data=im_list(face.args)?
+    if data.len()!=8 {fail .Unsupported}
+    let ids:Vec<u64>=[]
+    for index in im_list(data[5])? {
+        let i=std.num.parse_u64(index) ?? fail .Invalid
+        if i==0 || i>points.len() {fail .Invalid}
+        ids.push(i-1)
+    }
+    if ids.is_empty() {fail .Unsupported}
+    for mode in 6..8 {
+        for series in im_list(data[mode])? {
+            let run:Vec<u64>=[]
+            for item in im_list(series)? {
+                let j=std.num.parse_u64(item) ?? fail .Invalid
+                if j==0 || j>ids.len() {fail .Invalid}
+                run.push(ids[j-1])
+            }
+            if run.len()<3 {fail .Invalid}
+            for i in 2..run.len() {
+                let a=if mode==7 {run[0]} else if i%2==0 {run[i-2]} else {run[i-1]}
+                let b=if mode==7 || i%2==0 {run[i-1]} else {run[i-2]}
+                let c=run[i]
+                if a==b || b==c || a==c {continue}
+                if rx_len(rx_cross(rx_sub(points[b],points[a]),rx_sub(points[c],points[a])))==0.0 {fail .Invalid}
+                triangles.push([a,b,c])
+            }
+        }
+    }
+}
+
+priv fn tr_complex(file:Map<u64,StepEntity>) -> WireSolid fails {RectError} {
+    let id=0u64
+    let context=0u64
+    for key in file.keys_view() {
+        let .Some(e)=file.get_view(key) else {fail .Invalid}
+        if e.kind=="TESSELLATED_SOLID" {
+            if id!=0 {fail .Unsupported}
+            id=key
+        }
+        if e.kind.contains("ASSEMBLY_USAGE") {fail .Unsupported}
+    }
+    for key in file.keys_view() {
+        let .Some(e)=file.get_view(key) else {fail .Invalid}
+        if e.kind=="TESSELLATED_SHAPE_REPRESENTATION" && e.refs.len()==2 && e.refs[0]==id {
+            context=e.refs[1]
+        }
+    }
+    let .Some(ctx)=file.get_view(context) else {fail .Unsupported}
+    let scale=0.0f64
+    for item in ctx.refs {
+        let .Some(e)=file.get_view(item) else {fail .Invalid}
+        if e.args.contains("LENGTH_UNIT()") {
+            if scale!=0.0 {fail .Unsupported}
+            scale=im_scale(file,e,true)?
+        }
+    }
+    if scale<=0.0 {fail .Unsupported}
+    let .Some(solid)=file.get_view(id) else {fail .Unsupported}
+    let list_id=0u64
+    let points:Vec<XYZ>=[]
+    let triangles:Vec<Vec<u64>>=[]
+    for k in solid.refs {
+        let .Some(face)=file.get_view(k) else {fail .Invalid}
+        if face.kind!="COMPLEX_TRIANGULATED_FACE" || face.refs.is_empty() {fail .Unsupported}
+        if list_id==0 {
+            list_id=face.refs[0]
+            let list=require_entity(file,list_id,"COORDINATES_LIST",0) ?? fail .Invalid
+            points=tr_points(list)?
+            for i in 0..points.len() {points[i]=rx_scale(points[i],scale)}
+        }
+        if list_id!=face.refs[0] {fail .Unsupported}
+        tr_unpack(face,points,mut triangles)?
+    }
+    if triangles.is_empty() {fail .Invalid}
+    let body=PolySolid{vertices:move points,facets:move triangles}
+    let _=pp_shells(body) ?? fail .Invalid
+    let mass=pp_mass(body)
+    if !(mass.v>0.0 && std.f64.is_finite(mass.v+mass.area)) {fail .Invalid}
+    .Poly(move body)
+}
+

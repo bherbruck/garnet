@@ -1,0 +1,150 @@
+namespace garnet
+
+// Compute a lower bound by projecting the two convex control hulls
+// onto a separating direction, and an upper bound from points actually
+// on the curves. No chord approximation is accepted as the distance.
+priv fn cg_minimum(a:CgSpan,b:CgSpan,best:f64,depth:u64) -> f64 fails {RectError} {
+    if a.lo.x>b.hi.x+best || b.lo.x>a.hi.x+best || a.lo.y>b.hi.y+best || b.lo.y>a.hi.y+best {return best}
+    let gap=best
+    let delta=rx_sub(a.a,b.a)
+    let dd=rx_dot(delta,delta)
+    for i in 0..4 {
+        let p=if i==0 {a.a} else if i==1 {a.b} else if i==2 {b.a} else {b.b}
+        let q=if i<2 {b} else {a}
+        let d=rx_sub(q.b,q.a)
+        let t=std.num.clamp(rx_dot(d,rx_sub(p,q.a))/rx_dot(d,d),0.0,1.0)
+        let v=rx_sub(p,sw_mix(q.a,q.b,t))
+        if rx_dot(v,v)<dd {delta=v;dd=rx_dot(v,v)}
+        let k=2.0*t*(1.0-t)*q.w
+        let point=rx_scale(rx_add(rx_add(rx_scale(q.a,(1.0-t)*(1.0-t)),rx_scale(q.b,t*t)),rx_scale(q.m,k)),1.0/(1.0+2.0*t*(1.0-t)*(q.w-1.0)))
+        gap=std.num.min(gap,rx_len(rx_sub(p,point)))
+    }
+    if dd>0.0 {
+        let axis=rx_scale(delta,1.0/std.f64.sqrt(dd))
+        let x=[rx_dot(axis,a.a),rx_dot(axis,a.m),rx_dot(axis,a.b)]
+        let y=[rx_dot(axis,b.a),rx_dot(axis,b.m),rx_dot(axis,b.b)]
+        let xl=std.num.min(x[0],std.num.min(x[1],x[2]))
+        let xh=std.num.max(x[0],std.num.max(x[1],x[2]))
+        let yl=std.num.min(y[0],std.num.min(y[1],y[2]))
+        let yh=std.num.max(y[0],std.num.max(y[1],y[2]))
+        if std.num.max(xl-yh,yl-xh)>=gap-1e-9 {return gap}
+    }
+    if depth==0 {fail .Unsupported}
+    let l=sw_mix(a.a,a.m,a.w/(1.0+a.w))
+    let r=sw_mix(a.b,a.m,a.w/(1.0+a.w))
+    let c=sw_mix(l,r,0.5)
+    let w=std.f64.sqrt(0.5*(1.0+a.w))
+    gap=cg_minimum(b,cg_piece(a.a,l,c,w),gap,depth-1)?
+    cg_minimum(b,cg_piece(c,r,a.b,w),gap,depth-1)?
+}
+priv fn cg_gap(a:SweptBody,b:SweptBody,cmd:str) -> str fails {RectError} {
+    let _=cg_pair(a,b,"intersection")?
+    let x=cg_profile(a)?
+    let y=cg_profile(b)?
+    let gap=rx_len(rx_sub(x[0].a,y[0].a))
+    for p in x {
+        for q in y {gap=cg_minimum(p,q,gap,56)?}
+    }
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd=="interference" {return std.json.encode(RbContact{gap,volume:0.0})}
+    fail .Unsupported
+}
+
+// Project the ray onto the base and solve the homogeneous quadratic
+// n.(P(t)-origin)=0. Filter tangencies and shared vertices by winding
+// between consecutive events, including intersections with both caps.
+priv fn cg_events(s:SweptBody,p:XYZ,d:XYZ,mut hits:Vec<f64>) fails {RectError} {
+    if std.f64.abs(d.z)>1e-14 {hits.push(-p.z/d.z);hits.push((s.height-p.z)/d.z)}
+    let n=pr_xy(-d.y,d.x)
+    let len=rx_dot(n,n)
+    if len<=1e-28 {return}
+    for c in cg_profile(s)? {
+        let y=rx_dot(n,rx_sub(c.a,p))
+        let m=c.w*rx_dot(n,rx_sub(c.m,p))
+        let z=rx_dot(n,rx_sub(c.b,p))
+        if (y>0.0 && m>0.0 && z>0.0) || (y<0.0 && m<0.0 && z<0.0) {continue}
+        let a=y-2.0*m+z
+        let b=m-y
+        let disc=b*b-a*y
+        if disc<0.0 {continue}
+        let v=std.f64.sqrt(disc)
+        let k=if b>0.0 {-b-v} else {-b+v}
+        let roots:Vec<f64>=[]
+        if a!=0.0 {roots.push(k/a)}
+        if k!=0.0 {roots.push(y/k)}
+        for t in roots {
+            if t< -1e-12 || t>1.0+1e-12 {continue}
+            let l=2.0*t*(1.0-t)*c.w
+            let q=rx_scale(rx_add(rx_add(rx_scale(c.a,(1.0-t)*(1.0-t)),rx_scale(c.b,t*t)),rx_scale(c.m,l)),1.0/(1.0+2.0*t*(1.0-t)*(c.w-1.0)))
+            let w=(d.x*(q.x-p.x)+d.y*(q.y-p.y))/len
+            let h=p.z+w*d.z
+            if h>= -1e-8 && h<=s.height+1e-8 {hits.push(w)}
+        }
+    }
+}
+priv fn cg_ray(g:ChGear,origin:XYZ,dir:XYZ) -> Vec<f64> fails {RectError} {
+    let .Some(mate)=g.mate else {fail .Unsupported}
+    let p=pr_local(g.f,origin)
+    let d=rb_local(g.f,rb_unit(dir)?)
+    let cuts:Vec<f64>=[]
+    cg_events(g.stock,p,d,mut cuts)?
+    cg_events(mate,p,d,mut cuts)?
+    cuts.sort_by {(a:f64,b:f64)->Ordering=>if a<b {.Less} else if a>b {.Greater} else {.Equal}}
+    let row:Vec<f64>=[]
+    for t in cuts {if row.is_empty() || t>row[row.len()-1]+1e-9 {row.push(t)}}
+    let inside=false
+    let out:Vec<f64>=[]
+    for i in 0..row.len() {
+        let next=i+1<row.len() && cg_location(g,rx_add(p,rx_scale(d,0.5*(row[i]+row[i+1]))))?=="in"
+        if next!=inside && row[i]>=0.0 {out.push(row[i])}
+        inside=next
+    }
+    out
+}
+
+// In the odds parameter t/(1-t), the derivative of projected conic
+// position has coefficients w(m-a), b-a, w(b-m). An interior maximum
+// requires m above both endpoints, then exactly one root is positive.
+priv fn cg_extent(profile:[CgSpan],normal:XYZ,height:f64) -> f64 {
+    let best=rx_dot(profile[0].a,normal)
+    for c in profile {
+        let a=rx_dot(c.a,normal)
+        let b=rx_dot(c.b,normal)
+        let m=rx_dot(c.m,normal)
+        best=std.num.max(best,std.num.max(a,b))
+        if m<=best {continue}
+        let l=c.w*(m-a)
+        let h=c.w*(m-b)
+        let diff=b-a
+        let d=std.f64.sqrt(diff*diff+4.0*l*h)
+        let t=if diff>=0.0 {(d+diff)/(d+diff+2.0*h)} else {2.0*l/(d-diff+2.0*l)}
+        let u=1.0-t
+        let q=2.0*c.w*t*u
+        best=std.num.max(best,(a*u*u+m*q+b*t*t)/(u*u+q+t*t))
+    }
+    best+std.num.max(0.0,height*normal.z)
+}
+priv fn cg_bounds(g:ChGear) -> Vec<Vec<f64>> fails {RectError} {
+    let x=cg_profile(g.stock)?
+    let y=if g.mate is .Some(q) {cg_profile(q)?} else {[]}
+    let lo:Vec<f64>=[]
+    let hi:Vec<f64>=[]
+    let basis=rb_origin_frame()
+    for k in 0..3 {
+        let axis=bx_axis(basis,k)
+        for sign in [-1.0f64,1.0] {
+            let n=rb_local(g.f,rx_scale(axis,sign))
+            let h=cg_extent(x,n,g.stock.height)
+            if g.mate is .Some(q) {h=std.num.max(h,cg_extent(y,n,q.height))}
+            for d in g.discs {
+                let center=n.z*d.z+std.num.max(0.0,n.z*d.h)
+                h=std.num.max(h,center+d.r*std.f64.hypot(n.x,n.y))
+            }
+            // All drill mouths and axial bores are strictly inside the
+            // support faces, so cannot change an external support value.
+            if sign<0.0 {lo.push(rx_dot(axis,g.f.origin)-h)}
+            else {hi.push(rx_dot(axis,g.f.origin)+h)}
+        }
+    }
+    [move lo,move hi]
+}

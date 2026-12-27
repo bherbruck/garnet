@@ -1,0 +1,94 @@
+namespace garnet
+
+@derive(Copy)
+priv struct XePath {c:XYZ,d:XYZ,dd:XYZ,m:XYZ,dm:XYZ}
+@derive(Copy)
+priv struct XeJet {p:XYZ,y:XYZ,u:XYZ}
+@derive(Copy,Eq)
+priv enum XeFace { Blend, Wall, Flat, Rim }
+
+priv fn xe_edge(g:XeBody,y:f64) -> XYZ {
+    let n=g.wall.n
+    pr_xy((rx_dot(n,g.wall.p)-n.y*y)/n.x,y)
+}
+priv fn xe_direction(g:XeBody) -> XYZ {
+    pr_xy(-g.wall.n.y/g.wall.n.x,1.0)
+}
+
+// The rolling centres are the intersection of a plane with the
+// outward parallel roof. Solve the transverse circle/line equation
+// directly in XZ and differentiate the two constraints with y'=1.
+priv fn xe_path(g:XeBody,y:f64) -> XePath fails {RectError} {
+    let n=g.wall.n
+    let r=g.r
+    let a=rx_dot(n,g.wall.p)+r-n.y*y
+    let x=(a-r*n.z)/n.x
+    if x<=0.0 {
+        return .{c:.{x,y,z:r},d:xe_direction(g),dd:rx_zero(),m:rb_origin_frame().z,dm:rx_zero()}
+    }
+    let h=g.rim+r
+    let b=a+g.rim*n.z
+    let norm=n.x*n.x+n.z*n.z
+    let disc=h*h*norm-b*b
+    if disc<=0.0 {fail .Unsupported}
+    let root=std.f64.sqrt(disc)
+    let c=XYZ{x:(n.x*b-n.z*root)/norm,y,z:(n.z*b+n.x*root)/norm-g.rim}
+    let m=XYZ{x:c.x/h,y:0.0,z:(c.z+g.rim)/h}
+    let det=n.x*m.z-n.z*m.x
+    if det<=1e-7 || m.z<=0.0 {fail .Unsupported}
+    let d=XYZ{x:-n.y*m.z/det,y:1.0,z:n.y*m.x/det}
+    let dm=XYZ{x:d.x/h,y:0.0,z:d.z/h}
+    let second=rx_dot(d,dm)/det
+    .{c,d,dd:.{x:n.z*second,y:0.0,z:-n.x*second},m,dm}
+}
+
+priv fn xe_bevel(g:XeBody) -> XvPair fails {RectError} {
+    let z=rb_origin_frame().z
+    let n=g.wall.n
+    let a=rx_scale(rb_unit(pr_xy(n.x,n.y))?,g.r)
+    let b=rx_scale(rb_unit(rx_sub(z,rx_scale(n,n.z)))?,g.r)
+    .{a,b,da:rx_zero(),db:rx_zero()}
+}
+
+// Each strip starts at the sharp edge (u=0), except the blend,
+// which runs from its roof contact to the wall. Interpolating the
+// two normals then normalizing keeps the exact circular section.
+priv fn xe_strip(g:XeBody,face:XeFace,y:f64,u:f64) -> XeJet fails {RectError} {
+    let edge=xe_edge(g,y)
+    let along=xe_direction(g)
+    if !g.round {
+        let j=xe_bevel(g)?
+        let a=if face==.Blend {j.a} else {rx_zero()}
+        let b=if face==.Flat {j.a} else {j.b}
+        if edge.x+j.a.x>=0.0 {fail .Unsupported}
+        return .{p:rx_add(edge,sw_mix(a,b,u)),y:along,u:rx_sub(b,a)}
+    }
+    let c=xe_path(g,y)?
+    let n=g.wall.n
+    if face==.Blend {
+        let axis=sw_mix(c.m,n,u)
+        let speed=rx_len(axis)
+        if speed<=1e-9 {fail .Unsupported}
+        let dir=rx_scale(axis,1.0/speed)
+        let a=rx_scale(c.dm,1.0-u)
+        let b=rx_sub(n,c.m)
+        let da=rx_scale(rx_sub(a,rx_scale(dir,rx_dot(dir,a))),g.r/speed)
+        let db=rx_scale(rx_sub(b,rx_scale(dir,rx_dot(dir,b))),g.r/speed)
+        return .{p:rx_sub(c.c,rx_scale(dir,g.r)),y:rx_sub(c.d,da),u:rx_scale(db,-1.0)}
+    }
+    if face==.Wall {
+        let end=rx_sub(c.c,rx_scale(n,g.r))
+        return .{p:sw_mix(edge,end,u),y:sw_mix(along,c.d,u),u:rx_sub(end,edge)}
+    }
+    if face==.Flat {
+        let end=pr_xy(std.num.min(0.0,c.c.x),y)
+        let d=pr_xy(if c.c.x<0.0 {c.d.x} else {0.0},1.0)
+        return .{p:sw_mix(edge,end,u),y:sw_mix(along,d,u),u:rx_sub(end,edge)}
+    }
+    let length=c.m.x*g.rim
+    let x=u*length
+    let h=pm_width(g.rim,x)
+    let dx=u*c.dm.x*g.rim
+    if h<=0.0 {fail .Unsupported}
+    .{p:.{x,y,z:h-g.rim},y:.{x:dx,y:1.0,z:-x*dx/h},u:.{x:length,y:0.0,z:-x*length/h}}
+}

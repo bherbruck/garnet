@@ -1,0 +1,100 @@
+namespace garnet.revolution
+
+/// Exact affine images of a sphere octant and a quarter-cylinder. The
+/// three semiaxes may differ. The frame vectors include signs and scale.
+priv fn octant_sector(mut s:PatchShell,mut w:Writer,c:V,axes:[V]) fails {Error} {
+    let a=axes[0]
+    let b=axes[1]
+    let d=axes[2]
+    let quad=bezier_basis(3)
+    let rows=""
+    let weights=""
+    for i in 0..3 {
+        let p=axes[i]
+        let q=axes[(i+1)%3]
+        let f=w.point(addv(c,p))
+        let k=w.point(addv(c,addv(p,q)))
+        let t=w.point(addv(c,q))
+        let arc=spline_edge(mut w,[f,k,t],"1.,0.7071067811865476,1.",quad)
+        add_curve(mut s,mut w,addv(c,p),addv(c,q),arc)
+        let radial=if i==0 {a} else if i==1 {addv(a,b)} else {b}
+        let x=w.point(addv(c,radial))
+        let y=w.point(addv(c,addv(radial,d)))
+        let z=w.point(addv(c,d))
+        if i>0 {rows.push(",");weights.push(",")}
+        rows.push("(#$x,#$y,#$z)")
+        if i==1 {weights.push("(0.7071067811865476,0.5,0.7071067811865476)")}
+        else {weights.push("(1.,0.7071067811865476,1.)")}
+    }
+    let sphere=net_surface(mut w,rows,weights,quad,quad)
+    let out=addv(addv(a,b),d)
+    patch_face(mut s,mut w,[addv(c,a),addv(c,b),addv(c,d)],out,sphere,inner3(cross(b,d),a)>0.0)?
+}
+
+priv fn edge_sector(mut s:PatchShell,mut w:Writer,p:V,q:V,a:V,b:V) fails {Error} {
+    let rows=""
+    for c in [p,q] {
+        let f=w.point(addv(c,a))
+        let k=w.point(addv(c,addv(a,b)))
+        let t=w.point(addv(c,b))
+        if !rows.is_empty() {rows.push(",")}
+        rows.push("(#$f,#$k,#$t)")
+    }
+    let weights="(1.,0.7071067811865476,1.),(1.,0.7071067811865476,1.)"
+    let cyl=net_surface(mut w,rows,weights,bezier_basis(2),bezier_basis(3))
+    let same=inner3(cross(vminus(q,p),b),a)>0.0
+    patch_face(mut s,mut w,[addv(p,a),addv(p,b),addv(q,b),addv(q,a)],addv(a,b),cyl,same)?
+}
+
+/// Minkowski sum of an axis-aligned box and an axis-aligned ellipsoid.
+priv fn padded_box(mut w:Writer,half:V,r:V) -> u64 fails {Error} {
+    let s=PatchShell{}
+    let sharp=r.x==0.0 && r.y==0.0 && r.z==0.0
+    if !(half.x>0.0 && half.y>0.0 && half.z>0.0 && (sharp || (r.x>0.0 && r.y>0.0 && r.z>0.0))) {
+        fail Error{reason:"invalid offset box"}
+    }
+    let h:[V;3]=[V{x:half.x},V{y:half.y},V{z:half.z}]
+    let axes:[V;3]=[V{x:r.x},V{y:r.y},V{z:r.z}]
+    let signs:[f64;2]=[-1.0,1.0]
+    if !sharp {
+        for sx in signs {for sy in signs {for sz in signs {
+            let c=V{x:sx*half.x,y:sy*half.y,z:sz*half.z}
+            octant_sector(mut s,mut w,c,[mul(axes[0],sx),mul(axes[1],sy),mul(axes[2],sz)])?
+        }}}
+    }
+    for i in 0..3 {
+        let j=(i+1)%3
+        let k=(i+2)%3
+        for a in signs {
+            let u=mul(addv(h[i],axes[i]),a)
+            let p=addv(u,h[j])
+            let q=vminus(u,h[j])
+            flat_face(mut s,mut w,[addv(p,h[k]),vminus(p,h[k]),vminus(q,h[k]),addv(q,h[k])],u)?
+            if !sharp {
+                for b in signs {
+                    let o=addv(mul(h[j],a),mul(h[k],b))
+                    edge_sector(mut s,mut w,vminus(o,h[i]),addv(o,h[i]),mul(axes[j],a),mul(axes[k],b))?
+                }
+            }
+        }
+    }
+    for usage in s.senses {if usage!=2 {fail Error{reason:"unpaired offset boundary"}}}
+    w.record("CLOSED_SHELL('',(${refs(s.faces)}))")
+}
+
+pub fn ellipsoid_padded_box(half:V,r:V) -> str fails {Error} {
+    let w=raised(false)
+    let shell=padded_box(mut w,half,r)?
+    offset_solid(move w,shell,0)
+}
+
+pub fn cube_with_oblate_cavity(h:f64,a:f64,b:f64,d:f64) -> str fails {Error} {
+    let w=raised(false)
+    let size=if d<0.0 {h+d} else {h}
+    let rim=if d>0.0 {d} else {0.0}
+    if !(size>a-d && size>b-d) {fail Error{reason:"cavity may break through wall"}}
+    let shell=padded_box(mut w,V{x:size,y:size,z:size},V{x:rim,y:rim,z:rim})?
+    let void=parallel_ellipsoid(mut w,a,b,-d)?
+    offset_solid(move w,shell,void)
+}
+

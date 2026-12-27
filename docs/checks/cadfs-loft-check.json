@@ -1,0 +1,37 @@
+{
+  "passed": true,
+  "axial_G2_passed": true,
+  "angular_requirement": "C0",
+  "angular_passed": true,
+  "degree_u": 10,
+  "degree_v": 5,
+  "samples_per_seam": 257,
+  "axial_seams": 24,
+  "angular_seams_including_wrap": 36,
+  "axial_max": {
+    "position": 4.4938668397781776e-14,
+    "unit_normal": 1.2412670766236366e-15,
+    "normal_curvature": 6.561433327343459e-16
+  },
+  "angular_max": {
+    "position": 3.552783067061927e-14,
+    "unit_normal": 0.793546386729713,
+    "normal_curvature": 0.1597059616035933
+  },
+  "max_error": {
+    "position": 4.4938668397781776e-14,
+    "unit_normal": 0.793546386729713,
+    "normal_curvature": 0.1597059616035933
+  },
+  "tolerance": {
+    "position": 1.2416867559896097e-08,
+    "unit_normal": 1e-09,
+    "normal_curvature": 8.053560974023691e-10
+  },
+  "regularity_grid_per_patch": [
+    33,
+    33
+  ],
+  "min_jacobian": 26.940768363207397,
+  "min_tangent_sine": 0.7295101951329871
+}

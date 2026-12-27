@@ -1,0 +1,205 @@
+namespace garnet.revolution
+
+// On the positive-x side of a wheel cylinder of radius r let d=y-30
+// and b=6-z. Undoing both turns at fixed radius and height shows the
+// phases 30*azimuth swept away are the union of the closed intervals
+//   x+30*atan2(y,x)+atan2(b,d) +/- (pi/2-tan(20deg)*delta)
+// where delta=hypot(d,b)-6-x*tan(5deg). The interval in d is connected:
+// delta is convex, bounded below by the core, with both ends at +2.5.
+// Consequently only the two extreme phases survive as tooth flanks.
+@derive(Copy)
+priv struct SpdPoint {lo:f64,hi:f64,dl:f64,dh:f64,dr:f64}
+priv fn spd_x(r:f64,d:f64) -> f64 {std.f64.sqrt((r-30.0-d)*(r+30.0+d))}
+priv fn spd_taper() -> f64 {std.f64.tan(std.f64.PI/36.0)}
+priv fn spd_point(r:f64,b:f64,d:f64) -> SpdPoint {
+    let y=30.0+d
+    let x=spd_x(r,d)
+    let t=spd_taper()
+    let m=std.f64.tan(std.f64.PI/9.0)
+    let v=std.f64.hypot(b,d)
+    let f=x+30.0*std.f64.atan2(y,x)+std.f64.atan2(b,d)
+    let w=std.f64.HALF_PI-m*(v-6.0-t*x)
+    let df= -d/x-b/(v*v)
+    let dr=d/v+t*y/x
+    .{lo:f-w,hi:f+w,dl:df+m*dr,dh:df-m*dr,dr}
+}
+priv fn spd_crest(r:f64) -> f64 {6.3+(r-40.0)*1.4/12.0}
+priv fn spd_limit(r:f64,d:f64) -> f64 {
+    let v=8.5+spd_taper()*spd_x(r,d)
+    std.f64.sqrt((v-d)*(v+d))
+}
+priv fn spd_turn(r:f64,peak:bool) -> f64 {
+    let lo= -4.0f64
+    let hi=0.0f64
+    for i in 0..50 {
+        let t=0.5*(lo+hi)
+        let s=spd_point(r,spd_limit(r,t),t)
+        if (if peak {s.dh>0.0} else {s.dr<0.0}) {lo=t} else {hi=t}
+    }
+    0.5*(lo+hi)
+}
+priv fn spd_edge(r:f64,b:f64) -> f64 {
+    let lo=0.0f64
+    let hi=9.0f64
+    for i in 0..50 {
+        let d=0.5*(lo+hi)
+        if spd_limit(r,d)>b {lo=d} else {hi=d}
+    }
+    0.5*(lo+hi)
+}
+priv fn spd_stationary(r:f64,b:f64,high:bool) -> f64 {
+    let lo=if high {-4.0f64} else {0.0f64}
+    let hi=if high {0.0f64} else {6.0f64}
+    for i in 0..50 {
+        let d=0.5*(lo+hi)
+        let p=spd_point(r,b,d)
+        if (if high {p.dh>0.0} else {p.dl<0.0}) {lo=d} else {hi=d}
+    }
+    let v=spd_point(r,b,0.5*(lo+hi))
+    if high {v.hi} else {v.lo}
+}
+
+// The lower envelope switches from the root of delta=2.5 to
+// a second stationary branch near the outer rim. Split at the
+// intersection, not at either stationary point's fold.
+priv fn spd_crossed(r:f64,b:f64) -> bool {
+    if spd_point(r,b,6.0).dl<=0.0 {return false}
+    spd_stationary(r,b,false)<spd_point(r,b,spd_edge(r,b)).lo
+}
+priv fn spd_split() -> f64 {
+    let lo=40.0f64
+    let hi=52.0f64
+    for j in 0..48 {
+        let r=0.5*(lo+hi)
+        if spd_crossed(r,spd_crest(r)) {hi=r} else {lo=r}
+    }
+    0.5*(lo+hi)
+}
+@derive(Copy)
+priv struct SpdStation {r:f64,root:f64,peak:f64,transition:f64,d:f64,top:f64}
+priv fn spd_station(r:f64,split:f64) -> SpdStation {
+    let top=spd_crest(r)
+    let lo=top
+    if r>split {
+        let hi=top+1.5
+        for i in 0..48 {
+            let b=0.5*(lo+hi)
+            if spd_crossed(r,b) {lo=b} else {hi=b}
+        }
+    }
+    .{r,root:spd_turn(r,false),peak:spd_turn(r,true),transition:lo,d:spd_edge(r,lo),top}
+}
+
+priv fn spd_sample(g:SpdStation,face:u64,v:f64) -> V {
+    let r=g.r
+    let tau=2.0*std.f64.PI
+    if face==0 {
+        let b=spd_limit(r,g.root)
+        let p=spd_point(r,b,g.root)
+        return sp_point(r,sp_blend(p.lo,p.hi,v)/30.0,6.0-b)
+    }
+    if face==1 {
+        let d=sp_blend(g.root,g.peak,v)
+        let b=spd_limit(r,d)
+        return sp_point(r,spd_point(r,b,d).hi/30.0,6.0-b)
+    }
+    if face==2 {
+        let b=sp_blend(spd_limit(r,g.peak),g.top,v)
+        return sp_point(r,spd_stationary(r,b,true)/30.0,6.0-b)
+    }
+    if face==3 {
+        let d=sp_blend(g.root,g.d,v)
+        let b=spd_limit(r,d)
+        return sp_point(r,(tau+spd_point(r,b,d).lo)/30.0,6.0-b)
+    }
+    let b=sp_blend(g.transition,g.top,v)
+    sp_point(r,(tau+spd_stationary(r,b,false))/30.0,6.0-b)
+}
+
+priv fn spd_wall(mut sh:PatchShell,mut w:Writer,g:SpdStation,t:f64,outer:bool) -> V fails {Error} {
+    let p=rotate_flat(spd_sample(g,0,0.0),t)
+    let q=rotate_flat(spd_sample(g,3,0.0),t)
+    let a=V{z:-9.0,..p}
+    let b=V{z:-9.0,..q}
+    let points:Vec<V>=[a,b,q]
+    if outer {points.push(rotate_flat(spd_sample(g,3,1.0),t))}
+    points.push(rotate_flat(spd_sample(g,if outer {4} else {3},1.0),t))
+    points.push(rotate_flat(spd_sample(g,2,1.0),t))
+    points.push(rotate_flat(spd_sample(g,1,1.0),t))
+    points.push(rotate_flat(spd_sample(g,0,1.0),t))
+    points.push(p)
+    let n=points.len()
+    let wire:Vec<u64>=[]
+    for i in 0..n {
+        let k=if outer {i} else {n-1-i}
+        let radius=if k==0 || k==(if outer {4u64} else {3u64}) {g.r} else {0.0}
+        if radius>0.0 && k!=0 {
+            sp_link(mut sh,mut w,mut wire,points[k+1],points[k],[],bezier_basis(2),!outer,radius)?
+        } else {sp_link(mut sh,mut w,mut wire,points[k],points[(k+1)%n],[],bezier_basis(2),outer,radius)?}
+    }
+    let axis=w.frame(V{},V{z:1.0},unit(V{x: -p.x,y: -p.y})?)
+    let surface=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(g.r)})")
+    sh.faces.push(w.face(wire,surface,outer))
+    a
+}
+
+priv fn spd_cap(mut sh:PatchShell,mut w:Writer,a:SpdStation,b:SpdStation,t:f64,k:u64) fails {Error} {
+    let p=rotate_flat(spd_sample(a,2,1.0),t)
+    let q=rotate_flat(spd_sample(b,2,1.0),t)
+    let x=rotate_flat(spd_sample(b,k,1.0),t)
+    let y=rotate_flat(spd_sample(a,k,1.0),t)
+    let wire:Vec<u64>=[]
+    sp_link(mut sh,mut w,mut wire,p,q,[],bezier_basis(2),true)?
+    sp_link(mut sh,mut w,mut wire,q,x,[],bezier_basis(2),true,b.r)?
+    sp_link(mut sh,mut w,mut wire,x,y,[],bezier_basis(2),true)?
+    sp_link(mut sh,mut w,mut wire,p,y,[],bezier_basis(2),false,a.r)?
+    let f=Plane{o:V{},z:V{z:1.0},x:unit(V{x:-p.x,y:-p.y})?}
+    let support=w.skin(f,node(b.r,q.z),node(a.r,p.z),f)
+    sh.faces.push(w.face(wire,support.id,support.same))
+}
+
+pub fn spiroid_wheel() -> str fails {Error} {
+    let w=raised(false)
+    let sh=PatchShell{}
+    let split=spd_split()
+    let bounds=[40.0f64,split,52.0]
+    let nets:Vec<Vec<V>>=[]
+    let ns:Vec<u64>=[]
+    let ms:Vec<u64>=[]
+    for j in 0..2 {
+        let n=if j==0 {4u64} else {3u64}
+        let stations:Vec<SpdStation>=[]
+        for i in 0..=(10*n) {
+            stations.push(spd_station(sp_blend(bounds[j],bounds[j+1],i.to_f64()/(10*n).to_f64()),split))
+        }
+        for k in 0..(4+j) {
+            let m=if k==3 {5u64} else if k==2 {2u64} else if k==4 {3u64} else {1u64}
+            let net=sp_surface(n,m,{u,v=>spd_sample(stations[(u*(10*n).to_f64()+0.5).to_u64()],k,v)})
+            ns.push(n)
+            ms.push(m)
+            nets.push(move net)
+        }
+    }
+    let bore:Vec<V>=[]
+    let base:Vec<V>=[]
+    let a=spd_station(40.0,split)
+    let c=spd_station(split,split)
+    let b=spd_station(52.0,split)
+    for j in 0..30 {
+        let t=j.to_f64()*std.f64.PI/15.0
+        for k in 0..9 {
+            let net:Vec<V>=[]
+            for p in nets[k] {net.push(rotate_flat(p,t))}
+            sp_emit(mut sh,mut w,net,ns[k],ms[k],k!=3 && k<7)?
+        }
+        spd_cap(mut sh,mut w,a,c,t,3)?
+        spd_cap(mut sh,mut w,c,b,t,4)?
+    }
+    for j in 0..30 {
+        let t=j.to_f64()*std.f64.PI/15.0
+        base.push(spd_wall(mut sh,mut w,b,t,true)?)
+        bore.push(spd_wall(mut sh,mut w,a,t,false)?)
+    }
+    sp_end(mut sh,mut w,base,bore,false)?
+    seal_shell(move w,sh)?
+}

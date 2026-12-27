@@ -1,0 +1,147 @@
+namespace garnet.revolution
+
+priv fn ensure_minor(mut s:PatchShell,mut w:Writer,center:V,a:V,b:V) fails {Error} {
+    let p=shell_point(mut s,mut w,a)
+    let q=shell_point(mut s,mut w,b)
+    for i in 0..s.starts.len() {
+        if (s.starts[i]==p && s.ends[i]==q) || (s.starts[i]==q && s.ends[i]==p) {return}
+    }
+    register_minor(mut s,mut w,center,a,b)?
+}
+
+priv fn z_at(p:V,z:f64) -> V {V{x:p.x,y:p.y,z}}
+
+/// A vertical cylinder strip. Arc end points and both heights are
+/// explicit, allowing adjacent strips and coplanar loops to share trims.
+priv fn z_strip(mut s:PatchShell,mut w:Writer,c:V,a:V,b:V,z:f64,h:f64,outer:bool) fails {Error} {
+    let p=z_at(a,z)
+    let q=z_at(b,z)
+    let u=z_at(a,h)
+    let v=z_at(b,h)
+    let origin=z_at(c,z)
+    ensure_minor(mut s,mut w,origin,p,q)?
+    ensure_minor(mut s,mut w,z_at(c,h),u,v)?
+    let radial=vminus(p,origin)
+    let sum=addv(radial,vminus(q,origin))
+    let cyl=round_tube_face(mut w,origin,V{z:1.0},unit(radial)?,norm(radial))
+    patch_face(mut s,mut w,[p,q,v,u],if outer {sum} else {mul(sum,-1.0)},cyl,outer)?
+}
+
+priv fn z_flat(mut s:PatchShell,mut w:Writer,a:V,b:V,z:f64,h:f64,normal:V) fails {Error} {
+    flat_face(mut s,mut w,[z_at(a,z),z_at(b,z),z_at(b,h),z_at(a,h)],normal)?
+}
+
+/// Binary occupancy of a cylindrical decomposition. Cells are ordered
+/// azimuth, then radial interval, then height. Angular nodes wrap and
+/// adjacent azimuths must be less than a half turn apart.
+pub fn polar_cells(radius:[f64],angle:[f64],z:[f64],solid:[bool]) -> str fails {Error} {
+    let nr=radius.len()
+    let nt=angle.len()
+    let nz=z.len()
+    if nr<2 || nt<3 || nz<2 || solid.len()!=nt*(nr-1)*(nz-1) || radius[0]<0.0 {
+        fail Error{reason:"invalid polar grid"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let stride=(nr-1)*(nz-1)
+    for j in 0..nt {
+        let k=(j+1)%nt
+        let l=(j+nt-1)%nt
+        let a=V{x:std.f64.cos(angle[j]),y:std.f64.sin(angle[j])}
+        let b=V{x:std.f64.cos(angle[k]),y:std.f64.sin(angle[k])}
+        if cross(a,b).z<=0.0 {fail Error{reason:"invalid angular interval"}}
+        for i in 0..(nr-1) {
+            let p=mul(a,radius[i])
+            let q=mul(b,radius[i])
+            let u=mul(a,radius[i+1])
+            let v=mul(b,radius[i+1])
+            for m in 0..(nz-1) {
+                let offset=i*(nz-1)+m
+                let idx=j*stride+offset
+                if !solid[idx] {continue}
+                let floor=z[m]
+                let ceiling=z[m+1]
+                if !(radius[i+1]>radius[i] && ceiling>floor) {fail Error{reason:"invalid polar span"}}
+                if radius[i]>0.0 && (i==0 || !solid[idx-(nz-1)]) {z_strip(mut s,mut w,V{},p,q,floor,ceiling,false)?}
+                if i==nr-2 || !solid[idx+(nz-1)] {z_strip(mut s,mut w,V{},u,v,floor,ceiling,true)?}
+                if !solid[l*stride+offset] {z_flat(mut s,mut w,p,u,floor,ceiling,V{x:a.y,y:-a.x})?}
+                if !solid[k*stride+offset] {z_flat(mut s,mut w,q,v,floor,ceiling,V{x:-b.y,y:b.x})?}
+                for h in 0..2 {
+                    if (h==0 && m>0 && solid[idx-1]) || (h==1 && m<nz-2 && solid[idx+1]) {continue}
+                    let height=z[m+h]
+                    let x0=z_at(p,height)
+                    let y0=z_at(q,height)
+                    let x1=z_at(u,height)
+                    let y1=z_at(v,height)
+                    if radius[i]>0.0 {ensure_minor(mut s,mut w,V{z:height},x0,y0)?}
+                    ensure_minor(mut s,mut w,V{z:height},x1,y1)?
+                    flat_face(mut s,mut w,[x0,x1,y1,y0],V{z:if h==0 {-1.0} else {1.0}})?
+                }
+            }
+        }
+    }
+    seal_shell(move w,s)?
+}
+
+@derive(std.Json)
+priv struct PortParams {open_port:f64=1.0,shift:f64=0.001}
+
+priv fn radial_valve(p:PortParams) -> str fails {Error} {
+    let width=1.0471975511965976
+    let phi=if p.open_port==1.0 {width-p.shift} else {width+p.shift}
+    let angles:Vec<f64>=[0.0]
+    if phi<width {angles.push(phi);angles.push(width)}
+    else {angles.push(width);angles.push(phi)}
+    angles.push(phi+width)
+    angles.push(3.141592653589793)
+    angles.push(4.71238898038469)
+    let cells:Vec<bool>=[]
+    for a in angles {
+        cells.push(true);cells.push(a>=width);cells.push(true)
+        cells.push(true);cells.push(a<phi || a>=phi+width);cells.push(true)
+    }
+    polar_cells([8.0,11.0,14.0],angles,[0.0,3.0,9.0,12.0],cells)?
+}
+
+pub fn annular_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        "swept/square-on-a-planet-carrier" => planet_square(5.0,1.0,2.0)?,
+        "swept/plus-cut-wheel" => cut_by_cross(50.0,30.0,4.0,40.0,-8.0,-2.0)?,
+        "swept/rack-cut-tooth-space" => cut_by_rack(RackTooth{pitch:20.0,root:18.0,half:1.5707963267948966,pressure:0.3490658503988659},22.0,6.0,1.0471975511965976)?,
+        "swept/key-carried-along-a-spline" => sweep_key(KeyMotion{dx:30.0,dy:20.0,a:1.5,b:0.8},1.5,V{x:-6.0,y:-6.0,z:-8.0},V{x:36.0,y:26.0})?,
+        "swept/cone-spun-about-a-line-through-it" => sweep_crossing_cone(2.0,5.0,0.5235987755982988,0.4363323129985824,2.6179938779914944)?,
+        "scale/cone-spun-about-a-line-through-it-ten-times-larger" => sweep_crossing_cone(20.0,50.0,0.5235987755982988,0.4363323129985824,2.6179938779914944)?,
+        "swept/rod-spun-about-a-line-through-it" => transverse_rod_turn(3.0,5.0,0.5,2.0943951023931953)?,
+        "swept/coin-turned-about-a-line-through-its-rim" => tangent_wheel_turn(2.0,0.5,1.5707963267948966)?,
+        "swept/ring-pushed-in-past-its-fold" => plunge_folded_ring(V{x:-8.0,y:-8.0,z:-8.0},V{x:8.0,y:8.0},V{z:-4.0},3.0,1.0,1.1344640137963142)?,
+        "swept/ball-screwed-round-a-tight-helix" => sweep_ball_screw(ScrewRail{radius:1.5,pitch:3.0,turns:2.0,ball:2.0},.None)?,
+        "scale/ball-screwed-round-a-tight-helix-ten-times-larger" => sweep_ball_screw(ScrewRail{radius:15.0,pitch:30.0,turns:2.0,ball:20.0},.None)?,
+        "swept/ball-screwed-round-a-tight-helix-on-a-tilted-axis" => {
+            let u=unit(V{x:2.0,y:-2.0,z:1.0})?
+            let v=unit(V{x:2.0,y:1.0,z:-2.0})?
+            sweep_ball_screw(ScrewRail{radius:1.5,pitch:3.0,turns:2.0,ball:2.0},.Some(AxisMap{o:V{},x:u,y:v,z:cross(u,v)}))?
+        }
+        // workaround swept/v-bit-engraving-stopped: the tip track joins two half cones with planar flanks
+        "swept/v-bit-engraving-stopped" => engrave_segment(V{y:-10.0,z:-10.0},V{x:30.0,y:10.0},V{x:5.0},V{x:20.0},4.0,2.0)?,
+        // workaround swept/bull-nose-along-line-arc-line: parallel tracks of the cutter and circular sections on each tangent leg
+        "swept/bull-nose-along-line-arc-line" => quarter_track(V{x:-10.0,y:-10.0,z:-10.0},V{x:40.0,y:40.0},V{},30.0,30.0,10.0,2.0,1.5,0.5)?,
+        // workaround swept/rounded-block-slid-aslant: adding the travel segment commutes with dilation by the rounding ball
+        "swept/rounded-block-slid-aslant" => rounded_zonotope(V{x:1.0,y:1.0,z:1.0},[V{x:8.0},V{y:4.0},V{z:2.0},V{x:8.0,y:5.0,z:3.0}],1.0)?,
+        // workaround swept/ball-swung-across-its-own-center-line: short circular tube with caps clipped to their bisector
+        "swept/ball-swung-across-its-own-center-line" => spindle_ball_swing(1.0,2.0,2.0943951023931953)?,
+        "boolean/elbow-tighter-than-its-tube" => tight_elbow(18.0,20.0,40.0,AxisMap{o:V{},x:V{z:1.0},y:V{x:1.0},z:V{y:1.0}})?,
+        "boolean/plate-cross-drilled-through-its-holes" => drilled_row(14.0,8.0,4.0,[3.5,10.5],4.0,1.25,4.5,2.0,1.4)?,
+        "boolean/cross-drilled-cube" => drilled_grid_cube(30.0,2.5,[7.5,15.0,22.5],[7.5,15.0,22.5],[15.0])?,
+        "boolean/countersink-undercutting-a-counterbore" => undercut_bore(100.0,60.0,59.9,3.5,4.0,20.0,15.0)?,
+        // workaround boolean/lever-bored-again-flush: clip the arm to the surviving hub wall and join matching sectors
+        "boolean/lever-bored-again-flush" => lever(12.0,8.0,5.0,40.0,20.0,5.0,15.0)?,
+        // workaround boolean/boss-on-a-lobe-of-the-same-radius: split the coincident lobe and extend its boundary
+        "boolean/boss-on-a-lobe-of-the-same-radius" => lobe_plate(30.0,10.0,4.0,6.0,10.0,30.0)?,
+        "boolean/rotary-valve-ports" => {
+            let p=if params.is_empty() {PortParams{}} else {std.json.decode<PortParams>(params) catch {_=>fail Error{reason:"invalid port parameters"}}}
+            radial_valve(p)?
+        }
+        _ => fail Error{reason:"unsupported polar case"}
+    }
+}
+

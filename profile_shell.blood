@@ -1,0 +1,159 @@
+namespace garnet
+
+// Incidence-aware extrusion of compound planar profiles. Each node starts
+// one line or signed arc. Side walls may be omitted at a joined interface
+// only when the adjacent patch supplies both reverse rim edges.
+@derive(Copy)
+priv struct PgNode { p:XYZ,c:XYZ,arc:i64 }
+priv struct PgShell {
+    w:BxWriter, f:Placement, pts:Vec<XYZ>, nodes:Vec<u64>,
+    links:Map<HalfEdge,u64>, faces:Vec<u64>
+}
+
+priv fn pg_new(f:Placement) -> PgShell {
+    .{w:BxWriter {text:step_preamble()},f,pts:[],nodes:[],links:Map.new(),faces:[]}
+}
+
+priv fn pg_line(x:f64,y:f64) -> PgNode {
+    .{p:ly_xy(x,y),c:rx_zero(),arc:0}
+}
+
+priv fn pg_arc(x:f64,y:f64,cx:f64,cy:f64,d:i64) -> PgNode {
+    .{p:ly_xy(x,y),c:ly_xy(cx,cy),arc:d}
+}
+
+priv fn pg_disk(x:f64,y:f64,r:f64) -> Vec<PgNode> {
+    [pg_arc(x+r,y,x,y,1),pg_arc(x,y+r,x,y,1),pg_arc(x-r,y,x,y,1),pg_arc(x,y-r,x,y,1)]
+}
+
+priv fn pg_rectangle(x:f64,y:f64) -> Vec<PgNode> {
+    [pg_line(-x,-y),pg_line(x,-y),pg_line(x,y),pg_line(-x,y)]
+}
+
+priv fn pg_at(p:XYZ,z:f64) -> XYZ {.{x:p.x,y:p.y,z}}
+priv fn pg_sign(p:XYZ,forward:bool) -> XYZ {if forward {p} else {rx_scale(p,-1.0)}}
+
+priv fn pg_vertex(mut shell:PgShell,p:XYZ) -> u64 {
+    let id=pp_id(mut shell.pts,p,1.0e-12)
+    if id==shell.nodes.len() {shell.nodes.push(bxw_vertex(mut shell.w,rx_world(shell.f,p)))}
+    shell.nodes[id]
+}
+
+priv fn pg_use(mut shell:PgShell,mut ring:Vec<u64>,a:XYZ,b:XYZ,c:XYZ,arc:i64) fails {RectError} {
+    let u=pg_vertex(mut shell,a)
+    let v=pg_vertex(mut shell,b)
+    let key=HalfEdge {source:u,target:v}
+    if u==v || shell.links.contains(key) {fail .Failed}
+    if shell.links.lookup(HalfEdge {source:v,target:u}) is .Some(e) {
+        shell.links.insert(key,e)
+        bxw_use_edge(mut shell.w,mut ring,e,false)
+    } else {
+        let f=shell.f
+        let geom=if arc==0 {
+            let dir=placed_unit(rx_sub(b,a))?
+            bxw_line(mut shell.w,rx_world(f,a),rx_vector(f,dir))
+        } else {
+            let r=rx_len(rx_sub(a,c))
+            if std.f64.abs(rx_len(rx_sub(b,c))-r)>1e-10 {fail .Failed}
+            bxw_circle(mut shell.w,rx_world(f,c),pg_sign(f.z,arc>0),f.x,r)
+        }
+        let edge=bxw_edge(mut shell.w,u,v,geom)
+        shell.links.insert(key,edge)
+        bxw_use_edge(mut shell.w,mut ring,edge,true)
+    }
+}
+
+priv fn pg_rim(mut shell:PgShell,path:[PgNode],z:f64,forward:bool,outer:bool) -> u64 fails {RectError} {
+    let ring:Vec<u64>=[]
+    let n=path.len()
+    for i in 0..n {
+        let j=if forward {i} else {n-1-i}
+        let a=pg_at(path[j].p,z)
+        let b=pg_at(path[(j+1)%n].p,z)
+        let c=pg_at(path[j].c,z)
+        if forward {pg_use(mut shell,mut ring,a,b,c,path[j].arc)?}
+        else {pg_use(mut shell,mut ring,b,a,c,-path[j].arc)?}
+    }
+    bxw_bound(mut shell.w,ring,outer)
+}
+
+priv fn pg_cap(mut shell:PgShell,path:[PgNode],z:f64,up:bool,holes:[u64]) fails {RectError} {
+    let outer=pg_rim(mut shell,path,z,up,true)?
+    let f=shell.f
+    let surface=bxw_plane(mut shell.w,rx_add(f.origin,rx_scale(f.z,z)),pg_sign(f.z,up),f.x)
+    let tail=if holes.is_empty() {""} else {",${bx_refs(holes)}"}
+    shell.faces.push(bxw_add(mut shell.w,"ADVANCED_FACE('',(#${outer}$tail),#$surface,.T.)"))
+}
+
+priv fn pg_cover(mut shell:PgShell,path:[PgNode],hole:[PgNode],z:f64,up:bool) fails {RectError} {
+    let holes:Vec<u64>=[]
+    if !hole.is_empty() {holes.push(pg_rim(mut shell,hole,z,!up,false)?)}
+    pg_cap(mut shell,path,z,up,holes)?
+}
+
+// Translating the straight spans yields planes. Concentric arcs with a
+// linear radius change yield cones. Keep the tip outside the trimmed band.
+priv fn pg_strip(mut s:PgShell,lower:[PgNode],upper:[PgNode],z0:f64,z1:f64,out:bool,skip:u64)
+    fails {RectError} {
+    if lower.len()!=upper.len() || z1<=z0 {fail .Invalid}
+    let f=s.f
+    for i in 0..lower.len() {
+        if i==skip {continue}
+        let j=(i+1)%lower.len()
+        let a=pg_at(lower[i].p,z0)
+        let b=pg_at(lower[j].p,z0)
+        let c=pg_at(upper[j].p,z1)
+        let d=pg_at(upper[i].p,z1)
+        let o=pg_at(lower[i].c,z0)
+        let h=pg_at(upper[i].c,z1)
+        let arc=lower[i].arc
+        let ring:Vec<u64>=[]
+        if out {
+            pg_use(mut s,mut ring,a,b,o,arc)?
+            pg_use(mut s,mut ring,b,c,o,0)?
+            pg_use(mut s,mut ring,c,d,h,-arc)?
+            pg_use(mut s,mut ring,d,a,o,0)?
+        } else {
+            pg_use(mut s,mut ring,b,a,o,-arc)?
+            pg_use(mut s,mut ring,a,d,o,0)?
+            pg_use(mut s,mut ring,d,c,h,arc)?
+            pg_use(mut s,mut ring,c,b,o,0)?
+        }
+        let wire=bxw_bound(mut s.w,ring,true)
+        let support=if arc==0 {
+            let u=placed_unit(rx_sub(b,a))?
+            let n=placed_unit(rx_cross(u,rx_sub(d,a)))?
+            if std.f64.abs(rx_dot(n,rx_sub(c,a)))>1.0e-10 {fail .Unsupported}
+            bxw_plane(mut s.w,rx_world(f,a),rx_vector(f,n),rx_vector(f,u))
+        } else {
+            let r0=rx_len(rx_sub(a,o))
+            let r1=rx_len(rx_sub(d,h))
+            if rx_len(rx_sub(lower[i].c,upper[i].c))>1e-12 {fail .Unsupported}
+            if std.f64.abs(r1-r0)<1e-12 {
+                let axis=bxw_ax(mut s.w,rx_world(f,o),f.z,f.x)
+                bxw_add(mut s.w,"CYLINDRICAL_SURFACE('',#$axis,${placed_real(r0)})")
+            } else {
+                let foot=if r1>r0 {o} else {h}
+                let radius=std.num.min(r0,r1)
+                let angle=std.f64.atan2(std.f64.abs(r1-r0),z1-z0)
+                let axis=bxw_ax(mut s.w,rx_world(f,foot),pg_sign(f.z,r1>r0),f.x)
+                bxw_add(mut s.w,"CONICAL_SURFACE('',#$axis,${placed_real(radius)},${placed_real(angle)})")
+            }
+        }
+        s.faces.push(bxw_face(mut s.w,wire,0,support,out==(arc>=0)))
+    }
+}
+
+priv fn pg_wall(mut s:PgShell,path:[PgNode],lo:f64,hi:f64,out:bool) fails {RectError} {
+    pg_strip(mut s,path,path,lo,hi,out,path.len())?
+}
+
+priv fn pg_finish(mut s:PgShell) -> str fails {RectError} {
+    for e in s.links.keys() {
+        if !s.links.contains(HalfEdge {source:e.target,target:e.source}) {fail .Failed}
+    }
+    let id=bxw_solid(mut s.w,s.faces,0)
+    s.w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    s.w.text.clone()
+}
+

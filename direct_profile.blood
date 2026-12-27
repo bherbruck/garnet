@@ -1,0 +1,263 @@
+namespace garnet
+
+// Exact supports of a sketch in its own plane. A zero radius denotes a
+// line. A turn's axis edge is preserved but is not a selectable face.
+@derive(Copy)
+priv struct DirectSpan {
+    a:XYZ,b:XYZ,center:XYZ,radius:f64,sweep:f64
+}
+priv fn de_xy(x:f64,y:f64) -> XYZ {.{x,y,z:0.0}}
+priv fn de_span(e:SwEdge) -> DirectSpan fails {RectError} {
+    if e.spline is .Some(_) || e.conic is .Some(_) {fail .Unsupported}
+    let a=sw_jet(e,0,0.0)?.p
+    let b=sw_jet(e,0,1.0)?.p
+    if e.arc is .Some(c) {
+        return .{a,b,center:sw_xy(c.center)?,radius:c.radius,sweep:c.sweep}
+    }
+    .{a,b,center:rx_zero(),radius:0.0,sweep:0.0}
+}
+priv fn de_angle(u:XYZ,v:XYZ,sense:f64) -> f64 {
+    let t=std.f64.atan2(rx_cross(u,v).z,rx_dot(u,v))
+    if sense>0.0 && t< -1e-10 {return t+2.0*std.f64.PI}
+    if sense<0.0 && t>1e-10 {return t-2.0*std.f64.PI}
+    t
+}
+priv fn de_on(e:DirectSpan,p:XYZ) -> bool {
+    if e.radius==0.0 {return rx_len(rx_sub(rx_clamp_segment(e.a,e.b,p),p))<1.01e-7}
+    let v=rx_sub(p,e.center)
+    if std.f64.abs(rx_len(v)-e.radius)>1.01e-7 {return false}
+    std.f64.abs(de_angle(rx_sub(e.a,e.center),v,e.sweep))<=std.f64.abs(e.sweep)+1e-8
+}
+
+priv fn de_cross(a:DirectSpan,b:DirectSpan) -> XYZ fails {RectError} {
+    if rx_len(rx_sub(a.b,b.a))<1e-10 {return a.b}
+    if a.radius==0.0 && b.radius==0.0 {
+        let u=rx_sub(a.b,a.a)
+        let v=rx_sub(b.b,b.a)
+        let d=rx_cross(u,v).z
+        if std.f64.abs(d)<1e-12 {fail .Invalid}
+        return rx_add(a.a,rx_scale(u,rx_cross(rx_sub(b.a,a.a),v).z/d))
+    }
+    if a.radius!=0.0 && b.radius!=0.0 {fail .Unsupported}
+    let arc=if a.radius!=0.0 {a} else {b}
+    let line=if a.radius!=0.0 {b} else {a}
+    let d=rb_unit(rx_sub(line.b,line.a))?
+    let foot=rx_add(line.a,rx_scale(d,rx_dot(d,rx_sub(arc.center,line.a))))
+    let r2=arc.radius*arc.radius-rx_square(rx_sub(arc.center,foot))
+    if r2< -1e-9 {fail .Invalid}
+    let offset=rx_scale(d,std.f64.sqrt(std.num.max(0.0,r2)))
+    let x=rx_sub(foot,offset)
+    let y=rx_add(foot,offset)
+    if arc.sweep<0.0 && de_on(arc,x)!=de_on(arc,y) {return if de_on(arc,x) {x} else {y}}
+    let mid=rx_scale(rx_add(a.b,b.a),0.5)
+    if rx_dot(offset,rx_sub(mid,foot))<0.0 {rx_sub(foot,offset)} else {rx_add(foot,offset)}
+}
+
+priv fn de_parallel(a:DirectSpan,b:DirectSpan) -> bool {
+    if a.radius!=0.0 || b.radius!=0.0 {return false}
+    let u=rx_sub(a.b,a.a)
+    let v=rx_sub(b.b,b.a)
+    rx_dot(u,v)>0.0 && std.f64.abs(rx_cross(u,v).z)<1e-9 && std.f64.abs(rx_cross(rx_sub(b.a,a.a),u).z)<1e-9
+}
+
+// Collapse collinear supports left on either side of a deleted groove,
+// then resolve all intersections simultaneously, including the closing one.
+priv fn de_join(source:[DirectSpan],turned:bool) -> Vec<SwEdge> fails {RectError} {
+    let spans:Vec<DirectSpan>=[]
+    for e in source {
+        let i=spans.len()
+        if i>0 && de_parallel(spans[i-1],e) {spans[i-1].b=e.b}
+        else {spans.push(e)}
+    }
+    if spans.len()>1 && de_parallel(spans[spans.len()-1],spans[0]) {
+        let last=spans.pop() ?? fail .Invalid
+        spans[0].a=last.a
+    }
+    // A plane that has passed the adjacent support no longer bounds
+    // material. Reintersect its surviving neighbors until order is restored.
+    if spans.len()>3 {
+        for i in 0..spans.len() {
+            let e=spans[i]
+            if e.radius!=0.0 {continue}
+            let n=spans.len()
+            let a=de_cross(spans[(i+n-1)%n],e)?
+            let b=de_cross(e,spans[(i+1)%n])?
+            if rx_dot(rx_sub(b,a),rx_sub(e.b,e.a))< -1e-10 {
+                let next:Vec<DirectSpan>=[]
+                for j in 0..n {if j!=i {next.push(spans[j])}}
+                if next.len()>256 {fail .Unsupported}
+                return de_join(next,turned)?
+            }
+        }
+    }
+    let n=spans.len()
+    if n<2 {fail .Unsupported}
+    let pts:Vec<XYZ>=[]
+    for i in 0..n {
+        let q=de_cross(spans[(i+n-1)%n],spans[i])?
+        if turned && std.f64.abs(q.x)<1e-10 {q.x=0.0}
+        if turned && q.x<0.0 {fail .Unsupported}
+        pts.push(q)
+    }
+    // Suppress cancellation-scale errors when a straight support has a
+    // constant coordinate. Transverse coordinates still come from the
+    // intersection, never from a global rounding grid.
+    for i in 0..n {
+        let e=spans[i]
+        let j=(i+1)%n
+        if e.radius==0.0 {
+            if e.a.x==e.b.x {pts[i].x=e.a.x;pts[j].x=e.a.x}
+            if e.a.y==e.b.y {pts[i].y=e.a.y;pts[j].y=e.a.y}
+        }
+    }
+    let result:Vec<SwEdge>=[]
+    for i in 0..n {
+        let a=pts[i]
+        let b=pts[(i+1)%n]
+        let e=spans[i]
+        if rx_len(rx_sub(a,b))<1e-11 {continue}
+        if e.radius==0.0 {
+            if rx_dot(rx_sub(b,a),rx_sub(e.b,e.a))<=0.0 {fail .Invalid}
+            result.push(.{line:[[a.x,a.y],[b.x,b.y]]})
+        } else {
+            let u=rx_sub(a,e.center)
+            let v=rx_sub(b,e.center)
+            let sweep=de_angle(u,v,e.sweep)
+            result.push(.{arc:.Some(.{center:[e.center.x,e.center.y],radius:e.radius,start:std.f64.atan2(u.y,u.x),sweep})})
+        }
+    }
+    result
+}
+
+priv fn de_moved(e:DirectSpan,delta:f64,shift:XYZ) -> DirectSpan fails {RectError} {
+    if e.radius==0.0 {
+        let u=rb_unit(rx_sub(e.b,e.a))?
+        let d=rx_add(shift,de_xy(delta*u.y,-delta*u.x))
+        return .{a:rx_add(e.a,d),b:rx_add(e.b,d),..e}
+    }
+    let r=e.radius+if e.sweep<0.0 {-delta} else {delta}
+    if !(r>0.0) {fail .Invalid}
+    let c=rx_add(e.center,shift)
+    .{a:rx_add(c,rx_scale(rx_sub(e.a,e.center),r/e.radius)),
+      b:rx_add(c,rx_scale(rx_sub(e.b,e.center),r/e.radius)),
+      center:c,radius:r,sweep:e.sweep}
+}
+
+priv fn de_rebuild(s:SweptBody,move rings:Vec<Vec<SwEdge>>) -> WireSolid fails {RectError} {
+    if rings.is_empty() {fail .Invalid}
+    if s.mode=="extrude" && rings.len()==1 {
+        let lines:Vec<SketchEdge>=[]
+        for e in rings[0] {if !e.line.is_empty() {lines.push(.{line:e.line.clone()})}}
+        if lines.len()==rings[0].len() {return solid_extrude(s.frame,[move lines],s.height)?}
+    }
+    if s.mode=="extrude" && rings.len()>1 {
+        if rings.len()==2 {
+            let opened=de_breakout(rings) ?? []
+            if !opened.is_empty() {return de_rebuild(s,[move opened])?}
+        }
+        if rings.len()>2 {
+            let plate:Option<WireSolid>=try {.Some(de_bored_rings(s,rings)?)} catch {_ => .None}
+            if plate is .Some(b) {return b.clone()}
+        }
+    }
+    let p=sw_profile(rings,0.0,0.0)?
+    let turned=s.mode=="revolve"
+    let volume=if turned {s.angle*p.mx} else {s.height*p.area}
+    let area=if turned {s.angle*p.helix} else {2.0*p.area+s.height*p.perimeter}
+    if !(volume>0.0 && area>0.0 && std.f64.is_finite(volume+area)) {fail .Invalid}
+    .Swept(.{frame:s.frame,mode:s.mode.clone(),height:s.height,angle:s.angle,rise:0.0,scale:1.0,
+        profile:move rings,section:move p,area,volume})
+}
+
+priv fn de_profile(s:SweptBody,faces:[XYZ],erase:bool,delta:f64,motion:Option<Placement>)
+    -> WireSolid fails {RectError} {
+    let turned=s.mode=="revolve"
+    if !turned && s.mode!="extrude" {fail .Unsupported}
+    if turned && std.f64.abs(s.angle-2.0*std.f64.PI)>1e-10 {fail .Unsupported}
+    if erase && s.profile.len()==1 {
+        for e in s.profile[0] {if e.conic is .Some(_) {return de_close_oval(s,faces)?}}
+    }
+    let shift=rx_zero()
+    if motion is .Some(t) {
+        if rx_len(rx_sub(t.x,XYZ{x:1.0,y:0.0,z:0.0}))+rx_len(rx_sub(t.y,XYZ{x:0.0,y:1.0,z:0.0}))>1e-9 {fail .Unsupported}
+        let d=rx_inverse(s.frame,t.origin)
+        if turned && std.f64.hypot(d.x,d.y)>1e-9 {fail .Unsupported}
+        shift=if turned {de_xy(0.0,d.z)} else {de_xy(d.x,d.y)}
+    }
+    if !turned && !erase && !faces.is_empty() {
+        let lo=0.0
+        let hi=s.height
+        let sides:Vec<XYZ>=[]
+        for pt in faces {
+            let q=rx_inverse(s.frame,rx_sub(pt,s.frame.origin))
+            let z=if motion is .Some(t) {rx_dot(t.origin,s.frame.z)} else {if q.z<s.height*0.5 {-delta} else {delta}}
+            if !sw_inside_section(s.section,q) {sides.push(pt);continue}
+            if direct_near(q.z,0.0) {lo=z}
+            else if direct_near(q.z,s.height) {hi=s.height+z}
+            else {sides.push(pt)}
+        }
+        if sides.len()<faces.len() {
+            if hi<=lo {fail .Invalid}
+            if !sides.is_empty() {
+                let intermediate=de_profile(s,sides,false,delta,motion)?
+                let caps:Vec<XYZ>=[]
+                for p in faces {
+                    let loc=rx_inverse(s.frame,rx_sub(p,s.frame.origin))
+                    if direct_near(loc.z,0.0) || direct_near(loc.z,s.height) {caps.push(p)}
+                }
+                return direct_edit(intermediate,caps,false,delta,motion)?
+            }
+            let axis=s.frame
+            axis.origin=rx_add(axis.origin,rx_scale(axis.z,lo))
+            return .Swept(ed_input(axis,hi-lo,s.profile.clone())?)
+        }
+    }
+    let hit=Vec.filled(faces.len(),false)
+    let rings:Vec<Vec<SwEdge>>=[]
+    for ring in s.profile {
+        let keep:Vec<DirectSpan>=[]
+        for edge in ring {
+            let e=de_span(edge)?
+            let pick=false
+            if !(turned && e.a.x==0.0 && e.b.x==0.0 && e.radius==0.0) {
+                for i in 0..faces.len() {
+                    let q=rx_inverse(s.frame,rx_sub(faces[i],s.frame.origin))
+                    if !turned && (q.z<0.0 || q.z>s.height) {continue}
+                    let p=if turned {de_xy(std.f64.hypot(q.x,q.y),q.z)} else {de_xy(q.x,q.y)}
+                    if de_on(e,p) {hit[i]=true;pick=true}
+                }
+            }
+            if !pick {keep.push(e)}
+            else if !erase {
+                let new_radius=e.radius+if e.sweep<0.0 {-delta} else {delta}
+                if e.radius==0.0 || new_radius>1e-10 {keep.push(de_moved(e,delta,shift)?)}
+            }
+        }
+        if keep.is_empty() {continue}
+        if turned && keep.len()==3 {
+            for span in keep {
+                if span.radius<=0.0 || std.f64.abs(span.center.x)>1e-10 {continue}
+                for flat in keep {
+                    if flat.radius!=0.0 || flat.a.y!=flat.b.y {continue}
+                    let d=flat.a.y-span.center.y
+                    if std.f64.abs(d)<span.radius {continue}
+                    if d*(flat.a.x-flat.b.x)<=0.0 {fail .Invalid}
+                    let f=s.frame
+                    f.origin=rx_world(s.frame,XYZ{x:0.0,y:0.0,z:span.center.y})
+                    return .Round(round_make("sphere",f,span.radius,0.0)?)
+                }
+            }
+        }
+        let circular=keep[0].radius>0.0
+        for support in keep {
+            if !direct_near(support.radius,keep[0].radius) || rx_len(rx_sub(support.center,keep[0].center))>1e-9 ||
+                support.sweep*keep[0].sweep<=0.0 {circular=false}
+        }
+        if circular && (erase || direct_near(std.f64.abs(keep[0].sweep),2.0*std.f64.PI)) {
+            let e=keep[0]
+            rings.push([SwEdge{arc:.Some(.{center:[e.center.x,e.center.y],radius:e.radius,start:0.0,sweep:if e.sweep>0.0 {2.0*std.f64.PI} else {-2.0*std.f64.PI}})}])
+        } else {rings.push(de_join(keep,turned)?)}
+    }
+    for h in hit {if !h {fail .Invalid}}
+    de_rebuild(s,move rings)?
+}

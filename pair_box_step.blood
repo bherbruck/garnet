@@ -1,0 +1,332 @@
+namespace garnet
+
+// Local Z is the common axis of the round tool and two box end faces.
+// A positive ligament keeps every circular inner wire off the side walls.
+priv struct BxSlice {
+    f:Placement, lo:XYZ, hi:XYZ, ball:bool, r:f64, start:f64, stop:f64
+}
+
+priv fn bx_axis(f:Placement,i:u64) -> XYZ {
+    if i==0 {f.x} else if i==1 {f.y} else {f.z}
+}
+// A transformed flush cylinder cap can differ from its plane by a few ulps.
+// Only absorb placement roundoff, bounded well inside the STEP uncertainty.
+// Wider sub-tolerance slivers cannot be represented reliably in this file.
+priv fn bx_flush(t:f64,plane:f64,ball:bool,scale:f64) -> f64 fails {RectError} {
+    let gap=std.f64.abs(t-plane)
+    if gap==0.0 || gap>1e-7 {return t}
+    if !ball && gap<=std.num.min(1e-9,8e-15*scale) {return plane}
+    fail .Unsupported
+}
+priv fn bx_slice(box:PrimitivePatch,tool:PrimitivePatch) -> BxSlice fails {RectError} {
+    if box.kind!=0 || (tool.kind!=1 && tool.kind!=2) {fail .Unsupported}
+    let c=rb_local(box.f,rx_sub(tool.f.origin,box.f.origin))
+    let a=rx_sub(box.lo,c)
+    let b=rx_sub(box.hi,c)
+    let ball=tool.kind==1
+    let r=tool.r
+    for k in 0..3 {
+        let i=(k+1)%3
+        let j=(k+2)%3
+        let z=bx_axis(box.f,k)
+        if !ball && rx_len(rx_cross(z,tool.f.z))>1e-12 {continue}
+        let x=bx_axis(box.f,i)
+        let f=Placement{origin:tool.f.origin,x,y:rx_cross(z,x),z}
+        let lo=XYZ{x:rx_at(a,i),y:rx_at(a,j),z:rx_at(a,k)}
+        let hi=XYZ{x:rx_at(b,i),y:rx_at(b,j),z:rx_at(b,k)}
+        if rx_det(box.f)<0.0 {
+            lo.y= -rx_at(b,j)
+            hi.y= -rx_at(a,j)
+        }
+        let start=if ball {-r} else if rx_dot(z,tool.f.z)>0.0 {0.0} else {-tool.h}
+        let stop=if ball {r} else {start+tool.h}
+        let gap=std.num.max(0.0,std.num.max(lo.z,-hi.z))
+        if stop<lo.z || start>hi.z || (ball && gap>=r) {continue}
+        let reach=if ball {std.f64.sqrt((r-gap)*(r+gap))} else {r}
+        let clear=std.num.min(std.num.min(-lo.x,-lo.y),std.num.min(hi.x,hi.y))
+        if clear>reach+1e-9 {
+            let scale=1.0+rx_len(box.f.origin)+rx_len(tool.f.origin)+rx_len(hi)+rx_len(lo)
+            start=bx_flush(bx_flush(start,lo.z,ball,scale)?,hi.z,ball,scale)?
+            stop=bx_flush(bx_flush(stop,lo.z,ball,scale)?,hi.z,ball,scale)?
+            if stop-start<=1e-7 || hi.z-lo.z<=1e-7 || r<=1e-7 {fail .Unsupported}
+            return .{f,lo,hi,ball,r,start,stop}
+        }
+    }
+    fail .Unsupported
+}
+
+priv struct BxWriter { text:str, n:u64=24,placement:Option<Placement>=.None }
+priv fn bxw_add(mut w:BxWriter,s:str) -> u64 {
+    w.n+=1
+    w.text.push("#${w.n}=$s;\n")
+    w.n
+}
+priv fn bxw_point(mut w:BxWriter,p:XYZ) -> u64 {
+    let q=if w.placement is .Some(f) {rx_world(f,p)} else {p}
+    bxw_add(mut w,"CARTESIAN_POINT('',${placed_triple(q)})")
+}
+priv fn bxw_dir(mut w:BxWriter,p:XYZ) -> u64 {
+    let q=if w.placement is .Some(f) {rb_world(f,p)} else {p}
+    bxw_add(mut w,"DIRECTION('',${placed_triple(q)})")
+}
+priv fn bxw_ax(mut w:BxWriter,p:XYZ,z:XYZ,x:XYZ) -> u64 {
+    let o=bxw_point(mut w,p)
+    let n=bxw_dir(mut w,z)
+    let d=bxw_dir(mut w,x)
+    bxw_add(mut w,"AXIS2_PLACEMENT_3D('',#$o,#$n,#$d)")
+}
+priv fn bxw_plane(mut w:BxWriter,p:XYZ,z:XYZ,x:XYZ) -> u64 {
+    let a=bxw_ax(mut w,p,z,x)
+    bxw_add(mut w,"PLANE('',#$a)")
+}
+priv fn bxw_vertex(mut w:BxWriter,p:XYZ) -> u64 {
+    let o=bxw_point(mut w,p)
+    bxw_add(mut w,"VERTEX_POINT('',#$o)")
+}
+priv fn bxw_edge(mut w:BxWriter,a:u64,b:u64,curve:u64) -> u64 {
+    bxw_add(mut w,"EDGE_CURVE('',#$a,#$b,#$curve,.T.)")
+}
+priv fn bxw_line(mut w:BxWriter,p:XYZ,d:XYZ) -> u64 {
+    let o=bxw_point(mut w,p)
+    let a=bxw_dir(mut w,d)
+    let v=bxw_add(mut w,"VECTOR('',#$a,1.)")
+    bxw_add(mut w,"LINE('',#$o,#$v)")
+}
+priv fn bxw_circle(mut w:BxWriter,p:XYZ,z:XYZ,x:XYZ,r:f64) -> u64 {
+    let a=bxw_ax(mut w,p,z,x)
+    bxw_add(mut w,"CIRCLE('',#$a,${placed_real(r)})")
+}
+priv fn bx_refs(ids:[u64]) -> str {
+    let text=""
+    for id in ids {
+        if !text.is_empty() {text.push(",")}
+        text.push("#$id")
+    }
+    text
+}
+priv fn bx_flag(b:bool) -> str {if b {".T."} else {".F."}}
+priv fn bxw_use_edge(mut w:BxWriter,mut ids:Vec<u64>,e:u64,forward:bool) {
+    if e!=0 {ids.push(bxw_add(mut w,"ORIENTED_EDGE('',*,*,#$e,${bx_flag(forward)})"))}
+}
+priv fn bxw_bound(mut w:BxWriter,edges:[u64],outer:bool) -> u64 {
+    let ring=bxw_add(mut w,"EDGE_LOOP('',(${bx_refs(edges)}))")
+    let name=if outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+    bxw_add(mut w,"${name}('',#$ring,.T.)")
+}
+priv fn bxw_face(mut w:BxWriter,outer:u64,hole:u64,surface:u64,same:bool) -> u64 {
+    let h=if hole==0 {""} else {",#$hole"}
+    bxw_add(mut w,"ADVANCED_FACE('',(#${outer}$h),#$surface,${bx_flag(same)})")
+}
+priv fn bxw_ring(mut w:BxWriter,edges:[u64],ccw:bool,outer:bool) -> u64 {
+    let ids:Vec<u64>=[]
+    for i in 0..4 {bxw_use_edge(mut w,mut ids,edges[if ccw {i} else {3-i}],ccw)}
+    bxw_bound(mut w,ids,outer)
+}
+priv fn bx_dir(f:Placement,i:u64) -> XYZ {
+    let v=if i%2==0 {f.x} else {f.y}
+    if i<2 {v} else {rx_scale(v,-1.0)}
+}
+
+// A spherical pole reuses one shared vertex in all four sectors.
+// The missing latitude has no edge and contributes no face bound.
+priv struct BxRim { nodes:Vec<u64>, edges:Vec<u64>, points:Vec<XYZ> }
+priv fn bxw_latitude(mut w:BxWriter,b:BxSlice,z:f64,brick:bool) -> BxRim {
+    let f=b.f
+    let p=rx_add(f.origin,rx_scale(f.z,z))
+    let r=if b.ball && !brick {std.f64.sqrt((b.r-z)*(b.r+z))} else {b.r}
+    let nodes:Vec<u64>=[]
+    let edges:Vec<u64>=[]
+    let points:Vec<XYZ>=[]
+    for i in 0..4 {
+        let point=if brick {
+            let x=if i==0 || i==3 {b.lo.x} else {b.hi.x}
+            let y=if i<2 {b.lo.y} else {b.hi.y}
+            rx_world(f,.{x,y,z})
+        } else {rx_add(p,rx_scale(bx_dir(f,i),r))}
+        let id=if i>0 && !brick && r==0.0 {nodes[0]} else {bxw_vertex(mut w,point)}
+        nodes.push(id)
+        points.push(point)
+    }
+    let circle=if brick || r==0.0 {0} else {bxw_circle(mut w,p,f.z,f.x,r)}
+    for i in 0..4 {
+        let curve=if brick {bxw_line(mut w,points[i],bx_dir(f,i))} else {circle}
+        if curve==0 {edges.push(0)} else {edges.push(bxw_edge(mut w,nodes[i],nodes[(i+1)%4],curve))}
+    }
+    .{nodes:move nodes,edges:move edges,points:move points}
+}
+
+// Orient a cavity by reversing the whole boundary of each face. Where a
+// band terminates on stock, its latitude also bounds the hole in that plane.
+priv fn bxw_band(mut w:BxWriter,b:BxSlice,lo:f64,hi:f64,brick:bool,outward:bool,
+                      low_port:bool,high_port:bool,mut faces:Vec<u64>,mut holes:Vec<u64>) {
+    let f=b.f
+    let bottom=bxw_latitude(mut w,b,lo,brick)
+    let top=bxw_latitude(mut w,b,hi,brick)
+    let sides:Vec<u64>=[]
+    let surface:u64=0
+    if !brick {
+        let ax=bxw_ax(mut w,f.origin,f.z,f.x)
+        let name=if b.ball {"SPHERICAL_SURFACE"} else {"CYLINDRICAL_SURFACE"}
+        surface=bxw_add(mut w,"${name}('',#$ax,${placed_real(b.r)})")
+    }
+    for i in 0..4 {
+        let radial=bx_dir(f,i)
+        let curve=if b.ball && !brick {bxw_circle(mut w,f.origin,rx_cross(radial,f.z),radial,b.r)}
+                  else {bxw_line(mut w,bottom.points[i],f.z)}
+        sides.push(bxw_edge(mut w,bottom.nodes[i],top.nodes[i],curve))
+    }
+    for i in 0..4 {
+        let j=(i+1)%4
+        let ids:Vec<u64>=[]
+        if outward {
+            bxw_use_edge(mut w,mut ids,bottom.edges[i],true)
+            bxw_use_edge(mut w,mut ids,sides[j],true)
+            bxw_use_edge(mut w,mut ids,top.edges[i],false)
+            bxw_use_edge(mut w,mut ids,sides[i],false)
+        } else {
+            bxw_use_edge(mut w,mut ids,sides[i],true)
+            bxw_use_edge(mut w,mut ids,top.edges[i],true)
+            bxw_use_edge(mut w,mut ids,sides[j],false)
+            bxw_use_edge(mut w,mut ids,bottom.edges[i],false)
+        }
+        if brick {
+            let d=bx_dir(f,i)
+            surface=bxw_plane(mut w,bottom.points[i],rx_cross(d,f.z),d)
+        }
+        let outer=bxw_bound(mut w,ids,true)
+        faces.push(bxw_face(mut w,outer,0,surface,outward))
+    }
+    for end in 0..2 {
+        let z=if end==0 {lo} else {hi}
+        let port=if end==0 {low_port} else {high_port}
+        let rim=if end==0 {bottom.edges.view_of()} else {top.edges.view_of()}
+        if rim[0]==0 {continue}
+        let ccw=(end==1)==outward
+        let bound=bxw_ring(mut w,rim,ccw,!port)
+        if port {
+            let index:u64=if ccw {0} else {1}
+            holes[index]=bound
+        } else {
+            let n=if ccw {f.z} else {rx_scale(f.z,-1.0)}
+            let plane=bxw_plane(mut w,rx_add(f.origin,rx_scale(f.z,z)),n,f.x)
+            let hole=if brick {holes[end]} else {0}
+            if brick && end==1 && holes.len()>2 {
+                let rings:Vec<u64>=[bound]
+                for j in 1..holes.len() {rings.push(holes[j])}
+                faces.push(bxw_add(mut w,"ADVANCED_FACE('',(${bx_refs(rings)}),#$plane,.T.)"))
+            } else {faces.push(bxw_face(mut w,bound,hole,plane,true))}
+        }
+    }
+}
+
+priv fn bxw_shell(mut w:BxWriter,faces:[u64]) -> u64 {
+    bxw_add(mut w,"CLOSED_SHELL('',(${bx_refs(faces)}))")
+}
+priv fn bxw_solid(mut w:BxWriter,faces:[u64],inside:u64) -> u64 {
+    let shell=bxw_shell(mut w,faces)
+    if inside==0 {return bxw_add(mut w,"MANIFOLD_SOLID_BREP('Garnet',#$shell)")}
+    let void_shell=bxw_add(mut w,"ORIENTED_CLOSED_SHELL('',*,#$inside,.F.)")
+    bxw_add(mut w,"BREP_WITH_VOIDS('Garnet',#$shell,(#$void_shell))")
+}
+priv fn bxw_piece(mut w:BxWriter,b:BxSlice,lo:f64,hi:f64) -> u64 {
+    let faces:Vec<u64>=[]
+    let holes:Vec<u64>=[0,0]
+    bxw_band(mut w,b,lo,hi,false,true,false,false,mut faces,mut holes)
+    bxw_solid(mut w,faces,0)
+}
+
+/// Exact STEP boundary for a box crossed on one axis by a sphere or a
+/// cylinder. Each shared edge is emitted once. Side-wall trims, pinched
+/// spherical contacts and empty results are outside this writer's domain.
+pub fn box_pair_step(s:PairBody) -> str fails {RectError} {
+    if s.volume<=0.0 {fail .Unsupported}
+    let stock=s.a.kind==0
+    let b=if stock {bx_slice(s.a,s.b)?} else {bx_slice(s.b,s.a)?}
+    let w=BxWriter{text:step_preamble().replace("Orthogonal solid","Analytic trimmed boundary").replace("LENGTH_MEASURE(1.E-7)","LENGTH_MEASURE(1.E-9)")}
+    let solids:Vec<u64>=[]
+    let a=b.lo.z
+    let c=b.hi.z
+    let lo=std.num.max(b.start,a)
+    let hi=std.num.min(b.stop,c)
+    if s.op==.Common {
+        if lo>=hi {fail .Unsupported}
+        solids.push(bxw_piece(mut w,b,lo,hi))
+    } else if s.op==.Cut && !stock {
+        // Emit the positive end first. This avoids a cancellation in the
+        // reference reader's sequential moments for equal thin end pieces.
+        if b.stop>c {solids.push(bxw_piece(mut w,b,c,b.stop))}
+        if b.start<a {solids.push(bxw_piece(mut w,b,b.start,a))}
+    } else {
+        let faces:Vec<u64>=[]
+        let holes:Vec<u64>=[0,0]
+        let cavity:u64=0
+        if s.op==.Union {
+            if b.start<a {bxw_band(mut w,b,b.start,a,false,true,false,true,mut faces,mut holes)}
+            if b.stop>c {bxw_band(mut w,b,c,b.stop,false,true,true,false,mut faces,mut holes)}
+        } else if lo<hi {
+            if b.ball && (b.start==a || b.stop==c) {fail .Unsupported}
+            if lo>a && hi<c {
+                let inner:Vec<u64>=[]
+                bxw_band(mut w,b,lo,hi,false,true,false,false,mut inner,mut holes)
+                cavity=bxw_shell(mut w,inner)
+            } else {
+                bxw_band(mut w,b,lo,hi,false,false,lo==a,hi==c,mut faces,mut holes)
+            }
+        }
+        bxw_band(mut w,b,a,c,true,true,false,false,mut faces,mut holes)
+        solids.push(bxw_solid(mut w,faces,cavity))
+    }
+    if solids.is_empty() {fail .Unsupported}
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(${bx_refs(solids)}),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "box pair STEP has shared through-hole wires and separate boss end faces" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:6.0,y:7.0,z:-3.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,16.0)?)
+    let bore=box_pair_step(crossed(box,tool,"difference")?)?
+    assert bore.contains("CYLINDRICAL_SURFACE") && bore.contains("FACE_BOUND")
+    let hole=inspect_advanced(bore)?
+    assert hole.solids==1 && hole.shells==1 && hole.euler==0
+    assert hole.faces==10 && hole.loops==12
+    let boss=inspect_advanced(box_pair_step(crossed(tool,box,"union")?)?)?
+    assert boss.faces==16 && boss.loops==18 && boss.euler==2
+    let split=inspect_advanced(box_pair_step(crossed(tool,box,"difference")?)?)?
+    assert split.solids==2 && split.euler==4
+    g.origin.x=1.0
+    let notch=WireSolid.Round(round_make("cylinder",g,2.0,16.0)?)
+    let trimmed=crossed(box,notch,"difference")?
+    assert (try box_pair_step(trimmed)) is .Err(.Unsupported)
+}
+
+test "box pair STEP distinguishes an open spherical bowl from a sealed void" {
+    let f=Placement{origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let g=f
+    g.origin=.{x:8.0,y:7.0,z:10.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("sphere",g,3.0,0.0)?)
+    let bowl=box_pair_step(crossed(box,tool,"difference")?)?
+    assert bowl.contains("SPHERICAL_SURFACE") && bowl.contains("CIRCLE")
+    let open=inspect_advanced(bowl)?
+    assert open.shells==1 && open.faces==10 && open.euler==2
+    g.origin.z=5.0
+    let ball=WireSolid.Round(round_make("sphere",g,3.0,0.0)?)
+    let closed=inspect_advanced(box_pair_step(crossed(box,ball,"difference")?)?)?
+    assert closed.solids==1 && closed.shells==2 && closed.euler==4
+}
+
+test "box pair STEP discards a roundoff-height cap on a rotated flush tool" {
+    let f=Placement{origin:.{x:-4.0,y:5.0,z:15.0},x:.{x:0.6,y:0.0,z:-0.8},
+                    y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.8,y:0.0,z:0.6}}
+    let g=f
+    g.origin=rx_world(f,.{x:7.0,y:6.0,z:0.0})
+    let box=WireSolid.Rect(rect_box(f,.{x:20.0,y:16.0,z:10.0})?)
+    let tool=WireSolid.Round(round_make("cylinder",g,2.0,10.0)?)
+    let result=inspect_advanced(box_pair_step(crossed(box,tool,"union")?)?)?
+    assert result.faces==6 && result.euler==2
+}

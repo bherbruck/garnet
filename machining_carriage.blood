@@ -1,0 +1,236 @@
+namespace garnet.machining
+
+// A bull-nose cutter follows a planar cubic with its lean in the
+// tangent plane. All lengths are positive. depth measures how far the
+// centre of the flat end lies below the upper face of the blank.
+pub struct Carriage {
+    pub path:Vec<P>,pub depth:f64,pub lean:f64,pub radius:f64,pub corner:f64,pub length:f64,
+    pub low:P,pub high:P
+}
+priv struct Axes {o:P,t:P,y:P,k:f64}
+@derive(Copy)
+priv struct Tool {r:f64,b:f64,c:f64,stop:f64}
+@derive(Copy)
+priv struct Sample {p:P,n:P}
+
+priv fn mix(a:P,b:P,t:f64) -> P {plus(a,times(minus(b,a),t))}
+priv fn frame(s:Carriage,u:f64) -> Axes {
+    let a=mix(mix(s.path[0],s.path[1],u),mix(s.path[1],s.path[2],u),u)
+    let b=mix(mix(s.path[1],s.path[2],u),mix(s.path[2],s.path[3],u),u)
+    let v=times(minus(b,a),3.0)
+    let d=times(minus(mix(minus(s.path[2],s.path[1]),minus(s.path[3],s.path[2]),u),
+                      mix(minus(s.path[1],s.path[0]),minus(s.path[2],s.path[1]),u)),6.0)
+    let t=unit(v)
+    .{o:mix(a,b,u),t,y:.{x:-t.y,y:t.x},k:cross(v,d).z/(dot(v,v)*norm(v))}
+}
+
+priv fn embed(f:Axes,p:P) -> P {
+    plus(plus(times(f.t,p.x),times(f.y,p.y)),P{z:p.z})
+}
+
+priv fn along(a:f64,b:f64,t:f64) -> f64 {a+(b-a)*t}
+
+// At height h the cylindrical surface touches its own swept
+// boundary where cos(lean) cos(theta) + curvature h sin(lean)
+// sin(theta) = 0. Solve with h interpolated to the top plane.
+priv fn contact(s:Carriage,d:Tool,f:Axes,u:f64,positive:bool) -> f64 {
+    let k=f.k*d.b/d.c
+    let base=if positive {0.5*std.f64.PI} else {-0.5*std.f64.PI}
+    let theta=base+std.f64.atan(k*s.corner)
+    for i in 0..6 {
+        let h=along(s.corner,(s.depth+s.radius*d.b*std.f64.cos(theta))/d.c,u)
+        let dh= -u*s.radius*d.b*std.f64.sin(theta)/d.c
+        let step=(theta-base-std.f64.atan(k*h))/(1.0-k*dh/(1.0+k*k*h*h))
+        theta-=step
+        if std.f64.abs(step)<1e-14 {break}
+    }
+    theta
+}
+
+priv fn interval(s:Carriage,d:Tool,f:Axes,u:f64,v:f64,part:u64) -> f64 {
+    let a=contact(s,d,f,u,false)
+    let b=contact(s,d,f,u,true)
+    if part==1 {return along(b,d.stop,v)}
+    if part==2 {return along(-d.stop,a,v)}
+    if part==3 {return along(d.stop,2.0*std.f64.PI-d.stop,v)}
+    along(a,b,v)
+}
+
+// Chart 0 is the running toroidal contact. 1 and 2 are the running
+// cylinder contacts. The remaining charts partition the exposed tool
+// at the terminal frames. No intermediate tool positions are unioned.
+priv fn sample(s:Carriage,d:Tool,part:u64,u:f64,v:f64) -> Sample {
+    let f=frame(s,if part<3 {u} else if part==3 || part==8 {1.0} else {0.0})
+    let h=0.0f64
+    let radius=s.radius
+    let theta=0.0f64
+    let g=0.0f64
+    let half=std.f64.PI*0.5
+    if part==1 || part==2 || (part>=8 && part<=10) {
+        let t=if part<=2 {v} else {u}
+        theta=if part<=2 {contact(s,d,f,t,part==1)} else {interval(s,d,f,t,v,part-8)}
+        h=along(s.corner,(s.depth+s.radius*d.b*std.f64.cos(theta))/d.c,t)
+    } else if part>=11 {
+        theta=interval(s,d,f,0.0,u,part-11)
+        radius=d.r*v
+        g=half
+    } else {
+        theta=if part==0 {interval(s,d,f,0.0,v,0)} else {interval(s,d,f,0.0,u,if part==3 {0u64} else {part-4})}
+        // At a regular boundary the cutter normal is perpendicular
+        // to the rigid motion velocity (1 - k y, k x, 0).
+        let x=std.f64.cos(theta)
+        let y=std.f64.sin(theta)
+        let hit=std.f64.atan2(d.c*x+f.k*d.b*s.corner*y,d.b*(1.0-f.k*d.r*y))
+        if part==0 {g=hit}
+        else if part==3 {g=v*hit}
+        else if part==4 {g=along(hit,half,v)}
+        else if part==7 {
+            let w=d.b*x
+            let target=(d.c-(s.depth+d.r*w)/s.corner)/std.f64.hypot(d.c,w)
+            let start=std.f64.asin(target)-std.f64.atan2(w,d.c)
+            g=along(start,half,v)
+        } else {g=v*half}
+        h=s.corner*(1.0-std.f64.sin(g))
+        radius=d.r+s.corner*std.f64.cos(g)
+    }
+    let x=std.f64.cos(theta)
+    let y=std.f64.sin(theta)
+    let p=P{x:h*d.b+radius*d.c*x,y:radius*y,z:h*d.c-radius*d.b*x-s.depth}
+    let a=std.f64.sin(g)
+    let b=std.f64.cos(g)
+    let n=P{x:d.c*x*b-d.b*a,y:y*b,z:-d.b*x*b-d.c*a}
+    .{p:plus(f.o,embed(f,p)),n:embed(f,n)}
+}
+
+// The covered part of the stock plane follows by projected flux.
+// Integrating the divergence of (0, 0, z) gives the removed volume.
+// Both integrals use the actual contact charts, before triangulation.
+priv fn integrate(s:Carriage,d:Tool,part:u64,mut body:ChartBody) fails {Error} {
+    let eps=1e-5
+    let outer=gauss(if part<3 {10u64} else {4u64})
+    let inner=gauss(if part==0 {10u64} else {4u64})
+    for u in outer {
+        for v in inner {
+            let a=sample(s,d,part,u.u,v.u)
+            if !(a.p.z<1e-8 && a.p.z>s.low.z && a.p.x>s.low.x && a.p.y>s.low.y &&
+                 a.p.x<s.high.x && a.p.y<s.high.y) {fail Error{reason:"Sweep exits the stock window $part, ${u.u} ${v.u}, ${a.p.z}"}}
+            let x=minus(sample(s,d,part,u.u+eps,v.u).p,sample(s,d,part,u.u-eps,v.u).p)
+            let y=minus(sample(s,d,part,u.u,v.u+eps).p,sample(s,d,part,u.u,v.u-eps).p)
+            let jac=cross(x,y)
+            let w=u.w*v.w*norm(jac)/(4.0*eps*eps)
+            if !(std.f64.abs(dot(jac,a.n))>0.99999*norm(jac)) {fail Error{reason:"Irregular envelope contact $part, ${u.u}, ${v.u} n=${dot(jac,a.n)/norm(jac)}"}}
+            body.volume-=w*a.p.z*a.n.z
+            body.area+=w*(1.0+a.n.z)
+        }
+    }
+}
+
+priv fn snap(x:f64) -> f64 {std.f64.floor(x*1e9+0.5)/1e9}
+priv fn vertex(q:Sample) -> P {.{x:snap(q.p.x),y:snap(q.p.y),z:snap(q.p.z)}}
+priv fn inward(mut body:ChartBody,a:P,b:P,c:P,n:P) fails {Error} {
+    if dot(minus(a,b),minus(a,b))==0.0 || dot(minus(b,c),minus(b,c))==0.0 || dot(minus(c,a),minus(c,a))==0.0 {return}
+    if dot(cross(minus(b,a),minus(c,a)),n)<0.0 {triangle(mut body,a,b,c)?}
+    else {triangle(mut body,a,c,b)?}
+}
+
+priv fn tile(s:Carriage,d:Tool,part:u64,m:u64,n:u64,mut body:ChartBody) fails {Error} {
+    let prev:Vec<P>=[]
+    for i in 0..m+1 {
+        let row:Vec<P>=[]
+        for j in 0..n+1 {
+            let q=sample(s,d,part,i.to_f64()/m.to_f64(),j.to_f64()/n.to_f64())
+            row.push(vertex(q))
+            if i==0 || j==0 {continue}
+            inward(mut body,prev[j-1],row[j-1],row[j],q.n)?
+            inward(mut body,prev[j-1],row[j],prev[j],q.n)?
+        }
+        prev=move row
+    }
+}
+
+priv fn turn(a:P,b:P,c:P) -> f64 {cross(minus(b,a),minus(c,a)).z}
+
+priv fn fill_top(mut body:ChartBody,a:P,b:P,arc:[P]) fails {Error} {
+    let poly:Vec<P>=[a,b]
+    for i in 0..arc.len() {poly.push(arc[arc.len()-1-i])}
+    while poly.len()>2 {
+        let n=poly.len()
+        let cut=for i in 0..n {
+            let p=poly[(i+n-1)%n]
+            let q=poly[i]
+            let r=poly[(i+1)%n]
+            if turn(p,q,r)<=1e-13 {continue}
+            let free=for j in 0..n {
+                if i==j || (i+1)%n==j || (j+1)%n==i {continue}
+                let u=poly[j]
+                if turn(p,q,u)>= -1e-14 && turn(q,r,u)>= -1e-14 && turn(r,p,u)>= -1e-14 {
+                    break false
+                }
+            } else {true}
+            if !free {continue}
+            triangle(mut body,p,q,r)?
+            let next:Vec<P>=[]
+            for j in 0..n {if i!=j {next.push(poly[j])}}
+            poly=move next
+            break true
+        } else {false}
+        if !cut {fail Error{reason:"The machined aperture is not simple"}}
+    }
+}
+
+priv fn tool_skin(s:Carriage,d:Tool,mut body:ChartBody) fails {Error} {
+    let steps=96u64
+    let spans=48u64
+    let along=12u64
+    let round=12u64
+    tile(s,d,0,steps,spans,mut body)?
+    tile(s,d,1,steps,along,mut body)?
+    tile(s,d,2,steps,along,mut body)?
+    for i in 3..8 {tile(s,d,i,spans,round,mut body)?}
+    for i in 8..11 {tile(s,d,i,along,spans,mut body)?}
+    for i in 11..15 {tile(s,d,i,spans,1,mut body)?}
+    let low:Vec<P>=[]
+    let high:Vec<P>=[]
+    let front:Vec<P>=[]
+    let back:Vec<P>=[]
+    for i in 0..steps+1 {
+        low.push(vertex(sample(s,d,2,i.to_f64()/steps.to_f64(),1.0)))
+        high.push(vertex(sample(s,d,1,(steps-i).to_f64()/steps.to_f64(),1.0)))
+    }
+    for i in 0..spans+1 {
+        let t=i.to_f64()/spans.to_f64()
+        front.push(vertex(sample(s,d,8,1.0,t)))
+        back.push(vertex(sample(s,d,9,1.0,t)))
+    }
+    for i in 1..spans+1 {back.push(vertex(sample(s,d,7,i.to_f64()/spans.to_f64(),0.0)))}
+    for i in 1..spans+1 {back.push(vertex(sample(s,d,10,1.0,i.to_f64()/spans.to_f64())))}
+    let edges=[move low,move front,move high,move back]
+    let vertices=[P{x:s.low.x,y:s.low.y},P{x:s.high.x,y:s.low.y},s.high,P{x:s.low.x,y:s.high.y}]
+    for i in 0..4 {
+        let a=vertices[i]
+        let b=vertices[(i+1)%4]
+        fill_top(mut body,a,b,edges[i])?
+        skirt(mut body,a,b,P{x:0.5*(s.low.x+s.high.x),y:0.5*(s.low.y+s.high.y),z:s.low.z})?
+    }
+}
+
+pub fn carry_cut(s:Carriage) -> ChartBody fails {Error} {
+    if s.path.len()!=4 || !(s.lean>0.0 && s.lean<std.f64.PI*0.5 && s.radius>s.corner && s.corner>0.0 &&
+         s.high.z==0.0 && s.low.z<0.0 && s.high.x>s.low.x && s.high.y>s.low.y) {fail Error{reason:"Invalid tool or stock"}}
+    let b=std.f64.sin(s.lean)
+    let c=std.f64.cos(s.lean)
+    let r=s.radius-s.corner
+    let end=(c*s.corner-s.depth)/(s.radius*b)
+    if !(s.depth>r*b && end> -1.0 && end<0.0 && s.length*c>s.depth+s.radius*b) {fail Error{reason:"Unsupported end clipping"}}
+    let d=Tool{r,b,c,stop:std.f64.acos(end)}
+    for p in s.path {if p.z!=0.0 {fail Error{reason:"The path must lie in the stock face"}}}
+    for i in 0..101 {
+        let f=frame(s,i.to_f64()*0.01)
+        if !(std.f64.abs(f.k)*s.radius<0.65) {fail Error{reason:"Cutter radius exceeds the local reach limit"}}
+    }
+    let q=minus(s.high,s.low)
+    let body=ChartBody{volume:q.x*q.y*q.z,area:2.0*(q.x*q.y+q.y*q.z+q.z*q.x)}
+    for part in 0..15 {integrate(s,d,part,mut body)?}
+    tool_skin(s,d,mut body)?
+    body
+}

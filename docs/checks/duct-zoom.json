@@ -1,0 +1,233 @@
+{
+  "fixture": "Hollow lobed duct, CAD midside samples",
+  "path": "examples/meshes/duct.bin",
+  "mesh_binary_sha256": "9773b40ff564fa10d5e929d9dc681c49e7c51364a203c17641cd666e4531ed09",
+  "worker_sha256": "ede64c42a4b0a6c9989b7c8bdc93ff7443f846d24d326107f5755dd672b9930a",
+  "browser": "Chrome headless, Playwright, SwiftShader, 1440x940 CSS px. Offline template with embedded binary and live editor with a recorded /surface payload.",
+  "method": "Wheel zoom, Shift drag, toggle adaptive display off and on, magnify at center, fit. Independent Node replay of the live camera states at 1098x833, home angle (-67, 38) degrees. Topology checked after exact welding of normalized float32 display positions. Results are fixture checks, not general guarantees.",
+  "errors": [],
+  "views": {
+    "live": {
+      "fit": {
+        "zoom": 1,
+        "pan_px": [
+          17.516528938692208,
+          23.037998134846827
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 4,
+        "display_faces": 219492,
+        "depth": 1,
+        "topology": {
+          "welded_vertices": 109734,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "medium": {
+        "zoom": 5.365555971121976,
+        "pan_px": [
+          41.59924478686717,
+          736.972282397762
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 7699,
+        "display_faces": 277108,
+        "depth": 6,
+        "topology": {
+          "welded_vertices": 138542,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "wire": {
+        "zoom": 28.789190879242692,
+        "pan_px": [
+          170.8164046068761,
+          4567.62664431334
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 206,
+        "display_faces": 258352,
+        "depth": 9,
+        "topology": {
+          "welded_vertices": 129164,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "pan": {
+        "zoom": 28.789190879242692,
+        "pan_px": [
+          470.81640460687606,
+          4617.62664431334
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 191,
+        "display_faces": 257680,
+        "depth": 9,
+        "topology": {
+          "welded_vertices": 128828,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "deep": {
+        "zoom": 345.4702905509123,
+        "pan_px": [
+          5649.796855282512,
+          55411.519731760076
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 10,
+        "display_faces": 268048,
+        "depth": 9,
+        "topology": {
+          "welded_vertices": 134012,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "maximum": {
+        "zoom": 1024,
+        "pan_px": [
+          16746.424042957446,
+          164243.92417315632
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 6,
+        "display_faces": 235532,
+        "depth": 9,
+        "topology": {
+          "welded_vertices": 117754,
+          "bad_edge_incidence": 0,
+          "opposite_orientation": true,
+          "euler": -12,
+          "degenerate": 0,
+          "nonpositive_dot_with_mean_corner_normal": 0
+        }
+      },
+      "reset": {
+        "zoom": 1,
+        "pan_px": [
+          17.516528938692208,
+          23.037998134846827
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 4,
+        "display_faces": 219492,
+        "depth": 1
+      },
+      "blood": {
+        "zoom": 1,
+        "pan_px": [
+          17.516528938692208,
+          23.037998134846827
+        ],
+        "source_faces": 365400,
+        "split_source_faces": 788,
+        "display_faces": 366332,
+        "depth": 1
+      }
+    },
+    "gallery": {
+      "fit": {
+        "zoom": 1,
+        "pan_px": [
+          17.516528938692208,
+          23.037998134846827
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 4,
+        "display_faces": 219492,
+        "depth": 1
+      },
+      "medium": {
+        "zoom": 5.365555971121976,
+        "pan_px": [
+          41.59924478686717,
+          736.972282397762
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 7875,
+        "display_faces": 278194,
+        "depth": 6
+      },
+      "wire": {
+        "zoom": 28.789190879242692,
+        "pan_px": [
+          170.8164046068761,
+          4567.62664431334
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 211,
+        "display_faces": 259098,
+        "depth": 9
+      },
+      "pan": {
+        "zoom": 28.789190879242692,
+        "pan_px": [
+          470.81640460687606,
+          4617.62664431334
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 195,
+        "display_faces": 258354,
+        "depth": 9
+      },
+      "deep": {
+        "zoom": 345.4702905509123,
+        "pan_px": [
+          5649.796855282512,
+          55411.519731760076
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 10,
+        "display_faces": 268676,
+        "depth": 9
+      },
+      "maximum": {
+        "zoom": 1024,
+        "pan_px": [
+          16746.424042957446,
+          164243.92417315632
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 6,
+        "display_faces": 236054,
+        "depth": 9
+      },
+      "reset": {
+        "zoom": 1,
+        "pan_px": [
+          17.516528938692208,
+          23.037998134846827
+        ],
+        "source_faces": 219488,
+        "split_source_faces": 4,
+        "display_faces": 219492,
+        "depth": 1
+      }
+    }
+  },
+  "source_exports": {
+    "gallery_obj_matches_vertices_and_indices": true,
+    "live_stl_matches_triangle_coordinates": true,
+    "faces": 219488
+  }
+}

@@ -1,0 +1,82 @@
+namespace garnet.revolution
+
+/// Monotone parametrization of the two crossing meridians on [0,1].
+/// Elevate t and t³ to degree five using their Bernstein coefficients.
+/// Walking inward along the top follows the plus, then minus branch.
+priv fn crossing_die() -> str fails {Error} {
+    let sec:Vec<Oval>=[]
+    let h=2.0+2.0/3.0
+    for i in 0..=5 {sec.push(parallel(4.8,h*i.to_f64()/5.0))}
+    for sign in [1.0f64,-1.0] {
+        for j in 1..=5 {
+            let i=if sign>0.0 {5-j} else {j}
+            let t=i.to_f64()/5.0
+            let cubic=if i<3 {0.0} else {choose(i,3)/10.0}
+            let delta=t-(if i==5 {0.2} else {0.0})
+            sec.push(parallel(4.0+sign*delta,2.0+2.0*cubic/3.0))
+        }
+    }
+    for i in 1..=5 {sec.push(parallel(3.2,h*(5-i).to_f64()/5.0))}
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let rims=oval_side(mut w,sec,equal_spans(5,4),mut faces,true)?
+    let a:Vec<u64>=[]
+    let b:Vec<u64>=[]
+    w.use_edge(mut a,rims[0],false)
+    w.use_edge(mut b,rims[1],true)
+    let outer=bound_loop(mut w,a,true)
+    let inner=bound_loop(mut w,b,false)
+    let support=plane_at(mut w,V{},V{x:1.0},V{z:-1.0})?
+    faces.push(face_loops(mut w,[outer,inner],support))
+    finish_faces(move w,faces)
+}
+
+priv fn torus_at_z(mut w:Writer,major:f64,r:f64) -> u64 {
+    let ax=w.frame(V{},V{z:1.0},V{x:1.0})
+    w.record("TOROIDAL_SURFACE('',#$ax,${number(major)},${number(r)})")
+}
+
+/// Split the common support at x=0 and z=0. Duplicate sectors disappear
+/// by taking the union of the occupied angular intervals before sewing.
+pub fn half_tori(big:f64,r:f64) -> str fails {Error} {
+    if !(big>r && r>0.0) {fail Error{reason:"expected ring torus"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let torus=torus_at_z(mut w,big,r)
+    let ex=V{x:1.0}
+    let ey=V{y:1.0}
+    let a:[V;4]=[ex,ey,mul(ex,-1.0),mul(ey,-1.0)]
+    for i in 0..4 {
+        let j=(i+1)%4
+        let u=a[i]
+        let v=a[j]
+        let lo=mul(u,big-r)
+        let hi=mul(u,big+r)
+        let lo2=mul(v,big-r)
+        let hi2=mul(v,big+r)
+        ensure_minor(mut s,mut w,V{},lo,lo2)?
+        ensure_minor(mut s,mut w,V{},hi,hi2)?
+        for sign in [1.0f64,-1.0] {
+            let z=sign*r
+            let m=z_at(mul(u,big),z)
+            let n=z_at(mul(v,big),z)
+            if sign<0.0 && (i==1 || i==2) {
+                flat_face(mut s,mut w,[lo,hi,hi2,lo2],V{z:-1.0})?
+                continue
+            }
+            ensure_minor(mut s,mut w,mul(u,big),lo,m)?
+            ensure_minor(mut s,mut w,mul(u,big),hi,m)?
+            ensure_minor(mut s,mut w,mul(v,big),lo2,n)?
+            ensure_minor(mut s,mut w,mul(v,big),hi2,n)?
+            ensure_minor(mut s,mut w,V{z},m,n)?
+            patch_face(mut s,mut w,[lo,m,n,lo2],V{z:sign},torus,true)?
+            patch_face(mut s,mut w,[hi,m,n,hi2],V{z:sign},torus,true)?
+            if sign<0.0 {
+                if i==0 {flat_face(mut s,mut w,[lo2,n,hi2],V{x:-1.0})?}
+                else {flat_face(mut s,mut w,[lo,m,hi],V{x:-1.0})?}
+            }
+        }
+    }
+    seal_shell(move w,s)?
+}
+

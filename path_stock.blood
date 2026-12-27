@@ -1,0 +1,144 @@
+namespace garnet
+
+// A number of STEP consumers cannot read the nested csg_primitive
+// SELECT of boolean_operand. Emit each operand as a solid_model.
+// Embed just the reachable geometric graph, retaining every shared ID.
+priv fn pt_embed(mut w:SwcFile,text:str) -> u64 fails {RectError} {
+    let src=parse_step(text) ?? fail .Failed
+    let .Some(root)=src.get_view(ar_root(src)) else {fail .Failed}
+    if root.refs.len()!=2 {fail .Failed}
+    let base=w.id+1
+    let ids:Map<u64,u64>=Map.new()
+    ids.insert(root.refs[0],base)
+    let queue:Vec<u64>=[root.refs[0]]
+    let index=0u64
+    while index<queue.len() {
+        let .Some(g)=src.get_view(queue[index]) else {fail .Failed}
+        let out=g.kind.clone()
+        let start=0u64
+        let j=0u64
+        let quote=false
+        while j<g.args.len() {
+            let c=g.args.byte(j)
+            if c==39 {quote= !quote}
+            if c!='#' || quote {j+=1;continue}
+            out.push(g.args[start..j])
+            j+=1
+            let id=instance_id(g.args,mut j) ?? fail .Failed
+            if ids.lookup(id) is .None {
+                ids.insert(id,base+queue.len())
+                queue.push(id)
+            }
+            let .Some(mapped)=ids.lookup(id) else {fail .Failed}
+            out.push("#$mapped")
+            start=j
+        }
+        out.push(g.args[start..g.args.len()])
+        let _=w.put(out)
+        index+=1
+    }
+    base
+}
+
+priv fn pt_brep_primitive(mut w:SwcFile,c:PrimitivePatch) -> u64 fails {RectError} {
+    if c.kind==0 {
+        let o=rx_world(c.f,c.lo)
+        let f=garnet.revolution.AxisMap{o:pair_origin(o),x:pair_origin(c.f.x),y:pair_origin(c.f.y),z:pair_origin(c.f.z)}
+        let d=rx_sub(c.hi,c.lo)
+        let p:Vec<garnet.revolution.Node>=[.{r:0.0,z:0.0},.{r:d.x,z:0.0},.{r:d.x,z:d.y},.{r:0.0,z:d.y}]
+        return pt_embed(mut w,garnet.revolution.polygon_step(f,p,d.z) ?? fail .Unsupported)?
+    }
+    if c.kind>4 {fail .Unsupported}
+    pt_embed(mut w,round_step(xr_round(c))?)?
+}
+
+priv fn pt_root_shell(file:Map<u64,StepEntity>,id:u64) -> view StepEntity fails {RectError} {
+    let body=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    let .Some(shell)=file.get_view(body.refs[0]) else {fail .Invalid}
+    if shell.kind!="CLOSED_SHELL" || shell.refs.is_empty() {fail .Unsupported}
+    shell
+}
+
+priv fn pt_read_primitive(file:Map<u64,StepEntity>,id:u64) -> PrimitivePatch fails {RectError} {
+    let shell=pt_root_shell(file,id)?
+    let low=0u64
+    let high=0u64
+    let wall=0u64
+    let round=""
+    let report=Inspection{}
+    let uses:Vec<EdgeUse>=[]
+    let obj=require_entity(file,id,"MANIFOLD_SOLID_BREP",1) ?? fail .Unsupported
+    inspect_shell(file,obj.refs[0],mut report,mut uses,true) ?? fail .Unsupported
+    for face in shell.refs {
+        let .Some(g)=file.get_view(face) else {fail .Invalid}
+        if g.refs.is_empty() {fail .Invalid}
+        let key=g.refs[g.refs.len()-1]
+        let .Some(s)=file.get_view(key) else {fail .Invalid}
+        if s.refs.len()!=1 {fail .Unsupported}
+        if s.kind=="PLANE" {
+            low=high
+            high=s.refs[0]
+        } else {
+            round=s.kind.clone()
+            wall=key
+        }
+    }
+    let candidate=if wall==0 {
+        let frame=ar_frame(file,high)?
+        let f=Placement{origin:ar_frame(file,low)?.origin,..frame}
+        let size=rx_zero()
+        for use in uses {
+            let p=ar_xyz(file,use.start,"CARTESIAN_POINT")?
+            size=rx_max(size,pr_local(f,p))
+        }
+        patch(.Rect(rect_box(f,size)?))?
+    } else {
+        let .Some(s)=file.get_view(wall) else {fail .Invalid}
+        let f=ar_frame(file,s.refs[0])?
+        if round=="CONICAL_SURFACE" && low==0 && high>0 {
+            let cap=ar_frame(file,high)?
+            let delta=0.0
+            let radius=0.0
+            for u in uses {
+                let q=pr_local(cap,ar_xyz(file,u.start,"CARTESIAN_POINT")?)
+                if std.f64.abs(q.z)>std.f64.abs(delta) {delta=q.z}
+                radius=std.num.max(radius,std.f64.hypot(q.x,q.y))
+            }
+            if delta>0.0 {patch(.Round(round_cone(cap,radius,0.0,delta)?))?}
+            else {
+                let bottom=Placement{origin:rx_add(cap.origin,rx_scale(cap.z,delta)),..cap}
+                patch(.Round(round_cone(bottom,0.0,radius,-delta)?))?
+            }
+        } else if round=="CONICAL_SURFACE" && low>0 && high>0 {
+            let start=ar_frame(file,low)?
+            let end=ar_frame(file,high)?
+            let h=rx_dot(end.z,rx_sub(end.origin,start.origin))
+            let bottom=0.0
+            let upper=0.0
+            for u in uses {
+                let q=ar_xyz(file,u.start,"CARTESIAN_POINT")?
+                if std.f64.abs(rx_dot(rx_sub(q,end.origin),end.z))<1e-7 {upper=std.num.max(upper,rx_len(rx_sub(q,end.origin)))}
+                else {bottom=std.num.max(bottom,rx_len(rx_sub(q,start.origin)))}
+            }
+            patch(.Round(round_cone(Placement{origin:start.origin,..end},bottom,upper,h)?))?
+        } else if round=="CYLINDRICAL_SURFACE" {
+            let top=ar_frame(file,high)?
+            let h=rx_dot(top.z,rx_sub(top.origin,f.origin))
+            f=Placement{origin:f.origin,..top}
+            patch(.Round(round_make("cylinder",f,ar_radius(s,1)?,h)?))?
+        } else if round=="SPHERICAL_SURFACE" {
+            patch(.Round(round_make("sphere",f,ar_radius(s,1)?,0.0)?))?
+        } else if round=="TOROIDAL_SURFACE" {
+            patch(.Round(round_make("torus",f,ar_radius(s,2)?,ar_radius(s,1)?)?))?
+        } else {fail .Unsupported}
+    }
+    // Verify face incidence, actual trim endpoints, seam directions
+    // and supports before returning any constructive primitive.
+    let out=SwcFile{data:"DATA;\n"}
+    let rebuilt=pt_brep_primitive(mut out,candidate)?
+    out.data.push("ENDSEC;\n")
+    let graph=parse_step(out.data) ?? fail .Failed
+    if !ar_equal(file,graph,id,rebuilt) {fail .Unsupported}
+    candidate
+}
+

@@ -1,0 +1,72 @@
+namespace garnet
+
+priv fn de_blank(s:SweptBody,outer:[SwEdge]) -> RectBody fails {RectError} {
+    if s.mode!="extrude" || outer.len()!=4 {fail .Unsupported}
+    let xmin=1e100
+    let ymin=1e100
+    let xmax= -1e100
+    let ymax= -1e100
+    for e in outer {
+        let a=de_span(e)?
+        if a.radius!=0.0 || !(direct_near(a.a.x,a.b.x) || direct_near(a.a.y,a.b.y)) {fail .Unsupported}
+        xmin=std.num.min(xmin,a.a.x)
+        xmax=std.num.max(xmax,a.a.x)
+        ymin=std.num.min(ymin,a.a.y)
+        ymax=std.num.max(ymax,a.a.y)
+    }
+    from_bricks(s.frame,[Brick{lo:de_xy(xmin,ymin),hi:XYZ{x:xmax,y:ymax,z:s.height}}])?
+}
+
+priv fn de_bored_rings(s:SweptBody,rings:[Vec<SwEdge>]) -> WireSolid fails {RectError} {
+    if rings.len()<2 {fail .Unsupported}
+    let stock=WireSolid.Rect(de_blank(s,rings[0])?)
+    let tools:Vec<PrimitivePatch>=[]
+    for i in 1..rings.len() {
+        if rings[i].len()!=1 {fail .Unsupported}
+        let e=de_span(rings[i][0])?
+        if !direct_near(e.sweep,-2.0*std.f64.PI) {fail .Unsupported}
+        let axis=s.frame
+        axis.origin=rx_world(s.frame,e.center)
+        let tool=WireSolid.Round(round_make("cylinder",axis,e.radius,s.height)?)
+        if rings.len()==2 {return .Pair(crossed(stock,tool,"difference")?)}
+        tools.push(patch(tool)?)
+    }
+    .Bores(bored_plate(patch(stock)?,tools,true)?)
+}
+
+pub fn de_bores(s:SweptBody) -> WireSolid fails {RectError} {
+    de_bored_rings(s,s.profile)?
+}
+
+// Cut a single circular opening through a straight wall of a CCW profile.
+// Travel along the face to the first intersection, around the clockwise
+// wall of the bore, then from the second intersection to the old endpoint.
+priv fn de_breakout(rings:[Vec<SwEdge>]) -> Vec<SwEdge> fails {RectError} {
+    if rings.len()!=2 || rings[1].len()!=1 {fail .Unsupported}
+    let c=de_span(rings[1][0])?
+    if !direct_near(c.sweep,-2.0*std.f64.PI) {fail .Unsupported}
+    let out:Vec<SwEdge>=[]
+    let found=false
+    for line in rings[0] {
+        let e=de_span(line)?
+        if e.radius!=0.0 {fail .Unsupported}
+        let u=rb_unit(rx_sub(e.b,e.a))?
+        let to=rx_sub(c.center,e.a)
+        let dx=rx_dot(to,u)
+        let dy=rx_cross(u,to).z
+        if std.f64.abs(dy)>=c.radius {out.push(line.clone());continue}
+        let h=std.f64.sqrt((c.radius-dy)*(c.radius+dy))
+        if dx+h<0.0 || dx-h>rx_len(rx_sub(e.b,e.a)) {out.push(line.clone());continue}
+        if found || dx-h<=0.0 || dx+h>=rx_len(rx_sub(e.b,e.a)) {fail .Unsupported}
+        let a=rx_add(e.a,rx_scale(u,dx-h))
+        let b=rx_add(e.a,rx_scale(u,dx+h))
+        let v=rx_sub(a,c.center)
+        let sweep=de_angle(v,rx_sub(b,c.center),-1.0)
+        out.push(.{line:[[e.a.x,e.a.y],[a.x,a.y]]})
+        out.push(.{arc:.Some(.{center:[c.center.x,c.center.y],radius:c.radius,start:std.f64.atan2(v.y,v.x),sweep})})
+        out.push(.{line:[[b.x,b.y],[e.b.x,e.b.y]]})
+        found=true
+    }
+    if !found {fail .Unsupported}
+    out
+}

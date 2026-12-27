@@ -1,0 +1,144 @@
+namespace garnet
+
+// The outer band of a turned blank must be a straight cylinder with
+// flat shoulders. Other surfaces cannot enter the machining annulus.
+priv fn ap_outer(s:SweptBody,r:f64) -> AdBand fails {RectError} {
+    let outer=s.section.high.x
+    let band=AdBand{r:outer,lo:0.0,hi:0.0}
+    let stops:Vec<f64>=[]
+    for ring in s.profile {for edge in ring {
+        let e=de_span(edge)?
+        if ad_range(e,ly_xy(1.0,0.0)).hi<r {continue}
+        if e.radius>0.0 {fail .Unsupported}
+        if std.f64.abs(e.a.x-outer)+std.f64.abs(e.b.x-outer)<1e-10 && e.b.y>e.a.y {
+            if band.hi>band.lo {fail .Unsupported}
+            band.lo=e.a.y
+            band.hi=e.b.y
+        } else if std.f64.abs(e.a.y-e.b.y)<1e-10 {
+            stops.push(e.a.y)
+        } else {fail .Unsupported}
+    }}
+    if band.hi<=band.lo || stops.len()!=2 || std.f64.abs(std.num.min(stops[0],stops[1])-band.lo)>1e-10 ||
+       std.f64.abs(std.num.max(stops[0],stops[1])-band.hi)>1e-10 {fail .Unsupported}
+    band
+}
+
+@derive(Copy)
+priv struct ApDisk {area:f64=0.0,wall:f64=0.0,angle:f64=0.0,winding:f64=0.0}
+
+// Green's identity on a polygon clipped by a concentric disk. A segment
+// outside the disk contributes its radial projection onto the circle.
+// The signed sum of those arcs gives the length removed from the rim.
+priv fn ap_disk_line(mut m:ApDisk,a:XYZ,b:XYZ,r:f64) {
+    let v=rx_sub(b,a)
+    let k=rx_square(v)
+    if k==0.0 {return}
+    let u= -rx_dot(v,a)/k
+    let p=rx_add(a,rx_scale(v,u))
+    let d=std.f64.sqrt(std.num.max(0.0,(r*r-rx_square(p))/k))
+    let lo=std.num.clamp(u-d,0.0,1.0)
+    let hi=std.num.clamp(u+d,0.0,1.0)
+    let c=rx_add(a,rx_scale(v,lo))
+    let e=rx_add(a,rx_scale(v,hi))
+    let angle=std.f64.atan2(rx_cross(a,c).z,rx_dot(a,c))+std.f64.atan2(rx_cross(e,b).z,rx_dot(e,b))
+    m.area+=0.5*(rx_cross(c,e).z+r*r*angle)
+    m.wall+=(hi-lo)*std.f64.sqrt(k)
+    m.angle+=angle
+    m.winding+=std.f64.atan2(rx_cross(a,b).z,rx_dot(a,b))
+}
+
+priv fn ap_rim_cut(mut p:AdPart,s:SweptBody,b:PolySolid) fails {RectError} {
+    if p.terms.len()!=1 {fail .Unsupported}
+    let m=ApDisk{}
+    let minr=s.section.high.x
+    let top=1e99f64
+    let bottom= -1e99f64
+    for face in b.facets {
+        let pl=pp_plane(b,face)?
+        let a=rx_dot(pl.n,s.frame.z)
+        let z=pr_local(s.frame,pl.p).z
+        if std.f64.abs(a)<1e-11 {continue}
+        if rx_len(rx_cross(pl.n,s.frame.z))>1e-11 {fail .Unsupported}
+        if a<0.0 {bottom=std.num.max(bottom,z);continue}
+        top=std.num.min(top,z)
+        for i in 0..face.len() {
+            let v=pr_local(s.frame,b.vertices[face[i]])
+            let w=pr_local(s.frame,b.vertices[face[(i+1)%face.len()]])
+            let x=ly_xy(v.x,v.y)
+            let y=ly_xy(w.x,w.y)
+            let near=rx_len(rx_clamp_segment(x,y,rx_zero()))
+            minr=std.num.min(minr,near)
+            ap_disk_line(mut m,x,y,s.section.high.x)
+        }
+    }
+    if std.f64.abs(m.winding)>1e-7 || m.area<=0.0 || minr<=0.0 {fail .Unsupported}
+    let band=ap_outer(s,minr)?
+    if top<=band.hi || bottom>=band.lo {fail .Unsupported}
+    let h=band.hi-band.lo
+    ap_term(mut p,.Profile(.Faceted(b.clone())),false,m.area*h,h*(m.wall-band.r*m.angle)-2.0*m.area)?
+}
+
+priv fn ap_annular(s:SweptBody,f:Placement) -> BoreSpan fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()!=2 || rx_len(rx_sub(s.frame.z,f.z))>1e-11 {fail .Unsupported}
+    let o=pr_local(s.frame,f.origin)
+    let lo=1e99f64
+    let hi=0.0f64
+    for ring in s.profile {
+        if ring.len()!=1 {fail .Unsupported}
+        let e=de_span(ring[0])?
+        if std.f64.abs(std.f64.abs(e.sweep)-2.0*std.f64.PI)>1e-11 || rx_len(rx_sub(ly_xy(o.x,o.y),e.center))>1e-10 {fail .Unsupported}
+        lo=std.num.min(lo,e.radius)
+        hi=std.num.max(hi,e.radius)
+    }
+    .{lo,hi}
+}
+
+priv fn ap_wheel(mut p:AdPart,a:PrimitivePatch,b:WireSolid,cmd:str) fails {RectError} {
+    let pi=std.f64.PI
+    if p.terms.len()==1 && cmd=="union" {
+        let t=ap_profile(b)?
+        let r=ap_annular(t,a.f)?
+        let z=pr_local(a.f,t.frame.origin).z
+        if std.f64.abs(r.hi-a.r)>1e-10 || z>=0.0 || z+t.height<=a.h {fail .Unsupported}
+        let excess=t.height-a.h
+        ap_term(mut p,.Profile(.Extruded(t.clone())),true,pi*(r.hi*r.hi-r.lo*r.lo)*excess,2.0*pi*(r.hi+r.lo)*excess)?
+        return
+    }
+    if p.terms.len()<2 {fail .Unsupported}
+    let .Profile(.Extruded(band))=p.terms[1].shape else {fail .Unsupported}
+    let ri=ap_annular(band,a.f)?.lo
+    if p.terms.len()==2 && cmd=="union" {
+        let hub=patch(b)?
+        let q=pr_local(a.f,hub.f.origin)
+        if hub.kind!=2 || rx_len(rx_sub(hub.f.z,a.f.z))>1e-11 || std.f64.hypot(q.x,q.y)>1e-10 ||
+           hub.r>=ri || q.z>=0.0 || q.z+hub.h<=a.h {fail .Unsupported}
+        let excess=hub.h-a.h
+        ap_term(mut p,.Solid(hub),true,pi*hub.r*hub.r*excess,2.0*pi*hub.r*excess)?
+        return
+    }
+    if p.terms.len()<3 || cmd!="difference" {fail .Unsupported}
+    let .Solid(hub)=p.terms[2].shape else {fail .Unsupported}
+    if b is .Round(_) {
+        let tool=patch(b)?
+        let z=ap_axis(p.terms[2].shape,tool,tool.r)?
+        if tool.kind!=2 || z.lo<0.0 || z.hi>tool.h {fail .Unsupported}
+        for i in 3..p.terms.len() {if p.terms[i].shape is .Solid(_) {fail .Unsupported}}
+        ap_term(mut p,.Solid(tool),false,pi*tool.r*tool.r*hub.h,2.0*pi*tool.r*(hub.h-tool.r))?
+        return
+    }
+    if p.terms.len()!=3 {fail .Unsupported}
+    let windows=ap_stock(b)?
+    for term in windows.terms {
+        let .Profile(.Extruded(t))=term.shape else {fail .Unsupported}
+        if !term.add || t.mode!="extrude" || rx_len(rx_sub(t.frame.z,a.f.z))>1e-11 {fail .Unsupported}
+        let o=pr_local(t.frame,a.f.origin)
+        let q=ly_xy(o.x,o.y)
+        let r=ap_range(t,q)?
+        if o.z<=0.0 || o.z+a.h>=t.height || r.lo<=hub.r || r.hi>=ri || sw_region(t,q)?!="out" {fail .Unsupported}
+        for j in 3..p.terms.len() {
+            let .Profile(.Extruded(z))=p.terms[j].shape else {fail .Unsupported}
+            if !ap_disjoint(ap_box(z,a.f)?,ap_box(t,a.f)?) {fail .Unsupported}
+        }
+        ap_term(mut p,term.shape,false,a.h*t.section.area,a.h*t.section.perimeter-2.0*t.section.area)?
+    }
+}

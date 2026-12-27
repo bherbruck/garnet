@@ -1,0 +1,118 @@
+namespace garnet
+
+// The erosion of a convex polyhedron by a sphere is the intersection
+// of all of its inward offset halfspaces, even when a facet disappears.
+// Store the eroded body rather than sampling the rolling envelope.
+pub struct BallBlend {core:PolySolid, r:f64}
+
+pub fn ball_all(s:PolySolid,edges:[XYZ],values:[f64]) -> BlendBody fails {RectError} {
+    if values.is_empty() || edges.len()!=values.len() {fail .Invalid}
+    let r=values[0]
+    if !(r>0.0) {fail .Invalid}
+    for v in values {if v!=r {fail .Unsupported}}
+    if (try flr_from(s)) is .Ok(elbow) {return flr_select(elbow,edges,values)?}
+    let seen=Vec.filled(edges.len(),false)
+    for f in s.facets {
+        for j in 0..f.len() {
+            let a=f[j]
+            let b=f[(j+1)%f.len()]
+            if a>b {continue}
+            let found=false
+            for i in 0..edges.len() {
+                let p=edges[i]
+                let x=rx_clamp_segment(s.vertices[a],s.vertices[b],p)
+                if rx_len(rx_sub(x,p))>1.01e-7 {continue}
+                if found || seen[i] {fail .Invalid}
+                seen[i]=true
+                found=true
+            }
+            if !found {fail .Unsupported}
+        }
+    }
+    for v in seen {if !v {fail .Invalid}}
+    let core=convex_inset(s,r)?
+    .Extended(.Ball(.{core:move core,r}))
+}
+
+priv fn ball_faces(s:PolySolid) -> Vec<XYZ> fails {RectError} {
+    let normals:Vec<XYZ>=[]
+    for f in s.facets {normals.push(pp_plane(s,f)?.n)}
+    normals
+}
+
+// Steiner's formula: the integral mean curvature consists of a
+// contribution equal to half the exterior turn times each edge length.
+priv fn ball_measure(s:PolySolid,r:f64) -> Vec<f64> fails {RectError} {
+    let planes=ball_faces(s)?
+    let m=pp_mass(s)
+    let bend=0.0
+    let seen:Map<HalfEdge,u64>=Map.new()
+    for i in 0..s.facets.len() {
+        let f=s.facets[i]
+        for j in 0..f.len() {
+            let a=f[j]
+            let b=f[(j+1)%f.len()]
+            if seen.lookup(HalfEdge{source:b,target:a}) is .Some(k) {
+                let angle=std.f64.atan2(rx_len(rx_cross(planes[i],planes[k])),rx_dot(planes[i],planes[k]))
+                bend+=0.5*angle*rx_len(rx_sub(s.vertices[a],s.vertices[b]))
+            }
+            seen.insert(.{source:a,target:b},i)
+        }
+    }
+    let sphere=4.0*std.f64.PI*r*r
+    [m.v+r*(m.area+r*bend+sphere/3.0),m.area+2.0*r*bend+sphere]
+}
+
+priv fn ball_pick(s:PolySolid,r:f64,p:XYZ) -> SmoothPick fails {RectError} {
+    let best=SmoothPick{gap: -1e300,n:rx_zero(),k:0.0}
+    for f in s.facets {
+        let plane=pp_plane(s,f)?
+        let d=rx_dot(plane.n,rx_sub(p,plane.p))
+        if d>best.gap {best=.{gap:d,n:plane.n,k:0.0}}
+    }
+    if best.gap<=0.0 {best.gap-=r;return best}
+    let delta=rx_sub(p,pp_nearest(s,p)?)
+    let d=rx_len(delta)
+    if d>0.0 {best.n=rx_scale(delta,1.0/d)}
+    best.gap=d-r
+    best
+}
+
+priv fn ball_query(b:BallBlend,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "area" => std.json.encode(ball_measure(b.core,b.r)?[1])
+        "volume" => std.json.encode(ball_measure(b.core,b.r)?[0])
+        "betti" => "[1,0,0]"
+        "check" => {
+            let sides=pp_shells(b.core)?
+            let sizes=ball_measure(b.core,b.r)?
+            if sides.len()!=1 || !(sizes[0]>0.0 && sizes[1]>0.0) {fail .Failed}
+            "[]"
+        }
+        "write_step" => std.json.encode(ball_roll_step(b.core,b.r)?)
+        "classify" | "normal" | "closest" => {
+            let items:Vec<str>=[]
+            for p in points {
+                let q=ball_pick(b.core,b.r,p)?
+                if cmd=="classify" {
+                    items.push(if q.gap>1.01e-7 {r#""out""#} else if q.gap< -1.01e-7 {r#""in""#} else {r#""on""#})
+                } else if cmd=="closest" {items.push(std.json.encode(rx_array(rx_sub(p,rx_scale(q.n,q.gap)))))}
+                else if std.f64.abs(q.gap)>1.01e-7 {items.push("null")}
+                else {items.push(std.json.encode(rx_array(q.n)))}
+            }
+            let data=std.text.join(items,",")
+            "[$data]"
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn ball_roll_step(s:PolySolid,r:f64) -> str fails {RectError} {
+    let points:Vec<garnet.revolution.V>=[]
+    let axes:Vec<garnet.revolution.V>=[]
+    for p in s.vertices {points.push(rs_vec(p))}
+    let ns=ball_faces(s)?
+    for n in ns {axes.push(rs_vec(n))}
+    garnet.revolution.ball_shell(points,s.facets,axes,r) ?? fail .Failed
+}
+

@@ -1,0 +1,192 @@
+namespace garnet.robust
+
+/// Determinants of rows [x,y,1] or [x,y,z,1]. Circle and sphere tests
+/// insert squared Euclidean length before the final column of ones.
+@derive(Copy, Show)
+pub enum Predicate { Orient2d, Orient3d, Incircle, Insphere }
+
+@derive(Copy, Show)
+pub enum InputError { NonFinite, WrongArity, UnknownPredicate, BadNumber }
+
+// Each finite binary64 is (-1)^negative * mantissa * 2^(shift-1074).
+// Every determinant term has the same degree, so its common positive
+// factor 2^(-1074*degree) can be discarded when determining the sign.
+@derive(Copy)
+priv struct Scalar { priv mantissa: u64, priv shift: u64, priv negative: bool }
+
+priv fn unpack(value: f64) -> Scalar fails { InputError } {
+    let bits = std.f64.to_bits(value)
+    let field = (bits >> 52) & 2047
+    if field == 2047 { fail .NonFinite }
+    let fraction = bits & 4503599627370495
+    let normal = field != 0
+    Scalar {
+        mantissa: if normal { fraction + 4503599627370496 } else { fraction },
+        shift: if normal { field - 1 } else { 0 },
+        negative: bits >> 63 != 0,
+    }
+}
+
+// Up to five factors of 53 bits each fit in eleven base-2^26 digits.
+priv const MASK: u64 = 67108863
+priv const BASE: i64 = 67108864
+
+priv struct Product {
+    priv digits: [u64; 11],
+    priv count: u64,
+    priv shift: u64,
+    priv negative: bool,
+}
+
+// Multiply a nonzero product by a nonzero scalar. Each new digit is
+// the sum of up to three 26-bit products and the preceding carry.
+priv fn times(p: Product, q: Scalar, reverse: bool) -> Product {
+    let a = q.mantissa & MASK
+    let b = (q.mantissa >> 26) & MASK
+    let c = q.mantissa >> 52
+    let digits = [0u64; 11]
+    let carry: u64 = 0
+    let count = p.count
+    for i in 0..p.count {
+        let v = p.digits[i] * a + carry
+        if i >= 1 { v += p.digits[i - 1] * b }
+        if i >= 2 { v += p.digits[i - 2] * c }
+        digits[i] = v & MASK
+        carry = v >> 26
+    }
+    carry += p.digits[count - 1] * b
+    if count > 1 { carry += p.digits[count - 2] * c }
+    let last = (carry >> 26) + p.digits[count - 1] * c
+    if carry != 0 || last != 0 {
+        digits[count] = carry & MASK
+        count += 1
+    }
+    if last != 0 {
+        digits[count] = last & MASK
+        count += 1
+        if last > MASK {
+            digits[count] = last >> 26
+            count += 1
+        }
+    }
+    Product { digits, count, shift: p.shift + q.shift, negative: (p.negative != q.negative) != reverse }
+}
+
+priv struct Accumulator { priv bins: [i64; 405] }
+
+priv fn add_term(mut total: Accumulator, p: Product) {
+    let start = p.shift / 26
+    let offset = p.shift % 26
+    for j in 0..p.count {
+        let digit = (p.digits[j] << offset).to_i64()
+        if p.negative { total.bins[start + j] -= digit } else { total.bins[start + j] += digit }
+    }
+}
+
+// Use Euclidean remainders so a negative total ends with a negative carry.
+priv fn polarity(total: Accumulator) -> i64 {
+    let carry: i64 = 0
+    let nonzero = false
+    for bin in total.bins {
+        let v = bin + carry
+        let digit = v % BASE
+        if digit < 0 { digit += BASE }
+        if digit != 0 { nonzero = true }
+        carry = (v - digit) / BASE
+    }
+    if carry < 0 { -1 } else if nonzero || carry > 0 { 1 } else { 0 }
+}
+
+// Laplace expansion down successive columns. The active row mask
+// preserves the order of the smaller determinant. The last unchosen
+// row contributes its final 1, and the lift contributes x²+y²[+z²].
+priv fn expand(mut total: Accumulator, coords: [Scalar], dim: u64, lift: bool,
+               active: u64, column: u64, prefix: Product) {
+    let mask = active
+    let reverse = false
+    let row: u64 = 0
+    while mask != 0 {
+        if (mask & 1) != 0 {
+            let offset = row * dim
+            if column < dim {
+                let factor = coords[offset + column]
+                if factor.mantissa != 0 {
+                    let part = times(prefix, factor, reverse)
+                    if column + 1 < dim || lift {
+                        expand(mut total, coords, dim, lift, active ^ (1u64 << row), column + 1, part)
+                    } else {
+                        add_term(mut total, part)
+                    }
+                }
+            } else {
+                for axis in 0..dim {
+                    let factor = coords[offset + axis]
+                    if factor.mantissa != 0 {
+                        add_term(mut total, times(times(prefix, factor, reverse), factor, false))
+                    }
+                }
+            }
+            reverse = !reverse
+        }
+        mask = mask >> 1
+        row += 1
+    }
+}
+
+/// Exact sign for the supplied finite binary64 coordinates, in point order.
+/// Returns -1, 0 or 1. For a positive defining orientation the circle or
+/// sphere test is positive inside. All coordinates must be finite.
+pub fn sign(kind: Predicate, values: [f64]) -> i64 fails { InputError } {
+    let dim: u64 = if kind is .Orient2d | .Incircle { 2 } else { 3 }
+    let lift = kind is .Incircle | .Insphere
+    let rows = if lift { dim + 2 } else { dim + 1 }
+    if values.len() != dim * rows { fail .WrongArity }
+    let coords = [Scalar { mantissa: 0, shift: 0, negative: false }; 15]
+    for i in 0..values.len() { coords[i] = unpack(values[i])? }
+    let total = Accumulator { bins: [0i64; 405] }
+    let one = Product { digits: [0u64; 11], count: 1, shift: 0, negative: false }
+    one.digits[0] = 1
+    expand(mut total, coords, dim, lift, (1u64 << rows) - 1, 0, one)
+    polarity(total)
+}
+
+test "orientation survives a product below binary64 range" {
+    let tiny = std.f64.from_bits(1)
+    assert sign(.Orient2d, [0.0, 0.0, tiny, 0.0, 0.0, tiny])? == 1
+    assert sign(.Orient2d, [1.0, 3.0, 4.0, 12.0, 5.0, 15.0])? == 0
+    assert (try sign(.Orient3d, [])) is .Err(.WrongArity)
+    assert (try sign(.Orient2d, [std.f64.NAN, 0.0, 1.0, 0.0, 0.0, 1.0])) is .Err(.NonFinite)
+}
+
+test "circle boundary and sphere center" {
+    assert sign(.Incircle, [1.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0, -1.0])? == 0
+    assert sign(.Insphere, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0,
+        -1.0, 0.0, 0.0, 0.0, 0.0, 0.0])? == 1
+}
+
+// This envelope covers every product in the four expansions. The largest
+// term is a product of five maximum finite magnitudes. Normalized base-2^26
+// digits are monotone in count as the magnitude increases.
+test "product width and signed accumulator envelope" {
+    let limit = unpack(std.f64.from_bits(9218868437227405311))?
+    assert limit.mantissa == (1u64 << 53) - 1
+    assert limit.shift == 2045
+    let term = Product { digits: [0u64; 11], count: 1, shift: 0, negative: false }
+    term.digits[0] = 1
+    for k in 1..=5 {
+        term = times(term, limit, false)
+        assert term.shift == k * 2045
+        assert term.count == (k * 53 + 25) / 26
+        assert term.shift / 26 + term.count <= 405
+        for i in 0..term.count { assert term.digits[i] <= MASK }
+    }
+
+    // All 5! permutations, each with at most 3 choices in the lift.
+    // The normalization carry stays bounded by twice the term count
+    // times 2^25: divide the worst bin plus that carry by 2^26.
+    let terms: i64 = 5 * 4 * 3 * 2 * 3
+    let bound = terms * MASK.to_i64() * (1i64 << 25)
+    let carry = 2 * terms * (1i64 << 25)
+    assert (bound + carry + BASE - 1) / BASE <= carry
+    assert bound + carry + BASE < std.i64.MAX
+}

@@ -1,0 +1,21 @@
+namespace garnet.field
+
+test "exhaust all interior cube signs with exact zero exterior" {
+    let origin = V { x: 0.0, y: 0.0, z: 0.0 }
+    for mask in 0..256 {
+        let samples: Vec<f64> = Vec.filled(64, 0.0)
+        let bit: u64 = 1
+        for z in 1..3 {
+            for y in 1..3 {
+                for x in 1..3 {
+                    let index = x + y * 4 + z * 16
+                    samples[index] = if mask & bit != 0 { -1.0 } else { 1.0 }
+                    bit *= 2
+                }
+            }
+        }
+        let mesh = extract_iso(samples, 4, 4, 4, origin, 1.0)?
+        let report = audit_iso(mesh)?
+        assert (report.volume > 0.0) == (mask != 0)
+    }
+}

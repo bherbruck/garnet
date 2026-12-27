@@ -1,0 +1,44 @@
+namespace garnet
+
+// Preserve both exact analytic primitives and the Boolean in AP214
+// CSG. A downstream reader must support CSG_SHAPE_REPRESENTATION.
+priv fn ch_ring_step(s:ChRing) -> str fails {RectError} {
+    let data=ch_ring_points(s)
+    let t=data.t
+    let w=SwcFile {data:step_preamble().replace("Orthogonal solid","Toroidal CSG")}
+    let a=pt_brep_primitive(mut w,t)?
+    let b=pt_brep_primitive(mut w,data.c)?
+    let x=if data.reverse {b} else {a}
+    let y=if data.reverse {a} else {b}
+    let op=if s.body.op==.Union {"UNION"} else if s.body.op==.Common {"INTERSECTION"} else {"DIFFERENCE"}
+    let val=w.put("BOOLEAN_RESULT('',.$op.,#$x,#$y)")
+    let root=w.put("CSG_SOLID('',#$val)")
+    w.data.push("#24=CSG_SHAPE_REPRESENTATION('',(#$root),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+pub fn ch_read_ring(file:Map<u64,StepEntity>) -> WireSolid fails {RectError} {
+    let root=pt_rep(file)
+    let rep=require_entity(file,root,"CSG_SHAPE_REPRESENTATION",2) ?? fail .Unsupported
+    let solid=require_entity(file,rep.refs[0],"CSG_SOLID",1) ?? fail .Unsupported
+    let result=require_entity(file,solid.refs[0],"BOOLEAN_RESULT",2) ?? fail .Unsupported
+    let fields=im_list(result.args)?
+    if fields.len()!=4 {fail .Invalid}
+    let cmd=match fields[1] {
+        ".UNION."=>"union"
+        ".INTERSECTION."=>"intersection"
+        ".DIFFERENCE."=>"difference"
+        _=>fail .Unsupported
+    }
+    let first=pt_read_primitive(file,result.refs[0])?
+    let second=pt_read_primitive(file,result.refs[1])?
+    let reverse=first.kind!=3
+    let t=if reverse {second} else {first}
+    let c=if reverse {first} else {second}
+    if t.kind!=3 {fail .Unsupported}
+    if c.kind!=0 && c.kind!=2 {fail .Unsupported}
+    let ring=ch_make_ring(.{t,c,reverse},cmd)?
+    let copy=parse_step(ch_ring_step(ring)?) ?? fail .Unsupported
+    if !ar_equal(file,copy,root,pt_rep(copy)) {fail .Unsupported}
+    .Change(.Ring(move ring))
+}

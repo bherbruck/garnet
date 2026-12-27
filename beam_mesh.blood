@@ -1,0 +1,271 @@
+namespace garnet
+
+// A common index at every wall/cap junction keeps the mesh watertight.
+// Bridge the innermost visible loop into the current perimeter. Repeated
+// endpoints are intentional and share the same geometric vertex.
+priv fn am_cap(mut m:PolySolid,mut ids:Vec<u64>,holes:[Vec<u64>],n:XYZ) fails {RectError} {
+    let used=Vec.filled(holes.len(),false)
+    for _ in 0..holes.len() {
+        let dist=1e100f64
+        let k=0u64
+        let a=0u64
+        let b=0u64
+        for j in 0..holes.len() {
+            if used[j] {continue}
+            for i in 0..ids.len() {
+                let p=m.vertices[ids[i]]
+                let l=m.vertices[ids[(i+ids.len()-1)%ids.len()]]
+                let r=m.vertices[ids[(i+1)%ids.len()]]
+                for t in 0..holes[j].len() {
+                    let q=m.vertices[holes[j][t]]
+                    let w=rx_square(rx_sub(p,q))
+                    if w>=dist {continue}
+                    let f=ly_orient(l,p,q,n)>0.0
+                    let g=ly_orient(p,r,q,n)>0.0
+                    if ly_orient(l,p,r,n)>0.0 {
+                        if !f || !g {continue}
+                    } else if !f && !g {continue}
+                    dist=w
+                    k=j
+                    a=i
+                    b=t
+                }
+            }
+        }
+        if dist>=1e100 {fail .Failed}
+        used[k]=true
+        let next:Vec<u64>=[]
+        for i in 0..(a+1) {next.push(ids[i])}
+        let count=holes[k].len()
+        for j in 0..(count+1) {next.push(holes[k][(b+j)%count])}
+        for i in a..ids.len() {next.push(ids[i])}
+        ids=move next
+    }
+    while ids.len()>3 {
+        let size=ids.len()
+        let at=for i in 0..size {
+            let x=ids[(i+size-1)%size]
+            let y=ids[i]
+            let z=ids[(i+1)%size]
+            let a=m.vertices[x]
+            let b=m.vertices[y]
+            let c=m.vertices[z]
+            if ly_orient(a,b,c,n)<=1e-11 {continue}
+            let hit=for v in ids {
+                if v==x || v==y || v==z {continue}
+                let p=m.vertices[v]
+                if ly_orient(a,b,p,n)>= -1e-11 && ly_orient(b,c,p,n)>= -1e-11 && ly_orient(c,a,p,n)>= -1e-11 {break true}
+            } else {false}
+            if !hit {break i}
+        } else {fail .Failed}
+        m.facets.push([ids[(at+size-1)%size],ids[at],ids[(at+1)%size]])
+        for i in (at+1)..size {ids[i-1]=ids[i]}
+        let _=ids.pop() ?? fail .Failed
+    }
+    if ids.len()!=3 || ly_orient(m.vertices[ids[0]],m.vertices[ids[1]],m.vertices[ids[2]],n)<=0.0 {fail .Failed}
+    m.facets.push([ids[0],ids[1],ids[2]])
+}
+
+priv fn am_count(r:f64,angle:f64,tol:f64) -> u64 fails {RectError} {
+    let count=std.f64.ceil(std.f64.abs(angle)*std.num.max(10.0f64,std.f64.sqrt(r/(8.0*tol))))
+    if !(count<=2000.0) {fail .Unsupported}
+    std.num.max(count.to_u64(),1u64)
+}
+
+priv fn am_sleeve(mut m:PolySolid,lo:[u64],hi:[u64]) fails {RectError} {
+    if lo.len()!=hi.len() || lo.len()<3 {fail .Failed}
+    for i in 0..lo.len() {
+        let j=(i+1)%lo.len()
+        m.facets.push([lo[i],hi[i],hi[j],lo[j]])
+    }
+}
+
+priv struct AmWall {path:Vec<u64>,n:XYZ,holes:Vec<Vec<u64>>}
+priv fn am_port(mut m:PolySolid,mut walls:Vec<AmWall>,d:AdDrill,tol:f64) fails {RectError} {
+    let slot=rx_len(rx_sub(d.b,d.a))>1e-10
+    let u=if slot {rb_unit(rx_sub(d.b,d.a))?} else {de_xy(d.n.y,-d.n.x)}
+    let v=rx_cross(d.n,u)
+    let pi=std.f64.PI
+    let count=am_count(d.r,pi,tol)?
+    let lo:Vec<u64>=[]
+    let hi:Vec<u64>=[]
+    for side in 0..2u64 {
+        let o=if side==0 {d.b} else {d.a}
+        let steps=if slot {count+1} else {count}
+        for i in 0..steps {
+            let t=pi*(side.to_f64()-0.5+i.to_f64()/count.to_f64())
+            let p=rx_add(o,rx_add(rx_scale(u,d.r*std.f64.cos(t)),rx_scale(v,d.r*std.f64.sin(t))))
+            lo.push(m.vertices.len())
+            m.vertices.push(p)
+            hi.push(m.vertices.len())
+            m.vertices.push(rx_add(p,rx_scale(d.n,d.h)))
+        }
+    }
+    am_sleeve(mut m,lo,hi)?
+    for side in 0..2u64 {
+        let q=if side==0 {d.a} else {rx_add(d.a,rx_scale(d.n,d.h))}
+        let idx=for i in 0..walls.len() {
+            let n=walls[i].n
+            if rx_dot(n,d.n)*(if side==0 {-1.0} else {1.0})<0.999999 {continue}
+            let a=m.vertices[walls[i].path[0]]
+            let t=rx_sub(m.vertices[walls[i].path[1]],a)
+            let p=rx_sub(q,a)
+            if std.f64.abs(rx_dot(n,p))<1e-7 && rx_dot(t,p)>0.0 && rx_dot(t,p)<rx_square(t) {break i}
+        } else {fail .Failed}
+        let path:Vec<u64>=[]
+        for i in 0..lo.len() {path.push(if side==0 {lo[i]} else {hi[lo.len()-1-i]})}
+        walls[idx].holes.push(move path)
+    }
+}
+
+@derive(Copy)
+priv struct AmCol {base:u64,flat:bool,lo:u64=0,hi:u64=0}
+priv fn am_column(mut m:PolySolid,p:XYZ,h:f64,flat:bool) -> AmCol {
+    let base=m.vertices.len()
+    m.vertices.push(de_xy(p.x,p.y))
+    m.vertices.push(XYZ{x:p.x,y:p.y,z:h})
+    .{base,flat}
+}
+priv fn am_arc(mut m:PolySolid,mut cols:Vec<AmCol>,e:DirectSpan,h:f64,tol:f64,a:f64,b:f64) fails {RectError} {
+    let steps=am_count(e.radius,e.sweep*(b-a),tol)?
+    let start=std.f64.atan2(e.a.y-e.center.y,e.a.x-e.center.x)
+    for i in 0..steps {
+        if i==0 && a>0.0 {continue}
+        let t=start+e.sweep*(a+(b-a)*i.to_f64()/steps.to_f64())
+        let p=rx_add(e.center,de_xy(e.radius*std.f64.cos(t),e.radius*std.f64.sin(t)))
+        cols.push(am_column(mut m,p,h,false))
+    }
+}
+
+// In a concentric arch each drill meridian meets the stock twice.
+// Parameterize by cutter angle so both intersection loops use the same
+// meridians and no tessellation artefacts span the mouth of the bore.
+priv fn am_arch(mut m:PolySolid,mut cols:Vec<AmCol>,mut sleeve:Vec<u64>,e:DirectSpan,h:f64,d:AdDrill,tol:f64) fails {RectError} {
+    if !sleeve.is_empty() {fail .Unsupported}
+    let u=de_xy(d.n.y,-d.n.x)
+    let x0=rx_dot(rx_sub(d.a,e.center),u)
+    let steps=am_count(d.r,std.f64.PI,tol)?
+    let first=0u64
+    let last=0.0f64
+    for i in 0..(steps+1) {
+        let theta=std.f64.PI*i.to_f64()/steps.to_f64()
+        let x=x0+(if e.sweep>0.0 {d.r} else {-d.r})*std.f64.cos(theta)
+        let y=std.f64.sqrt(e.radius*e.radius-x*x)
+        let r=rx_add(rx_scale(u,x),rx_scale(d.n,y))
+        let t=de_angle(rx_sub(e.a,e.center),r,e.sweep)/e.sweep
+        if t<=last || t>=1.0 {fail .Unsupported}
+        if i==0 {
+            am_arc(mut m,mut cols,e,h,tol,0.0,t)?
+            first=cols.len()
+        }
+        last=t
+        let p=rx_add(e.center,r)
+        let c=am_column(mut m,p,h,false)
+        let tip=i==0 || i==steps
+        let dz=if tip {0.0} else {d.r*std.f64.sin(theta)}
+        c.lo=m.vertices.len()
+        m.vertices.push(XYZ{x:p.x,y:p.y,z:d.a.z-dz})
+        c.hi=c.lo
+        if !tip {
+            c.hi=m.vertices.len()
+            m.vertices.push(XYZ{x:p.x,y:p.y,z:d.a.z+dz})
+        }
+        cols.push(c)
+    }
+    for i in 0..(steps+1) {
+        sleeve.push(cols[first+(if e.sweep>0.0 {steps-i} else {i})].hi)
+    }
+    for i in 1..steps {
+        sleeve.push(cols[first+(if e.sweep>0.0 {i} else {steps-i})].lo)
+    }
+    am_arc(mut m,mut cols,e,h,tol,last,1.0)?
+}
+
+priv fn am_strip(mut m:PolySolid,mut walls:Vec<AmWall>,a:AmCol,b:AmCol) fails {RectError} {
+    let i=a.base
+    let j=b.base
+    let n=rb_unit(rx_cross(rx_sub(m.vertices[j],m.vertices[i]),XYZ{x:0.0,y:0.0,z:1.0}))?
+    if a.lo>0 && b.lo>0 {
+        m.facets.push([i,j,b.lo,a.lo])
+        m.facets.push([a.hi,b.hi,j+1,i+1])
+    } else if a.lo>0 {
+        m.facets.push([i,j,a.lo])
+        m.facets.push([a.lo,j,j+1])
+        m.facets.push([a.lo,j+1,i+1])
+    } else if b.lo>0 {
+        m.facets.push([i,j,b.lo])
+        m.facets.push([i,b.lo,i+1])
+        m.facets.push([i+1,b.lo,j+1])
+    } else if a.flat {
+        walls.push(AmWall{path:[i,j,j+1,i+1],n,holes:[]})
+    } else {m.facets.push([i,j,j+1,i+1])}
+}
+
+priv fn ad_preview(beam:AdBeam,tol:f64) -> str fails {RectError} {
+    let .Extruded(s)=beam.source else {fail .Unsupported}
+    std.json.encode(am_mesh(s,beam.drills,tol)?)
+}
+
+priv fn am_mesh(s:SweptBody,drills:[AdDrill],tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    if s.mode!="extrude" || s.height<=0.0 || s.clip is .Some(_) || s.joint is .Some(_) || !s.lips.is_empty() {fail .Unsupported}
+    let m=PolySolid{vertices:[],facets:[]}
+    let walls:Vec<AmWall>=[]
+    let ports:Vec<AdDrill>=[]
+    let radial:Option<AdDrill>=.None
+    let center=rx_zero()
+    for d in drills {
+        let local=AdDrill{a:pr_local(s.frame,d.a),b:pr_local(s.frame,d.b),n:rb_local(s.frame,d.n),..d}
+        if s.profile.len()==2 && s.profile[1].len()==1 {
+            let bore=de_span(s.profile[1][0])?
+            let a=local.a
+            if rx_len(rx_sub(de_xy(a.x,a.y),bore.center))+d.r<bore.radius {
+                if radial is .Some(_) {fail .Unsupported}
+                center=bore.center
+                radial=.Some(local)
+                continue
+            }
+        }
+        ports.push(local)
+    }
+    let base:Vec<u64>=[]
+    let top:Vec<u64>=[]
+    let lower:Vec<Vec<u64>>=[]
+    let upper:Vec<Vec<u64>>=[]
+    let inner:Vec<u64>=[]
+    let outer:Vec<u64>=[]
+    for k in 0..s.profile.len() {
+        let cols:Vec<AmCol>=[]
+        for edge in s.profile[k] {
+            let e=de_span(edge)?
+            if e.radius==0.0 {cols.push(am_column(mut m,e.a,s.height,true));continue}
+            if radial is .Some(d) && rx_len(rx_sub(e.center,center))<1e-8 {
+                if k==0 {am_arch(mut m,mut cols,mut outer,e,s.height,d,tol)?}
+                else {am_arch(mut m,mut cols,mut inner,e,s.height,d,tol)?}
+            } else {am_arc(mut m,mut cols,e,s.height,tol,0.0,1.0)?}
+        }
+        let lo:Vec<u64>=[]
+        let hi:Vec<u64>=[]
+        for i in 0..cols.len() {
+            am_strip(mut m,mut walls,cols[i],cols[(i+1)%cols.len()])?
+            lo.push(cols[cols.len()-1-i].base)
+            hi.push(cols[i].base+1)
+        }
+        if k==0 {base=move lo;top=move hi} else {lower.push(move lo);upper.push(move hi)}
+    }
+    if radial is .Some(_) {am_sleeve(mut m,inner,outer)?}
+    am_cap(mut m,mut base,lower,XYZ{x:0.0,y:0.0,z:-1.0})?
+    am_cap(mut m,mut top,upper,XYZ{x:0.0,y:0.0,z:1.0})?
+    for d in ports {am_port(mut m,mut walls,d,tol)?}
+    for i in 0..walls.len() {
+        let path=walls[i].path.clone()
+        am_cap(mut m,mut path,walls[i].holes,walls[i].n)?
+    }
+    let mesh=RbMesh{positions:[],triangles:[]}
+    for p in m.vertices {mesh.positions.push(rx_array(rx_world(s.frame,p)))}
+    for f in m.facets {
+        for j in 2..f.len() {mesh.triangles.push([f[0],f[j-1],f[j]])}
+    }
+    move mesh
+}
+

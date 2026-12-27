@@ -1,0 +1,86 @@
+namespace garnet.revolution
+
+// Rack envelope of a rotating worm. In a horizontal section let d be
+// the setback 40-y from the worm axis, and x the transverse coordinate
+// measured toward -x. A worm flank on a fixed wheel radius has phase
+//
+//  30 atan2(x,40-d) - x + atan2(z,d) + half_width(hypot(d,z)).
+//
+// Stationarity at fixed wheel radius gives the contact formula below.
+// The corner generates the root transition until it meets that flank.
+priv fn wm_station(d:f64,z:f64,slope:f64) -> f64 {
+    let r2=d*d+z*z
+    (d-10.0)/(z/r2+slope*d/std.f64.sqrt(r2))
+}
+
+priv fn wm_phase(x:f64,d:f64,z:f64,slope:f64) -> f64 {
+    let width=std.f64.HALF_PI-(std.f64.sqrt(d*d+z*z)-10.0)*slope
+    30.0*std.f64.atan2(x,40.0-d)-x+std.f64.atan2(z,d)+width
+}
+
+priv fn wm_crest(z:f64,slope:f64) -> f64 {
+    let lo=8.0
+    let hi=10.0
+    for i in 0..48 {
+        let d=(lo+hi)*0.5
+        let x=wm_station(d,z,slope)
+        if x*x+(40.0-d)*(40.0-d)>32.0*32.0 {lo=d} else {hi=d}
+    }
+    (lo+hi)*0.5
+}
+
+priv fn wm_tip(z:f64,slope:f64) -> f64 {
+    let d=wm_crest(z,slope)
+    wm_phase(wm_station(d,z,slope),d,z,slope)
+}
+
+priv fn wm_point(i:u64,u:f64,v:f64) -> V {
+    let z=12.0*v-6.0
+    let pi=std.f64.PI
+    let slope=std.f64.tan(pi/9.0)
+    let d=std.f64.sqrt(12.5*12.5-z*z)
+    let r=40.0-d
+    let phase=0.0
+    if i==2 {
+        phase=sp_blend(-wm_phase(0.0,d,-z,slope),wm_phase(0.0,d,z,slope),u)
+    } else if i==5 {
+        r=32.0
+        phase=sp_blend(wm_tip(z,slope),2.0*pi-wm_tip(-z,slope),u)
+    } else {
+        let t=if i<2 {1.0-u} else {u}
+        let h=if i<2 {-z} else {z}
+        let side=i==0 || i==4
+        let dist=if side {sp_blend(d,wm_crest(h,slope),t)} else {d}
+        let x=wm_station(dist,h,slope)*if side {1.0} else {t}
+        r=std.f64.sqrt(x*x+(40.0-dist)*(40.0-dist))
+        let p=wm_phase(x,dist,h,slope)
+        phase=if i<2 {-p} else {p}
+    }
+    sp_point(r,pi*0.5+(phase-pi)/30.0,z)
+}
+
+priv fn wm_gear() -> str fails {Error} {
+    let s=PatchShell{}
+    let w=raised(false)
+    let base:Vec<V>=[]
+    let top:Vec<V>=[]
+    let controls:Vec<Vec<V>>=[]
+    for i in 0..6 {
+        let spans:u64=if i==0 || i==4 {2} else {1}
+        controls.push(sp_surface(spans,4,{ u,v => wm_point(i,u,v) }))
+    }
+    for j in 0..30 {
+        let angle=j.to_f64()*std.f64.PI/15.0
+        for i in 0..6 {
+            let span=controls[i]
+            let net:Vec<V>=[]
+            for p in span {net.push(rotate_flat(p,angle))}
+            base.push(net[0])
+            top.push(net[40])
+            sp_emit(mut s,mut w,net,if i==0 || i==4 {2} else {1},4,true)?
+        }
+    }
+    sp_end(mut s,mut w,base,[],false)?
+    sp_end(mut s,mut w,top,[],true)?
+    seal_shell(move w,s)?
+}

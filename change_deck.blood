@@ -1,0 +1,142 @@
+namespace garnet
+
+priv fn ch_deck(x:f64,y:f64,h:f64,r:f64,d:f64) -> garnet.revolution.PlateDeck fails {RectError} {
+    let p=ch_nodes(ch_rectangle(-x/2.0,-y/2.0,x/2.0,y/2.0))?
+    let outer=ch_parallel(p,Vec.filled<f64>(4,r),d)?
+    if std.num.min(x,y)+2.0*d<=0.0 || h+2.0*d<=0.0 {fail .Invalid}
+    .{outer:move outer,low:-d,high:h+d,radius:std.num.max(r+d,0.0)}
+}
+
+priv fn ch_blind_port(r:f64,h:f64,depth:f64,d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let p:Vec<garnet.revolution.Node>=[]
+    let z=h-depth
+    if depth<=0.0 || depth>=h || r<=0.0 {fail .Invalid}
+    if d>0.0 {
+        // Intersect the raised floor plane with the inner branch of
+        // the toroidal mouth. A deep bore can instead close on-axis.
+        p.push(garnet.revolution.arc(r,h+d,r,h,1))
+        let floor=z+d
+        let lift=std.num.max(floor-h,0.0)
+        let hole=r-std.f64.sqrt(std.num.max(0.0,(d-lift)*(d+lift)))
+        if hole<=1e-11 {
+            let pole=h+std.f64.sqrt(std.num.max(0.0,(d-r)*(d+r)))
+            p.push(garnet.revolution.node(0.0,pole))
+            return move p
+        }
+        if floor<h-1e-11 {p.push(garnet.revolution.node(hole,h))}
+        p.push(garnet.revolution.node(hole,floor))
+    } else if d<0.0 {
+        let t= -d
+        if z<=2.0*t {fail .Unsupported}
+        let start=std.num.min(z,h-t)
+        let mouth=r+std.f64.sqrt(std.num.max(0.0,t*t-(start-z)*(start-z)))
+        if start<h-t-1e-11 {p.push(garnet.revolution.node(mouth,h-t))}
+        p.push(garnet.revolution.arc(mouth,start,r,z,-1))
+        p.push(garnet.revolution.node(r,z-t))
+    } else {
+        p.push(garnet.revolution.node(r,h))
+        p.push(garnet.revolution.node(r,z))
+    }
+    p.push(garnet.revolution.node(0.0,z+d))
+    move p
+}
+
+priv fn ch_countersink(r:f64,t:f64,b:f64,h:f64,d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let slope=(t-r)/(h-b)
+    let k=std.f64.hypot(1.0,slope)
+    if slope<=0.0 || d>=r {fail .Invalid}
+    if d<=0.0 {
+        let dz=d*(k-1.0)/slope
+        return [garnet.revolution.node(t-d*(k-slope),h+d),garnet.revolution.node(r-d,b+dz),
+                garnet.revolution.node(r-d,-d)]
+    }
+    let w=d/k
+    [garnet.revolution.arc(t,h+d,t,h,1),garnet.revolution.node(t-w,h+slope*w),
+     garnet.revolution.arc(r-w,b+slope*w,r,b,1),garnet.revolution.node(r-d,b),
+     garnet.revolution.arc(r-d,0.0,r,0.0,1),garnet.revolution.node(r,-d)]
+}
+
+priv fn ch_round_drill(r:f64,h:f64,d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    if d<=0.0 || d>=r {fail .Unsupported}
+    [garnet.revolution.arc(r,h+d,r,h,1),garnet.revolution.node(r-d,h),
+     garnet.revolution.arc(r-d,0.0,r,0.0,1),garnet.revolution.node(r,-d)]
+}
+
+priv fn ch_round_post(r:f64,z:f64,h:f64,d:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    if d<=0.0 || h<=0.0 {fail .Invalid}
+    let p:Vec<garnet.revolution.Node>=[]
+    let high=z+h
+    let start=std.num.max(z+d,high)
+    let reach=std.f64.sqrt(std.num.max(0.0,d*d-(start-high)*(start-high)))
+    if h>d {p.push(garnet.revolution.node(r+d,z+d))}
+    p.push(garnet.revolution.arc(r+reach,start,r,high,1))
+    p.push(garnet.revolution.node(r,high+d))
+    p.push(garnet.revolution.node(0.0,high+d))
+    move p
+}
+
+priv fn ch_window(p:[XYZ],cut:[XYZ],z:f64,h:f64,d:f64) -> str fails {RectError} {
+    let through=z==0.0
+    let grow=ch_parallel(p,Vec.filled<f64>(p.len(),0.0),d)?
+    let core=ch_parallel(cut,Vec.filled<f64>(cut.len(),0.0),-d)?
+    let hole:Vec<garnet.revolution.Node>=[]
+    for i in 0..core.len() {
+        if core[i].arc!=0 {fail .Unsupported}
+        hole.push(core[core.len()-1-i])
+    }
+    let floor=if through {-d} else {z+d}
+    garnet.revolution.turned_deck(.{outer:move grow,window:move hole,low:-d,high:h+d,radius:d,floor}) ?? fail .Failed
+}
+
+priv fn ch_grown_blind_cylinder(r:f64,h:f64,bore:f64,depth:f64,round:f64,d:f64) -> str fails {RectError} {
+    if d<round {fail .Unsupported}
+    let p:Vec<garnet.revolution.Node>=[garnet.revolution.node(0.0,-d),garnet.revolution.arc(r,-d,r,0.0,1),
+                                      garnet.revolution.node(r+d,0.0),garnet.revolution.arc(r+d,h,r,h,1),
+                                      garnet.revolution.node(r,h+d)]
+    for a in ch_blind_port(bore,h,depth,d)? {p.push(a)}
+    ch_turn_step(.{f:rb_origin_frame(),p:move p})?
+}
+
+
+// Two rectangular lobes joined by a narrow waist, after the advancing
+// sides have crossed. The two concave offsets meet at a circular cusp.
+priv fn ch_waist(l:f64,w:f64,neck:f64,gap:f64,h:f64,d:f64,shell:bool) -> str fails {RectError} {
+    let a=(w-neck)*0.5
+    let b=w-a
+    let u=l+gap
+    let total=u+l
+    let lead=neck*0.5
+    if !(lead<d && d<a && 2.0*d<l && 2.0*d<h && gap>0.0) {fail .Invalid}
+    let x=l-std.f64.sqrt((d-lead)*(d+lead))
+    let p:Vec<garnet.revolution.Node>=[
+        garnet.revolution.node(d,d),garnet.revolution.node(l-d,d),garnet.revolution.arc(l-d,a,l,a,-1),
+        garnet.revolution.arc(x,w*0.5,l,b,-1),garnet.revolution.node(l-d,b),
+        garnet.revolution.node(l-d,w-d),garnet.revolution.node(d,w-d)]
+    let q:Vec<garnet.revolution.Node>=[]
+    for t in p {q.push(.{r:total-t.r,z:w-t.z,cr:total-t.cr,cz:w-t.cz,arc:t.arc})}
+    let outside:Vec<garnet.revolution.Node>=[]
+    for point in [pr_xy(0.0,0.0),pr_xy(l,0.0),pr_xy(l,a),pr_xy(u,a),pr_xy(u,0.0),pr_xy(total,0.0),
+                  pr_xy(total,w),pr_xy(u,w),pr_xy(u,b),pr_xy(l,b),pr_xy(l,w),pr_xy(0.0,w)] {
+        outside.push(garnet.revolution.node(point.x,point.y))
+    }
+    let top=if shell {h} else {h-d}
+    let tools=[ch_straight(p,d,top),ch_straight(q,d,top)]
+    garnet.revolution.multi_wall(ch_straight(outside,0.0,h),tools,!shell) ?? fail .Failed
+}
+
+// The circular exclusion zone around the bore overlaps the right wall.
+// Trim the two support curves to their intersections before extruding.
+priv fn ch_merge_bore(l:f64,w:f64,h:f64,x:f64,y:f64,r:f64,d:f64) -> str fails {RectError} {
+    let right=l-d
+    let big=r+d
+    let delta=right-x
+    if !(delta>0.0 && delta<big && x+r<l && y-big>d && y+big<w-d && x-big>d) {fail .Unsupported}
+    let reach=std.f64.sqrt((big-delta)*(big+delta))
+    let p:Vec<garnet.revolution.Node>=[garnet.revolution.node(d,d),garnet.revolution.node(right,d),
+        garnet.revolution.arc(right,y-reach,x,y,-1),garnet.revolution.arc(x-big,y,x,y,-1),
+        garnet.revolution.node(right,y+reach),garnet.revolution.node(right,w-d),garnet.revolution.node(d,w-d)]
+    let outer=ch_straight(ch_rectangle(0.0,0.0,l,w),0.0,h)
+    let tools=[ch_straight(ch_circle(x,y,r),0.0,h),ch_straight(p,d,h)]
+    garnet.revolution.multi_wall(outer,tools,false) ?? fail .Failed
+}
+

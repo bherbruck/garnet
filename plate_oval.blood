@@ -1,0 +1,34 @@
+namespace garnet.revolution
+
+pub fn de_oval_file(g:AxisMap,a:f64,b:f64,h:f64) -> str fails {Error} {
+    let w=Writer{data:header(),id:15,position:.Some(g)}
+    let faces:Vec<u64>=[]
+    let sections=[Oval{a,b,z:0.0},Oval{a,b,z:h}]
+    let rims=oval_side(mut w,sections,bezier_basis(2),mut faces,true)?
+    planar_cap(mut w,mut faces,rims[0],0.0,false)
+    planar_cap(mut w,mut faces,rims[1],h,true)
+    finish_faces(move w,faces)
+}
+
+pub fn de_floor_file(p:Plate,r:f64,floor:f64) -> str fails {Error} {
+    validate_plate(p)?
+    let top=p.z+p.height
+    if !(p.z<floor && floor<top && r>0.0 && p.x< -r && p.y< -r && p.x+p.length>r && p.y+p.width>r) {fail Error{reason:"blind bore outside plate"}}
+    let w=Writer{data:header(),id:15}
+    let faces=Skins{}
+    sweep_loop(mut w,mut faces,outline(p),p.z,top,true)?
+    let sections=[parallel(r,floor),parallel(r,top)]
+    let rims=oval_side(mut w,sections,bezier_basis(2),mut faces.walls,false)?
+    planar_cap(mut w,mut faces.walls,rims[0],floor,true)
+    let rim:Vec<u64>=[]
+    w.use_edge(mut rim,rims[1],false)
+    let bound=w.record("EDGE_LOOP('',(${refs(rim)}))")
+    faces.top.push(w.record("FACE_BOUND('',#$bound,.T.)"))
+    let a=w.frame(V{z:p.z},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:top},V{z:1.0},V{x:1.0})
+    let low=w.record("PLANE('',#$a)")
+    let high=w.record("PLANE('',#$b)")
+    faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.bottom)}),#$low,.T.)"))
+    faces.walls.push(w.record("ADVANCED_FACE('',(${refs(faces.top)}),#$high,.T.)"))
+    finish_faces(move w,faces.walls)
+}

@@ -1,0 +1,168 @@
+namespace garnet.revolution
+
+/// Affine image of a circular arc, with unit parameters u and v. This
+/// keeps cylinder-plane traces exact even across several limiting faces.
+priv fn linear_arc(mut s:PatchShell,mut w:Writer,center:V,u:V,v:V,a:V,b:V) fails {Error} {
+    let d=1.0+inner3(u,v)
+    if !(d>0.0) {fail Error{reason:"projected arc exceeds a half turn"}}
+    let q=std.f64.sqrt(0.5*d)
+    let cp=addv(center,mul(addv(vminus(a,center),vminus(b,center)),1.0/d))
+    let ids:[u64;3]=[w.point(a),w.point(cp),w.point(b)]
+    let arc=spline_edge(mut w,ids,"1.,${number(q)},1.",bezier_basis(3))
+    add_curve(mut s,mut w,a,b,arc)
+}
+
+/// Drill from a plane into a spherical cavity through its center.
+pub fn spherical_vent(h:f64,big:f64,r:f64,lean:f64) -> str fails {Error} {
+    let sn=std.f64.sin(lean)
+    let cs=std.f64.cos(lean)
+    if !(big>r && h>big && r>0.0 && cs>0.0 && h*std.f64.abs(sn)+r<h*cs) {
+        fail Error{reason:"vent exits block side"}
+    }
+    let axis=V{x:sn,z:cs}
+    let u=V{x:cs,z:-sn}
+    let v=V{y:1.0}
+    let w=raised(false)
+    let s=PatchShell{}
+    let hole=round_tube_face(mut w,V{},axis,u,r)
+    let support=sphere_surface(mut w,BallSite{p:V{},r:big})
+    let stop=mul(axis,std.f64.sqrt((big-r)*(big+r)))
+    let face=mul(axis,h/cs)
+    let pole=mul(axis,-big)
+    let rim:[V;4]=[u,v,mul(u,-1.0),mul(v,-1.0)]
+    let cap:Vec<V>=[]
+    let wall:Vec<V>=[]
+    let equator:Vec<V>=[]
+    for p in rim {
+        let q=mul(p,r)
+        cap.push(addv(q,mul(axis,(h-q.z)/cs)))
+        wall.push(addv(stop,q))
+        equator.push(mul(p,big))
+    }
+    for i in 0..4 {
+        let j=(i+1)%4
+        linear_arc(mut s,mut w,face,rim[i],rim[j],cap[i],cap[j])?
+        register_minor(mut s,mut w,stop,wall[i],wall[j])?
+        register_minor(mut s,mut w,V{},equator[i],equator[j])?
+        register_minor(mut s,mut w,V{},wall[i],equator[i])?
+        register_minor(mut s,mut w,V{},equator[i],pole)?
+    }
+    for i in 0..4 {
+        let j=(i+1)%4
+        let n=mul(addv(rim[i],rim[j]),-1.0)
+        patch_face(mut s,mut w,[cap[i],cap[j],wall[j],wall[i]],n,hole,false)?
+        patch_face(mut s,mut w,[wall[i],wall[j],equator[j],equator[i]],n,support,false)?
+        patch_face(mut s,mut w,[equator[i],equator[j],pole],axis,support,false)?
+    }
+    stock_caps(mut s,mut w,V{x:-h,y:-h,z:-h},V{x:h,y:h,z:h},[],cap)?
+    seal_shell(move w,s)?
+}
+
+priv fn bore_level(center:V,r:f64,axis:V,q:V,z:f64) -> V {
+    V{x:center.x+((z-center.z)*axis.x+r*q.x)/axis.z,y:center.y+r*q.y,z}
+}
+
+/// A tilted drill intersecting both treads. Slice its parameter circle
+/// at the horizontal step edges. Each subarc projects along generators
+/// onto the tread or onto the intervening riser.
+pub fn drill_step(l:f64,b:f64,low:f64,high:f64,center:V,r:f64,angle:f64) -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let n=V{y:1.0}
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let axis=V{x:std.f64.sin(angle),z:std.f64.cos(angle)}
+    let al=(center.z-low)*axis.x/r
+    let ah=(center.z-high)*axis.x/r
+    if !(al>0.0 && ah<0.0 && ah> -1.0 && al<1.0 && axis.z>0.0 && center.y>r && center.y+r<b) {
+        fail Error{reason:"mouth must cross both treads"}
+    }
+    let u=std.f64.sqrt(1.0-al*al)
+    let v=std.f64.sqrt(1.0-ah*ah)
+    let sites:[V;8]=[x,V{x:al,y:u},n,V{x:ah,y:v},V{x:-1.0},V{x:ah,y:-v},V{y:-1.0},V{x:al,y:-u}]
+    let toe:Vec<V>=[]
+    let lip:Vec<V>=[]
+    let barrel=round_tube_face(mut w,center,axis,n,r)
+    for i in 0..8 {
+        let q=sites[i]
+        let p=bore_level(center,r,axis,q,0.0)
+        if !(p.x>0.0 && p.x<l) {fail Error{reason:"bottom exits block side"}}
+        toe.push(p)
+        if i==0 {lip.push(bore_level(center,r,axis,q,low))}
+        else if i==4 {lip.push(bore_level(center,r,axis,q,high))}
+        else {
+            let h=if q.x==ah {high} else if q.x==al {low} else {center.z}
+            lip.push(V{x:center.x,y:center.y+r*q.y,z:h})
+        }
+    }
+    let base=bore_level(center,r,axis,V{},0.0)
+    for i in 0..8 {
+        let j=(i+1)%8
+        let o=if i==0 || i==7 {bore_level(center,r,axis,V{},low)}
+            else if i==3 || i==4 {bore_level(center,r,axis,V{},high)} else {center}
+        linear_arc(mut s,mut w,o,sites[i],sites[j],lip[i],lip[j])?
+        linear_arc(mut s,mut w,base,sites[i],sites[j],toe[i],toe[j])?
+        let inward=vminus(mul(base,2.0),addv(toe[i],toe[j]))
+        patch_face(mut s,mut w,[toe[i],toe[j],lip[j],lip[i]],inward,barrel,false)?
+    }
+    let a=V{x:l,z:low}
+    let t=V{x:center.x,z:low}
+    let k=V{x:center.x,z:high}
+    let f=V{z:high}
+    let shape:[V;6]=[V{},V{x:l},a,t,k,f]
+    flat_face(mut s,mut w,shape,V{y:-1.0})?
+    flat_face(mut s,mut w,y_section(shape,b),n)?
+    y_walls(mut s,mut w,shape,0.0,b,true,[0,2,3,4])?
+    opened_face(mut s,mut w,[V{},V{x:l},V{x:l,y:b},V{y:b}],toe,V{z:-1.0})?
+    flat_face(mut s,mut w,[a,t,lip[7],lip[0],lip[1],y_at(t,b),y_at(a,b)],z)?
+    flat_face(mut s,mut w,[f,k,lip[5],lip[4],lip[3],y_at(k,b),y_at(f,b)],z)?
+    flat_face(mut s,mut w,[t,k,lip[5],lip[6],lip[7]],x)?
+    flat_face(mut s,mut w,[y_at(t,b),y_at(k,b),lip[3],lip[2],lip[1]],x)?
+    seal_shell(move w,s)?
+}
+
+pub fn gable_post(length:f64,width:f64,height:f64,a:V,k:V,b:V,floor:f64,o:V,r:f64) -> str fails {Error} {
+    let w=raised(false)
+    let s=PatchShell{}
+    let z=V{z:1.0}
+    let offset=(k.x-o.x)/r
+    if !(offset>0.0 && offset<1.0 && o.x-r>a.x && o.x+r<b.x && o.y>r && o.y+r<width) {
+        fail Error{reason:"post must cross both roof slopes"}
+    }
+    let y=std.f64.sqrt(1.0-offset*offset)
+    let sites:[V;6]=[V{x:1.0},V{x:offset,y},V{y:1.0},V{x:-1.0},V{y:-1.0},V{x:offset,y:-y}]
+    let left=(k.z-a.z)/(k.x-a.x)
+    let right=(k.z-b.z)/(k.x-b.x)
+    let toe:Vec<V>=[]
+    let lip:Vec<V>=[]
+    let barrel=round_tube_face(mut w,o,z,V{x:1.0},r)
+    let base=z_at(o,floor)
+    for q in sites {
+        let p=addv(base,mul(q,r))
+        let slope=if p.x<k.x {left} else {right}
+        toe.push(p)
+        lip.push(z_at(p,k.z+slope*(p.x-k.x)))
+    }
+    for i in 0..6 {
+        let j=(i+1)%6
+        let slope=if i==0 || i==5 {right} else {left}
+        let center=z_at(o,k.z+slope*(o.x-k.x))
+        linear_arc(mut s,mut w,center,sites[i],sites[j],lip[i],lip[j])?
+        register_minor(mut s,mut w,base,toe[i],toe[j])?
+        let normal=addv(sites[i],sites[j])
+        patch_face(mut s,mut w,[toe[i],toe[j],lip[j],lip[i]],normal,barrel,true)?
+    }
+    let l=z_at(a,floor)
+    let t=z_at(b,floor)
+    let outside:[V;4]=[V{},V{x:length},V{x:length,z:height},V{z:height}]
+    let opening:[V;5]=[l,t,b,k,a]
+    y_walls(mut s,mut w,outside,0.0,width,true,[])?
+    y_walls(mut s,mut w,opening,0.0,width,false,[0,2,3])?
+    opened_face(mut s,mut w,outside,opening,V{y:-1.0})?
+    opened_face(mut s,mut w,y_section(outside,width),y_section(opening,width),V{y:1.0})?
+    opened_face(mut s,mut w,[l,t,y_at(t,width),y_at(l,width)],toe,z)?
+    flat_face(mut s,mut w,[a,k,lip[5],lip[4],lip[3],lip[2],lip[1],y_at(k,width),y_at(a,width)],V{x:left,z:-1.0})?
+    flat_face(mut s,mut w,[b,k,lip[5],lip[0],lip[1],y_at(k,width),y_at(b,width)],V{x:right,z:-1.0})?
+    seal_shell(move w,s)?
+}
+

@@ -1,0 +1,510 @@
+namespace garnet
+
+// Closed transverse intersections. Use a radial plane as continuation
+// coordinate. Intersect signed parallel surfaces for a rolling sphere,
+// or intersect a normal disk of specified radius for a straight bevel.
+priv struct AjFrame {a:PrimitivePatch,b:PrimitivePatch,f:Placement,sign:f64,host:Option<AjHost> = .None}
+@derive(Copy)
+priv struct AjBlend {r:f64=0.0,d:f64=0.0,round:bool=false}
+@derive(Copy)
+priv struct AjMark {p:XYZ,a:XYZ,b:XYZ,na:XYZ,nb:XYZ}
+@derive(Copy)
+priv struct AjDist {d:f64,n:XYZ}
+priv struct AjBody {s:AjFrame,mark:Vec<AjMark>,blend:AjBlend}
+
+priv fn aj_dist(a:PrimitivePatch,p:XYZ) -> AjDist fails {RectError} {
+    let v=rx_sub(p,a.f.origin)
+    if a.kind==0 {return .{d:rx_dot(v,a.f.z)-a.hi.z,n:a.f.z}}
+    if a.kind==1 {return .{d:rx_len(v)-a.r,n:rb_unit(v)?}}
+    let z=rx_dot(v,a.f.z)
+    let radial=rx_sub(v,rx_scale(a.f.z,z))
+    let n=rb_unit(radial)?
+    if a.kind==3 {
+        let d=rx_sub(v,rx_scale(n,a.r))
+        return .{d:rx_len(d)-a.h,n:rb_unit(d)?}
+    }
+    let k=(a.top-a.r)/a.h
+    .{d:(rx_len(radial)-a.r-z*k)/std.f64.sqrt(1.0+k*k),n:rb_unit(rx_sub(n,rx_scale(a.f.z,k)))?}
+}
+priv fn aj_frame(a:PrimitivePatch,b:PrimitivePatch,op:Op) -> AjFrame fails {RectError} {
+    if op==.Common || (a.kind==2 && b.kind==2) || (a.kind==1 && b.kind==1) || b.kind==0 {fail .Unsupported}
+    let f=b.f
+    if b.kind==1 || b.kind==3 {
+        if b.kind==1 {
+            f.z=aj_dist(a,b.f.origin)?.n
+        } else {
+            if a.kind!=3 {fail .Unsupported}
+            f.z=rb_unit(rx_sub(b.f.origin,a.f.origin))?
+            if std.f64.abs(rx_dot(f.z,a.f.z))+std.f64.abs(rx_dot(f.z,b.f.z))>1e-7 {fail .Unsupported}
+            f.origin=sw_mix(a.f.origin,b.f.origin,0.5)
+        }
+        let axis=if std.f64.abs(f.z.z)<0.75 {XYZ{x:0.0,y:0.0,z:1.0}} else {XYZ{x:1.0,y:0.0,z:0.0}}
+        f.x=rb_unit(rx_cross(axis,f.z))?
+        f.y=rx_cross(f.z,f.x)
+    }
+    .{a,b,f,sign:if op==.Union {1.0} else {-1.0}}
+}
+priv fn aj_rad(f:Placement,t:f64) -> XYZ {rx_add(rx_scale(f.x,std.f64.cos(t)),rx_scale(f.y,std.f64.sin(t)))}
+priv fn aj_start(s:AjFrame,t:f64) -> Vec<XYZ> fails {RectError} {
+    let b=s.b
+    let f=s.f
+    let u=aj_rad(f,t)
+    let seeds:Vec<XYZ>=[]
+    if b.kind==1 {
+        seeds.push(rx_add(f.origin,rx_scale(u,b.r)))
+        return move seeds
+    }
+    if b.kind==3 {
+        seeds.push(rx_add(f.origin,rx_scale(u,b.h)))
+        return move seeds
+    }
+    let prev:f64=0.0
+    for i in 0..65 {
+        let v=i.to_f64()/64.0
+        let p=rx_add(rx_add(f.origin,rx_scale(f.z,v*b.h)),rx_scale(u,b.r+(b.top-b.r)*v))
+        let d=aj_clear(s,p)?
+        if i>0 && ((d>=0.0)!=(prev>=0.0)) {seeds.push(p)}
+        prev=d
+    }
+    if seeds.is_empty() || seeds.len()>2 {fail .Unsupported}
+    seeds
+}
+priv fn aj_project(s:AjFrame,t:f64,seed:XYZ,r:f64) -> XYZ fails {RectError} {
+    let u=aj_rad(s.f,t)
+    let w=s.f.z
+    let h=rx_sub(seed,s.f.origin)
+    let p=rx_add(s.f.origin,rx_add(rx_scale(u,rx_len(rx_cross(h,w))),rx_scale(w,rx_dot(h,w))))
+    for _ in 0..22 {
+        let a=aj_host(s,p)?
+        let b=aj_dist(s.b,p)?
+        let da=a.d-s.sign*r
+        let db=b.d-r
+        if std.f64.abs(da)+std.f64.abs(db)<2e-12 {
+            if rx_dot(rx_sub(p,s.f.origin),u)<1e-7 {fail .Unsupported}
+            return p
+        }
+        let au=rx_dot(a.n,u)
+        let aw=rx_dot(a.n,w)
+        let bu=rx_dot(b.n,u)
+        let bw=rx_dot(b.n,w)
+        let det=au*bw-aw*bu
+        if std.f64.abs(det)<1e-10 {fail .Unsupported}
+        p=rx_sub(p,rx_add(rx_scale(u,(da*bw-db*aw)/det),rx_scale(w,(db*au-da*bu)/det)))
+    }
+    fail .Unsupported
+}
+priv fn aj_setback(a:PrimitivePatch,p:XYZ,t:XYZ,n:XYZ,d:f64) -> XYZ fails {RectError} {
+    let h=rx_cross(t,n)
+    let angle=0.0
+    for _ in 0..10 {
+        let x=d*std.f64.cos(angle)
+        let y=d*std.f64.sin(angle)
+        let q=rx_add(p,rx_add(rx_scale(h,x),rx_scale(n,y)))
+        let m=aj_dist(a,q)?
+        if std.f64.abs(m.d)<1e-12 {return q}
+        angle-=m.d/rx_dot(m.n,rx_sub(rx_scale(n,x),rx_scale(h,y)))
+    }
+    fail .Unsupported
+}
+priv fn aj_mark(s:AjFrame,t:f64,seed:XYZ,g:AjBlend) -> AjMark fails {RectError} {
+    let r=if g.round {g.r} else {0.0}
+    let p=aj_project(s,t,seed,r)?
+    let na=aj_host(s,p)?.n
+    let nb=aj_dist(s.b,p)?.n
+    let a=rx_sub(p,rx_scale(na,s.sign*r))
+    let b=rx_sub(p,rx_scale(nb,r))
+    if !g.round && g.r>0.0 {
+        let u=rb_unit(rx_cross(na,nb))?
+        a=aj_setback(s.a,p,u,na,g.r)?
+        b=aj_setback(s.b,p,rx_scale(u,-s.sign),nb,g.d)?
+    }
+    if std.f64.abs(aj_clear(s,a)?)+std.f64.abs(patch_distance(s.b,b))>1e-6 {fail .Unsupported}
+    .{p,na,nb,a,b}
+}
+
+// Green primitives on the natural surface charts. Flux is expressed
+// about a shared reference point. The vector-area term translates
+// from each patch origin, so the two sets of trims are additive.
+priv fn aj_cap(a:PrimitivePatch,p:XYZ,d:XYZ,pole:XYZ,ref:XYZ) -> XYZ fails {RectError} {
+    let v=rx_sub(p,a.f.origin)
+    let k=rx_cross(v,d)
+    let shift=0.5*rx_dot(rx_sub(a.f.origin,ref),k)
+    let area=0.0
+    let flux=0.0
+    if a.kind==0 {
+        area=0.5*rx_dot(a.f.z,k)
+        flux=area*a.hi.z
+    } else if a.kind==1 {
+        let den=1.0+rx_dot(v,pole)/a.r
+        if den<1e-5 {fail .Unsupported}
+        area=rx_dot(k,pole)/den
+        flux=area*a.r
+    } else {
+        let z=rx_dot(v,a.f.z)
+        let radial=rx_sub(v,rx_scale(a.f.z,z))
+        let rho=rx_len(radial)
+        if rho<1e-7 {fail .Unsupported}
+        let da=rx_dot(a.f.z,k)/(rho*rho)
+        if a.kind==3 {
+            let sn=z/a.h
+            let cs=(rho-a.r)/a.h
+            let angle=std.f64.atan2(sn,cs)
+            let base=std.f64.atan2(rx_dot(pole,a.f.z),rx_dot(pole,radial)/rho)
+            if angle-base>std.f64.PI {angle-=2.0*std.f64.PI}
+            if angle-base< -std.f64.PI {angle+=2.0*std.f64.PI}
+            area= -da*a.h*(a.r*angle+a.h*sn)
+            flux= -da*a.h*((a.h*a.h+a.r*a.r)*sn+a.r*a.h*(1.5*angle+0.5*sn*cs))
+        } else {
+            let slope=(a.top-a.r)/a.h
+            let scale= -da*z*0.5*(rho+a.r)
+            area=scale*std.f64.sqrt(1.0+slope*slope)
+            flux=scale*a.r
+        }
+    }
+    .{x:area,y:flux+shift,z:0.0}
+}
+priv fn aj_arc(c:AjMark,g:AjBlend,sign:f64,v:f64) -> SwJet {
+    if !g.round {return .{p:sw_mix(c.a,c.b,v),t:rx_sub(c.b,c.a)}}
+    let dot=sign*rx_dot(c.na,c.nb)
+    let angle=std.f64.acos(std.num.clamp(dot,-1.0,1.0))
+    let inv=1.0/std.f64.sin(angle)
+    let a=rx_sub(c.a,c.p)
+    let b=rx_sub(c.b,c.p)
+    let x=(1.0-v)*angle
+    let y=v*angle
+    let q=rx_add(rx_scale(a,std.f64.sin(x)*inv),rx_scale(b,std.f64.sin(y)*inv))
+    let tangent=rx_scale(rx_sub(rx_scale(b,std.f64.cos(y)),rx_scale(a,std.f64.cos(x))),angle*inv)
+    .{p:rx_add(q,c.p),t:tangent}
+}
+@derive(Copy)
+priv struct AjMeasure {area:f64,vol:f64}
+priv fn aj_totals(s:AjFrame,seeds:[XYZ],which:u64,g:AjBlend) -> AjMeasure fails {RectError} {
+    let x=im_nodes()
+    let w=im_weights()
+    let ref=s.a.f.origin
+    let ca=rx_zero()
+    let cb=rx_zero()
+    let strip=rx_zero()
+
+    if s.b.kind==2 || s.b.kind==4 {
+        let low=aj_clear(s,s.b.f.origin)?<0.0
+        let high=aj_clear(s,rx_add(s.b.f.origin,rx_scale(s.b.f.z,s.b.h)))?<0.0
+        if (low==high)!=(seeds.len()==2) || (low && high) {fail .Unsupported}
+        let slope=(s.b.top-s.b.r)/s.b.h
+        let side=std.f64.PI*s.b.h*(s.b.top+s.b.r)
+        if low {cb.x+=std.f64.PI*s.b.r*s.b.r}
+        if high {
+            cb.x+=side*std.f64.sqrt(1.0+slope*slope)+std.f64.PI*s.b.top*s.b.top
+            cb.y+=side*s.b.r+std.f64.PI*s.b.h*s.b.top*s.b.top
+        }
+    }
+    for idx in 0..seeds.len() {
+        let blend=if idx==which {g} else {AjBlend{}}
+        let first=aj_mark(s,0.0,seeds[idx],blend)?
+        let seed=first.p
+        let opposite=aj_mark(s,std.f64.PI,seeds[idx],blend)?
+        let pole=rb_unit(rx_add(first.na,opposite.na))?
+        let poleB=if s.b.kind==1 {rx_scale(s.f.z,-1.0)} else if s.b.kind==3 {rb_unit(rx_add(first.nb,opposite.nb))?} else {s.f.z}
+        if s.b.kind==3 {
+            // A pair of diametrical samples can land on the far side
+            // of a tube. Use the orientation of both tube meridians
+            // at the crossing, averaged around the complete contour.
+            let a0=rx_zero()
+            let b0=rx_zero()
+            let v=first.p
+            for j in 0..64 {
+                let a=aj_mark(s,std.f64.PI*j.to_f64()/32.0,v,blend)?
+                a0=rx_add(a0,a.na)
+                b0=rx_add(b0,a.nb)
+                v=a.p
+            }
+            pole=rb_unit(a0)?
+            poleB=rb_unit(b0)?
+        }
+        let sign:f64=0.0
+        let eps=1e-5
+        let inv=0.5/eps
+        // Continue in angular order. The parallel intersection can
+        // turn much more rapidly than the original edge.
+        let n:u64=if s.b.kind==3 {64} else {24}
+        for i in 0..8*n {
+            let step=std.f64.PI/n.to_f64()
+            let j=if i%8<4 {i%8} else {7-i%8}
+            let t=step*((2*(i/8)+1).to_f64()+(if i%8<4 {-x[j]} else {x[j]}))
+            let weight=step*w[j]
+            let c=aj_mark(s,t,seed,blend)?
+            let l=aj_mark(s,t-eps,c.p,blend)?
+            let h=aj_mark(s,t+eps,c.p,blend)?
+            seed=c.p
+            let side=rx_dot(rx_cross(c.na,c.nb),rx_sub(h.p,l.p))
+            if sign==0.0 {sign=if side>0.0 {1.0} else {-1.0}}
+            if side*sign<1e-10 {fail .Unsupported}
+            let da=rx_scale(rx_sub(h.a,l.a),inv*weight*sign)
+            let db=rx_scale(rx_sub(h.b,l.b),-inv*weight*sign)
+            ca=rx_add(ca,aj_host_cap(s,c.a,da,pole)?)
+            cb=rx_add(cb,aj_cap(s.b,c.b,db,poleB,ref)?)
+            if blend.r>0.0 {
+                let outward=rx_add(c.na,rx_scale(c.nb,s.sign))
+                for j in 0..8 {
+                    let v=0.5*(1.0+(if j<4 {x[j%4]} else {-x[j%4]}))
+                    let b=aj_arc(c,g,s.sign,v)
+                    let dt=rx_scale(rx_sub(aj_arc(h,g,s.sign,v).p,aj_arc(l,g,s.sign,v).p),inv)
+                    let jac=rx_scale(rx_cross(dt,b.t),0.5*w[j%4]*weight)
+                    strip.x+=rx_len(jac)
+                    strip.y+=rx_dot(rx_sub(b.p,ref),jac)*(if rx_dot(jac,outward)>0.0 {1.0} else {-1.0})
+                }
+            }
+        }
+        if rx_len(rx_sub(aj_mark(s,2.0*std.f64.PI,seed,blend)?.p,first.p))>1e-7 {fail .Unsupported}
+    }
+    let extra=if s.sign>0.0 {1.0} else {0.0}
+    let area=s.a.area+extra*s.b.area-ca.x-s.sign*cb.x+strip.x
+    let vol=s.a.volume+extra*s.b.volume+(strip.y-ca.y-cb.y)/3.0
+    if !(ca.x>0.0 && cb.x>0.0 && ca.x<s.a.area && cb.x<s.b.area && vol>0.0 && area>0.0) {fail .Unsupported}
+    .{area,vol}
+}
+
+priv fn aj_make(left:WireSolid,right:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="union" && cmd!="difference" {fail .Unsupported}
+    let a=patch(left)?
+    let b=patch(right)?
+    if a.kind==0 || b.kind==0 {fail .Unsupported}
+    let op=if cmd=="union" {Op.Union} else {Op.Cut}
+    let s=aj_frame(a,b,op)?
+    let seeds=aj_start(s,0.0)?
+    let m=aj_totals(s,seeds,0,AjBlend{})?
+    let overlap=a.volume+(if op==.Union {b.volume} else {0.0})-m.vol
+    if !(overlap>0.0 && overlap<std.num.min(a.volume,b.volume)) {fail .Unsupported}
+    .Pair(PairBody{a,b,op,volume:m.vol,area:m.area,overlap})
+}
+priv fn aj_blend(body:PairBody,edge:XYZ,g:AjBlend) -> WireSolid fails {RectError} {
+    if body.blend>0.0 || body.relation!=0 || !(g.r>0.0 && g.d>0.0) {fail .Unsupported}
+    let s=aj_frame(body.a,body.b,body.op)?
+    aj_do_blend(s,body.volume,body.area,edge,g)?
+}
+priv fn aj_do_blend(s:AjFrame,volume:f64,area:f64,edge:XYZ,g:AjBlend) -> WireSolid fails {RectError} {
+    let seeds=aj_start(s,0.0)?
+    let q=rb_local(s.f,rx_sub(edge,s.f.origin))
+    let t=std.f64.atan2(q.y,q.x)
+    let best:f64=1e50
+    let which:u64=0
+    for i in 0..seeds.len() {
+        let gap=rx_len(rx_sub(aj_project(s,t,seeds[i],0.0)?,edge))
+        if gap<best {
+            best=gap
+            which=i
+        }
+    }
+    if best>1e-5 {fail .Unsupported}
+    let base=aj_totals(s,seeds,which,AjBlend{})?
+    if std.f64.abs(volume-base.vol)>1e-5*volume || std.f64.abs(area-base.area)>1e-5*area {fail .Unsupported}
+    let m=aj_totals(s,seeds,which,g)?
+    if (m.vol-base.vol)*s.sign<=0.0 {fail .Unsupported}
+    let marks:Vec<AjMark>=[]
+    let p=seeds[which]
+    for j in 0..96 {
+        let c=aj_mark(s,j.to_f64()*std.f64.PI/48.0,p,g)?
+        marks.push(c)
+        p=c.p
+    }
+    let joint=AjBody{s:s.clone(),mark:move marks,blend:g}
+    let sec=SwProfile{low:rx_zero(),high:rx_zero()}
+    .Swept(SweptBody{joint:.Some(move joint),frame:s.f,mode:"analytic_seam",height:0.0,angle:0.0,rise:0.0,scale:1.0,section:move sec,profile:[],volume:m.vol,area:m.area})
+}
+priv fn aj_two(body:PairBody,line:str) -> WireSolid fails {RectError} {
+    let r=std.json.decode<PrRequest>(line) ?? fail .Invalid
+    let face=wire_vector(r.face)?
+    let first=std.f64.abs(patch_distance(body.a,face))<1e-6
+    let g=AjBlend{r:if first {r.d1} else {r.d2},d:if first {r.d2} else {r.d1}}
+    aj_blend(body,wire_vector(r.edge)?,g)?
+}
+priv fn aj_error(c:AjMark,q:XYZ) -> f64 {rx_dot(rx_sub(q,c.p),rx_cross(c.na,c.nb))}
+priv fn aj_place(j:AjBody,q:XYZ) -> str fails {RectError} {
+    let a=aj_clear(j.s,q)?
+    let b=patch_distance(j.s.b,q)
+    let k=j.s.sign
+    let g=j.blend
+    let d=if k>0.0 {std.num.min(a,b)} else {std.num.max(a,-b)}
+    let loc=if d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"}
+    let reach=std.num.max(g.r,g.d)
+    if j.mark.is_empty() || k*d< -1e-7 || std.f64.abs(a)>6.0*reach || std.f64.abs(b)>6.0*reach {return move loc}
+    let best:f64=1e100
+    let idx:u64=0
+    for i in 0..j.mark.len() {
+        let delta=rx_sub(q,j.mark[i].p)
+        let gap=rx_dot(delta,delta)
+        if gap<best {
+            best=gap
+            idx=i
+        }
+    }
+    if best>64.0*reach*reach {return move loc}
+    let t=std.f64.PI*idx.to_f64()/48.0
+    let c=j.mark[idx]
+    for _ in 0..8 {
+        let e=aj_error(c,q)
+        if std.f64.abs(e)<1e-10 {break}
+        let h=aj_mark(j.s,t+1e-5,c.p,g)?
+        let deriv=(aj_error(h,q)-e)*1e5
+        if std.f64.abs(deriv)<1e-8 {return move loc}
+        t-=std.num.clamp(e/deriv,-0.12,0.12)
+        c=aj_mark(j.s,t,c.p,g)?
+    }
+    if std.f64.abs(aj_error(c,q))>1e-7 {return move loc}
+    let u=rx_sub(c.a,c.p)
+    let v=rx_sub(c.b,c.p)
+    let w=rx_sub(q,c.p)
+    let n=rx_cross(u,v)
+    let x=rx_dot(n,rx_cross(w,v))/rx_dot(n,n)
+    let y=rx_dot(n,rx_cross(u,w))/rx_dot(n,n)
+    if g.round {
+        if x< -1e-8 || y< -1e-8 {return move loc}
+    } else if x>1.0+1e-8 || y>1.0+1e-8 || x< -0.5 || y< -0.5 {return move loc}
+    let delta=if g.round {rx_len(w)-g.r} else {(1.0-x-y)*reach}
+    if delta< -1e-7 {return move loc}
+    if delta>1e-7 {if k>0.0 {"in"} else {"out"}} else {"on"}
+}
+priv fn aj_query(b:SweptBody,s:AjBody,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume"=>std.json.encode(b.volume)
+        "area"=>std.json.encode(b.area)
+        "check"=>if (!s.mark.is_empty() && s.mark.len()<3) || !(b.volume>0.0 && b.area>0.0) {r#"["invalid seam"]"#} else {"[]"}
+        "classify"=>{
+            let out:Vec<str>=[]
+            for q in points {out.push(aj_place(s,q)?)}
+            std.json.encode(out)
+        }
+        _=>fail .Unsupported
+    }
+}
+
+priv fn aj_pair(s:WireSolid) -> PairBody fails {RectError} {
+    if s is .Pair(p) {return p}
+    if s is .Change(c) && c is .Ring(r) {
+        // The disk-bundle fallback carries a faceted estimate. Rebuild
+        // its trim analytically before using it as a rolling support.
+        let p=r.body
+        if p.a.kind!=3 || p.b.kind!=2 || p.op==.Common {fail .Unsupported}
+        let pair=aj_make(.Round(xr_round(p.a)),.Round(xr_round(p.b)),if p.op==.Union {"union"} else {"difference"})?
+        if pair is .Pair(q) {return q}
+    }
+    fail .Unsupported
+}
+
+// Parametric side patch for a straight extrusion or full revolution.
+// The profile parameter is solved from orthogonality to the tangent.
+// Finite-height and closing faces are used for membership separately.
+priv struct AjHost {edge:SwEdge,trace:Vec<XYZ>,profile:Vec<Vec<SwEdge>>,section:SwProfile}
+priv fn aj_station(e:SwEdge,t:f64) -> SwJet fails {RectError} {
+    if e.spline is .Some(a) {return swlt_at(a,t)}
+    sw_jet(e,0,t)?
+}
+priv fn aj_nearest(host:AjHost,q:XYZ) -> SwJet fails {RectError} {
+    let t=0.0
+    let best:f64=1e150
+    for v in host.trace {
+        let d=(q.x-v.x)*(q.x-v.x)+(q.y-v.y)*(q.y-v.y)
+        if d<best {
+            t=v.z
+            best=d
+        }
+    }
+    for i in 0..10 {
+        let c=aj_station(host.edge,t)?
+        let v=rx_sub(q,c.p)
+        let gap=rx_dot(v,c.t)
+        if std.f64.abs(gap)<1e-11 {return c}
+        let dv=rx_scale(rx_sub(aj_station(host.edge,t+1e-5)?.t,aj_station(host.edge,t-1e-5)?.t),50000.0)
+        let den=rx_dot(c.t,c.t)-rx_dot(v,dv)
+        if den<1e-9 {break}
+        t+=gap/den
+        if host.edge.conic is .Some(_) || host.edge.gn is .Some(_) {t=std.num.clamp(t,0.0,1.0)}
+    }
+    aj_station(host.edge,t)?
+}
+priv fn aj_host(s:AjFrame,p:XYZ) -> AjDist fails {RectError} {
+    let .Some(h)=s.host else {return aj_dist(s.a,p)?}
+    let f=s.a.f
+    let v=rb_local(f,rx_sub(p,f.origin))
+    let radial=std.f64.hypot(v.x,v.y)
+    let q=if s.a.kind==5 {XYZ{x:v.x,y:v.y,z:0.0}} else {XYZ{x:radial,y:v.z,z:0.0}}
+    let c=aj_nearest(h,q)?
+    let n=aj_tangent(c)?
+    let axis=if s.a.kind==5 {n} else {XYZ{x:n.x*v.x/std.num.max(1e-12,radial),y:n.x*v.y/std.num.max(1e-12,radial),z:n.y}}
+    .{d:rx_dot(rx_sub(q,c.p),n),n:rb_world(f,axis)}
+}
+priv fn aj_clear(s:AjFrame,p:XYZ) -> f64 fails {RectError} {
+    let .Some(h)=s.host else {return patch_distance(s.a,p)}
+    let v=rb_local(s.a.f,rx_sub(p,s.a.f.origin))
+    let q=if s.a.kind==5 {XYZ{x:v.x,y:v.y,z:0.0}} else {XYZ{x:std.f64.hypot(v.x,v.y),y:v.z,z:0.0}}
+    let dist=rx_len(rx_sub(aj_nearest(h,q)?.p,q))
+    let loc=sw_hit_profile(h.profile,h.section,q)?
+    let d=if loc=="on" {0.0} else if loc=="in" {-dist} else {dist}
+    if s.a.kind==5 {std.num.max(d,std.num.max(-v.z,v.z-s.a.h))} else {d}
+}
+priv fn aj_host_cap(s:AjFrame,p:XYZ,d:XYZ,pole:XYZ) -> XYZ fails {RectError} {
+    let .Some(h)=s.host else {return aj_cap(s.a,p,d,pole,s.a.f.origin)?}
+    let v=rb_local(s.a.f,rx_sub(p,s.a.f.origin))
+    let u=rb_local(s.a.f,d)
+    if s.a.kind==5 {
+        let c=aj_nearest(h,.{x:v.x,y:v.y,z:0.0})?
+        let n=aj_tangent(c)?
+        let area= -v.z*rx_cross(n,u).z
+        return .{x:area,y:area*rx_dot(c.p,n),z:0.0}
+    }
+    let rho=std.f64.hypot(v.x,v.y)
+    let c=aj_nearest(h,.{x:rho,y:v.z,z:0.0})?
+    let n=aj_tangent(c)?
+    let theta=std.f64.atan2(v.y,v.x)-std.f64.atan2(rx_dot(s.f.origin,s.a.f.y)-rx_dot(s.a.f.origin,s.a.f.y),rx_dot(s.f.origin,s.a.f.x)-rx_dot(s.a.f.origin,s.a.f.x))
+    if theta>std.f64.PI {theta-=2.0*std.f64.PI}
+    if theta< -std.f64.PI {theta+=2.0*std.f64.PI}
+    let area=theta*rho*(n.x*u.z-n.y*(u.x*v.x+u.y*v.y)/rho)
+    .{x:area,y:area*rx_dot(c.p,n),z:0.0}
+}
+priv fn aj_free_base(s:SweptBody,right:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="union" && cmd!="difference" {fail .Unsupported}
+    if s.mode!="extrude" && !(s.mode=="revolve" && std.f64.abs(s.angle-2.0*std.f64.PI)<1e-10 && s.section.low.x>0.0) {fail .Unsupported}
+    if s.profile.len()!=1 || s.profile[0].is_empty() || s.zone is .Some(_) || s.clip is .Some(_) || s.net is .Some(_) || s.pipe is .Some(_) {fail .Unsupported}
+    let b=patch(right)?
+    if b.kind!=1 && b.kind!=2 && b.kind!=4 {fail .Unsupported}
+    let edge=s.profile[0][0].clone()
+    let trace:Vec<XYZ>=[]
+    if edge.spline is .Some(c) {
+        if s.profile[0].len()!=1 {fail .Unsupported}
+        for i in c.degree..c.ctrl.len() {
+            for j in 0..8 {
+                let t=c.knots[i]+j.to_f64()*(c.knots[i+1]-c.knots[i])/8.0
+                let q=sw_curve(c,i,t).p
+                q.z=t
+                trace.push(q)
+            }
+        }
+    } else if edge.conic is .Some(_) || edge.gn is .Some(_) {
+        for i in 0..49 {
+            let t=i.to_f64()/48.0
+            let q=sw_jet(edge,0,t)?.p
+            q.z=t
+            trace.push(q)
+        }
+    } else {fail .Unsupported}
+    let host=AjHost{edge:move edge,trace:move trace,profile:s.profile.clone(),section:s.section.clone()}
+    let a=PrimitivePatch{f:s.frame,kind:if s.mode=="extrude" {5} else {6},r:0.0,h:s.height,lo:rx_zero(),hi:rx_zero(),volume:s.volume,area:s.area}
+    let view=AjFrame{a,b,f:b.f,sign:if cmd=="union" {1.0} else {-1.0},host:.Some(move host)}
+    if b.kind==1 {
+        let z=aj_host(view,b.f.origin)?.n
+        let axis=if std.f64.abs(z.z)<0.75 {XYZ{x:0.0,y:0.0,z:1.0}} else {XYZ{x:1.0,y:0.0,z:0.0}}
+        let x=rb_unit(rx_cross(axis,z))?
+        view.f=Placement{origin:b.f.origin,x,y:rx_cross(z,x),z}
+    }
+    let seeds=aj_start(view,0.0)?
+    let m=aj_totals(view,seeds,0,AjBlend{})?
+    let overlap=a.volume+(if cmd=="union" {b.volume} else {0.0})-m.vol
+    if !(overlap>0.0 && overlap<std.num.min(a.volume,b.volume)) {fail .Unsupported}
+    let body=s.clone()
+    body.mode="analytic_seam"
+    body.joint=.Some(AjBody{s:move view,mark:[],blend:AjBlend{}})
+    body.area=m.area
+    body.volume=m.vol
+    .Swept(move body)
+}
+

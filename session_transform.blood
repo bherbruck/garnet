@@ -1,0 +1,181 @@
+namespace garnet
+
+/// Exact affine image of a rotational solid. The two frames are retained
+/// separately so successive transforms do not resample the source surface.
+@derive(Copy)
+pub struct AffineRound { source:RoundBody, map:Placement }
+
+priv fn ss_compose(map:Placement,f:Placement) -> Placement {
+    Placement {origin:rx_world(map,f.origin),x:rx_vector(map,f.x),y:rx_vector(map,f.y),z:rx_vector(map,f.z)}
+}
+
+priv fn ss_scale(map:Placement) -> f64 fails {RectError} {
+    let a=rx_len(map.x)
+    if !(a>0.0) {fail .Invalid}
+    if std.f64.abs(a-rx_len(map.y))+std.f64.abs(a-rx_len(map.z))>1e-10*a ||
+        std.f64.abs(rx_dot(map.x,map.y))+std.f64.abs(rx_dot(map.y,map.z))+
+        std.f64.abs(rx_dot(map.z,map.x))>1e-10*a*a {fail .Unsupported}
+    a
+}
+
+priv fn ss_place(map:Placement,f:Placement,k:f64) -> Placement {
+    let g=ss_compose(map,f)
+    Placement {origin:g.origin,x:rx_scale(g.x,1.0/k),y:rx_scale(g.y,1.0/k),z:rx_scale(g.z,1.0/k)}
+}
+
+priv fn ss_patch(p:PrimitivePatch,map:Placement,k:f64) -> PrimitivePatch {
+    let f=ss_place(map,p.f,k)
+    if p.kind!=0 && rx_det(f)<0.0 {f.y=rx_scale(f.y,-1.0)}
+    PrimitivePatch {f,kind:p.kind,r:p.r*k,h:p.h*k,top:p.top*k,lo:rx_scale(p.lo,k),hi:rx_scale(p.hi,k),
+                    area:p.area*k*k,volume:p.volume*k*k*k}
+}
+
+priv fn ss_pair(p:PairBody,map:Placement) -> PairBody fails {RectError} {
+    let k=ss_scale(map)?
+    PairBody {a:ss_patch(p.a,map,k),b:ss_patch(p.b,map,k),op:p.op,area:p.area*k*k,
+              volume:p.volume*k*k*k,overlap:p.overlap*k*k*k,relation:p.relation,blend:p.blend*k,blend_flip:p.blend_flip,bevel:p.bevel*k}
+}
+
+priv fn ss_bores(p:BoredPlate,map:Placement) -> BoredPlate fails {RectError} {
+    let k=ss_scale(map)?
+    let tools:Vec<PrimitivePatch>=[]
+    for t in p.tools {tools.push(ss_patch(t,map,k))}
+    BoredPlate {stock:ss_patch(p.stock,map,k),tools:move tools,cut:p.cut}
+}
+
+priv fn ss_blend(s:BlendBody,map:Placement,matrix:[Vec<f64>]) -> BlendBody fails {RectError} {
+    let k=ss_scale(map)?
+    if s is .Extended(e) {return extended_transform(e,matrix)?}
+    if s is .Full(p) {
+        let f=ss_place(map,p.f,k)
+        if rx_det(f)<0.0 {f.y=rx_scale(f.y,-1.0)}
+        return .Full(FullBlend {f,core:rx_scale(p.core,k),r:p.r*k,round:p.round})
+    }
+    if s is .Rim(p) {
+        return .Rim(RimBlend {stock:round_transform(p.stock,matrix)?,rounded:p.rounded,low:p.low*k,high:p.high*k,
+                             bore_high:p.bore_high*k,bore_low:p.bore_low*k})
+    }
+    let .Prism(p)=s else {fail .Unsupported}
+    .Prism(ss_prism(p,map)?)
+}
+
+priv fn ss_prism(p:Prism,map:Placement) -> Prism fails {RectError} {
+    let k=ss_scale(map)?
+    let f=ss_place(map,p.f,k)
+    if rx_det(f)<0.0 {
+        f.origin=rx_add(f.origin,rx_scale(f.z,p.h*k))
+        f.z=rx_scale(f.z,-1.0)
+    }
+    let poly:Vec<XYZ>=[]
+    let trims:Vec<f64>=[]
+    for v in p.polygon {poly.push(rx_scale(v,k))}
+    for t in p.treatments {trims.push(t*k)}
+    pr_body(f,p.h*k,poly,trims)?
+}
+
+priv fn ss_round(s:RoundBody,map:Placement,matrix:[Vec<f64>]) -> WireSolid fails {RectError} {
+    let round=round_transform(s,matrix) catch {
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+        RectError.Unsupported => {
+            if s.kind>4 {fail .Unsupported}
+            let d=rx_det(map)
+            if !std.f64.is_finite(d) || d==0.0 {fail .Invalid}
+            return .AffineRound(AffineRound {source:s,map})
+        }
+    }
+    .Round(round)
+}
+
+priv fn ss_remap(s:AffineRound,map:Placement) -> AffineRound fails {RectError} {
+    let next=ss_compose(map,s.map)
+    if !std.f64.is_finite(rx_det(next)) || rx_det(next)==0.0 {fail .Invalid}
+    .{source:s.source,map:next}
+}
+
+// The transformed area vector for an oriented parameter cell is cof(M)n.
+// A frustum's radius is linear, so integrating along its axis is exact.
+// The remaining periodic angular integral uses trapezoidal refinement, with
+// an eight-point Gauss-Legendre rule per meridian octant for round profiles.
+priv fn ss_area_sample(s:RoundBody,f:Placement,t:f64) -> f64 {
+    let radial=rx_add(rx_scale(f.x,std.f64.cos(t)),rx_scale(f.y,std.f64.sin(t)))
+    if s.kind==2 || s.kind==4 {
+        let area=rx_len(rx_add(rx_scale(radial,s.h),rx_scale(f.z,s.r-s.top)))
+        return 0.5*(s.r+s.top)*area+s.inner*s.h*rx_len(radial)
+    }
+    let pi=std.f64.PI
+    let parts:u64=if s.kind==1 {4} else {8}
+    let half=pi/8.0
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    let area=0.0
+    for i in 0..parts {
+        for j in 0..4 {
+            for sign in [-1.0f64,1.0] {
+                let u=half*(2.0*i.to_f64()+1.0+sign*nodes[j])
+                let x=std.f64.sin(u)
+                let y=std.f64.cos(u)
+                let w=if s.kind==1 {s.r*s.r*x} else {s.h*(s.r+s.h*x)}
+                area+=half*weights[j]*w*rx_len(rx_add(rx_scale(radial,x),rx_scale(f.z,y)))
+            }
+        }
+    }
+    area
+}
+
+priv fn ss_area(s:RoundBody,f:Placement) -> f64 fails {RectError} {
+    let cof=Placement {origin:rx_zero(),x:rx_cross(f.y,f.z),y:rx_cross(f.z,f.x),z:rx_cross(f.x,f.y)}
+    let base=if s.kind==2 || s.kind==4 {
+        std.f64.PI*(s.r*s.r+s.top*s.top-2.0*s.inner*s.inner)*rx_len(cof.z)
+    } else {0.0}
+    let count:u64=32
+    let previous=0.0
+    let sum=0.0
+    for i in 0..count {sum+=ss_area_sample(s,cof,2.0*std.f64.PI*i.to_f64()/count.to_f64())}
+    while count<=1024 {
+        let value=base+2.0*std.f64.PI*sum/count.to_f64()
+        if std.f64.abs(value-previous)<value*1e-10 {return value}
+        previous=value
+        for i in 0..count {sum+=ss_area_sample(s,cof,std.f64.PI*(2.0*i.to_f64()+1.0)/count.to_f64())}
+        count*=2
+    }
+    fail .Failed
+}
+
+pub fn affine_round_query(body:AffineRound,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let s=body.source
+    let m=rb_mass(s)
+    let map=body.map
+    let f=ss_compose(map,s.frame)
+    let d=std.f64.abs(rx_det(map))
+    let v=m.vol*d
+    match cmd {
+        "volume" => std.json.encode(v)
+        "area" => std.json.encode(ss_area(s,f)?)
+        "centroid" => std.json.encode(rx_array(rx_add(f.origin,rx_scale(f.z,m.z))))
+        "inertia" => {
+            let q=moments(f.origin)
+            dyad(mut q,f.x,v*0.5*m.axial)
+            dyad(mut q,f.y,v*0.5*m.axial)
+            dyad(mut q,f.z,v*(m.transverse-0.5*m.axial))
+            ss_inertia(q.second)
+        }
+        "check" | "betti" => {
+            if !(v>0.0 && std.f64.is_finite(v)) {fail .Failed}
+            round_query(s,cmd,points)?
+        }
+        "classify" => {
+            let local:Vec<XYZ>=[]
+            for p in points {local.push(rx_inverse(map,rx_sub(p,map.origin)))}
+            round_query(s,cmd,local)?
+        }
+        "section_area" => {
+            let o=rx_inverse(map,rx_sub(points[0],map.origin))
+            let n=rb_local(map,rb_unit(points[1])?)
+            std.json.encode(rb_section(s,o,n)?*d/rx_len(n))
+        }
+        _ => fail .Unsupported
+    }
+}
+
+

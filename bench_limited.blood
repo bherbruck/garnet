@@ -1,0 +1,145 @@
+namespace garnet.revolution
+
+/// A planar face with a single opening and an explicit outward normal.
+priv fn opened_face(mut s:PatchShell,mut w:Writer,edge:[V],hole:[V],out:V) fails {Error} {
+    let a=patch_loop(mut s,mut w,edge,out)?
+    let b=patch_loop(mut s,mut w,hole,mul(out,-1.0))?
+    let lo=bound_loop(mut w,a,true)
+    let hi=bound_loop(mut w,b,false)
+    let x=if std.f64.abs(out.x)<0.9*norm(out) {V{x:1.0}} else {V{y:1.0}}
+    let plane=plane_at(mut w,edge[0],cross(out,x),out)?
+    s.faces.push(face_loops(mut w,[lo,hi],plane))
+}
+
+priv fn y_at(p:V,y:f64) -> V {V{x:p.x,y,z:p.z}}
+priv fn x_at(p:V,x:f64) -> V {V{x,y:p.y,z:p.z}}
+
+priv fn y_section(points:[V],y:f64) -> Vec<V> {
+    let out:Vec<V>=[]
+    for p in points {out.push(y_at(p,y))}
+    out
+}
+
+/// Sweep an xz profile along y. A CCW boundary faces outward along
+/// cross(y,edge). Selected segments are closed by a feature operation.
+priv fn y_walls(mut s:PatchShell,mut w:Writer,points:[V],lo:f64,hi:f64,exterior:bool,skip:[u64]) fails {Error} {
+    let axis=V{y:if exterior {1.0} else {-1.0}}
+    for i in 0..points.len() {
+        let omit=false
+        for k in skip {if i==k {omit=true}}
+        if omit {continue}
+        let a=points[i]
+        let b=points[(i+1)%points.len()]
+        let normal=cross(axis,vminus(b,a))
+        flat_face(mut s,mut w,[y_at(a,lo),y_at(a,hi),y_at(b,hi),y_at(b,lo)],normal)?
+    }
+}
+
+/// A blind-through feature terminates at the first opposing horizontal
+/// face containing the entire section, even if a second wall lies below.
+pub fn drill_first_wall(profile:[V],half:f64,x:f64,r:f64) -> str fails {Error} {
+    let top= -1e20
+    let bottom= -1e20
+    let i0:u64=0
+    let i1:u64=0
+    for i in 0..profile.len() {
+        let a=profile[i]
+        let b=profile[(i+1)%profile.len()]
+        if a.z!=b.z {continue}
+        if !((a.x<x-r && b.x>x+r) || (b.x<x-r && a.x>x+r)) {continue}
+        if a.z>top {bottom=top;i0=i1;top=a.z;i1=i}
+        else if a.z>bottom {bottom=a.z;i0=i}
+    }
+    if !(r>0.0 && r<half && top>bottom && bottom> -1e20) {fail Error{reason:"no through wall"}}
+    let w=raised(false)
+    let s=PatchShell{}
+    let n=V{y:1.0}
+    flat_face(mut s,mut w,y_section(profile,-half),V{y:-1.0})?
+    flat_face(mut s,mut w,y_section(profile,half),n)?
+    y_walls(mut s,mut w,profile,-half,half,true,[i0,i1])?
+    let rim:[V;4]=[V{x:x+r},V{x,y:r},V{x:x-r},V{x,y:-r}]
+    for i in 0..4 {z_strip(mut s,mut w,V{x},rim[i],rim[(i+1)%4],bottom,top,false)?}
+    for i in [i0,i1] {
+        let a=profile[i]
+        let b=profile[(i+1)%profile.len()]
+        let hole:Vec<V>=[]
+        for p in rim {hole.push(z_at(p,a.z))}
+        opened_face(mut s,mut w,[y_at(a,-half),y_at(b,-half),y_at(b,half),y_at(a,half)],hole,cross(n,vminus(b,a)))?
+    }
+    seal_shell(move w,s)?
+}
+
+/// Square-ended pad grown down to the upper sheet of an x-axis cylinder.
+pub fn cylinder_pad(r:f64,half:f64,dx:f64,dy:f64,top:f64) -> str fails {Error} {
+    if !(top>r && r>dy && dy>0.0 && half>dx && dx>0.0) {fail Error{reason:"invalid pad dimensions"}}
+    let s=PatchShell{}
+    let w=raised(false)
+    let x=V{x:1.0}
+    let z=V{z:1.0}
+    let y=V{y:1.0}
+    let surface=round_tube_face(mut w,V{},x,y,r)
+    let height=std.f64.sqrt(r*r-dy*dy)
+    let rim:[V;5]=[V{y:-dy,z:height},V{y:dy,z:height},V{y:r},V{z:-r},V{y:-r}]
+    let cuts:[f64;4]=[-half,-dx,dx,half]
+    let crown:Vec<V>=[]
+    for j in 0..4 {
+        let c=V{x:cuts[j]}
+        let contour:Vec<V>=[]
+        for i in 0..5 {
+            let k=(i+1)%5
+            let a=x_at(rim[i],c.x)
+            let b=x_at(rim[k],c.x)
+            contour.push(a)
+            register_minor(mut s,mut w,c,a,b)?
+            if j==0 || (i==0 && j==2) {continue}
+            let l=cuts[j-1]
+            patch_face(mut s,mut w,[a,b,x_at(b,l),x_at(a,l)],addv(rim[i],rim[k]),surface,true)?
+        }
+        if j==0 || j==3 {flat_face(mut s,mut w,contour,c)?}
+        else {
+            flat_face(mut s,mut w,[contour[0],contour[1],z_at(contour[1],top),z_at(contour[0],top)],c)?
+            crown.push(z_at(contour[if j==1 {0u64} else {1u64}],top))
+            crown.push(z_at(contour[if j==1 {1u64} else {0u64}],top))
+        }
+    }
+    for i in 0..2 {
+        z_flat(mut s,mut w,x_at(rim[i],-dx),x_at(rim[i],dx),height,top,V{y:rim[i].y})?
+    }
+    flat_face(mut s,mut w,crown,z)?
+    seal_shell(move w,s)?
+}
+
+/// The rib stops on the minimum positive occupied half-plane of the stop.
+priv fn stop_rib(stop:f64,end:f64) -> str fails {Error} {
+    let angles:[f64;4]=[0.0,stop,end,4.71238898038469]
+    let cells:Vec<bool>=[]
+    for t in angles {
+        let wedge=t>=stop && t<end
+        cells.push(true);cells.push(true)
+        cells.push(wedge || t<stop);cells.push(wedge)
+        cells.push(wedge);cells.push(wedge)
+    }
+    polar_cells([0.0,10.0,20.0,25.0],angles,[0.0,4.0,10.0],cells)?
+}
+
+pub fn limited_bench(id:str) -> str fails {Error} {
+    match id {
+        "fillet/bezier-dome-one-edge" => fillet_bicubic(20.0,[4.0,6.0,7.0,5.0,6.0,14.0,12.0,7.0,5.0,13.0,16.0,8.0,3.0,6.0,8.0,6.0],1.0)?,
+        "chamfer/hole-through-post-at-plate-edge" => post_edge_bore(50.0,20.0,45.0,15.0,40.0,6.0,1.5)?,
+        "sweep/coil-united-with-a-leaning-rod" => unite_coil_rod(CoilRod{
+            big:7.0,section:0.5,start:0.75,pitch:2.5,origin:V{x:2.5,y:-6.5,z:0.5},
+            axis:unit(V{x:-1.0,y:2.5,z:1.0})?,length:15.0,radius:2.0})?,
+        "boolean/thread-crest-on-the-shank-across-its-runout" => threaded_shank(ThreadRidge{major:4.0,pitch:1.25,shoulder:7.5,taper:10.625,cutoff:15.625,end:18.125})?,
+        "fillet/spherical-octant-variable-round" => radial_round(2.0,8.0,0.5)?,
+        "feature/hole-aslant-across-a-step" => drill_step(40.0,30.0,10.0,20.0,V{x:20.0,y:15.0,z:14.0},5.0,0.5235987755982988)?,
+        "feature/vent-aslant-into-a-void" => spherical_vent(20.0,13.0,5.0,0.5235987755982988)?,
+        "feature/post-up-to-a-gabled-ceiling" => gable_post(36.0,20.0,30.0,V{x:4.0,z:13.0},V{x:20.0,z:25.0},V{x:32.0,z:20.0},4.0,V{x:18.0,y:10.0},4.0)?,
+        "feature/rib-revolved-to-a-stop" => stop_rib(2.0943951023931953,2.356194490192345)?,
+        "feature/pad-down-to-cylinder" => cylinder_pad(10.0,20.0,3.0,3.0,15.0)?,
+        "feature/hole-through-the-upper-arm" => drill_first_wall([
+            V{},V{x:40.0},V{x:40.0,z:6.0},V{x:6.0,z:6.0},
+            V{x:6.0,z:24.0},V{x:40.0,z:24.0},V{x:40.0,z:30.0},V{z:30.0}],10.0,28.0,4.0)?,
+        _ => fail Error{reason:"unsupported bounded feature"}
+    }
+}
+

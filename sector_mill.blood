@@ -1,0 +1,96 @@
+namespace garnet.revolution
+
+// Sweep a vertical tool through an angular work interval. At stock angle
+// theta, a tool point (x,y,z) is carried to height z+k*(theta-atan(y/x)).
+// Cylinder contacts lie at y=0. Cone contacts satisfy 10 sin(t)=slope*k.
+// The spherical tip's characteristic is a great circle perpendicular to
+// the instantaneous velocity at its centre.
+priv fn se_map(x:f64,y:f64,z:f64,theta:f64,k:f64) -> V {
+    sp_point(std.f64.sqrt(x*x+y*y),theta,z+k*(theta-std.f64.atan2(y,x)))
+}
+
+priv fn se_frustum(z:f64,t:f64,theta:f64,k:f64) -> V {
+    let r=0.4+0.3*(z+0.6)
+    se_map(10.0+r*std.f64.cos(t),r*std.f64.sin(t),z,theta,k)
+}
+
+priv fn se_point(kind:str,i:u64,theta:f64,v:f64) -> V {
+    let pi=std.f64.PI
+    if kind=="frustum" {
+        let k=1.0/pi
+        let phi=std.f64.asin(0.3*k/10.0)
+        if i==1 {return se_frustum(-0.6,sp_blend(pi-phi,phi,v),theta,k)}
+        let t=if i==0 {pi-phi} else {phi}
+        let top=1.0-k*theta
+        for j in 0..8 {top+=1.0-se_frustum(top,t,theta,k).z}
+        return se_frustum(sp_blend(-0.6,top,if i==0 {1.0-v} else {v}),t,theta,k)
+    }
+    if kind=="ball" {
+        let k=1.5/pi
+        if i==1 {
+            let t=pi*(1.0-v)
+            let q=std.f64.sin(t)/std.f64.sqrt(100.0+k*k)
+            return se_map(10.0+std.f64.cos(t),q*k,-10.0*q,theta,k)
+        }
+        return sp_point(if i==0 {9.0} else {11.0},theta,sp_blend(theta*k,2.0,if i==0 {1.0-v} else {v}))
+    }
+    let k=0.25/pi
+    if i==1 || i==3 {
+        let t=pi*(1.0-v)
+        let sign=if i==1 {1.0} else {-1.0}
+        return se_map(10.0+sign*std.f64.cos(t),sign*std.f64.sin(t),-0.5*sign,theta,k)
+    }
+    sp_point(if i==0 {9.0} else {11.0},theta,theta*k+if i==0 {0.5-v} else {v-0.5})
+}
+
+priv fn se_face(mut s:PatchShell,mut w:Writer,kind:str,t:f64,h:f64,start:bool) fails {Error} {
+    let outer:Vec<V>=[sp_point(8.0,t,-h),sp_point(12.0,t,-h),sp_point(12.0,t,h)]
+    let hole:Vec<V>=[]
+    if kind=="drum" {
+        for i in 0..4 {hole.push(se_point(kind,i,t,0.0))}
+    } else {
+        outer.push(se_point(kind,2,t,1.0))
+        for i in 0..3 {outer.push(se_point(kind,2-i,t,0.0))}
+    }
+    outer.push(sp_point(8.0,t,h))
+    let loops:Vec<u64>=[sp_bound(mut s,mut w,outer,true,start)?]
+    if !hole.is_empty() {loops.push(sp_bound(mut s,mut w,hole,false,start)?)}
+    let x=sp_point(1.0,t,0.0)
+    let n=if start {V{x:x.y,y:-x.x}} else {V{x:-x.y,y:x.x}}
+    let plane=plane_at(mut w,outer[0],x,n)?
+    s.faces.push(face_loops(mut w,loops,plane))
+}
+
+priv fn se_cut(kind:str) -> str fails {Error} {
+    let pi=std.f64.PI
+    let a=if kind=="ball" {-pi/6.0} else {0.0}
+    let b=a+pi/3.0
+    let h=if kind=="ball" {2.0} else {1.0}
+    let s=PatchShell{}
+    let w=raised(false)
+    if kind=="drum" {
+        let _=sw_stock(mut s,mut w,a,b,h)?
+    } else {
+        for i in 0..2 {
+            let r=if i==0 {8.0} else {12.0}
+            sp_patch(mut s,mut w,2,1,i!=0) { u,v =>
+                sp_point(r,sp_blend(a,b,u),sp_blend(-h,h,v))
+            }?
+            sp_patch(mut s,mut w,2,1,i!=0) { u,v =>
+                let t=sp_blend(a,b,u)
+                let p=if i==0 {se_point(kind,0,t,0.0)} else {se_point(kind,2,t,1.0)}
+                addv(mul(sp_point(r,t,h),1.0-v),mul(p,v))
+            }?
+        }
+        sp_patch(mut s,mut w,2,1,true) { u,v => sp_point(8.0+4.0*v,sp_blend(a,b,u),-h) }?
+    }
+    let n:u64=if kind=="drum" {4} else {3}
+    for i in 0..n {
+        sp_patch(mut s,mut w,2,if i%2==1 {6} else {2},false) { u,v =>
+            se_point(kind,i,sp_blend(a,b,u),v)
+        }?
+    }
+    se_face(mut s,mut w,kind,a,h,true)?
+    se_face(mut s,mut w,kind,b,h,false)?
+    seal_shell(move w,s)?
+}

@@ -1,0 +1,235 @@
+namespace garnet
+
+// Axis-aligned stock crossed by a cylinder intersecting one side wall.
+// Split both footprints at their shared chord. At each end event only
+// the change of occupied region is exposed. The tangent limit shares
+// one vertex between the outer wire and its circular hole.
+@derive(Copy)
+priv struct XfSetup { f:Placement,lo:XYZ,hi:XYZ,r:f64,h:f64 }
+@derive(Copy)
+priv struct XfEdge { a:u64,b:u64,group:u64 }
+priv struct XfShape { points:Vec<XYZ>=[],edges:Vec<XfEdge>=[],tangent:bool }
+priv struct XfLevel { vertices:Vec<u64>,edges:Vec<u64>,z:f64 }
+
+priv fn xf_setup(box:PrimitivePatch,bar:PrimitivePatch) -> XfSetup fails {RectError} {
+    if box.kind!=0 || bar.kind!=2 {fail .Unsupported}
+    let axis=bar.f.z
+    let d=rx_scale(rx_sub(box.hi,box.lo),0.5)
+    let center=rx_world(box.f,rx_scale(rx_add(box.lo,box.hi),0.5))
+    let eps=5e-14*(rx_len(d)+bar.h+bar.r)
+    let r=bar.r
+    for k in 0..3 {
+        if rx_len(rx_cross(axis,bx_axis(box.f,k)))>1e-12 {continue}
+        for i in 0..3 {
+            if i==k {continue}
+            for sign in [-1.0f64,1.0] {
+                let x=rx_scale(bx_axis(box.f,i),sign)
+                let f=Placement{origin:bar.f.origin,x,y:rx_cross(axis,x),z:axis}
+                let c=rb_local(f,rx_sub(center,bar.f.origin))
+                let w=XYZ{x:rx_at(d,i),y:rx_at(d,3-i-k),z:rx_at(d,k)}
+                let lo=rx_sub(c,w)
+                let hi=rx_add(c,w)
+                if lo.x>= -r || lo.y>= -r || hi.y<=r || hi.x>r+eps || hi.x<= -r+eps {continue}
+                if std.f64.abs(hi.x-r)<=eps {hi.x=r}
+                if std.f64.abs(lo.z)<=eps {lo.z=0.0}
+                if std.f64.abs(hi.z-bar.h)<=eps {hi.z=bar.h}
+                if lo.z>=bar.h || hi.z<=0.0 {fail .Unsupported}
+                return .{f,lo,hi,r,h:bar.h}
+            }
+        }
+    }
+    fail .Unsupported
+}
+
+priv fn xf_arc(mut p:XfShape,a:u64,b:u64,start:f64,end:f64,r:f64,group:u64) {
+    if end<=start {return}
+    let n=std.f64.ceil(2.0*(end-start)/std.f64.PI).to_u64()
+    let prev=a
+    for i in 1..=n {
+        let next=b
+        if i<n {
+            let angle=start+(end-start)*i.to_f64()/n.to_f64()
+            next=p.points.len()
+            p.points.push(.{x:r*std.f64.cos(angle),y:r*std.f64.sin(angle),z:0.0})
+        }
+        p.edges.push(.{a:prev,b:next,group})
+        prev=next
+    }
+}
+
+// Group 0 is the rectangular exterior, 1 the chord, 2 the arc inside
+// the box and 3 the arc outside. Forward follows counterclockwise loops.
+priv fn xf_shape(f:XfSetup) -> XfShape {
+    let d=f.hi.x
+    let u=pm_width(f.r,d)
+    let p=XfShape{tangent:u==0.0}
+    p.points.push(.{x:d,y:u,z:0.0})
+    p.points.push(.{x:d,y:f.hi.y,z:0.0})
+    p.points.push(.{x:f.lo.x,y:f.hi.y,z:0.0})
+    if p.tangent {p.points.push(.{x:f.lo.x,y:0.0,z:0.0})}
+    p.points.push(.{x:f.lo.x,y:f.lo.y,z:0.0})
+    p.points.push(.{x:d,y:f.lo.y,z:0.0})
+    let b=if p.tangent {0u64} else {5u64}
+    let count=p.points.len()
+    for i in 0..count {p.edges.push(.{a:i,b:if i+1==count {b} else {i+1},group:0})}
+    if !p.tangent {
+        p.points.push(.{x:d,y:-u,z:0.0})
+        p.edges.push(.{a:b,b:0,group:1})
+    }
+    let angle=std.f64.atan2(u,d)
+    xf_arc(mut p,0,b,angle,2.0*std.f64.PI-angle,f.r,2)
+    xf_arc(mut p,b,0,-angle,angle,f.r,3)
+    p
+}
+
+priv fn xf_active(state:u64,group:u64) -> bool {
+    if state==1 {group<2} else if state==2 {group>=2} else {state==3 && (group==0 || group==3)}
+}
+
+priv fn xf_level(mut w:BxWriter,f:XfSetup,p:XfShape,z:f64,lo:u64,hi:u64) -> XfLevel {
+    let vertices:Vec<u64>=Vec.filled<u64>(p.points.len(),0)
+    let edges:Vec<u64>=[]
+    let origin=rx_add(f.f.origin,rx_scale(f.f.z,z))
+    let circle:u64=0
+    for e in p.edges {
+        if !xf_active(lo,e.group) && !xf_active(hi,e.group) {edges.push(0);continue}
+        for i in [e.a,e.b] {
+            if vertices[i]==0 {vertices[i]=bxw_vertex(mut w,rx_add(origin,rb_world(f.f,p.points[i])))}
+        }
+        let curve:u64=0
+        if e.group>=2 {
+            if circle==0 {circle=bxw_circle(mut w,origin,f.f.z,f.f.x,f.r)}
+            curve=circle
+        } else {
+            let start=rx_add(origin,rb_world(f.f,p.points[e.a]))
+            let v=rb_world(f.f,rx_sub(p.points[e.b],p.points[e.a]))
+            curve=bxw_line(mut w,start,rx_scale(v,1.0/rx_len(v)))
+        }
+        edges.push(bxw_edge(mut w,vertices[e.a],vertices[e.b],curve))
+    }
+    .{z,vertices:move vertices,edges:move edges}
+}
+
+priv fn xf_side(mut w:BxWriter,mut faces:Vec<u64>,f:XfSetup,p:XfShape,a:XfLevel,b:XfLevel,
+                state:u64,surface:u64) {
+    let up=Vec.filled<u64>(p.points.len(),0)
+    for i in 0..p.edges.len() {
+        let e=p.edges[i]
+        if !xf_active(state,e.group) {continue}
+        for j in [e.a,e.b] {
+            if up[j]!=0 {continue}
+            let v=rx_world(f.f,XYZ{z:a.z,..p.points[j]})
+            let curve=bxw_line(mut w,v,f.f.z)
+            up[j]=bxw_edge(mut w,a.vertices[j],b.vertices[j],curve)
+        }
+        let ids:Vec<u64>=[]
+        bxw_use_edge(mut w,mut ids,a.edges[i],true)
+        bxw_use_edge(mut w,mut ids,up[e.b],true)
+        bxw_use_edge(mut w,mut ids,b.edges[i],false)
+        bxw_use_edge(mut w,mut ids,up[e.a],false)
+        let bound=bxw_bound(mut w,ids,true)
+        let skin=surface
+        if e.group<2 {
+            let start=rx_world(f.f,XYZ{z:a.z,..p.points[e.a]})
+            let dir=rb_world(f.f,rx_sub(p.points[e.b],p.points[e.a]))
+            let d=rx_scale(dir,1.0/rx_len(dir))
+            skin=bxw_plane(mut w,start,rx_cross(d,f.f.z),d)
+        }
+        faces.push(bxw_face(mut w,bound,0,skin,true))
+    }
+}
+
+priv fn xf_group(mut w:BxWriter,mut ids:Vec<u64>,p:XfShape,level:XfLevel,group:u64,forward:bool) {
+    for j in 0..p.edges.len() {
+        let i=if forward {j} else {p.edges.len()-j-1}
+        if p.edges[i].group==group {bxw_use_edge(mut w,mut ids,level.edges[i],forward)}
+    }
+}
+
+// At a tangency the annular cap has a pinched wire. Split it through
+// the opposite radius so that the shared vertex has one manifold fan.
+priv fn xf_tangent(mut w:BxWriter,mut faces:Vec<u64>,f:XfSetup,level:XfLevel,top:bool) {
+    let origin=rx_add(f.f.origin,rx_scale(f.f.z,level.z))
+    let axis=if top {f.f.z} else {rx_scale(f.f.z,-1.0)}
+    let plane=bxw_plane(mut w,origin,axis,f.f.x)
+    let curve=bxw_line(mut w,rx_add(origin,rx_scale(f.f.x,f.lo.x)),f.f.x)
+    let bridge=bxw_edge(mut w,level.vertices[3],level.vertices[7],curve)
+    let e=level.edges.view_of()
+    let path:Vec<u64>=[e[0],e[1],e[2],bridge,e[7],e[6],e[3],e[4],e[5],e[9],e[8],bridge]
+    for side in 0..2 {
+        let ids:Vec<u64>=[]
+        for i in 0..6 {
+            let j=if top {i} else {5-i}
+            let forward=if side==0 {j<4} else {j<3}
+            bxw_use_edge(mut w,mut ids,path[side*6+j],forward==top)
+        }
+        let outer=bxw_bound(mut w,ids,true)
+        faces.push(bxw_face(mut w,outer,0,plane,true))
+    }
+}
+
+priv fn xf_cap(mut w:BxWriter,mut faces:Vec<u64>,f:XfSetup,p:XfShape,level:XfLevel,lo:u64,hi:u64) {
+    let top=lo>hi
+    let state=std.num.max(lo,hi)
+    let base=std.num.min(lo,hi)
+    if p.tangent && base==1 {return}
+    let ids:Vec<u64>=[]
+    if base==2 {
+        if p.tangent {xf_tangent(mut w,mut faces,f,level,top);return}
+        xf_group(mut w,mut ids,p,level,0,top)
+        xf_group(mut w,mut ids,p,level,2,!top)
+    } else if base==1 {
+        xf_group(mut w,mut ids,p,level,3,top)
+        xf_group(mut w,mut ids,p,level,1,!top)
+    } else {
+        for group in 0..4 {
+            if xf_active(state,group) {xf_group(mut w,mut ids,p,level,group,top)}
+        }
+    }
+    let bound=bxw_bound(mut w,ids,true)
+    let origin=rx_add(f.f.origin,rx_scale(f.f.z,level.z))
+    let axis=if top {f.f.z} else {rx_scale(f.f.z,-1.0)}
+    let plane=bxw_plane(mut w,origin,axis,f.f.x)
+    faces.push(bxw_face(mut w,bound,0,plane,true))
+}
+
+priv fn xf_union(box:PrimitivePatch,bar:PrimitivePatch) -> str fails {RectError} {
+    let f=xf_setup(box,bar)?
+    let p=xf_shape(f)
+    let z:Vec<f64>=[0.0,f.h]
+    if f.lo.z!=0.0 {xt_insert(mut z,f.lo.z)}
+    if f.hi.z!=f.h {xt_insert(mut z,f.hi.z)}
+    let states:Vec<u64>=[0]
+    for i in 1..z.len() {
+        let m=(z[i-1]+z[i])*0.5
+        let state=if m>0.0 && m<f.h {2u64} else {0u64}
+        if m>f.lo.z && m<f.hi.z {state+=1}
+        states.push(state)
+    }
+    states.push(0)
+    let w=BxWriter{text:step_preamble()}
+    let ax=bxw_ax(mut w,f.f.origin,f.f.z,f.f.x)
+    let surface=bxw_add(mut w,"CYLINDRICAL_SURFACE('',#$ax,${placed_real(f.r)})")
+    let faces:Vec<u64>=[]
+    let levels:Vec<XfLevel>=[]
+    for i in 0..z.len() {
+        levels.push(xf_level(mut w,f,p,z[i],states[i],states[i+1]))
+        xf_cap(mut w,mut faces,f,p,levels[i],states[i],states[i+1])
+        if i>0 {xf_side(mut w,mut faces,f,p,levels[i-1],levels[i],states[i],surface)}
+    }
+    let id=bxw_solid(mut w,faces,0)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$id),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.text
+}
+
+test "cylindrical boss crossed by a stock side and its tangent limit" {
+    let f=rb_origin_frame()
+    let stock=WireSolid.Rect(rect_box(f,.{x:10.0,y:10.0,z:6.0})?)
+    for x in [8.0f64,8.2,10.0,11.8] {
+        let g=f
+        g.origin=.{x,y:5.0,z:-1.0}
+        let bar=WireSolid.Round(round_make("cylinder",g,2.0,8.0)?)
+        let step=pair_step(crossed(stock,bar,"union")?)?
+        assert step.contains("CYLINDRICAL_SURFACE") && inspect_advanced(step)?.solids==1
+    }
+}

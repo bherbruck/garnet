@@ -1,0 +1,78 @@
+namespace garnet
+
+// Closed sets of rational Bezier rails, used for exact transfer of
+// swept polynomial blends and sections ruled between unlike ends.
+priv fn rail_span(low:[XYZ],high:[XYZ],weights:[f64]) -> garnet.revolution.Rail {
+    let p:Vec<garnet.revolution.V>=[]
+    let q:Vec<garnet.revolution.V>=[]
+    let w:Vec<f64>=[]
+    for x in low {p.push(rs_vec(x))}
+    for x in high {q.push(rs_vec(x))}
+    for x in weights {w.push(x)}
+    .{p:move p,q:move q,weights:move w}
+}
+
+priv fn rail_rise(mut path:Vec<garnet.revolution.Rail>,points:[XYZ],weights:[f64],height:f64,sx:f64,sy:f64) {
+    let q:Vec<XYZ>=[]
+    for x in points {q.push(.{x:x.x,y:x.y,z:height+sx*x.x+sy*x.y})}
+    path.push(rail_span(points,q,weights))
+}
+
+priv fn rail_smooth(s:SmoothBlend) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Rail>=[]
+    for g in s.path {
+        if g.w==0.0 {rail_rise(mut path,[g.a,g.b],[1.0,1.0],s.h,0.0,0.0)}
+        else if g.w>0.0 {rail_rise(mut path,[g.a,g.c,g.b],[1.0,g.w,1.0],s.h,0.0,0.0)}
+        else {
+            // Common denominator (u^3+t^3)(xu+t)(u+xt) in the degree-five Bernstein basis.
+            let x= -g.w
+            let y=(1.0+x*x)/5.0
+            let scalar=x*x/(1.0+x*x)
+            let a=rx_add(g.c,rx_scale(rx_sub(g.a,g.c),scalar))
+            let b=rx_add(g.c,rx_scale(rx_sub(g.b,g.c),scalar))
+            rail_rise(mut path,[g.a,a,g.c,g.c,b,g.b],[x,y,x/10.0,x/10.0,y,x],s.h,0.0,0.0)
+        }
+    }
+    garnet.revolution.rail_step(blend_frame(s.f),path,s.h,0.0,0.0) ?? fail .Failed
+}
+
+// One convex or reentrant corner changing linearly along a prism.
+// The first and last controls lie on the adjacent planar side faces.
+priv fn rail_variable(f:Placement,p:[XYZ],i:u64,h:f64,r:f64,t:f64) -> str fails {RectError} {
+    let n=p.len()
+    let prev=rb_unit(rx_sub(p[(i+n-1)%n],p[i]))?
+    let next=rb_unit(rx_sub(p[(i+1)%n],p[i]))?
+    let cos=rx_dot(prev,next)
+    let factor=std.f64.sqrt((1.0+cos)/(1.0-cos))
+    let weight=std.f64.sqrt(0.5*(1.0-cos))
+    let rise=XYZ{x:0.0,y:0.0,z:h}
+    let c=p[i]
+    let d=rx_add(c,rise)
+    let low=[rx_add(c,rx_scale(prev,r*factor)),c,rx_add(c,rx_scale(next,r*factor))]
+    let high=[rx_add(d,rx_scale(prev,t*factor)),d,rx_add(d,rx_scale(next,t*factor))]
+    let path:Vec<garnet.revolution.Rail>=[]
+    path.push(rail_span(low,high,[1.0,weight,1.0]))
+    for k in 0..n {
+        let a=p[(i+k)%n]
+        let b=p[(i+1+k)%n]
+        let start=if k==0 {low[2]} else {a}
+        let end=if k+1==n {low[0]} else {b}
+        let u=if k==0 {high[2]} else {rx_add(a,rise)}
+        let v=if k+1==n {high[0]} else {rx_add(b,rise)}
+        path.push(rail_span([start,end],[u,v],[1.0,1.0]))
+    }
+    garnet.revolution.rail_step(blend_frame(f),path,h,0.0,0.0) ?? fail .Failed
+}
+
+priv fn rail_closed(f:Placement,controls:[XYZ],w:[f64],remaining:[XYZ],h:f64,sx:f64,sy:f64) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Rail>=[]
+    rail_rise(mut path,controls,w,h,sx,sy)
+    let p=controls[controls.len()-1]
+    for q in remaining {
+        rail_rise(mut path,[p,q],[1.0,1.0],h,sx,sy)
+        p=q
+    }
+    rail_rise(mut path,[p,controls[0]],[1.0,1.0],h,sx,sy)
+    garnet.revolution.rail_step(blend_frame(f),path,h,sx,sy) ?? fail .Failed
+}
+

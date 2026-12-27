@@ -1,0 +1,170 @@
+namespace garnet
+
+// The product carries two standard representations. Its constructive
+// representation references the actual six-face B-reps of both operands.
+// Its linked faceted representation supports consumers without CSG.
+// Each top surface reproduces its affine x,y coordinates exactly because
+// the control abscissae are the cubic Greville averages of the knot vector.
+priv fn sj_knot(k:[f64],counts:bool) -> str {
+    let result="("
+    let i:u64=0
+    while i<k.len() {
+        let j=i+1
+        while j<k.len() && k[j]==k[i] {j+=1}
+        if i>0 {result.push(",")}
+        if counts {result.push("${j-i}")} else {result.push(placed_real(k[i]))}
+        i=j
+    }
+    result.push(")")
+    result
+}
+
+priv fn sj_greville(k:[f64],i:u64) -> f64 {(k[i+1]+k[i+2]+k[i+3])/3.0}
+priv fn sj_wall_curve(mut w:BxWriter,ids:[u64],k:[f64]) -> u64 {
+    bxw_add(mut w,"B_SPLINE_CURVE_WITH_KNOTS('',3,(${bx_refs(ids)}),.UNSPECIFIED.,.F.,.F.,${sj_knot(k,true)},${sj_knot(k,false)},.UNSPECIFIED.)")
+}
+
+priv fn sj_solid(mut w:BxWriter,s:HeightBlock) -> u64 fails {RectError} {
+    let f=s.f
+    let nx=s.net.len()
+    let ny=s.net[0].len()
+    let bottom=[f.origin,rx_add(f.origin,f.x),rx_add(rx_add(f.origin,f.x),f.y),rx_add(f.origin,f.y)]
+    let foot:Vec<u64>=[]
+    for v in bottom {foot.push(bxw_vertex(mut w,v))}
+    let controls:Vec<Vec<u64>>=[]
+    let grid="("
+    for i in 0..nx {
+        let row:Vec<u64>=[]
+        for j in 0..ny {
+            let q=XYZ{x:sj_greville(s.u,i),y:sj_greville(s.v,j),z:s.net[i][j]}
+            row.push(bxw_point(mut w,rx_world(f,q)))
+        }
+        if i>0 {grid.push(",")}
+        grid.push("(${bx_refs(row)})")
+        controls.push(move row)
+    }
+    grid.push(")")
+    let surface=bxw_add(mut w,"B_SPLINE_SURFACE_WITH_KNOTS('',3,3,$grid,.UNSPECIFIED.,.F.,.F.,.F.,${sj_knot(s.u,true)},${sj_knot(s.v,true)},${sj_knot(s.u,false)},${sj_knot(s.v,false)},.UNSPECIFIED.)")
+    let tips=[controls[0][0],controls[nx-1][0],controls[nx-1][ny-1],controls[0][ny-1]]
+    let top:Vec<u64>=[]
+    let posts:Vec<u64>=[]
+    let base:Vec<u64>=[]
+    let rim:Vec<u64>=[]
+    let faces:Vec<u64>=[]
+    for k in 0..4 {
+        let tip=bxw_add(mut w,"VERTEX_POINT('',#${tips[k]})")
+        top.push(tip)
+        let path=bxw_line(mut w,bottom[k],f.z)
+        posts.push(bxw_edge(mut w,foot[k],tip,path))
+    }
+    for k in 0..4 {
+        let j=(k+1)%4
+        let dir=rb_unit(rx_sub(bottom[j],bottom[k]))?
+        let path=bxw_line(mut w,bottom[k],dir)
+        base.push(bxw_edge(mut w,foot[k],foot[j],path))
+        let curve=if k%2==0 {
+            let line:Vec<u64>=[]
+            for i in 0..nx {line.push(controls[i][if k==0 {0} else {ny-1}])}
+            sj_wall_curve(mut w,line,s.u)
+        } else {sj_wall_curve(mut w,controls[if k==1 {nx-1} else {0}],s.v)}
+        let start=if k<2 {k} else {j}
+        let end=if k<2 {j} else {k}
+        rim.push(bxw_edge(mut w,top[start],top[end],curve))
+        let edges:Vec<u64>=[]
+        bxw_use_edge(mut w,mut edges,base[k],true)
+        bxw_use_edge(mut w,mut edges,posts[j],true)
+        bxw_use_edge(mut w,mut edges,rim[k],k>=2)
+        bxw_use_edge(mut w,mut edges,posts[k],false)
+        let outer=bxw_bound(mut w,edges,true)
+        let side=bxw_plane(mut w,bottom[k],rx_cross(dir,f.z),dir)
+        faces.push(bxw_face(mut w,outer,0,side,true))
+    }
+    let floor=bxw_ring(mut w,base,false,true)
+    let flat=bxw_plane(mut w,f.origin,rx_scale(f.z,-1.0),rb_unit(f.x)?)
+    faces.push(bxw_face(mut w,floor,0,flat,true))
+    let edges:Vec<u64>=[]
+    for k in 0..4 {bxw_use_edge(mut w,mut edges,rim[k],k<2)}
+    let roof=bxw_bound(mut w,edges,true)
+    faces.push(bxw_face(mut w,roof,0,surface,true))
+    bxw_solid(mut w,faces,0)
+}
+
+priv fn sj_expression(q:HeightJoin) -> str fails {RectError} {
+    let w=BxWriter{text:"",n:10000000}
+    let a=sj_solid(mut w,q.a)?
+    let b=if q.orbit is .Some(t) {
+        let o=bxw_point(mut w,t.patch.f.origin)
+        if t.ball {bxw_add(mut w,"SPHERE('',${placed_real(t.r)},#$o)")}
+        else {
+            let z=bxw_dir(mut w,t.patch.f.z)
+            let axis=bxw_add(mut w,"AXIS1_PLACEMENT('',#$o,#$z)")
+            bxw_add(mut w,"RIGHT_CIRCULAR_CYLINDER('',#$axis,${placed_real(t.patch.h)},${placed_real(t.r)})")
+        }
+    } else {sj_solid(mut w,q.b)?}
+    let op=if q.op==.Common {"INTERSECTION"} else if q.op==.Union {"UNION"} else {"DIFFERENCE"}
+    let swap=q.flip && q.op==.Cut
+    let left=if swap {b} else {a}
+    let right=if swap {a} else {b}
+    let tree=bxw_add(mut w,"BOOLEAN_RESULT('',.${op}.,#$left,#$right)")
+    let body=bxw_add(mut w,"CSG_SOLID('',#$tree)")
+    let shape=bxw_add(mut w,"CSG_SHAPE_REPRESENTATION('',(#$body),#14)")
+    let _=bxw_add(mut w,"SHAPE_REPRESENTATION_RELATIONSHIP('alternate representation','',#24,#$shape)")
+    move w.text
+}
+
+priv fn sj_step(q:HeightJoin) -> str fails {RectError} {
+    let mesh=sj_mesh(q,0.04)?
+    let text=sj_facets(mesh)?
+    let expression=sj_expression(q)?
+    text.replace("Orthogonal solid","Bicubic solids and faceted approximation").replace("ENDSEC;\nEND-ISO-10303-21;","${expression}ENDSEC;\nEND-ISO-10303-21;")
+}
+
+// A cap may bridge several local maxima of the height field and enclose a
+// pocket of air. In a faceted BREP, that pocket is an oriented interior
+// shell of the surrounding body, never a second positive-volume body.
+priv fn sj_facets(mesh:PolySolid) -> str fails {RectError} {
+    let groups=pp_shells(mesh)?
+    if groups.is_empty() {fail .Unsupported}
+    if groups.len()==1 {return placed_facets(mesh.vertices,mesh.facets)?}
+    let faces=mesh.facets.clone()
+    let inward=Vec.filled<bool>(groups.len(),false)
+    let positive:u64=0
+    for k in 0..groups.len() {
+        let g=groups[k].view_of()
+        let p=mesh.vertices[faces[g[0]][0]]
+        let sum=0.0
+        for i in g {
+            let t=faces[i]
+            let a=rx_sub(mesh.vertices[t[0]],p)
+            let b=rx_sub(mesh.vertices[t[1]],p)
+            let c=rx_sub(mesh.vertices[t[2]],p)
+            sum+=rx_dot(a,rx_cross(b,c))
+        }
+        if sum==0.0 {fail .Unsupported}
+        if sum>0.0 {positive+=1;continue}
+        inward[k]=true
+        for i in g {
+            let v=faces[i][0]
+            faces[i][0]=faces[i][1]
+            faces[i][1]=v
+        }
+    }
+    if positive==groups.len() {return placed_compound(mesh.vertices,faces,groups)?}
+    if positive!=1 {fail .Unsupported}
+    let base=25+mesh.vertices.len()
+    let w=BxWriter{text:placed_entities(mesh.vertices,faces)?,n:base+7*faces.len()}
+    let outer:u64=0
+    let voids:Vec<u64>=[]
+    for i in 0..groups.len() {
+        let ids:Vec<u64>=[]
+        for v in groups[i] {ids.push(base+7*v+6)}
+        let shell=bxw_shell(mut w,ids)
+        if inward[i] {voids.push(bxw_add(mut w,"ORIENTED_CLOSED_SHELL('',*,#$shell,.F.)"))}
+        else {outer=shell}
+    }
+    // A generic shape representation permits polygonal BREP_WITH_VOIDS.
+    // Some readers ignore voids on the combined FACETED_BREP complex type.
+    let model=bxw_add(mut w,"BREP_WITH_VOIDS('Garnet',#$outer,(${bx_refs(voids)}))")
+    w.text.push("#24=SHAPE_REPRESENTATION('',(#$model),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}

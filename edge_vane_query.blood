@@ -1,0 +1,97 @@
+namespace garnet
+
+priv fn xv_stock(base:SweptBody,post:SweptBody) -> XgBody fails {RectError} {
+    if base.mode!="revolve" || std.f64.abs(base.angle-2.0*std.f64.PI)>1e-10 ||
+       post.mode!="extrude" || rx_len(rx_sub(base.frame.z,post.frame.z))>1e-10 ||
+       base.profile.len()!=1 || post.profile.len()!=1 ||
+       base.profile[0].len()!=4 || post.profile[0].len()!=4 {fail .Unsupported}
+    let disk=base.profile[0].view_of()
+    let wall=post.profile[0].view_of()
+    let .Some(crown)=disk[2].arc else {fail .Unsupported}
+    let .Some(tail)=wall[3].arc else {fail .Unsupported}
+    let .Some(head)=wall[1].arc else {fail .Unsupported}
+    let origin=sw_jet(disk[0],0,0.0)?.p
+    let rim=sw_jet(disk[0],0,1.0)?.p
+    if disk[0].line.len()!=2 || disk[1].line.len()!=2 || disk[3].line.len()!=2 ||
+       wall[0].line.len()!=2 || wall[2].line.len()!=2 ||
+       std.f64.abs(origin.x)+std.f64.abs(origin.y-rim.y)+std.f64.abs(crown.center[0])+
+       std.f64.abs(sw_jet(disk[2],0,0.0)?.p.x-rim.x)+std.f64.abs(crown.start+crown.sweep-std.f64.PI*0.5)>1e-9 ||
+       crown.start<=0.0 || crown.sweep<=0.0 || std.f64.abs(tail.radius-head.radius)>1e-10 ||
+       std.f64.abs(head.sweep-std.f64.PI)+std.f64.abs(tail.sweep-std.f64.PI)>1e-10 {fail .Unsupported}
+    let a=rx_world(post.frame,sw_xy(tail.center)?)
+    let b=rx_world(post.frame,sw_xy(head.center)?)
+    let x=rb_unit(rx_sub(b,a))?
+    let z=base.frame.z
+    let f=Placement{origin:rx_add(base.frame.origin,rx_scale(z,origin.y)),x,y:rx_cross(z,x),z}
+    let foot=pr_local(f,a)
+    let first=pr_local(f,rx_world(post.frame,sw_jet(wall[0],0,0.0)?.p))
+    if std.f64.abs(first.x-foot.x)+std.f64.abs(first.y-foot.y+tail.radius)>1e-8 {fail .Unsupported}
+    let g=XvBody{f,disc:rim.x,big:crown.radius,c:crown.center[1]-origin.y,
+      start:foot.x,stop:pr_local(f,b).x,y:foot.y,width:tail.radius,top:foot.z+post.height,r:0.0,round:true}
+    if foot.z<0.0 || foot.z>=g.c+pm_width(g.big,g.disc) {fail .Unsupported}
+    xv_measures(g)?
+}
+priv fn xv_edit(g:XvBody,p:XYZ,r:f64,round:bool) -> XgBody fails {RectError} {
+    let q=pr_local(g.f,p)
+    if g.r!=0.0 || std.f64.abs(rx_len(xv_delta(g,q))-g.width)>1e-7 ||
+       std.f64.abs(rx_len(rx_sub(q,xv_center(g)))-g.big)>1e-7 {fail .Unsupported}
+    xv_measures(XvBody{r,round,..g})?
+}
+
+// Project onto the centre path (sharp edge for a chord) to obtain
+// the shared normal section, walking through seams in arc length.
+priv fn xv_station(g:XvBody,q:XYZ) -> XvFrame fails {RectError} {
+    let k=0u64
+    let t=0.0
+    let d=xv_delta(g,q)
+    let half=xv_rad(g)
+    if q.x>g.stop {
+        k=1
+        t=half*std.f64.atan2(d.x,-d.y)
+    } else if q.x<g.start {
+        k=3
+        t=half*std.f64.atan2(-d.x,d.y)
+    } else if q.y>g.y {
+        k=2
+        t=g.stop-q.x
+    } else {t=q.x-g.start}
+    for _ in 0..12 {
+        let j=xv_frame(g,k,t)?
+        let u=rx_sub(j.p,q)
+        let h=rx_dot(j.t,j.t)+rx_dot(j.d,u)
+        if h<=0.0 {fail .Unsupported}
+        let dt=rx_dot(j.t,u)/h
+        if std.f64.abs(dt)<1e-12 {return j}
+        t-=dt
+        if t<0.0 {
+            k=(k+3)%4
+            t+=xv_length(g,k)
+        } else if t>xv_length(g,k) {
+            t-=xv_length(g,k)
+            k=(k+1)%4
+        }
+    }
+    fail .Unsupported
+}
+priv fn xv_gap(g:XvBody,p:XYZ) -> f64 fails {RectError} {
+    let q=pr_local(g.f,p)
+    let crown=rx_len(rx_sub(q,xv_center(g)))-g.big
+    let wall=rx_len(xv_delta(g,q))-g.width
+    let stock=std.num.max(-q.z,std.num.max(std.f64.hypot(q.x,q.y)-g.disc,crown))
+    let post=std.num.max(-q.z,std.num.max(wall,q.z-g.top))
+    let gap=std.num.min(stock,post)
+    if g.r==0.0 || gap< -1e-7 || wall>2.0*g.r || crown>2.0*g.r || q.z<=0.0 {return gap}
+    let j=xv_station(g,q)?
+    if g.round {
+        let n=rx_scale(rx_sub(j.p,xv_center(g)),1.0/(g.big+g.r))
+        let v=rx_sub(j.p,q)
+        let a=rx_dot(n,v)
+        let b=rx_dot(j.n,v)
+        let c=rx_dot(n,j.n)
+        if a<c*b-1e-8 || b<c*a-1e-8 {return gap}
+        return g.r-rx_len(v)
+    }
+    let chord=xv_chord(g,j)?
+    let n=rb_unit(rx_cross(j.t,rx_sub(chord.b,chord.a)))?
+    std.num.min(gap,rx_dot(rx_sub(q,chord.a),n))
+}

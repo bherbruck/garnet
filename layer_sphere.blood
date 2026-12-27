@@ -1,0 +1,162 @@
+namespace garnet
+
+// In each Cartesian octant the continuous coordinates u_i=x_i*abs(x_i)
+// transform a sphere into a plane without changing the order of any grid
+// supports. The cut of a box cell is thus one convex polygon in u. Invert
+// only at exact vertices. All edges on the sphere remain circular arcs.
+priv fn lg_square(p:XYZ) -> XYZ {
+    .{x:p.x*std.f64.abs(p.x),y:p.y*std.f64.abs(p.y),z:p.z*std.f64.abs(p.z)}
+}
+priv fn lg_axis(axis:u64) -> XYZ {
+    if axis==0 {return .{x:1.0,y:0.0,z:0.0}}
+    if axis==1 {return .{x:0.0,y:1.0,z:0.0}}
+    .{x:0.0,y:0.0,z:1.0}
+}
+priv fn lg_dim(p:XYZ) -> u64 {
+    if std.f64.abs(p.x)>0.5 {0} else if std.f64.abs(p.y)>0.5 {1} else {2}
+}
+priv fn lg_xy(p:XYZ,axis:u64) -> XYZ {
+    ly_xy(rx_at(p,(axis+1)%3),rx_at(p,(axis+2)%3))
+}
+priv fn lg_plane(a:XYZ,b:XYZ,eps:f64) -> u64 fails {RectError} {
+    for i in 0..3 {if std.f64.abs(rx_at(a,i)-rx_at(b,i))<=eps {return i}}
+    fail .Failed
+}
+priv fn lg_circ(a:XYZ,b:XYZ,r:f64,eps:f64) -> bool {
+    std.f64.abs(rx_len(a)-r)<=eps && std.f64.abs(rx_len(b)-r)<=eps
+}
+priv fn lg_cross(a:XYZ,b:XYZ,r:f64) -> XYZ fails {RectError} {
+    for i in 0..3 {
+        if rx_at(a,i)==rx_at(b,i) {continue}
+        let p=lg_xy(a,i)
+        let h=std.f64.sqrt(std.num.max(0.0,r*r-rx_dot(p,p)))
+        let v=if rx_at(a,i)+rx_at(b,i)<0.0 {-h} else {h}
+        let q=a
+        if i==0 {q.x=v} else if i==1 {q.y=v} else {q.z=v}
+        return q
+    }
+    fail .Failed
+}
+
+priv fn lg_grid(s:PolySolid,k:u64,r:f64,eps:f64) -> Vec<f64> {
+    let values:Vec<f64>=[-r,0.0,r]
+    for p in s.vertices {
+        let x=rx_at(p,k)
+        if std.f64.abs(x)>eps && std.f64.abs(std.f64.abs(x)-r)>eps {values.push(x)}
+    }
+    ly_levels(mut values,eps)
+}
+
+priv fn lg_level(p:XYZ,r:f64,eps:f64) -> f64 {
+    let d=rx_len(p)-r
+    if std.f64.abs(d)<eps {0.0} else {d}
+}
+
+priv fn lg_wall(mut out:PolySolid,rect:Brick,axis:u64,high:bool,r:f64,eps:f64,inner:bool,flip:bool)
+     fails {RectError} {
+    let u=1u64<<((axis+1)%3)
+    let v=1u64<<((axis+2)%3)
+    let idx=if high {1u64<<axis} else {0u64}
+    let ids:Vec<u64>=[idx,idx+u,idx+u+v,idx+v]
+    let polygon:Vec<XYZ>=[]
+    for i in 0..4 {
+        let a=rx_corner(rect,ids[i])
+        let b=rx_corner(rect,ids[(i+1)%4])
+        let d=lg_level(a,r,eps)
+        let e=lg_level(b,r,eps)
+        if d==0.0 || (d<0.0)==inner {polygon.push(a)}
+        if d*e<0.0 {polygon.push(lg_cross(a,b,r)?)}
+    }
+    if polygon.len()>=3 {pp_face(mut out,polygon,eps,high==flip)?}
+}
+
+priv fn lg_skin(mut out:PolySolid,rect:Brick,r:f64,eps:f64,flip:bool) fails {RectError} {
+    let pts:Vec<XYZ>=[]
+    for i in 0..8 {
+        let a=rx_corner(rect,i)
+        let d=lg_level(a,r,eps)
+        if d==0.0 {pts.push(a)}
+        for bit in [1u64,2,4] {
+            if i & bit!=0 {continue}
+            let b=rx_corner(rect,i+bit)
+            if d*lg_level(b,r,eps)<0.0 {pts.push(lg_cross(a,b,r)?)}
+        }
+    }
+    if pts.len()<3 {return}
+    let c=rx_zero()
+    for p in pts {c=rx_add(c,lg_square(p))}
+    let center=rx_scale(c,1.0/pts.len().to_f64())
+    let u=rx_sub(lg_square(pts[0]),center)
+    let normal=XYZ{x:if rect.lo.x<0.0 {-1.0} else {1.0},
+                   y:if rect.lo.y<0.0 {-1.0} else {1.0},
+                   z:if rect.lo.z<0.0 {-1.0} else {1.0}}
+    let v=rx_cross(normal,u)
+    pts.sort_by { (p:XYZ,q:XYZ) -> Ordering =>
+        let a=rx_sub(lg_square(p),center)
+        let b=rx_sub(lg_square(q),center)
+        let x=std.f64.atan2(rx_dot(a,v),rx_dot(a,u))
+        let y=std.f64.atan2(rx_dot(b,v),rx_dot(b,u))
+        if x<y {.Less} else if x>y {.Greater} else {.Equal}
+    }
+    pp_face(mut out,pts,eps,flip)?
+}
+
+priv fn lg_build(poly:PolySolid,tool:RoundBody,cmd:str,flip:bool) -> LayerBody fails {RectError} {
+    let origin=tool.frame.origin
+    let r=tool.r
+    let f=bench_frame()
+    f.origin=origin
+    if !poly.facets.is_empty() {
+        let first=poly.facets[0]
+        let z=pp_plane(poly,first)?.n
+        let x=placed_unit(rx_sub(poly.vertices[first[1]],poly.vertices[first[0]]))?
+        f=.{origin,x,z,y:rx_cross(z,x)}
+    }
+    let s=ly_to_local(poly,f)?
+    for face in s.facets {
+        let n=pp_plane(s,face)?.n
+        if rx_len(rx_cross(n,lg_axis(lg_dim(n))))>1e-12 {fail .Unsupported}
+    }
+    let eps=std.num.max(pp_eps(s),r*1e-13)
+    let xs=lg_grid(s,0,r,eps)
+    let ys=lg_grid(s,1,r,eps)
+    let zs=lg_grid(s,2,r,eps)
+    let nx=xs.len()-1
+    let ny=ys.len()-1
+    let nz=zs.len()-1
+    if nx*ny*nz>50000 {fail .Unsupported}
+    let bricks:Vec<Brick>=[]
+    let full:Vec<bool>=[]
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                let lo=XYZ {x:xs[i],y:ys[j],z:zs[k]}
+                let hi=XYZ {x:xs[i+1],y:ys[j+1],z:zs[k+1]}
+                let p=rx_scale(rx_add(lo,hi),0.5)
+                full.push(pp_location(s,p,eps,rx_zero())?==1)
+                bricks.push(.{lo,hi})
+            }
+        }
+    }
+    let common=cmd=="intersection"
+    let cut=cmd=="difference"
+    let out=PolySolid {vertices:[],facets:[]}
+    let dims:Vec<u64>=[nx,ny,nz]
+    let steps:Vec<u64>=[1,nx,nx*ny]
+    for i in 0..full.len() {
+        let rect=bricks[i]
+        if full[i] {
+            for axis in 0..3 {
+                let step=steps[axis]
+                let k=(i/step)%dims[axis]
+                if k==0 || !full[i-step] {lg_wall(mut out,rect,axis,false,r,eps,common || (cut && flip),cut && flip)?}
+                if k+1==dims[axis] || !full[i+step] {lg_wall(mut out,rect,axis,true,r,eps,common || (cut && flip),cut && flip)?}
+            }
+        }
+        if full[i]==(common || (cut && !flip)) {lg_skin(mut out,rect,r,eps,cut && !flip)?}
+    }
+    pp_unpinch(mut out)?
+    let world=out.transformed(f)?
+    LayerBody {frame:f,solid:move world,radius:r,ball:true}
+}
+

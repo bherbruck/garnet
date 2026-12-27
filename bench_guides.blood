@@ -1,0 +1,211 @@
+namespace garnet.revolution
+
+/// Sweep a polygon by one B-spline control column per corner. Adjacent
+/// columns share their spline edges. The last section may be a common apex.
+priv fn polygon_walls(mut w:Writer,mut f:Skins,cp:[V],v:Basis,n:u64,inner:bool) fails {Error} {
+    if n<2 || cp.len()%n!=0 || cp.len()<3*n {fail Error{reason:"invalid guide net"}}
+    let count=cp.len()/n
+    let point=cp[n-1]
+    let apex=true
+    for i in 1..count {
+        let p=cp[(i+1)*n-1]
+        if p.x!=point.x || p.y!=point.y || p.z!=point.z {apex=false}
+    }
+    let feet:Vec<u64>=[]
+    let tips:Vec<u64>=[]
+    let pillars:Vec<u64>=[]
+    for i in 0..count {
+        let rail:Vec<V>=[]
+        for j in 0..n {rail.push(cp[i*n+j])}
+        feet.push(w.vertex(rail[0]))
+        if apex && i>0 {tips.push(tips[0])} else {tips.push(w.vertex(rail[n-1]))}
+        let edge=polynomial_curve(mut w,rail,v)
+        pillars.push(w.edge(feet[i],tips[i],edge))
+    }
+    let low:Vec<u64>=[]
+    let high:Vec<u64>=[]
+    for i in 0..count {
+        let j=(i+1)%count
+        let grid:Vec<V>=[]
+        for k in 0..n {grid.push(cp[i*n+k])}
+        for k in 0..n {grid.push(cp[j*n+k])}
+        let surf=polynomial_patch(mut w,grid,n,bezier_basis(2),v)
+        let floor=segment(mut w,grid[0],grid[n],feet[i],feet[j])?
+        let roof=if apex {0} else {segment(mut w,grid[n-1],grid[2*n-1],tips[i],tips[j])?}
+        let loop_ids:Vec<u64>=[]
+        w.use_edge(mut loop_ids,floor,true)
+        w.use_edge(mut loop_ids,pillars[j],true)
+        w.use_edge(mut loop_ids,roof,false)
+        w.use_edge(mut loop_ids,pillars[i],false)
+        f.walls.push(w.face(loop_ids,surf,true))
+        low.push(floor)
+        w.use_edge(mut high,roof,true)
+    }
+    let below:Vec<u64>=[]
+    for i in 0..count {w.use_edge(mut below,low[count-1-i],false)}
+    f.bottom.push(bound_loop(mut w,below,!inner))
+    if !apex {f.top.push(bound_loop(mut w,high,!inner))}
+}
+
+priv fn polygon_finish(move w:Writer,move f:Skins,low:f64,high:f64) -> str fails {Error} {
+    let base=plane_at(mut w,V{z:low},V{x:1.0},V{z:-1.0})?
+    f.walls.push(face_loops(mut w,f.bottom,base))
+    if !f.top.is_empty() {
+        let roof=plane_at(mut w,V{z:high},V{x:1.0},V{z:1.0})?
+        f.walls.push(face_loops(mut w,f.top,roof))
+    }
+    finish_faces(move w,f.walls)
+}
+
+priv fn corners(controls:[V],inner:bool) -> Vec<V> {
+    let out:Vec<V>=[]
+    for i in 0..4 {
+        let k=if inner {3-i} else {i}
+        let a=if k==0 || k==3 {-1.0} else {1.0}
+        let b=if k<2 {-1.0} else {1.0}
+        for p in controls {out.push(V{x:a*p.x,y:b*p.y,z:p.z})}
+    }
+    out
+}
+
+priv fn raised(axis_y:bool) -> Writer {
+    let w=Writer{data:header(),id:15}
+    if axis_y {w.position=.Some(AxisMap{o:V{},x:V{x:1.0},y:V{z:-1.0},z:V{y:1.0}})}
+    w
+}
+
+priv fn rectangular_guides(guide:[V]) -> str fails {Error} {
+    let w=raised(false)
+    let f=Skins{}
+    let n=guide.len()
+    polygon_walls(mut w,mut f,corners(guide,false),bezier_basis(n),n,false)?
+    polygon_finish(move w,move f,guide[0].z,guide[n-1].z)?
+}
+
+/// Generate a C0 piecewise Bézier basis of equal parameter spans.
+priv fn equal_spans(degree:u64,spans:u64) -> Basis {
+    let edge=degree+1
+    let mult="($edge"
+    let knots="(0."
+    for i in 1..spans {
+        mult.push(",$degree")
+        knots.push(",${number(i.to_f64()/spans.to_f64())}")
+    }
+    mult.push(",$edge)")
+    knots.push(",1.)")
+    Basis{degree,mult,knots}
+}
+
+priv fn rotate_flat(p:V,a:f64) -> V {
+    let c=std.f64.cos(a)
+    let s=std.f64.sin(a)
+    V{x:p.x*c-p.y*s,y:p.x*s+p.y*c,z:p.z}
+}
+
+/// Approximate a conical helix by degree-12 Bézier spans. Each rotates
+/// at most pi/4, bounding the Taylor tail in exp(i*t) by
+/// (pi/4)^13/13! before radial scaling. Convert ordinary power coefficients
+/// to Bernstein with C(i,k)/C(d,k). Enforce shared endpoints explicitly.
+priv fn helix_column(p:V,scale:f64,angle:f64,height:f64,spans:u64,degree:u64) -> Vec<V> {
+    let controls:Vec<V>=[]
+    let h=1.0/spans.to_f64()
+    let delta=angle*h
+    for j in 0..spans {
+        let t=j.to_f64()*h
+        let dr=(scale-1.0)*h
+        let r=1.0+(scale-1.0)*t
+        let x=rotate_flat(p,angle*t)
+        let power:Vec<V>=[mul(x,r)]
+        let term=x
+        for k in 1..=degree {
+            let prev=term
+            term=mul(V{x:-prev.y,y:prev.x},delta/k.to_f64())
+            power.push(addv(mul(term,r),mul(prev,dr)))
+        }
+        for i in 0..degree {
+            let ratio=1.0
+            let point=power[0]
+            for k in 1..=i {
+                ratio=ratio*(i-k+1).to_f64()/(degree-k+1).to_f64()
+                point=addv(point,mul(power[k],ratio))
+            }
+            point.z=height*(t+h*i.to_f64()/degree.to_f64())
+            controls.push(point)
+        }
+    }
+    let end=mul(rotate_flat(p,angle),scale)
+    controls.push(V{x:end.x,y:end.y,z:height})
+    controls
+}
+
+pub fn twisted_loop(profile:[V],scale:f64,radians:f64,height:f64,hole:f64) -> str fails {Error} {
+    let spans=std.num.max(1,std.f64.ceil(4.0*std.f64.abs(radians)/std.f64.PI).to_u64())
+    let d:u64=12
+    if !(height>0.0 && scale>0.0 && hole>=0.0 && spans<=64) {fail Error{reason:"invalid twisted loft"}}
+    let guides:Vec<V>=[]
+    for p in profile {
+        for q in helix_column(p,scale,radians,height,spans,d) {guides.push(q)}
+    }
+    let w=raised(false)
+    let f=Skins{}
+    polygon_walls(mut w,mut f,guides,equal_spans(d,spans),spans*d+1,false)?
+    if hole>0.0 {
+        let loop_ids=oval_side(mut w,[parallel(hole,0.0),parallel(hole,height)],bezier_basis(2),mut f.walls,false)?
+        cap_hole(mut w,mut f.bottom,loop_ids[0],false)
+        cap_hole(mut w,mut f.top,loop_ids[1],true)
+    }
+    polygon_finish(move w,move f,0.0,height)?
+}
+
+priv fn paired_squares(duct:bool) -> str fails {Error} {
+    let w=raised(duct)
+    let f=Skins{}
+    let top=if duct {40.0} else {20.0}
+    let guide:Vec<V>=[]
+    let points=corners([V{x:10.0,y:10.0}],false)
+    for p in points {
+        guide.push(p)
+        let t=if duct {rotate_flat(p,std.f64.PI/4.0)} else {V{x:-p.y,y:p.x}}
+        let s=if duct {12.0/std.f64.sqrt(200.0)} else {1.0}
+        guide.push(V{x:s*t.x,y:s*t.y,z:top})
+    }
+    polygon_walls(mut w,mut f,guide,bezier_basis(2),2,false)?
+    polygon_finish(move w,move f,0.0,top)?
+}
+
+pub fn guide_bench(id:str) -> str fails {Error} {
+    match id {
+        "loft/slab-pinched-on-four-guides" => rectangular_guides([V{x:12.0,y:3.2},V{x:18.0,y:-2.8,z:8.0},
+            V{x:15.0,y:0.2,z:19.0},V{x:3.0,y:12.2,z:24.0}])?
+        "loft/square-spire-on-four-guides" => rectangular_guides([V{x:9.0,y:9.0},V{x:15.0,y:15.0,z:8.0},
+            V{x:12.0,y:12.0,z:19.0},V{z:24.0}])?
+        "loft/square-joined-a-corner-on" => paired_squares(false)?
+        "sweep/twisted-duct" => paired_squares(true)?
+        "sweep/hollow-reducer" => {
+            let w=raised(true)
+            let f=Skins{}
+            polygon_walls(mut w,mut f,corners([V{x:12.0,y:12.0},V{x:6.0,y:6.0,z:40.0}],false),bezier_basis(2),2,false)?
+            polygon_walls(mut w,mut f,corners([V{x:10.0,y:10.0},V{x:4.0,y:4.0,z:40.0}],true),bezier_basis(2),2,true)?
+            polygon_finish(move w,move f,0.0,40.0)?
+        }
+        "loft/three-rectangles-with-a-round-hole" => {
+            let w=raised(false)
+            let f=Skins{}
+            let path=corners([V{x:20.0,y:20.0},V{x:15.0,y:11.0,z:12.0},V{x:22.0,y:21.0,z:36.0}],false)
+            let v=equal_spans(1,2)
+            polygon_walls(mut w,mut f,path,v,3,false)?
+            let bore=oval_side(mut w,[parallel(10.0,0.0),parallel(5.0,12.0),parallel(12.0,36.0)],v,mut f.walls,false)?
+            cap_hole(mut w,mut f.bottom,bore[0],false)
+            cap_hole(mut w,mut f.top,bore[1],true)
+            polygon_finish(move w,move f,0.0,36.0)?
+        }
+        "loft/twisted-tapering-square" => twisted_loop(corners([V{x:15.0,y:15.0}],false),1.0/3.0,std.f64.PI,40.0,0.0)?
+        "loft/twisted-thin-blade" => twisted_loop(corners([V{x:20.0,y:0.2}],false),1.0,2.0*std.f64.PI,60.0,0.0)?
+        "loft/twisted-rotor-with-open-keyway" => twisted_loop([
+            V{x:-4.0,y:-3.0},V{x:4.0,y:-3.0},V{x:4.0,y:3.0},V{x:1.0,y:3.0},
+            V{x:1.0,y:2.0},V{x:-1.0,y:2.0},V{x:-1.0,y:3.0},V{x:-4.0,y:3.0}],
+            1.0,1.5*std.f64.PI,12.0,1.0)?
+        _ => fail Error{reason:"unknown rail loft"}
+    }
+}
+

@@ -1,0 +1,173 @@
+namespace garnet
+
+// A cylindrical drill crossing the side wall of a finite right frustum.
+// Coordinates x,y are in the disk normal to the drill; u runs along
+// its axis. The common normal meets the two axes at z=z0 and u=0.
+// In the frustum frame X=c*x+s*u, Y=d+y and Z=z0-s*x+c*u. Hence
+//
+//     X²+Y² - (R+k*(Z-z0))² = m*(u-mid)² - D/m,
+//     D = (s*R-k*x)² - m*(d+y)², m=s²-(k*c)².
+//
+// Both roots are regular graphs over the disk if the two linear factors
+// of D stay positive there. Clipped and tangent drills need other charts.
+@derive(Copy)
+priv struct XdSetup {
+    cone:PrimitivePatch,drill:PrimitivePatch,
+    f:Placement,c:f64,s:f64,d:f64,z0:f64,shift:f64,k:f64,m:f64,r:f64
+}
+@derive(Copy)
+priv struct XdChord {mid:f64,half:f64,root:f64}
+
+priv fn xd_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    (a.kind==4 && b.kind==2) || (b.kind==4 && a.kind==2)
+}
+
+priv fn xd_chord(g:XdSetup,x:f64,y:f64) -> XdChord {
+    let l=g.s*g.r-g.k*x
+    let root=std.f64.sqrt(l*l-g.m*(g.d+y)*(g.d+y))
+    let t=g.k*g.r-g.s*(1.0+g.k*g.k)*x
+    .{mid:g.c*t/g.m,half:root/g.m,root}
+}
+
+priv fn xd_setup(a:PrimitivePatch,b:PrimitivePatch) -> XdSetup fails {RectError} {
+    let cone=if a.kind==4 {a} else {b}
+    let drill=if a.kind==4 {b} else {a}
+    let e=cone.f.z
+    let w=drill.f.z
+    let c=rx_dot(e,w)
+    let s=rx_len(rx_cross(e,w))
+    let k=(cone.top-cone.r)/cone.h
+    let m=s*s-c*c*k*k
+    if !(m>1e-8) {fail .Unsupported}
+    let n=rx_scale(rx_cross(e,w),1.0/s)
+    let v=rx_sub(drill.f.origin,cone.f.origin)
+    let d=rx_dot(v,n)
+    let shift= -rx_dot(v,rx_cross(n,e))/s
+    let z0=rx_dot(v,e)+shift*c
+    let r=cone.r+k*z0
+    let f=Placement{origin:rx_add(drill.f.origin,rx_scale(w,shift)),x:rx_cross(n,w),y:n,z:w}
+    let g=XdSetup{cone,drill,f,c,s,d,z0,shift,k,m,r}
+    let rad=drill.r
+    let h=std.f64.sqrt(m)
+    let ak=std.f64.abs(k)
+    let ac=std.f64.abs(c)
+    let gap=s*r-h*std.f64.abs(d)-rad*std.f64.hypot(k,h)
+    if !(gap>1e-6*r) {fail .Unsupported}
+
+    // Bound the full rim with a Lipschitz enclosure on each arc.
+    // sqrt(D) >= gap; each differentiated linear factor contributes
+    // at most rad*(|k|+sqrt(m)). Every point of either cone patch is
+    // between two rim points on a generator, so these tests also bound
+    // the patch interiors. The X sign separates the two STEP trims.
+    let rate=rad*(ac*s*(1.0+k*k)+(s*r+ak*rad)*(ak+h)/gap)/m
+    let dt=std.f64.PI/256.0
+    let eps=1e-10*(drill.h+cone.h)
+    let du=rate*dt+eps
+    let dx=(s*rate+ac*rad)*dt+eps
+    let dz=(ac*rate+s*rad)*dt+eps
+    for i in 0..256 {
+        let t=2.0*dt*i.to_f64()
+        let x=rad*std.f64.cos(t)
+        let q=xd_chord(g,x,rad*std.f64.sin(t))
+        let z=z0-s*x+c*q.mid
+        if q.mid+shift-q.half<=du || q.mid+shift+q.half>=drill.h-du ||
+           z-ac*q.half<=dz || z+ac*q.half>=cone.h-dz ||
+           s*q.half<=std.f64.abs(c*x+s*q.mid)+dx {fail .Unsupported}
+    }
+    g
+}
+
+// Side Jacobian for either cone patch is sqrt(1+k²)*rho/sqrt(D).
+// Their sum uses the radius on the chord midpoint. The cylindrical
+// skin is the line integral of chord length around the drill disk.
+priv fn xd_integral(g:XdSetup) -> XIntegral {
+    let result=XIntegral{}
+    let rad=g.drill.r
+    let nodes=[0.1834346424956498f64,0.525532409916329,0.7966664774136267,0.9602898564975363]
+    let weights=[0.362683783378362f64,0.3137066458778873,0.2223810344533745,0.1012285362903763]
+    let dt=std.f64.PI/24.0
+    let dr=rad/12.0
+    let slant=std.f64.hypot(1.0,g.k)
+    for i in 0..24 {
+        for j in 0..8 {
+            let t=dt*(2.0*i.to_f64()+1.0+(if j<4 {-nodes[j]} else {nodes[j-4]}))
+            let ct=std.f64.cos(t)
+            let st=std.f64.sin(t)
+            let w=dt*weights[j%4]
+            result.b+=w*rad*2.0*xd_chord(g,rad*ct,rad*st).half
+            for k in 0..6 {
+                for l in 0..8 {
+                    let r=dr*(2.0*k.to_f64()+1.0+(if l<4 {-nodes[l]} else {nodes[l-4]}))
+                    let x=r*ct
+                    let y=r*st
+                    let q=xd_chord(g,x,y)
+                    let z=q.mid
+                    let area=2.0*slant*(g.r+g.k*(g.c*z-g.s*x))/q.root
+                    let v=2.0*q.half
+                    let term=XIntegral{v,a:area,x:v*x,y:v*y,z:v*z,
+                        xx:v*x*x,yy:v*y*y,zz:v*(z*z+q.half*q.half/3.0),
+                        xy:v*x*y,xz:v*x*z,yz:v*y*z}
+                    x_add(mut result,term,r*dr*w*weights[l%4])
+                }
+            }
+        }
+    }
+    result
+}
+
+priv fn xd_overlap(a:PrimitivePatch,b:PrimitivePatch) -> Overlap fails {RectError} {
+    let q=xd_integral(xd_setup(a,b)?)
+    if a.kind==4 {.{v:q.v,a:q.a,b:q.b}} else {.{v:q.v,a:q.b,b:q.a}}
+}
+
+priv fn xd_point(g:XdSetup,sign:f64,t:f64) -> XSample {
+    let x=g.drill.r*std.f64.cos(t)
+    let y=g.drill.r*std.f64.sin(t)
+    let q=xd_chord(g,x,y)
+    let u=q.mid+sign*q.half
+    let dl=g.k*y*(g.s*g.r-g.k*x)-g.m*x*(g.d+y)
+    let du=(g.c*g.s*(1.0+g.k*g.k)*y+sign*dl/q.root)/g.m
+    let p=rx_world(g.f,.{x,y,z:u})
+    let d=rx_add(rx_add(rx_scale(g.f.x,-y),rx_scale(g.f.y,x)),rx_scale(g.f.z,du))
+    .{p,d}
+}
+
+// A polar triangulation on each graph shares its last ring with the
+// cylindrical wall. At a pole all radial strips use one vertex.
+priv fn xd_mesh(g:XdSetup,tol:f64) -> str fails {RectError} {
+    let rad=g.drill.r
+    let n=std.num.max(12.0,std.f64.ceil(1.5*std.f64.sqrt(rad/tol)))
+    if !(n<=125.0) {fail .Unsupported}
+    let rows=n.to_u64()
+    let cols=8*rows
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let chord=xd_chord(g,0.0,0.0)
+    for sign in [-1.0f64,1.0] {
+        mesh.positions.push(rx_array(rx_add(g.f.origin,rx_scale(g.f.z,chord.mid+sign*chord.half))))
+    }
+    for j in 1..=rows {
+        let r=rad*j.to_f64()/n
+        for i in 0..cols {
+            let t=2.0*std.f64.PI*i.to_f64()/cols.to_f64()
+            let x=r*std.f64.cos(t)
+            let y=r*std.f64.sin(t)
+            let q=xd_chord(g,x,y)
+            for sign in [-1.0f64,1.0] {
+                mesh.positions.push(rx_array(rx_world(g.f,.{x,y,z:q.mid+sign*q.half})))
+            }
+            let a=2+2*((j-1)*cols+i)
+            let b=2+2*((j-1)*cols+(i+1)%cols)
+            let c=if j==1 {0} else {a-2*cols}
+            let d=if j==1 {0} else {b-2*cols}
+            x_link(mut mesh,b,a,c)
+            x_link(mut mesh,b,c,d)
+            x_link(mut mesh,c+1,a+1,b+1)
+            x_link(mut mesh,d+1,c+1,b+1)
+            if j==rows {
+                x_link(mut mesh,a,b,b+1)
+                x_link(mut mesh,a,b+1,a+1)
+            }
+        }
+    }
+    std.json.encode(mesh)
+}

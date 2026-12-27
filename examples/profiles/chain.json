@@ -1,0 +1,18 @@
+{
+  "pitch": 0.8,
+  "features": [
+    {"id":"foot","op":"base","kind":"box","length":94,"width":60,"height":26},
+    {"id":"hub","op":"join","kind":"circle","length":32,"height":19,"anchor":"foot","face":"top","at":{"x":-18,"y":0,"z":7.5}},
+    {"id":"hub-rim","op":"finish","kind":"rim","anchor":"hub","edge":"top","rim":2.5},
+    {"id":"hub-root","op":"finish","kind":"seam","anchor":"hub","blend":2.5},
+    {"id":"pin","op":"join","kind":"circle","length":13,"height":13,"anchor":"hub","face":"top","at":{"x":0,"y":0,"z":4.5}},
+    {"id":"pin-round","op":"finish","kind":"rim","anchor":"pin","edge":"top","rim":1.5},
+    {"id":"pin-root","op":"finish","kind":"seam","anchor":"pin","blend":1.5},
+    {"id":"bevel","op":"finish","kind":"chamfer","anchor":"foot","chamfer":15},
+    {"id":"angled","op":"join","profile":"pin","height":19,"anchor":"foot","face":"chamfer","at":{"x":0,"y":0,"z":7.5}},
+    {"id":"angled-root","op":"finish","kind":"seam","anchor":"angled","blend":1.5},
+    {"id":"angled-rim","op":"finish","kind":"rim","anchor":"angled","edge":"top","rim":1.6},
+    {"id":"bore","op":"cut","kind":"circle","length":6.5,"height":26,"anchor":"angled","face":"top","at":{"x":0,"y":0,"z":-10}},
+    {"id":"lip","op":"finish","kind":"seam","anchor":"bore","blend":0.7}
+  ]
+}

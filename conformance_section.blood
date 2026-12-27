@@ -1,0 +1,194 @@
+namespace garnet
+
+priv fn rx_visit(mut filled:Vec<bool>, mut pending:Vec<u64>, i:u64) {
+    if filled[i] {
+        filled[i] = false
+        pending.push(i)
+    }
+}
+
+/// Count 3D components by face adjacency. On a valid oriented manifold the
+/// remaining shells enclose voids, and twice the body's Euler characteristic
+/// is that of its boundary.
+pub fn RectBody.betti(s:RectBody) -> Vec<i64> fails { RectError } {
+    if s.cells.is_empty() { return [0,0,0] }
+    let empty:Vec<Brick> = []
+    let x = rx_levels(s.cells,empty,0)
+    let y = rx_levels(s.cells,empty,1)
+    let z = rx_levels(s.cells,empty,2)
+    let nx = x.len()-1
+    let ny = y.len()-1
+    let plane = nx*ny
+    let n = plane*(z.len()-1)
+    let filled = rx_marks(s.cells,x,y,z,n)?
+    let pending:Vec<u64> = []
+    let count:i64 = 0
+    for i in 0..n {
+        if !filled[i] { continue }
+        count += 1
+        pending.clear()
+        rx_visit(mut filled,mut pending,i)
+        let j:u64 = 0
+        while j < pending.len() {
+            let h = pending[j]
+            j += 1
+            if h%nx>0 { rx_visit(mut filled,mut pending,h-1) }
+            if h%nx+1<nx { rx_visit(mut filled,mut pending,h+1) }
+            if h%plane>=nx { rx_visit(mut filled,mut pending,h-nx) }
+            if h%plane+nx<plane { rx_visit(mut filled,mut pending,h+nx) }
+            if h>=plane { rx_visit(mut filled,mut pending,h-plane) }
+            if h+plane<n { rx_visit(mut filled,mut pending,h+plane) }
+        }
+    }
+    let t = s.topology()
+    [count,t.shells.to_i64()-t.euler/2,t.shells.to_i64()-count]
+}
+
+priv fn rx_corner(r:Brick,i:u64) -> XYZ {
+    XYZ {
+        x:if i%2==0 {r.lo.x} else {r.hi.x},
+        y:if (i/2)%2==0 {r.lo.y} else {r.hi.y},
+        z:if i<4 {r.lo.z} else {r.hi.z},
+    }
+}
+
+priv fn rx_cut_points(f:Placement,r:Brick,origin:XYZ,unit:XYZ) -> Vec<XYZ> {
+    let points:Vec<XYZ> = []
+    let corners:Vec<XYZ> = []
+    let levels:Vec<f64> = []
+    for i in 0..8 {
+        let p = rx_world(f,rx_corner(r,i))
+        let d = rx_dot(rx_sub(p,origin),unit)
+        corners.push(p)
+        if std.f64.abs(d)<=1.0e-11 {
+            levels.push(0.0)
+            points.push(p)
+        } else { levels.push(d) }
+    }
+    for i in 0..8 {
+        for stride in [1u64,2,4] {
+            if i & stride != 0 { continue }
+            let j = i+stride
+            let a = levels[i]
+            let b = levels[j]
+            if a*b<0.0 {
+                points.push(rx_add(corners[i],rx_scale(rx_sub(corners[j],corners[i]),a/(a-b))))
+            }
+        }
+    }
+    if points.len()<3 { return [] }
+    let center = rx_zero()
+    for p in points { center = rx_add(center,p) }
+    let o = rx_scale(center,1.0/points.len().to_f64())
+    let x = rx_sub(points[0],o)
+    let y = rx_cross(unit,x)
+    points.sort_by { (a:XYZ,b:XYZ) -> Ordering =>
+        let u = rx_sub(a,o)
+        let v = rx_sub(b,o)
+        let aa = std.f64.atan2(rx_dot(u,y),rx_dot(u,x))
+        let bb = std.f64.atan2(rx_dot(v,y),rx_dot(v,x))
+        if aa < bb { .Less } else if aa > bb { .Greater } else { .Equal }
+    }
+    points
+}
+
+/// Each cell contributes one convex polygon. Exact face coincidences are
+/// counted once by keeping a single representative for each radial column.
+pub fn RectBody.section_area(s:RectBody,origin:XYZ,normal:XYZ) -> f64 fails { RectError } {
+    let length = rx_len(normal)
+    if length==0.0 { fail .Invalid }
+    let unit = rx_scale(normal,1.0/length)
+    let f = s.frame
+    let dir = XYZ {x:rx_dot(f.x,unit), y:rx_dot(f.y,unit), z:rx_dot(f.z,unit)}
+    let axis:u64 = 3
+    for i in 0..3 {
+        if std.f64.abs(rx_at(dir,(i+1)%3)) <= 1.0e-14 && std.f64.abs(rx_at(dir,(i+2)%3)) <= 1.0e-14 { axis=i }
+    }
+    let sum = 0.0
+    let seen:Set<str> = Set.new()
+    for cell in s.cells {
+        let ring = rx_cut_points(f,cell,origin,unit)
+        if ring.is_empty() { continue }
+        if axis<3 {
+            let u = rx_at(cell.lo,(axis+1)%3)
+            let v = rx_at(cell.lo,(axis+2)%3)
+            if !seen.insert("$u/$v") { continue }
+        }
+        for k in 1..(ring.len()-1) {
+            let n = rx_cross(rx_sub(ring[k],ring[0]),rx_sub(ring[k+1],ring[0]))
+            sum += rx_len(n)*0.5
+        }
+    }
+    sum
+}
+
+// The same lattice edge is interpolated in the same positive direction in
+// every incident brick. Preserve its exact computed point, without welding
+// nearby vertices or relying on a distance threshold for the joins.
+priv fn rx_endpoint(mut ids:Map<str,u64>,mut points:Vec<XYZ>,p:XYZ) -> u64 {
+    let key=std.json.encode(rx_array(p))
+    if ids.lookup(key) is .Some(index) { return index }
+    let index=points.len()
+    points.push(p)
+    ids.insert(key,index)
+    index
+}
+
+// Each material brick cuts a counter-clockwise polygon. Equal directed edges
+// on a coincident cut are the same edge. Opposite pairs are interior cuts.
+priv fn rx_cell_curves(s:RectBody,origin:XYZ,unit:XYZ) -> Vec<Vec<Vec<f64>>> {
+    let ids:Map<str,u64> = Map.new()
+    let points:Vec<XYZ> = []
+    let seen:Set<HalfEdge> = Set.new()
+    let edges:Vec<HalfEdge> = []
+    for r in s.cells {
+        let ring=rx_cut_points(s.frame,r,origin,unit)
+        if ring.is_empty() {continue}
+        let from=rx_endpoint(mut ids,mut points,ring[ring.len()-1])
+        for p in ring {
+            let to=rx_endpoint(mut ids,mut points,p)
+            let edge=HalfEdge {source:from,target:to}
+            if from!=to && seen.insert(edge) {edges.push(edge)}
+            from=to
+        }
+    }
+    let out:Vec<Vec<Vec<f64>>> = []
+    for edge in edges {
+        let reverse=HalfEdge {source:edge.target,target:edge.source}
+        if !seen.contains(reverse) {out.push([rx_array(points[edge.source]),rx_array(points[edge.target])])}
+    }
+    out
+}
+
+/// One line segment per crossed boundary quad, omitting interior lattice faces.
+pub fn RectBody.section(s:RectBody,origin:XYZ,normal:XYZ) -> Vec<Vec<Vec<f64>>> fails { RectError } {
+    let length = rx_len(normal)
+    if length==0.0 { fail .Invalid }
+    let unit = rx_scale(normal,1.0/length)
+    let out:Vec<Vec<Vec<f64>>> = []
+    if s.cells.len()==1 {
+        let ring = rx_cut_points(s.frame,s.cells[0],origin,unit)
+        if !ring.is_empty() {
+            let line:Vec<Vec<f64>> = []
+            for p in ring { line.push(rx_array(p)) }
+            line.push(rx_array(ring[0]))
+            out.push(move line)
+        }
+        return out
+    }
+    for q in s.quads() {
+        let ids = [q.a,q.b,q.c,q.d]
+        let path:Vec<Vec<f64>> = []
+        for i in 0..4 {
+            let a = s.points_mm[ids[i]]
+            let b = s.points_mm[ids[(i+1)%4]]
+            let u = rx_dot(rx_sub(a,origin),unit)
+            let v = rx_dot(rx_sub(b,origin),unit)
+            if std.f64.abs(u)<=1.0e-11 { return rx_cell_curves(s,origin,unit) }
+            if u*v<0.0 { path.push(rx_array(rx_add(a,rx_scale(rx_sub(b,a),u/(u-v))))) }
+        }
+        if path.len()==2 { out.push(move path) }
+    }
+    out
+}
+

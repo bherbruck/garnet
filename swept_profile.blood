@@ -1,0 +1,237 @@
+namespace garnet
+
+// Segment data remains analytic. The independent polygonal tracing is used
+// for broad phase intersection tests and for tessellation.
+@derive(std.Json)
+priv struct SwArc {pub center:Vec<f64>,pub radius:f64,pub start:f64,pub sweep:f64}
+@derive(std.Json)
+priv struct SwConic {pub a:Vec<f64>,pub apex:Vec<f64>,pub b:Vec<f64>,pub w:f64}
+@derive(std.Json)
+priv struct SwSpline {pub ctrl:Vec<Vec<f64>>,pub degree:u64,pub knots:Vec<f64>}
+@derive(std.Json)
+priv struct SwEdge {
+    pub gn:Option<SwGn> = .None,
+    pub line:Vec<Vec<f64>>=[],
+    pub arc:Option<SwArc> = .None, pub conic:Option<SwConic> = .None,
+    pub spline:Option<SwSpline> = .None
+}
+@derive(Copy)
+priv struct SwJet {p:XYZ,t:XYZ}
+priv fn sw_xy(q:[f64]) -> XYZ fails {RectError} {
+    if q.len()!=2 {fail .Invalid}
+    .{x:q[0],y:q[1],z:0.0}
+}
+priv fn sw_mix(a:XYZ,b:XYZ,t:f64) -> XYZ {rx_add(a,rx_scale(rx_sub(b,a),t))}
+priv fn sw_validate_spline(s:SwSpline,d:u64) fails {RectError} {
+    let n=s.ctrl.len()
+    let k=s.degree
+    if k<1 || n<=k || s.knots.len()!=n+k+1 {fail .Invalid}
+    if k>16 || n>2048 {fail .Unsupported}
+    for q in s.ctrl {if q.len()!=d {fail .Invalid}}
+    for j in 1..s.knots.len() {
+        if s.knots[j]<s.knots[j-1] || (j>k && s.knots[j]==s.knots[j-k-1]) {fail .Invalid}
+    }
+    if s.knots[k]>=s.knots[n] {fail .Invalid}
+}
+// Differentiate each affine step of de Boor using its active knot span.
+priv fn sw_curve(s:SwSpline,i:u64,u:f64) -> SwJet {
+    let d=s.degree
+    let work:Vec<SwJet>=[]
+    for k in 0..d+1 {
+        let a=s.ctrl[i-d+k].view_of()
+        work.push(.{p:.{x:a[0],y:a[1],z:if a.len()==3 {a[2]} else {0.0}},t:rx_zero()})
+    }
+    for pass in 1..d+1 {
+        for j in 0..d-pass+1 {
+            let k=d-j
+            let a=work[k-1]
+            let b=work[k]
+            let left=s.knots[i-d+k]
+            let inv=1.0/(s.knots[i+k+1-pass]-left)
+            let w=(u-left)*inv
+            work[k]=.{p:sw_mix(a.p,b.p,w),t:rx_add(sw_mix(a.t,b.t,w),rx_scale(rx_sub(b.p,a.p),inv))}
+        }
+    }
+    work[d]
+}
+priv fn sw_jet(e:SwEdge,span:u64,u:f64) -> SwJet fails {RectError} {
+    if e.gn is .Some(g) {return sw_gn(g,u)?}
+    if e.arc is .Some(c) {
+        let theta=c.start+u*c.sweep
+        let x=c.radius*std.f64.cos(theta)
+        let y=c.radius*std.f64.sin(theta)
+        return .{p:.{x:c.center[0]+x,y:c.center[1]+y,z:0.0},t:.{x:-y*c.sweep,y:x*c.sweep,z:0.0}}
+    }
+    if e.spline is .Some(s) {return sw_curve(s,span,u)}
+    if e.conic is .Some(c) {
+        let a=sw_xy(c.a)?
+        let b=sw_xy(c.b)?
+        let m=rx_scale(sw_xy(c.apex)?,c.w)
+        let v=1.0-u
+        let den=v*v+2.0*u*v*c.w+u*u
+        let p=rx_scale(sw_mix(sw_mix(a,m,u),sw_mix(m,b,u),u),1.0/den)
+        let dp=rx_scale(sw_mix(rx_sub(m,a),rx_sub(b,m),u),2.0)
+        let t=rx_scale(rx_sub(dp,rx_scale(p,2.0*(v-u)*(c.w-1.0))),1.0/den)
+        return .{p,t}
+    }
+    let a=sw_xy(e.line[0])?
+    let b=sw_xy(e.line[1])?
+    .{p:sw_mix(a,b,u),t:rx_sub(b,a)}
+}
+
+priv struct SwProfile {
+    loops:Vec<Vec<XYZ>>=[], area:f64=0.0, perimeter:f64=0.0,
+    mx:f64=0.0,my:f64=0.0,xx:f64=0.0,xy:f64=0.0,yy:f64=0.0,
+    torsion:f64=0.0,radial:f64=0.0,helix:f64=0.0,taper:f64=0.0,
+    low:XYZ,high:XYZ
+}
+// Integrate p cross p' around the section, sweeping radial segments
+// from the origin. A moment of total degree n has divisor n+2.
+priv fn sw_integrate(mut p:SwProfile,j:SwJet,w:f64,rise:f64,slope:f64) {
+    let x=j.p.x
+    let y=j.p.y
+    let det=rx_cross(j.p,j.t).z
+    let len=rx_len(j.t)
+    let v=w*det
+    p.area+=v*0.5
+    p.mx+=v*x/3.0
+    p.my+=v*y/3.0
+    p.xx+=v*x*x*0.25
+    p.xy+=v*x*y*0.25
+    p.yy+=v*y*y*0.25
+    p.perimeter+=w*len
+    p.radial+=w*x*len
+    p.helix+=w*std.f64.hypot(x*len,rise*j.t.x)
+    p.torsion+=w*std.f64.hypot(len,slope*rx_dot(j.p,j.t))
+    p.taper+=w*std.f64.hypot(len,slope*det)
+}
+priv fn sw_interval(mut p:SwProfile,mut ring:Vec<XYZ>,e:SwEdge,i:u64,a:f64,b:f64,n:u64,rise:f64,slope:f64) fails {RectError} {
+    let first=sw_jet(e,i,a)?.p
+    if ring.is_empty() {ring.push(first)}
+    else if rx_len(rx_sub(first,ring[ring.len()-1]))>1e-7 {fail .Invalid}
+    let nodes=[-0.8611363115940526f64,-0.3399810435848563,0.3399810435848563,0.8611363115940526]
+    let weights=[0.34785484513745385f64,0.6521451548625461,0.6521451548625461,0.34785484513745385]
+    let dt=(b-a)/n.to_f64()
+    for k in 0..n {
+        let u=a+k.to_f64()*dt
+        for j in 0..4 {
+            let t=u+0.5*(1.0+nodes[j])*dt
+            sw_integrate(mut p,sw_jet(e,i,t)?,0.5*weights[j]*dt,rise,slope)
+        }
+        let end=sw_jet(e,i,u+dt)?.p
+        if rx_len(rx_sub(end,ring[ring.len()-1]))<1e-14 {fail .Invalid}
+        ring.push(end)
+        p.low=rx_min(p.low,end)
+        p.high=rx_max(p.high,end)
+    }
+}
+priv fn sw_edge(mut p:SwProfile,mut ring:Vec<XYZ>,e:SwEdge,rise:f64,slope:f64) fails {RectError} {
+    if e.arc is .Some(c) {
+        if c.center.len()!=2 || !(c.radius>0.0 && std.f64.abs(c.sweep)>0.0 && std.f64.abs(c.sweep)<=2.0*std.f64.PI+1e-13) {fail .Invalid}
+        let count=std.f64.ceil(16.0*std.f64.abs(c.sweep)).to_u64()
+        sw_interval(mut p,mut ring,e,0,0.0,1.0,count,rise,slope)?
+    } else if e.gn is .Some(_) {
+        sw_interval(mut p,mut ring,e,0,0.0,1.0,64,rise,slope)?
+    } else if e.conic is .Some(c) {
+        if !(c.w>0.0) {fail .Invalid}
+        sw_interval(mut p,mut ring,e,0,0.0,1.0,32,rise,slope)?
+    } else if e.spline is .Some(s) {
+        sw_validate_spline(s,2)?
+        for j in s.degree..s.ctrl.len() {
+            let a=s.knots[j]
+            let b=s.knots[j+1]
+            if a<b {sw_interval(mut p,mut ring,e,j,a,b,if s.degree==1 {1} else {12},rise,slope)?}
+        }
+    } else {
+        if e.line.is_empty() {fail .Unsupported}
+        if e.line.len()!=2 {fail .Invalid}
+        sw_interval(mut p,mut ring,e,0,0.0,1.0,1,rise,slope)?
+    }
+}
+
+priv fn sw_inside(ring:[XYZ],p:XYZ) -> bool {
+    let inside=false
+    let a=ring[ring.len()-1]
+    for b in ring {
+        if (a.y>p.y)!=(b.y>p.y) && p.x<a.x+(b.x-a.x)*(p.y-a.y)/(b.y-a.y) {inside= !inside}
+        a=b
+    }
+    inside
+}
+priv fn sw_crosses(a:XYZ,b:XYZ,c:XYZ,d:XYZ) -> bool {
+    if std.num.max(a.x,b.x)<std.num.min(c.x,d.x) || std.num.max(c.x,d.x)<std.num.min(a.x,b.x) ||
+        std.num.max(a.y,b.y)<std.num.min(c.y,d.y) || std.num.max(c.y,d.y)<std.num.min(a.y,b.y) {return false}
+    let x=rx_sub(b,a)
+    let y=rx_sub(d,c)
+    rx_cross(x,rx_sub(c,a)).z*rx_cross(x,rx_sub(d,a)).z<=0.0 &&
+    rx_cross(y,rx_sub(a,c)).z*rx_cross(y,rx_sub(b,c)).z<=0.0
+}
+priv fn sw_profile(src:[Vec<SwEdge>],rise:f64,slope:f64) -> SwProfile fails {RectError} {
+    if src.is_empty() {fail .Invalid}
+    let big=XYZ {x:1e100,y:1e100,z:0.0}
+    let p=SwProfile {low:big,high:rx_scale(big,-1.0)}
+    for edges in src {
+        let before=p.area
+        let ring:Vec<XYZ>=[]
+        for i in 0..edges.len() {
+            let e=edges[i]
+            if e.arc is .Some(a) && edges[(i+1)%edges.len()].arc is .Some(b) {
+                if a.center.len()==2 && b.center.len()==2 && a.center[0]==b.center[0] && a.center[1]==b.center[1] &&
+                    a.radius==b.radius && a.sweep*b.sweep<0.0 {fail .Invalid}
+            }
+            sw_edge(mut p,mut ring,e,rise,slope)?
+        }
+        if ring.len()<4 || rx_len(rx_sub(ring[0],ring[ring.len()-1]))>1e-7 {fail .Invalid}
+        let _=ring.pop() ?? fail .Invalid
+        let n=ring.len()
+        if n>65536 {fail .Unsupported}
+        if n>1024 {sw_large_ring(ring)?}
+        if (p.area>before)!=p.loops.is_empty() || p.area==before {fail .Invalid}
+        for i in 0..n {
+            let a=ring[i]
+            let b=ring[(i+1)%n]
+            for j in 0..(if n>1024 {0u64} else {i}) {
+                if j+1==i || (j==0 && i+1==n) {continue}
+                if sw_crosses(a,b,ring[j],ring[j+1]) {fail .Invalid}
+            }
+            for prior in p.loops {
+                for j in 0..prior.len() {
+                    if sw_crosses(a,b,prior[j],prior[(j+1)%prior.len()]) {fail .Invalid}
+                }
+            }
+        }
+        for k in 0..p.loops.len() {
+            if sw_inside(p.loops[k],ring[0])!=(k==0) || (k!=0 && sw_inside(ring,p.loops[k][0])) {fail .Invalid}
+        }
+        p.loops.push(move ring)
+    }
+    if !(p.area>0.0 && std.f64.is_finite(p.area+p.perimeter)) {fail .Invalid}
+    p
+}
+// Sweep projected chord intervals for large contours. Only overlapping
+// x-intervals can intersect, so this visits the same potential pairs
+// as the quadratic small-ring test without changing winding semantics.
+@derive(Copy)
+priv struct SwInterval {k:u64,lo:f64,hi:f64}
+priv fn sw_large_ring(ring:[XYZ]) fails {RectError} {
+    let n=ring.len()
+    let spans:Vec<SwInterval>=[]
+    for i in 0..n {
+        let x=ring[i].x
+        let y=ring[(i+1)%n].x
+        spans.push(.{k:i,lo:std.num.min(x,y),hi:std.num.max(x,y)})
+    }
+    spans.sort_by {(a:SwInterval,b:SwInterval)->Ordering=>if a.lo<b.lo {.Less} else if a.lo>b.lo {.Greater} else {.Equal}}
+    for i in 0..n {
+        let a=spans[i]
+        let k=a.k
+        for j in i+1..n {
+            let b=spans[j]
+            if b.lo>a.hi {break}
+            let l=b.k
+            if (l+1)%n==k || (k+1)%n==l {continue}
+            if sw_crosses(ring[k],ring[(k+1)%n],ring[l],ring[(l+1)%n]) {fail .Invalid}
+        }
+    }
+}
+

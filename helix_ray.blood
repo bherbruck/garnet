@@ -1,0 +1,136 @@
+namespace garnet
+
+// Intersections of a ray with the cylindrical or conical generator
+// r(t) = c + k t. Extraneous roots will be removed by cell membership.
+priv fn hx_radial_roots(mut roots:Vec<f64>,p:XYZ,d:XYZ,c:f64,k:f64) {
+    let a=d.x*d.x+d.y*d.y-k*k
+    let b=p.x*d.x+p.y*d.y-c*k
+    let e=p.x*p.x+p.y*p.y-c*c
+    if a==0.0 {
+        if b!=0.0 {roots.push(-0.5*e/b)}
+        return
+    }
+    let disc=b*b-a*e
+    if disc<=0.0 {return}
+    let q=if b<0.0 {-b+std.f64.sqrt(disc)} else {-b-std.f64.sqrt(disc)}
+    roots.push(q/a)
+    roots.push(e/q)
+}
+priv fn hx_deriv(p:XYZ,d:XYZ,slope:f64,rise:f64) -> f64 {
+    let r=std.f64.hypot(p.x,p.y)
+    d.z-slope*(p.x*d.x+p.y*d.y)/r-rise*rx_cross(p,d).z/(r*r)
+}
+priv fn hx_phase(h:HxFlanks,p:XYZ,slope:f64,z0:f64,base:f64) -> f64 {
+    let theta=base+hx_wrap(std.f64.atan2(p.y,p.x)-base+std.f64.PI)-std.f64.PI
+    (p.z-z0-slope*(std.f64.hypot(p.x,p.y)-h.ri))/h.rise-theta+h.phi
+}
+// On a chord away from the axis the phase derivative's extrema
+// satisfy 2*rise*dr/dt = slope*cross(p,d). Since dr/dt is monotone,
+// at most one split is needed to isolate every stationary point.
+priv fn hx_flank_roots(mut cuts:Vec<f64>,h:HxFlanks,p:XYZ,d:XYZ,slope:f64,z0:f64,lo:f64,hi:f64) fails {RectError} {
+    let v=d.x*d.x+d.y*d.y
+    let dot=p.x*d.x+p.y*d.y
+    let cross=rx_cross(p,d).z
+    let k=slope*cross/(2.0*h.rise)
+    let limits:Vec<f64>=[lo,hi]
+    if k*k<v {
+        let t=(k*std.f64.abs(cross)/std.f64.sqrt(v-k*k)-dot)/v
+        if t>lo && t<hi {limits.push(t)}
+    }
+    let monotone=hx_sorted(mut limits)
+    let points:Vec<f64>=[lo,hi]
+    for i in 1..monotone.len() {
+        let a=monotone[i-1]
+        let b=monotone[i]
+        let x=hx_deriv(rx_add(p,rx_scale(d,a)),d,slope,h.rise)
+        let y=hx_deriv(rx_add(p,rx_scale(d,b)),d,slope,h.rise)
+        if x*y>0.0 {continue}
+        for j in 0..54 {
+            let t=0.5*(a+b)
+            if (hx_deriv(rx_add(p,rx_scale(d,t)),d,slope,h.rise)>0.0)==(x>0.0) {a=t} else {b=t}
+        }
+        points.push(0.5*(a+b))
+    }
+    let parts=hx_sorted(mut points)
+    for i in 1..parts.len() {
+        let a=parts[i-1]
+        let b=parts[i]
+        let mid=rx_add(p,rx_scale(d,0.5*(a+b)))
+        let phi=std.f64.atan2(mid.y,mid.x)
+        let x=hx_phase(h,rx_add(p,rx_scale(d,a)),slope,z0,phi)
+        let y=hx_phase(h,rx_add(p,rx_scale(d,b)),slope,z0,phi)
+        let first=std.f64.ceil(std.num.min(x,y)/hx_tau())
+        let last=std.f64.floor(std.num.max(x,y)/hx_tau())
+        if last<first {continue}
+        if last-first>2048.0 {fail .Unsupported}
+        for j in 0..(last-first).to_u64()+1 {
+            let level=(first+j.to_f64())*hx_tau()
+            let l=a
+            let r=b
+            for step in 0..54 {
+                let t=0.5*(l+r)
+                if (hx_phase(h,rx_add(p,rx_scale(d,t)),slope,z0,phi)>level)==(y>x) {r=t} else {l=t}
+            }
+            cuts.push(0.5*(l+r))
+        }
+    }
+}
+priv fn hx_thread_roots(mut cuts:Vec<f64>,h:HxFlanks,p:XYZ,d:XYZ,far:f64) fails {RectError} {
+    let bounds:Vec<f64>=[0.0,far]
+    for r in [h.ri,h.ro] {hx_radial_roots(mut bounds,p,d,r,0.0)}
+    let parts=hx_sorted(mut bounds)
+    for t in parts {cuts.push(t)}
+    for theta in [h.phi,h.phi+h.total] {
+        let n=pr_xy(-std.f64.sin(theta),std.f64.cos(theta))
+        if rx_dot(n,d)!=0.0 {cuts.push(-rx_dot(n,p)/rx_dot(n,d))}
+    }
+    for i in 1..parts.len() {
+        let a=parts[i-1]
+        let b=parts[i]
+        if a<0.0 || b>far {continue}
+        let q=rx_add(p,rx_scale(d,0.5*(a+b)))
+        let r=std.f64.hypot(q.x,q.y)
+        if r<h.ri || r>h.ro {continue}
+        hx_flank_roots(mut cuts,h,p,d,h.slope1,h.h1,a,b)?
+        hx_flank_roots(mut cuts,h,p,d,h.slope2,h.h2,a,b)?
+    }
+}
+priv fn hx_raycast(f:Placement,nodes:[HxNode],pts:[XYZ]) -> Vec<f64> fails {RectError} {
+    let p=pr_local(f,pts[0])
+    let d=rx_inverse(f,rb_unit(pts[1])?)
+    let size=0.0
+    for n in nodes {
+        for e in n.path {
+            if e.r!=0.0 || n.kind==2 {fail .Unsupported}
+            size=std.num.max(size,rx_len(e.a)+std.f64.abs(n.z)+n.rise*n.angle)
+        }
+    }
+    let far=rx_len(p)+size+1.0
+    let cuts:Vec<f64>=[0.0,far]
+    for n in nodes {
+        if n.kind==1 {hx_thread_roots(mut cuts,hx_flanks(n)?,p,d,far)?}
+        else if n.kind==0 {
+            for e in n.path {
+                if e.a.y==e.b.y {
+                    if d.z!=0.0 {cuts.push((n.z+e.a.y-p.z)/d.z)}
+                } else {
+                    let slope=(e.b.x-e.a.x)/(e.b.y-e.a.y)
+                    hx_radial_roots(mut cuts,p,d,e.a.x+slope*(p.z-n.z-e.a.y),slope*d.z)
+                }
+            }
+        }
+    }
+    let ordered=hx_sorted(mut cuts)
+    let result:Vec<f64>=[]
+    let inside=false
+    for i in 1..ordered.len() {
+        let t=ordered[i-1]
+        if t<0.0 || t>=far {continue}
+        let m=(t+ordered[i])*0.5
+        let hit=hx_contains(nodes,rx_add(p,rx_scale(d,m)))
+        if t>0.0 && hit!=inside {result.push(t)}
+        inside=hit
+    }
+    result
+}
+

@@ -1,0 +1,213 @@
+namespace garnet
+
+@derive(std.Json)
+priv struct PrRequest {
+    edge:Vec<f64>=[], face:Vec<f64>=[], face_a:Vec<f64>=[], face_b:Vec<f64>=[],
+    side_a:Vec<f64>=[], side_b:Vec<f64>=[], middle:Vec<f64>=[],
+    edges:Vec<Vec<f64>>=[], from:Vec<f64>=[], r_from:f64=0.0, r_to:f64=0.0,
+    d1:f64=0.0, d2:f64=0.0, radius:f64=0.0, rho:f64=0.0, setback:f64=0.0,
+    offset:f64=0.0, center:f64=0.0
+}
+
+priv fn pr_box_reference(a:RectBody,marks:[XYZ]) -> Prism fails {RectError} {
+    if a.cells.len()!=1 {fail .Unsupported}
+    let b=a.cells[0]
+    let e=rx_sub(b.hi,b.lo)
+    let f=rb_frame(a.frame) ?? fail .Unsupported
+    let axes=[f.x,f.y,f.z]
+    for i in 0..3 {
+        let valid=true
+        for mark in marks {
+            let q=rx_at(pr_local(f,mark),i)
+            if !(q>rx_at(b.lo,i)+1e-9 && q<rx_at(b.hi,i)-1e-9) {valid=false}
+        }
+        if !valid {continue}
+        let j=(i+1)%3
+        let k=(i+2)%3
+        let frame=Placement{origin:rx_world(f,b.lo),x:axes[j],y:axes[k],z:axes[i]}
+        let x=rx_at(e,j)
+        let y=rx_at(e,k)
+        let p=[rx_zero(),pr_xy(x,0.0),pr_xy(x,y),pr_xy(0.0,y)]
+        return pr_body(frame,rx_at(e,i),p,Vec.filled<f64>(4,0.0))?
+    }
+    fail .Unsupported
+}
+
+priv fn pr_side(p:[XYZ],v:XYZ) -> u64 fails {RectError} {
+    for i in 0..p.len() {
+        let j=(i+1)%p.len()
+        let d=rx_sub(p[j],p[i])
+        let w=rx_sub(v,p[i])
+        let t=rx_dot(d,w)/rx_dot(d,d)
+        if t>0.0 && t<1.0 && std.f64.abs(rx_cross(d,w).z)<=1.01e-7*rx_len(d) {return i}
+    }
+    fail .Unsupported
+}
+priv fn pr_vertex(p:[XYZ],v:XYZ) -> u64 fails {RectError} {
+    for i in 0..p.len() {
+        if std.f64.hypot(v.x-p[i].x,v.y-p[i].y)<=1.01e-7 {return i}
+    }
+    fail .Unsupported
+}
+
+priv fn pr_tangent(p:[XYZ],i:u64) -> f64 fails {RectError} {
+    let n=p.len()
+    let a=rb_unit(rx_sub(p[i],p[(i+n-1)%n]))?
+    let b=rb_unit(rx_sub(p[(i+1)%n],p[i]))?
+    rx_cross(a,b).z/(1.0+rx_dot(a,b))
+}
+
+priv fn pr_two(a:Prism,q:[XYZ],d1:f64,d2:f64) -> BlendBody fails {RectError} {
+    if !(d1>0.0 && d2>0.0) {fail .Invalid}
+    let p=a.polygon.view_of()
+    let n=p.len()
+    let i=pr_vertex(p,q[0])?
+    let face=pr_side(p,q[1])?
+    let prev=(i+n-1)%n
+    if face!=prev && face!=i {fail .Invalid}
+    let x=if face==prev {d1} else {d2}
+    let y=if face==prev {d2} else {d1}
+    let u=rx_sub(p[prev],p[i])
+    let v=rx_sub(p[(i+1)%n],p[i])
+    if x>rx_len(u) || y>rx_len(v) {fail .Invalid}
+    let poly:Vec<XYZ>=[]
+    for j in 0..n {
+        if i!=j {poly.push(p[j]); continue}
+        if x<rx_len(u) {poly.push(rx_add(p[i],rx_scale(rb_unit(u)?,x)))}
+        if y<rx_len(v) {poly.push(rx_add(p[i],rx_scale(rb_unit(v)?,y)))}
+    }
+    .Prism(pr_body(a.f,a.h,poly,Vec.filled<f64>(poly.len(),0.0))?)
+}
+
+// Extend two selected side faces through an intervening chamfer.
+// The bisector solution must clear every intervening support.
+priv fn pr_face_fillet(a:Prism,q:[XYZ],radius:f64) -> BlendBody fails {RectError} {
+    if !(radius>0.0) {fail .Invalid}
+    let p=a.polygon.view_of()
+    let n=p.len()
+    let i=pr_side(p,q[0])?
+    let j=pr_side(p,q[1])?
+    if i==j {fail .Invalid}
+    let u=rb_unit(rx_sub(p[(i+1)%n],p[i]))?
+    let v=rb_unit(rx_sub(p[(j+1)%n],p[j]))?
+    if rx_cross(u,v).z<0.0 {
+        let prev=i
+        i=j
+        j=prev
+        let d=u
+        u=v
+        v=d
+    }
+    let sine=rx_cross(u,v).z
+    if sine<=1e-12 {fail .Unsupported}
+    let corner=rx_add(p[i],rx_scale(u,rx_cross(rx_sub(p[j],p[i]),v).z/sine))
+    let setback=radius*sine/(1.0+rx_dot(u,v))
+    let c=rx_add(rx_sub(corner,rx_scale(u,setback)),rx_scale(pr_xy(-u.y,u.x),radius))
+    for k in 0..n {
+        let t=rb_unit(rx_sub(p[(k+1)%n],p[k]))?
+        if rx_cross(t,rx_sub(c,p[k])).z<radius-1e-9 {fail .Unsupported}
+    }
+    let poly:Vec<XYZ>=[corner]
+    for k in 1..n {
+        let m=(j+k)%n
+        poly.push(p[m])
+        if m==i {break}
+    }
+    let sizes:Vec<f64>=Vec.filled(poly.len(),0.0)
+    sizes[0]=radius
+    .Prism(pr_body(a.f,a.h,poly,sizes)?)
+}
+
+priv fn pr_full_round(a:Prism,q:[XYZ]) -> BlendBody fails {RectError} {
+    let p=a.polygon.view_of()
+    let n=p.len()
+    let left=pr_side(p,q[0])?
+    let mid=pr_side(p,q[1])?
+    let right=pr_side(p,q[2])?
+    let prev=(mid+n-1)%n
+    let next=(mid+1)%n
+    if !((left==prev && right==next) || (right==prev && left==next)) {fail .Invalid}
+    let r=rx_len(rx_sub(p[next],p[mid]))/(pr_tangent(p,mid)?+pr_tangent(p,next)?)
+    let sizes:Vec<f64>=Vec.filled(n,0.0)
+    sizes[mid]=r
+    sizes[next]=r
+    .Prism(pr_body(a.f,a.h,p,sizes)?)
+}
+
+priv fn pr_extra(a:Prism,cmd:str,req:PrRequest,marks:[XYZ]) -> BlendBody fails {RectError} {
+    for size in a.treatments {if size!=0.0 {fail .Unsupported}}
+    let q:Vec<XYZ>=[]
+    for p in marks {
+        let v=pr_local(a.f,p)
+        if !(v.z>0.0 && v.z<a.h) {fail .Unsupported}
+        q.push(v)
+    }
+    match cmd {
+        "chamfer_two" => pr_two(a,q,req.d1,req.d2)?
+        "full_round" => pr_full_round(a,q)?
+        "fillet_variable" => var_make(a,req,q[0])?
+        "fillet_g2" | "fillet_conic" => sm_blend(a,req,q,cmd=="fillet_g2")?
+        "fillet_faces" => pr_face_fillet(a,q,req.radius)?
+        _ => fail .Unsupported
+    }
+}
+
+pub fn extra_blend(s:WireSolid,cmd:str,line:str) -> BlendBody fails {RectError} {
+    let req=std.json.decode<PrRequest>(line) ?? fail .Invalid
+    let marks:Vec<XYZ>=[]
+    if s is .Pair(pair) {
+        if cmd=="fillet_setback" || cmd=="fillet_conic" || cmd=="fillet_g2" {
+            for edge in req.edges {marks.push(wire_vector(edge)?)}
+            let size=if cmd=="fillet_setback" {req.radius} else {req.offset}
+            return pf_make(pair,cmd,marks,Vec.filled<f64>(marks.len(),size),if cmd=="fillet_g2" {req.center} else {req.rho})?
+        }
+    }
+    match cmd {
+        "chamfer_two" => {marks.push(wire_vector(req.edge)?);marks.push(wire_vector(req.face)?)}
+        "full_round" => {
+            marks.push(wire_vector(req.side_a)?)
+            marks.push(wire_vector(req.middle)?)
+            marks.push(wire_vector(req.side_b)?)
+        }
+        "fillet_faces" => {marks.push(wire_vector(req.face_a)?);marks.push(wire_vector(req.face_b)?)}
+        "fillet_variable" => {
+            if !(req.r_from>0.0 && req.r_to>0.0) {fail .Invalid}
+            marks.push(wire_vector(req.edge)?)
+            if req.r_from==req.r_to {return edge_blend(s,"fillet",marks,req.r_from)?}
+            if s is .Round(_) {fail .Invalid}
+        }
+        "fillet_setback" | "fillet_setback_g2" => {
+            let .Rect(stock)=s else {fail .Unsupported}
+            if !(req.radius>0.0 && req.setback>req.radius) {fail .Invalid}
+            for edge in req.edges {marks.push(wire_vector(edge)?)}
+            let values=Vec.filled<f64>(marks.len(),req.radius)
+            let c=vc_corner(stock,marks,values,req.setback)?
+            if cmd=="fillet_setback_g2" {c.w=vc_equal_area();c.core=req.radius}
+            return .Extended(.Corner(c))
+        }
+        "fillet_conic" | "fillet_g2" => {
+            for edge in req.edges {marks.push(wire_vector(edge)?)}
+            if marks.is_empty() {fail .Invalid}
+        }
+        _ => fail .Unsupported
+    }
+    if s is .Swept(a) {
+        if cmd=="fillet_variable" {return ga_variable(a,req,marks[0])?}
+        if cmd=="chamfer_two" {
+            if a.patches is .Some(_) {return fc_vertical(a,marks,false,req.d1,req.d2)?}
+            if a.mode=="revolve" {return gd_turn_two(a,marks,req.d1,req.d2)?}
+            let q=pr_local(a.frame,marks[1])
+            let flat=std.f64.abs(q.z-a.height)<=1.01e-7
+            return oc_blend(a,[marks[0]],if flat {req.d1} else {req.d2},if flat {req.d2} else {req.d1},false)?
+        }
+        fail .Unsupported
+    }
+    if s is .Rect(a) {return pr_extra(pr_box_reference(a,marks)?,cmd,req,marks)?}
+    if s is .Blend(b) {
+        if b is .Extended(.Holes(h)) && cmd=="chamfer_two" {return fj_edges(h,[marks[0]],.Some(marks[1]),false,req.d1,req.d2)?}
+        if b is .Extended(.Wall(w)) && cmd=="chamfer_two" {return fc_treat(w,[marks[0]],.Some(marks[1]),false,req.d1,req.d2)?}
+        if b is .Prism(a) {return pr_extra(a,cmd,req,marks)?}
+    }
+    fail .Unsupported
+}
+

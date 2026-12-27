@@ -1,0 +1,116 @@
+namespace garnet.revolution
+
+// A convex cylindrical side cut by a sloping plane has a rational
+// outward canal patch, including where its unused inward sheet folds.
+// For unit normals a(u), b and centre curve C(u), use the quadratic
+// control points C+d*a, C+d*(a+b)/(1+a.b), C+d*b. The usual weights are
+// 1,sqrt(k),1 where k=(1+a.b)/2. Reparameterising the circular section by
+// a projective change gives weights 1,k,k. This eliminates the square
+// root. Multiplying by the square of the angular NURBS denominator gives
+// a tensor net of bidegree (4,2), with positive weights throughout.
+@derive(Copy)
+priv struct Slanted {r:f64,slope:f64,d:f64,normal:V}
+
+priv fn canal_support(mut w:Writer,s:Slanted,left:V,right:V) -> u64 {
+    let rays=[left,addv(left,right),right]
+    let qw=[1.0f64,std.f64.sqrt(0.5),1.0]
+    let bin2=[1.0f64,2.0,1.0]
+    let bin4=[1.0f64,4.0,6.0,4.0,1.0]
+    let points=""
+    let weights=""
+    for i in 0..5 {
+        let row:Vec<u64>=[]
+        let wt=""
+        for j in 0..3 {
+            let sum=V{}
+            let total=0.0
+            for a in 0..3 {
+                if i<a || i-a>2 {continue}
+                let b=i-a
+                let factor=bin2[a]*bin2[b]*qw[a]*qw[b]/bin4[i]
+                let u=rays[a]
+                let v=rays[b]
+                let k=if j==0 {1.0} else {0.5*(1.0+inner3(v,s.normal))}
+                let center=V{x:s.r*u.x,y:s.r*u.y,z:s.r*s.slope*u.x}
+                let offset=if j==0 {u} else if j==1 {mul(addv(u,s.normal),0.5)} else {mul(s.normal,k)}
+                sum=addv(sum,mul(addv(mul(center,k),mul(offset,s.d)),factor))
+                total+=factor*k
+            }
+            row.push(w.point(mul(sum,1.0/total)))
+            if j>0 {wt.push(",")}
+            wt.push(number(total))
+        }
+        if i>0 {points.push(",");weights.push(",")}
+        points.push("(${refs(row)})")
+        weights.push("($wt)")
+    }
+    net_surface(mut w,points,weights,bezier_basis(5),bezier_basis(3))
+}
+
+priv fn inclined_ring(mut w:Writer,o:V,r:f64,h:f64) -> RollRow fails {Error} {
+    let row=RollRow {z:o.z,d:0.0}
+    let x=unit(V{x:r,z:h})?
+    let normal=cross(x,V{y:1.0})
+    let axis=w.frame(o,normal,x)
+    let curve=w.record("ELLIPSE('',#$axis,${number(hypot(r,h))},${number(r)})")
+    for p in [V{x:r,z:h},V{y:r},V{x:-r,z:-h},V{y:-r}] {
+        let q=addv(p,o)
+        row.pts.push(q)
+        row.ids.push(w.vertex(q))
+    }
+    for i in 0..4 {row.rims.push(w.edge(row.ids[i],row.ids[(i+1)%4],curve))}
+    move row
+}
+
+priv fn slanted_band(mut w:Writer,mut faces:Vec<u64>,a:RollRow,b:RollRow,cuts:[u64],surfaces:[u64]) {
+    for i in 0..4 {
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,a.rims[i],true)
+        w.use_edge(mut ids,cuts[(i+1)%4],true)
+        w.use_edge(mut ids,b.rims[i],false)
+        w.use_edge(mut ids,cuts[i],false)
+        faces.push(w.face(ids,surfaces[i],true))
+    }
+}
+
+pub fn slant_growth(r:f64,h:f64,slope:f64,d:f64) -> str fails {Error} {
+    if !(r>0.0 && d>0.0 && h>r*slope && slope>0.0) {fail Error {reason:"invalid inclined cylinder"}}
+    let n=unit(V{x:-slope,z:1.0})?
+    let s=Slanted {r,slope,d,normal:n}
+    let w=Writer {data:header(),id:15}
+    let faces:Vec<u64>=[]
+    let origin=V{z:-h}
+    let f=Plane {o:V{},x:V{x:1.0},z:V{z:1.0}}
+    let top=Plane {o:mul(n,d),x:unit(V{x:1.0,z:slope})?,z:n}
+    let axis=w.frame(origin,f.z,f.x)
+    let torus=w.record("TOROIDAL_SURFACE('',#$axis,${number(r)},${number(d)})")
+    let side=w.record("CYLINDRICAL_SURFACE('',#$axis,${number(r+d)})")
+    let base=grow_ring(mut w,V{z:-h-d},r)?
+    let low=grow_ring(mut w,origin,r+d)?
+    let high=inclined_ring(mut w,V{},r+d,r*slope)?
+    let cap=inclined_ring(mut w,top.o,r,r*slope)?
+    let foot:Vec<u64>=[]
+    let cuts:Vec<u64>=[]
+    let lips:Vec<u64>=[]
+    let skins:Vec<u64>=[]
+    let rays=[V{x:1.0},V{y:1.0},V{x:-1.0},V{y:-1.0}]
+    for i in 0..4 {
+        let a=rays[i]
+        let c=addv(origin,mul(a,r))
+        let arc0=w.circle(c,cross(a,f.z),a,d)
+        foot.push(w.edge(base.ids[i],low.ids[i],arc0))
+        let line=w.line(low.pts[i],f.z)?
+        cuts.push(w.edge(low.ids[i],high.ids[i],line))
+        let o=V{x:r*a.x,y:r*a.y,z:r*a.x*slope}
+        let arc1=w.circle(o,unit(cross(a,n))?,a,d)
+        lips.push(w.edge(high.ids[i],cap.ids[i],arc1))
+        skins.push(canal_support(mut w,s,a,rays[(i+1)%4]))
+    }
+    slanted_band(mut w,mut faces,base,low,foot,Vec.filled<u64>(4,torus))
+    slanted_band(mut w,mut faces,low,high,cuts,Vec.filled<u64>(4,side))
+    slanted_band(mut w,mut faces,high,cap,lips,skins)
+    faces.push(wall_cap(mut w,f,-h-d,false,base.rims,[]))
+    faces.push(wall_cap(mut w,top,0.0,true,cap.rims,[]))
+    deck_finish(mut w,faces)
+}
+

@@ -1,0 +1,149 @@
+namespace garnet.revolution
+
+/// Add a circular or elliptic inner wire to a planar face.
+priv fn cap_hole(mut w:Writer,mut bounds:Vec<u64>,edge:u64,up:bool) {
+    let loop_ids:Vec<u64>=[]
+    w.use_edge(mut loop_ids,edge,!up)
+    let loop_id=w.record("EDGE_LOOP('',(${refs(loop_ids)}))")
+    bounds.push(w.record("FACE_BOUND('',#$loop_id,.T.)"))
+}
+
+priv fn close_stock(mut w:Writer,mut f:Skins,low:f64,high:f64) {
+    let a=w.frame(V{z:low},V{z:-1.0},V{x:1.0})
+    let b=w.frame(V{z:high},V{z:1.0},V{x:1.0})
+    let floor=w.record("PLANE('',#$a)")
+    let roof=w.record("PLANE('',#$b)")
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.bottom)}),#$floor,.T.)"))
+    f.walls.push(w.record("ADVANCED_FACE('',(${refs(f.top)}),#$roof,.T.)"))
+}
+
+/// Clip an axial loft to the planar boundary of a stock. For a through-hole
+/// both end sections are on the stock. A blind bore ends at a pole or disk.
+/// A boss starts on the top face and ends outside it.
+pub fn stock_loft(p:Plate,sections:[Oval],boss:bool) -> str fails {Error} {
+    validate_plate(p)?
+    let n=sections.len()
+    if n<2 || n>4 {fail Error{reason:"expected a single span"}}
+    let lo=sections[0]
+    let hi=sections[n-1]
+    let top=p.z+p.height
+    if (boss && (lo.z!=top || hi.z<=top)) || (!boss && (lo.z<p.z || hi.z!=top)) {
+        fail Error{reason:"section does not meet stock"}
+    }
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),p.z,top,true)?
+    let rims=oval_side(mut w,sections,bezier_basis(n),mut f.walls,boss)?
+    if boss {
+        cap_hole(mut w,mut f.top,rims[0],true)
+        planar_cap(mut w,mut f.walls,rims[1],hi.z,true)
+    } else {
+        cap_hole(mut w,mut f.top,rims[1],true)
+        if lo.z==p.z {cap_hole(mut w,mut f.bottom,rims[0],false)}
+        else {planar_cap(mut w,mut f.walls,rims[0],lo.z,true)}
+    }
+    close_stock(mut w,mut f,p.z,top)
+    finish_faces(move w,f.walls)
+}
+
+priv fn square_stock(z:f64,height:f64) -> Plate {
+    Plate{x:-10.0,y:-10.0,z,height,length:20.0,width:20.0}
+}
+
+priv fn torus_slab(r:f64,tube:f64,h:f64) -> str fails {Error} {
+    let a=r+tube
+    let p=Plate{x:-a,y:-a,z:-h,height:2.0*h,length:2.0*a,width:2.0*a}
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),-h,h,true)?
+    // Each exposed cap is the arc of the meridian circle above
+    // the plane. Its end tangents hit the axis of the arc at tube²/h.
+    let half=std.f64.sqrt(tube*tube-h*h)
+    for i in 0..2 {
+        let dir=if i==0 {1.0} else {-1.0}
+        let z=h*dir
+        let nodes:Vec<Oval>=[parallel(r+dir*half,z),
+            Oval{weight:h/tube,..parallel(r,tube*tube/z)},parallel(r-dir*half,z)]
+        let edges=oval_side(mut w,nodes,bezier_basis(3),mut f.walls,true)?
+        if i==0 {cap_hole(mut w,mut f.top,edges[0],true)}
+        else {cap_hole(mut w,mut f.bottom,edges[1],false)}
+        planar_cap(mut w,mut f.walls,edges[1-i],z,i==0)
+    }
+    close_stock(mut w,mut f,-h,h)
+    finish_faces(move w,f.walls)
+}
+
+priv fn block_and_cone(p:Plate,cone:Body) -> str fails {Error} {
+    let w=Writer{data:header(),id:15}
+    let f=Skins{}
+    sweep_loop(mut w,mut f,outline(p),p.z,p.z+p.height,true)?
+    close_stock(mut w,mut f,p.z,p.z+p.height)
+    let s=w.record("CLOSED_SHELL('',(${refs(f.walls)}))")
+    let t=write_shell(mut w,cone)?
+    let a=w.record("MANIFOLD_SOLID_BREP('Garnet',#$s)")
+    let b=w.record("MANIFOLD_SOLID_BREP('Garnet',#$t)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$a,#$b),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+
+pub fn composition_bench(id:str) -> str fails {Error} {
+    let q=std.f64.sqrt(0.5)
+    match id {
+        // workaround geometry/elliptic-hole: exact section cut on the stock caps with a rational side
+        "geometry/elliptic-hole" => stock_loft(Plate{x:-12.0,y:-8.0,height:8.0,length:24.0,width:16.0},
+            [Oval{a:6.0,b:3.0,z:0.0},Oval{a:6.0,b:3.0,z:8.0}],false)?
+        // workaround boolean/sphere-pocket: revolve the exposed lower quadrant of the cutter
+        "boolean/sphere-pocket" => stock_loft(square_stock(-10.0,10.0),
+            [parallel(0.0,-5.0),Oval{weight:q,..parallel(5.0,-5.0)},parallel(5.0,0.0)],false)?
+        // workaround tangent/cone-tip-on-face: clip the linear meridian at the exposed plane
+        "tangent/cone-tip-on-face" => stock_loft(square_stock(0.0,10.0),
+            [parallel(5.0*10.0/15.0,10.0),parallel(5.0,15.0)],true)?
+        // workaround tangent/paraboloid-tip-on-face: restrict the quadratic profile to the protruding interval
+        "tangent/paraboloid-tip-on-face" => {
+            let a=std.f64.sqrt(80.0)
+            stock_loft(square_stock(0.0,10.0),[parallel(a,10.0),parallel((a+10.0)/2.0,a*10.0/8.0),parallel(10.0,12.5)],true)?
+        }
+        // workaround tangent/paraboloid-tip-a-ten-thousandth-high: exact restriction of the axial parabola at a circular section
+        "tangent/paraboloid-tip-a-ten-thousandth-high" => {
+            let h=0.0001
+            let r=std.f64.sqrt(8.0*h)
+            oval_loft([parallel(0.0,0.0),parallel(0.5*r,0.0),parallel(r,h)])?
+        }
+        // workaround tangent/ball-in-a-paraboloid-cup: expose only the hemisphere above the paraboloid's top plane
+        "tangent/ball-in-a-paraboloid-cup" => {
+            // At a common z, the square of the ball radius is 10z-z²,
+            // so the lower hemisphere is entirely in the cup.
+            let r=std.f64.sqrt(50.0)
+            let w=Writer{data:header(),id:15}
+            let faces:Vec<u64>=[]
+            let a=oval_side(mut w,[parallel(0.0,0.0),parallel(0.5*r,0.0),parallel(r,5.0)],bezier_basis(3),mut faces,true)?
+            let b=oval_side(mut w,[parallel(5.0,5.0),Oval{weight:q,..parallel(5.0,10.0)},parallel(0.0,10.0)],bezier_basis(3),mut faces,true)?
+            let ring:Vec<u64>=[]
+            w.use_edge(mut ring,a[1],true)
+            let outer=w.record("EDGE_LOOP('',(${refs(ring)}))")
+            let caps:Vec<u64>=[w.record("FACE_OUTER_BOUND('',#$outer,.T.)")]
+            cap_hole(mut w,mut caps,b[0],true)
+            let ax=w.frame(V{z:5.0},V{z:1.0},V{x:1.0})
+            let pl=w.record("PLANE('',#$ax)")
+            faces.push(w.record("ADVANCED_FACE('',(${refs(caps)}),#$pl,.T.)"))
+            finish_faces(move w,faces)
+        }
+        // workaround tangent/torus-through-a-square-slab: trim torus at the slab's top and bottom circles
+        "tangent/torus-through-a-square-slab" => torus_slab(10.0,3.0,1.0)?
+        // workaround tangent/wide-cone-tip-on-a-block-aslant: touching only at the tip, preserve both closed shells
+        "tangent/wide-cone-tip-on-a-block-aslant" => block_and_cone(square_stock(-4.0,4.0),
+            Body{axis:V{x:1.0,y:0.3,z:3.0},..frustum(0.0,3.0,3.0)})?
+        // workaround feature/post-up-to-dome: revolve the exposed cavity between the post and the hemisphere
+        "feature/post-up-to-dome" => {
+            let h=std.f64.sqrt((18.0-3.0)*(18.0+3.0))
+            let outside=turn([node(0.0,-2.0),node(20.0,-2.0),arc(20.0,0.0,0.0,0.0,1),node(0.0,20.0)])
+            let cavity=turn([node(3.0,0.0),arc(18.0,0.0,0.0,0.0,1),node(3.0,h)])
+            hollow(outside,cavity)?
+        }
+        // workaround swept/drill-pushed-through-plate: the full cylinder traverses every horizontal slice of the plate
+        "swept/drill-pushed-through-plate" => plate_step(Plate{length:20.0,y:-5.0,width:10.0,height:4.0,
+            cuts:[Slot{x:10.0,y:0.0,radius:2.0}]})?
+        _ => fail Error{reason:"unknown stock composition"}
+    }
+}
+

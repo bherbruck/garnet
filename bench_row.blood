@@ -1,0 +1,127 @@
+namespace garnet.revolution
+
+/// A cross bore with only partial overlap of the projected radial
+/// intervals. The crossing lies in lo..hi. Using a sine-squared parameter
+/// removes the square-root singularity at both ends of each trim.
+@derive(Copy)
+priv struct RadialPair { lower:f64,lo:f64,hi:f64,upper:f64 }
+
+priv fn wing_start(t:RadialPair,x:f64,z:f64,sx:f64) -> V {
+    V{x:x+sx*std.f64.sqrt((t.hi-t.lo)*(t.lo-t.lower)),y:t.lo,z}
+}
+priv fn wing_end(t:RadialPair,x:f64,z:f64,sz:f64) -> V {
+    V{x,y:t.hi,z:z+sz*std.f64.sqrt((t.hi-t.lo)*(t.upper-t.hi))}
+}
+
+priv fn wing_trims(mut s:PatchShell,mut w:Writer,t:RadialPair,x:f64,z:f64) {
+    let basis=cardinal(8)
+    let span=t.hi-t.lo
+    for sx in [-1.0f64,1.0] {for sz in [-1.0f64,1.0] {
+        let a=wing_start(t,x,z,sx)
+        let b=wing_end(t,x,z,sz)
+        let cp:Vec<V>=[]
+        for j in 0..12 {
+            let samples:Vec<V>=[]
+            for i in 0..=8 {
+                let theta=1.5707963267948966*(8*j+i).to_f64()/96.0
+                let sn=std.f64.sin(theta)
+                let y=t.lo+span*sn*sn
+                let dx=sx*std.f64.cos(theta)*std.f64.sqrt(span*(y-t.lower))
+                let dz=sz*sn*std.f64.sqrt(span*(t.upper-y))
+                samples.push(V{x:x+dx,y,z:z+dz})
+            }
+            let c=interpolating_control(samples,basis)
+            for i in 0..8 {cp.push(c[i])}
+        }
+        cp[0]=a
+        cp.push(b)
+        let curve=polynomial_curve(mut w,cp,equal_spans(8,12))
+        add_curve(mut s,mut w,a,b,curve)
+    }}
+}
+
+/// For each sign of the transverse coordinate, represent a partial
+/// interval as two patches. The first is bounded by the SSI curves at
+/// its axial ends. The second stays clear of the crossing entirely.
+priv fn bored_span(mut s:PatchShell,mut w:Writer,t:RadialPair,vertical:bool,origin:V,axis:V,
+                    stations:[f64],length:f64,mut low:Vec<u64>,mut high:Vec<u64>) fails {Error} {
+    let near=if vertical {t.hi} else {t.lo}
+    let far=if vertical {t.lower} else {t.upper}
+    let radial=if vertical {V{x:1.0}} else {V{z:1.0}}
+    let cylinder=round_tube_face(mut w,origin,axis,radial,std.f64.abs(far-near)*0.5)
+    for i in 0..=stations.len() {
+        let lo=if i==0 {0.0} else {stations[i-1]}
+        let hi=if i==stations.len() {length} else {stations[i]}
+        let c0=addv(origin,mul(axis,lo))
+        let c1=addv(origin,mul(axis,hi))
+        let f0=V{x:c0.x,y:far,z:c0.z}
+        let f1=V{x:c1.x,y:far,z:c1.z}
+        let g0=V{x:c0.x,y:near,z:c0.z}
+        let g1=V{x:c1.x,y:near,z:c1.z}
+        let p0:Vec<V>=[]
+        let p1:Vec<V>=[]
+        for sign in [-1.0f64,1.0] {
+            let a=if vertical {wing_start(t,c0.x,c0.z,sign)} else {wing_end(t,c0.x,c0.z,sign)}
+            let b=if vertical {wing_start(t,c1.x,c1.z,sign)} else {wing_end(t,c1.x,c1.z,sign)}
+            p0.push(a)
+            p1.push(b)
+            let x0=if i==0 {g0} else if vertical {wing_end(t,c0.x,c0.z,1.0)} else {wing_start(t,c0.x,c0.z,1.0)}
+            let x1=if i==stations.len() {g1} else if vertical {wing_end(t,c1.x,c1.z,-1.0)} else {wing_start(t,c1.x,c1.z,-1.0)}
+            if i==0 {ensure_minor(mut s,mut w,c0,g0,a)?}
+            if i==stations.len() {ensure_minor(mut s,mut w,c1,g1,b)?}
+            ensure_minor(mut s,mut w,c0,f0,a)?
+            ensure_minor(mut s,mut w,c1,f1,b)?
+            let normal=mul(radial,-sign)
+            patch_face(mut s,mut w,[x0,a,b,x1],normal,cylinder,false)?
+            patch_face(mut s,mut w,[f0,a,b,f1],normal,cylinder,false)?
+        }
+        if i==0 {
+            let path=patch_loop(mut s,mut w,[g0,p0[0],f0,p0[1]],axis)?
+            low.push(bound_loop(mut w,path,false))
+        }
+        if i==stations.len() {
+            let path=patch_loop(mut s,mut w,[g1,p1[0],f1,p1[1]],mul(axis,-1.0))?
+            high.push(bound_loop(mut w,path,false))
+        }
+    }
+}
+
+priv fn close_rectangle(mut s:PatchShell,mut w:Writer,bounds:[u64],origin:V,x:V,normal:V) fails {Error} {
+    let support=plane_at(mut w,origin,x,normal)?
+    s.faces.push(face_loops(mut w,bounds,support))
+}
+
+pub fn drilled_row(l:f64,b:f64,h:f64,rows:[f64],y:f64,r:f64,cy:f64,cz:f64,cr:f64) -> str fails {Error} {
+    let t=RadialPair{lower:y-r,lo:cy-cr,hi:y+r,upper:cy+cr}
+    if !(t.lower>0.0 && t.lower<t.lo && t.lo<t.hi && t.hi<t.upper && t.upper<b && cr<cz && cz+cr<h) {
+        fail Error{reason:"partial radial overlap required"}
+    }
+    let w=raised(false)
+    let s=PatchShell{}
+    let o=V{}
+    let x=V{x:1.0}
+    let z=V{z:1.0}
+    let a=V{x:l}
+    let m=V{y:b}
+    let c=V{z:h}
+    let left=rectangle_bounds(mut s,mut w,o,m,c,V{x:-1.0})?
+    let right=rectangle_bounds(mut s,mut w,a,m,c,x)?
+    let bottom=rectangle_bounds(mut s,mut w,o,a,m,V{z:-1.0})?
+    let top=rectangle_bounds(mut s,mut w,c,a,m,z)?
+    flat_face(mut s,mut w,[o,a,addv(a,c),c],V{y:-1.0})?
+    flat_face(mut s,mut w,[m,addv(m,a),addv(addv(m,a),c),addv(m,c)],V{y:1.0})?
+    let prev= -r
+    for u in rows {
+        if !(u>prev+2.0*r && u+r<l) {fail Error{reason:"overlapping vertical drills"}}
+        prev=u
+        wing_trims(mut s,mut w,t,u,cz)
+        bored_span(mut s,mut w,t,true,V{x:u,y},z,[cz],h,mut bottom,mut top)?
+    }
+    bored_span(mut s,mut w,t,false,V{y:cy,z:cz},x,rows,l,mut left,mut right)?
+    close_rectangle(mut s,mut w,left,o,z,V{x:-1.0})?
+    close_rectangle(mut s,mut w,right,a,z,x)?
+    close_rectangle(mut s,mut w,bottom,o,x,V{z:-1.0})?
+    close_rectangle(mut s,mut w,top,c,x,z)?
+    seal_shell(move w,s)?
+}
+

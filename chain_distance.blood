@@ -1,0 +1,87 @@
+namespace garnet
+
+// A true signed distance to each primitive is 1-Lipschitz. The min/max
+// expression is then also 1-Lipschitz even though its magnitude need not
+// be the distance to a trimmed boundary.
+priv fn cq_signed(t:PrimitivePatch,p:XYZ) -> f64 {
+    if t.kind==0 {
+        let q=pr_local(t.f,p)
+        let side=rx_max(rx_sub(t.lo,q),rx_sub(q,t.hi))
+        let a=vc_max(side)
+        if a<=0.0 {return a}
+        return rx_len(rx_max(side,rx_zero()))
+    }
+    if t.kind==1 || t.kind==3 {return cq_gap(t,p)}
+    if t.kind==2 {
+        let q=pr_local(t.f,p)
+        let a=std.f64.hypot(q.x,q.y)-t.r
+        let b=std.num.max(-q.z,q.z-t.h)
+        if a<=0.0 || b<=0.0 {return std.num.max(a,b)}
+        return std.f64.hypot(a,b)
+    }
+    xr_signed(t,p)
+}
+priv fn cq_field(v:[ChainTerm],p:XYZ) -> f64 {
+    let d=cq_signed(v[0].p,p)
+    for i in 1..v.len() {d=cq_eval(d,cq_signed(v[i].p,p),v[i])}
+    d
+}
+
+@derive(Copy)
+priv struct CqCell {center:XYZ,bound:f64}
+
+// Adaptive octree in the first operand's frame. Keep the nearest
+// surviving cells at each scale. Every finite answer has an actual
+// witness inside the expression, independent of the mesh and its pitch.
+// The beam cap makes this an estimate when there are many competitors.
+priv fn cq_spacing(s:ChainBody,b:PrimitivePatch) -> f64 fails {RectError} {
+    let f=s.nodes[0].p.f
+    let c=rx_zero()
+    let width=0.0
+    for i in 0..3 {
+        let n=bx_axis(f,i)
+        let a= -cq_bounds(s,rx_scale(n,-1.0))
+        let z=cq_bounds(s,n)
+        if !(z>a) {fail .Unsupported}
+        width=std.num.max(z-a,width)
+        c=rx_add(c,rx_scale(n,(a+z)*0.5))
+    }
+    let best=1e300
+    let cells:Vec<CqCell>=[.{center:c,bound:0.0}]
+    let directions:Vec<XYZ>=[]
+    for u in [-1.0f64,1.0] {
+        for v in [-1.0f64,1.0] {
+            for w in [-1.0f64,1.0] {directions.push(rx_vector(f,XYZ{x:u,y:v,z:w}))}
+        }
+    }
+    let half=width*0.5
+    for _ in 0..48 {
+        half*=0.5
+        let radius=1.732050807568878*half+1e-14*width
+        let children:Vec<CqCell>=[]
+        for cell in cells {
+            if cell.bound>=best {continue}
+            for d in directions {
+                let p=rx_add(cell.center,rx_scale(d,half))
+                let gap=cq_signed(b,p)
+                if gap-radius>=best {continue}
+                let g=cq_field(s.nodes,p)
+                if g>radius {continue}
+                if g<=0.0 && gap<best {
+                    if gap<=0.0 {return 0.0}
+                    best=gap
+                }
+                children.push(.{center:p,bound:gap-radius})
+            }
+        }
+        if children.is_empty() || radius<=1e-11 {break}
+        children.sort_by{(x:CqCell,y:CqCell) -> Ordering =>
+            if x.bound<y.bound {.Less} else if x.bound>y.bound {.Greater} else {.Equal}
+        }
+        cells=[]
+        for i in 0..std.num.min(children.len(),256u64) {cells.push(children[i])}
+    }
+    if best==1e300 {fail .Unsupported}
+    best
+}
+

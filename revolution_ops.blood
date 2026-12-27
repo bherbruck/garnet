@@ -1,0 +1,272 @@
+namespace garnet.revolution
+
+pub fn node(r:f64,z:f64) -> Node { Node {r,z} }
+pub fn arc(r:f64,z:f64,cr:f64,cz:f64,turn:i64) -> Node { Node {r,z,cr,cz,arc:turn} }
+pub fn turn(move profile:Vec<Node>) -> Body { Body {profile} }
+pub fn ring(inside:f64,outside:f64,low:f64,high:f64) -> Body {
+    turn([node(inside,low),node(outside,low),node(outside,high),node(inside,high)])
+}
+pub fn cylinder(radius:f64,height:f64) -> Body { ring(0.0,radius,0.0,height) }
+
+pub fn frustum(bottom:f64,top:f64,height:f64) -> Body {
+    let nodes:Vec<Node> = [node(0.0,0.0)]
+    if bottom>0.0 { nodes.push(node(bottom,0.0)) }
+    if top>0.0 { nodes.push(node(top,height)) }
+    nodes.push(node(0.0,height))
+    turn(move nodes)
+}
+
+pub fn sphere(radius:f64) -> Body {
+    turn([arc(0.0,-radius,0.0,0.0,1),arc(radius,0.0,0.0,0.0,1),node(0.0,radius)])
+}
+
+pub fn torus(major:f64,minor:f64) -> Body {
+    let a = major
+    let b = minor
+    turn([arc(a+b,0.0,a,0.0,1),arc(a,b,a,0.0,1),arc(a-b,0.0,a,0.0,1),arc(a,-b,a,0.0,1)])
+}
+
+pub fn sector(move b:Body, degrees:f64) -> Body {
+    Body { sweep:degrees, ..b }
+}
+
+pub fn placed(move b:Body,origin:V,axis:V,reference:V) -> Body {
+    Body { origin, axis, reference, ..b }
+}
+
+/// Cut a sphere by two planes perpendicular to its axis.
+pub fn zone(radius:f64,lower:f64,upper:f64) -> Body {
+    let z0 = std.num.max(-radius,lower)
+    let z1 = std.num.min(radius,upper)
+    let nodes:Vec<Node> = []
+    if z0 > -radius { nodes.push(node(0.0,z0)) }
+    let lo = std.f64.sqrt((radius-z0)*(radius+z0))
+    let hi = std.f64.sqrt((radius-z1)*(radius+z1))
+    nodes.push(arc(lo,z0,0.0,0.0,1))
+    nodes.push(node(hi,z1))
+    if z1 < radius { nodes.push(node(0.0,z1)) }
+    turn(move nodes)
+}
+
+pub fn bored_ball(radius:f64,bore:f64) -> Body {
+    let z = std.f64.sqrt((radius-bore)*(radius+bore))
+    turn([arc(bore,-z,0.0,0.0,1),node(bore,z)])
+}
+
+@derive(Copy, Eq)
+pub enum Op { Union, Cut, Common }
+
+/// Boolean for intersecting balls. Work along the line through both centers,
+/// then place the resulting axial profile back in the world frame.
+pub fn balls(a:V, ra:f64, b:V, rb:f64, op:Op) -> Body fails { Error } {
+    let offset = addv(b,mul(a,-1.0))
+    let d = norm(offset)
+    if !(ra>0.0 && rb>0.0) { fail Error {reason:"invalid ball radius"} }
+    if d<=std.f64.abs(ra-rb) && op!=.Cut {
+        let use_a = (ra>=rb)==(op==.Union)
+        let body = if use_a { sphere(ra) } else { sphere(rb) }
+        let center = if use_a { a } else { b }
+        return Body {origin:center,..body}
+    }
+    if !(d>std.f64.abs(ra-rb) && d<ra+rb) { fail Error {reason:"expected intersecting sphere boundaries"} }
+    let axis = unit(offset)?
+    let reference = if std.f64.abs(axis.x)<0.8 { V {x:1.0} } else { V {y:1.0} }
+    let z = 0.5*(d+(ra-rb)*(ra+rb)/d)
+    let radial = std.f64.sqrt((ra-z)*(ra+z))
+    let body = match op {
+        .Common => turn([arc(0.0,d-rb,0.0,d,1),arc(radial,z,0.0,0.0,1),node(0.0,ra)])
+        .Union => turn([arc(0.0,-ra,0.0,0.0,1),arc(radial,z,0.0,d,1),node(0.0,d+rb)])
+        .Cut => turn([arc(0.0,-ra,0.0,0.0,1),arc(radial,z,0.0,d,-1),node(0.0,d-rb)])
+    }
+    placed(move body,a,axis,reference)
+}
+
+@derive(Copy)
+pub struct Drum { pub r:f64, pub low:f64, pub high:f64 }
+
+/// Axial interval classification for a pair of coaxial finite cylinders.
+/// The output must be one connected solid without an enclosed void.
+pub fn coaxial(a:Drum,b:Drum,op:Op) -> Body fails { Error } {
+    if !(a.r>0.0 && b.r>0.0 && a.low<a.high && b.low<b.high) {
+        fail Error {reason:"expected positive cylinder dimensions"}
+    }
+    let levels:Vec<f64> = [a.low,a.high,b.low,b.high]
+    levels.sort()
+    let outer:Vec<Node> = []
+    let inner:Vec<Node> = []
+    let last = 0.0
+    let last_outer = 0.0
+    let last_inner = 0.0
+    for i in 0..3 {
+        let z = levels[i]
+        let end = levels[i+1]
+        if end<=z { continue }
+        let x = if z>=a.low && end<=a.high { a.r } else { 0.0 }
+        let y = if z>=b.low && end<=b.high { b.r } else { 0.0 }
+        let hi = match op {
+            .Union => std.num.max(x,y)
+            .Common => std.num.min(x,y)
+            .Cut => x
+        }
+        let lo = if op==.Cut { y } else { 0.0 }
+        if hi<=lo { continue }
+        if outer.is_empty() {
+            outer.push(node(hi,z))
+            inner.push(node(lo,z))
+        } else {
+            if last!=z || hi<=last_inner || lo>=last_outer { fail Error {reason:"disconnected cylinders"} }
+            if last_outer!=hi { outer.push(node(last_outer,z)); outer.push(node(hi,z)) }
+            if last_inner!=lo { inner.push(node(last_inner,z)); inner.push(node(lo,z)) }
+        }
+        last = end
+        last_outer = hi
+        last_inner = lo
+    }
+    if outer.is_empty() || inner.len()>3 { fail Error {reason:"empty or enclosed cut"} }
+    outer.push(node(last_outer,last))
+    outer.push(node(last_inner,last))
+    for i in 0..inner.len() { outer.push(inner[inner.len()-1-i]) }
+    turn(move outer)
+}
+
+/// Roll a circular blend between a cylindrical wall and its upper cap.
+/// At the limiting radius the planar cap disappears into a hemisphere.
+pub fn round_top(radius:f64,height:f64,blend:f64) -> Body fails { Error } {
+    if !(blend>0.0 && blend<=radius && blend<=height) { fail Error {reason:"invalid rim radius"} }
+    let x = radius-blend
+    let z = height-blend
+    let profile:Vec<Node> = [node(0.0,0.0)]
+    if z>0.0 { profile.push(node(radius,0.0)) }
+    profile.push(arc(radius,z,x,z,1))
+    if x>0.0 { profile.push(node(x,height)) }
+    profile.push(node(0.0,height))
+    turn(move profile)
+}
+
+pub fn shell_ball(radius:f64,top:f64,wall:f64) -> Body fails { Error } {
+    let r = radius-wall
+    if !(r>0.0 && wall>0.0 && top<r && top> -r) { fail Error {reason:"expected an open spherical rim"} }
+    let a = std.f64.sqrt((radius-top)*(radius+top))
+    let b = std.f64.sqrt((r-top)*(r+top))
+    turn([arc(0.0,-radius,0.0,0.0,1),node(a,top),arc(b,top,0.0,0.0,-1),node(0.0,-r)])
+}
+
+pub fn cap_wall(radius:f64,alpha:f64,wall:f64) -> Body {
+    let r = radius+wall
+    let s = std.f64.sin(alpha)
+    let c = std.f64.cos(alpha)
+    if std.f64.abs(c)<1e-15 { c=0.0 }
+    turn([node(radius*s,radius*c),arc(r*s,r*c,0.0,0.0,1),node(0.0,r),arc(0.0,radius,0.0,0.0,-1)])
+}
+
+
+/// Chamfer the junction between a straight generator and a spherical cap.
+/// A negative angle turns from the incoming line into a concave corner.
+/// The line ray can meet the supporting ball twice. Use its first forward hit.
+pub fn chamfer_cap(move base:Vec<Node>, rim:Node, distance:f64, degrees:f64) -> Body fails { Error } {
+    if base.is_empty() || distance<=0.0 { fail Error {reason:"empty base or invalid setback"} }
+    let a = base[base.len()-1]
+    let len = hypot(rim.r-a.r,rim.z-a.z)
+    if len<=distance { fail Error {reason:"setback consumes generator"} }
+    let x = (rim.r-a.r)/len
+    let y = (rim.z-a.z)/len
+    let p = node(rim.r-distance*x,rim.z-distance*y)
+    let c = std.f64.cos(degrees*0.017453292519943295)
+    let s = std.f64.sin(degrees*0.017453292519943295)
+    let u = x*c-y*s
+    let v = x*s+y*c
+    if std.f64.abs(u)<1e-14 { u=0.0 }
+    if std.f64.abs(v)<1e-14 { v=0.0 }
+    let radius = hypot(rim.r,rim.z)
+    let k = p.r*u+p.z*v
+    let delta = k*k+radius*radius-p.r*p.r-p.z*p.z
+    if delta<0.0 { fail Error {reason:"bevel misses spherical cap"} }
+    let t = -k-std.f64.sqrt(delta)
+    if t<=0.0 { t = -k+std.f64.sqrt(delta) }
+    if t<=0.0 { fail Error {reason:"bevel points away from cap"} }
+    base.push(p)
+    base.push(arc(p.r+u*t,p.z+v*t,0.0,0.0,1))
+    base.push(node(0.0,radius))
+    turn(move base)
+}
+
+/// Displace a point by a signed straight chord along a meridian circle.
+/// Positive distance turns counterclockwise. The new outgoing span is a line.
+pub fn chord(p:Node,cz:f64,distance:f64) -> Node {
+    let z = p.z-cz
+    let angle = 2.0*std.f64.asin(distance/(2.0*hypot(p.r,z)))
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    node(p.r*c-z*s,cz+z*c+p.r*s)
+}
+
+pub fn top_bevel(radius:f64,height:f64,distance:f64) -> Body {
+    let profile:Vec<Node> = [node(0.0,0.0),node(radius,0.0),node(radius,height-distance)]
+    if distance<radius { profile.push(node(radius-distance,height)) }
+    profile.push(node(0.0,height))
+    turn(move profile)
+}
+
+/// Shrink a convex frustum once its end rounds are exhausted. In the
+/// meridian plane translate all three supporting lines by their unit normals.
+pub fn inset_frustum(bottom:f64,top:f64,height:f64,amount:f64) -> Body {
+    let slope = (bottom-top)/height
+    let r = bottom-amount*hypot(1.0,slope)
+    let first = amount
+    let last = height-amount
+    let start = r-first*slope
+    if r<=last*slope {
+        return turn([node(0.0,first),node(start,first),node(0.0,r/slope)])
+    }
+    turn([node(0.0,first),node(start,first),node(r-last*slope,last),node(0.0,last)])
+}
+
+/// Offset the side and optional base inward. Handle a sealed void,
+/// a vanishing cavity and an open rim with the same axial construction.
+pub fn cup(bottom:f64, top:f64, height:f64, wall:f64, open_base:bool) -> str fails { Error } {
+    let outer = frustum(bottom,top,height)
+    let slope = (bottom-top)/height
+    let r = bottom-wall*hypot(1.0,slope)
+    let low = if open_base { 0.0 } else { wall }
+    let start = r-low*slope
+    let end = r-height*slope
+    if start<=0.0 || low>=height { return step(outer)? }
+    if !open_base && end<0.0 {
+        return hollow(outer,turn([node(0.0,low),node(start,low),node(0.0,r/slope)]))?
+    }
+    let nodes:Vec<Node> = []
+    if !open_base { nodes.push(node(0.0,0.0)) }
+    nodes.push(node(bottom,0.0))
+    nodes.push(node(top,height))
+    if end>0.0 {
+        nodes.push(node(end,height))
+    } else {
+        nodes.push(node(0.0,height))
+        nodes.push(node(0.0,r/slope))
+    }
+    nodes.push(node(start,low))
+    if !open_base { nodes.push(node(0.0,low)) }
+    step(turn(move nodes))?
+}
+
+pub fn rounded_frustum(bottom:f64, top:f64, height:f64, radius:f64) -> Body {
+    let slope = (bottom-top)/height
+    let den = hypot(1.0,slope)
+    let u = radius/den
+    let x = bottom-radius*(den+slope)
+    let y = top-radius*(den-slope)
+    turn([node(0.0,0.0),arc(x,0.0,x,radius,1),node(x+u,radius+u*slope),
+        arc(y+u,height-radius+u*slope,y,height-radius,1),node(y,height),node(0.0,height)])
+}
+
+pub fn pointed_cone(base:f64,height:f64,radius:f64,bore:f64) -> Body {
+    let slope = base/height
+    let den = hypot(1.0,slope)
+    let cap = height-radius*den/slope
+    let nodes:Vec<Node> = [node(base,0.0),arc(radius/den,cap+radius*slope/den,0.0,cap,1),
+        node(0.0,cap+radius)]
+    if bore>0.0 { nodes.push(node(0.0,height-bore*den/slope)) }
+    nodes.push(node(base-bore*den,0.0))
+    if bore==0.0 { nodes[nodes.len()-1] = node(0.0,0.0) }
+    turn(move nodes)
+}

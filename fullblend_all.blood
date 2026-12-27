@@ -1,0 +1,86 @@
+namespace garnet
+
+// Make a pair of rolling caps directly from a smooth boundary without
+// requiring the generating shape to have a virtual tangent polygon.
+priv fn ga_caps(f:Placement,h:f64,path:[garnet.revolution.Node],r:f64) -> BlendBody fails {RectError} {
+    let a:Vec<garnet.revolution.Node>=[]
+    let b:Vec<garnet.revolution.Node>=[]
+    let c:Vec<garnet.revolution.Node>=[]
+    for item in path {a.push(item);b.push(item);c.push(item)}
+    let shaft=pr_loop(f,h,move a,[],[])?
+    let bottom=pr_loop(f,h,move b,[],[])?
+    let top=pr_loop(f,h,move c,[],[])?
+    .Extended(.Caps(.{shaft:move shaft,low:r,high:r,bottom:move bottom,top:move top}))
+}
+
+priv fn ga_all(f:Placement,h:f64,path:[SkEdge],marks:[XYZ],values:[f64]) -> BlendBody fails {RectError} {
+    let n=path.len()
+    if n<2 || marks.len()!=3*n {fail .Unsupported}
+    let r=values[0]
+    let seen=Vec.filled(3*n,false)
+    for k in 0..marks.len() {
+        if values[k]!=r {fail .Unsupported}
+        let q=pr_local(f,marks[k])
+        let p=pr_xy(q.x,q.y)
+        let cap=std.f64.abs(q.z-h)<1e-7 || std.f64.abs(q.z)<1e-7
+        let found=false
+        for i in 0..n {
+            let x=if cap {sk_nearest(path[i],p)} else {path[i].a}
+            if rx_len(rx_sub(p,x))>1e-7 {continue}
+            let index=if cap {if q.z>0.5*h {2*n+i} else {n+i}} else {i}
+            if seen[index] {fail .Unsupported}
+            seen[index]=true
+            found=true
+            break
+        }
+        if !found {fail .Unsupported}
+    }
+    if h<=2.0*r {fail .Invalid}
+    let joints:Vec<SkEdge>=[]
+    for i in 0..n {
+        let a=path[(i+n-1)%n]
+        let b=path[i]
+        if a.sense<0.0 || rx_cross(sk_tangent(a,a.b)?,sk_tangent(b,b.a)?).z<=1e-10 {fail .Unsupported}
+        let joint=sk_treatment(a,b,r) ?? fail .Invalid
+        joints.push(joint)
+    }
+    let p:Vec<garnet.revolution.Node>=[]
+    for i in 0..n {
+        let x=joints[i]
+        let e=path[i]
+        let next=joints[(i+1)%n]
+        if sk_parameter(e,next.a)<=sk_parameter(e,x.b) {fail .Invalid}
+        p.push(gd_arc(x.a.x,x.a.y,x.c.x,x.c.y,1))
+        if e.sense>0.0 {p.push(gd_arc(x.b.x,x.b.y,e.c.x,e.c.y,1))}
+        else {p.push(gd_line(x.b.x,x.b.y))}
+    }
+    ga_caps(f,h,p,r)?
+}
+
+priv fn ga_read(file:Map<u64,StepEntity>,uses:[EdgeUse],f:Placement,h:f64,r:f64) -> BlendBody fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    for e in uses {
+        if !e.forward {continue}
+        let x=pr_local(f,ar_xyz(file,e.start,"CARTESIAN_POINT")?)
+        let y=pr_local(f,ar_xyz(file,e.end,"CARTESIAN_POINT")?)
+        if std.f64.abs(x.z-r)>1e-9 || std.f64.abs(y.z-r)>1e-9 {continue}
+        let curve=require_entity(file,e.edge,"EDGE_CURVE",3) ?? fail .Unsupported
+        let .Some(item)=file.get_view(curve.refs[2]) else {fail .Invalid}
+        if item.kind=="LINE" {path.push(gd_line(x.x,x.y));continue}
+        if item.kind!="CIRCLE" || item.refs.len()!=1 {fail .Unsupported}
+        let c=pr_local(f,ar_frame(file,item.refs[0])?.origin)
+        path.push(gd_arc(x.x,x.y,c.x,c.y,1))
+    }
+    if path.len()<3 || path.len()>128 {fail .Unsupported}
+    let text=garnet.revolution.cap_step(blend_frame(f),path,h,r,r) ?? fail .Unsupported
+    if !ar_matches(file,text) {fail .Unsupported}
+    ga_caps(f,h,path,r)?
+}
+
+priv fn ga_transform(s:CapBlend,map:Placement,k:f64) -> BlendBody fails {RectError} {
+    let f=ss_place(map,s.shaft.f,k)
+    let path:Vec<garnet.revolution.Node>=[]
+    for e in s.shaft.path {path.push(.{r:e.r*k,z:e.z*k,cr:e.cr*k,cz:e.cz*k,arc:e.arc})}
+    ga_caps(f,s.shaft.h*k,path,s.low*k)?
+}
+

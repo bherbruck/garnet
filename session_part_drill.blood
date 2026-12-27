@@ -1,0 +1,148 @@
+namespace garnet
+
+// Material interval relative to the near end of the cutter. An isolated
+// hole requires the same pair of planes over its entire footprint.
+priv fn ap_axis(src:ApAtom,t:PrimitivePatch,r:f64) -> BoreSpan fails {RectError} {
+    let o=t.f.origin
+    let n=t.f.z
+    if src is .Profile(.Faceted(poly)) {
+        let d=1.0
+        for v in poly.vertices {d=std.num.max(d,rx_len(rx_sub(o,v))+1.0)}
+        let tool=AdDrill{a:rx_sub(o,rx_scale(n,d)),b:rx_sub(o,rx_scale(n,d)),n,r,h:2.0*d}
+        let cut=ad_poly_clip(poly,tool)?
+        let z=rx_dot(rx_sub(cut.a,o),n)
+        return .{lo:z,hi:z+cut.h}
+    }
+    if src is .Profile(.Extruded(s)) {
+        if s.mode!="extrude" || rx_len(rx_sub(n,s.frame.z))>1e-11 {fail .Unsupported}
+        let q=pr_local(s.frame,o)
+        let v=ly_xy(q.x,q.y)
+        if ap_range(s,v)?.lo<=r || sw_region(s,v)?!="in" {fail .Unsupported}
+        return .{lo: -q.z,hi:s.height-q.z}
+    }
+    let .Solid(a)=src else {fail .Unsupported}
+    let q=pr_local(a.f,o)
+    if rx_len(rx_sub(n,a.f.z))>1e-11 {fail .Unsupported}
+    if a.kind==0 {
+        if q.x-r<=a.lo.x || q.x+r>=a.hi.x || q.y-r<=a.lo.y || q.y+r>=a.hi.y {fail .Unsupported}
+        return .{lo:a.lo.z-q.z,hi:a.hi.z-q.z}
+    }
+    if a.kind!=2 && a.kind!=4 {fail .Unsupported}
+    if std.f64.hypot(q.x,q.y)+r>=std.num.min(a.r,a.top) {fail .Unsupported}
+    .{lo: -q.z,hi:a.h-q.z}
+}
+
+priv fn ap_drill(mut p:AdPart,t:PrimitivePatch) fails {RectError} {
+    if t.kind!=2 && t.kind!=4 {fail .Unsupported}
+    let n=t.f.z
+    let o=t.f.origin
+    let r=std.num.max(t.r,t.top)
+    let z=ap_axis(p.terms[0].shape,t,r)?
+    let old=0.0
+    let pilot=false
+    let flat=false
+    for i in 1..p.terms.len() {
+        let step=p.terms[i]
+        if step.add {fail .Unsupported}
+        if step.shape is .Profile(.Extruded(s)) {
+            if s.mode!="extrude" || t.kind!=2 || rx_len(rx_sub(n,s.frame.z))>1e-11 {fail .Unsupported}
+            let q=pr_local(s.frame,o)
+            let v=ly_xy(q.x,q.y)
+            if ap_range(s,v)?.lo<=r {fail .Unsupported}
+            if sw_region(s,v)?!="in" {continue}
+            if flat || -q.z<=z.lo || -q.z>=z.hi || s.height-q.z<z.hi {fail .Unsupported}
+            flat=true
+            z.hi= -q.z
+            continue
+        }
+        let .Solid(b)=step.shape else {fail .Unsupported}
+        if rx_len(rx_sub(b.f.z,n))>1e-11 || (b.kind!=2 && b.kind!=4) {fail .Unsupported}
+        let q=pr_local(t.f,b.f.origin)
+        let offset=std.f64.hypot(q.x,q.y)
+        if offset>r+std.num.max(b.r,b.top) {continue}
+        if pilot || offset>1e-10 || b.kind!=2 || q.z>z.lo || q.z+b.h<z.hi {fail .Unsupported}
+        old=b.r
+        pilot=true
+    }
+    let pi=std.f64.PI
+    if t.kind==4 {
+        // Trim the countersink against both the deck and the pilot.
+        if !pilot || t.r>old || t.top<=old || z.hi>=t.h {fail .Unsupported}
+        let slope=(t.top-t.r)/t.h
+        let start=(old-t.r)/slope
+        let h=z.hi-start
+        if start<=z.lo || h<=0.0 {fail .Unsupported}
+        let top=old+slope*h
+        let vol=pi*h*(top-old)*(top+2.0*old)/3.0
+        let da=pi*((top+old)*std.f64.hypot(h,top-old)-2.0*old*h-(top-old)*(top+old))
+        return ap_term(mut p,.Solid(t),false,vol,da)?
+    }
+    let h=std.num.min(z.hi,t.h)-std.num.max(0.0,z.lo)
+    let through=z.lo>=0.0 && z.hi<=t.h
+    if h<=0.0 || t.r<=old || (z.lo<0.0 && z.hi>t.h) {fail .Unsupported}
+    let removed=pi*(t.r-old)*(t.r+old)
+    let da=2.0*pi*h*(t.r-old)
+    if through {da-=2.0*removed}
+    ap_term(mut p,.Solid(t),false,h*removed,da)?
+}
+
+// Project the exact extrema of an extrusion (line and circular trims)
+// into a coordinate system used for contact and disjointness checks.
+priv fn ap_box(s:SweptBody,f:Placement) -> Brick fails {RectError} {
+    if s.mode!="extrude" {fail .Unsupported}
+    let lo=pr_local(f,s.frame.origin)
+    let hi=lo
+    for axis in [f.x,f.y,f.z] {
+        let u=rb_local(s.frame,axis)
+        let v=ly_xy(u.x,u.y)
+        let k=rx_len(v)
+        let a=0.0f64
+        let b=0.0f64
+        if k>1e-12 {
+            a=1e99
+            b= -1e99
+            for ring in s.profile {for edge in ring {
+                let w=ad_range(de_span(edge)?,rx_scale(v,1.0/k))
+                a=std.num.min(a,w.lo*k)
+                b=std.num.max(b,w.hi*k)
+            }}
+        }
+        let w=rb_local(f,axis)
+        lo=rx_add(lo,rx_scale(w,a+std.num.min(0.0,u.z*s.height)))
+        hi=rx_add(hi,rx_scale(w,b+std.num.max(0.0,u.z*s.height)))
+    }
+    .{lo,hi}
+}
+
+priv fn ap_disjoint(a:Brick,b:Brick) -> bool {
+    let gap=rx_sub(rx_max(a.lo,b.lo),rx_min(a.hi,b.hi))
+    gap.x>1e-10 || gap.y>1e-10 || gap.z>1e-10
+}
+
+priv fn ap_group(mut p:AdPart,t:SweptBody) fails {RectError} {
+    let f=rb_origin_frame()
+    let bounds=ap_box(t,f)?
+    for term in p.terms {
+        let .Profile(.Extruded(a))=term.shape else {fail .Unsupported}
+        if !term.add || !ap_disjoint(bounds,ap_box(a,f)?) {fail .Unsupported}
+    }
+    ap_term(mut p,.Profile(.Extruded(t.clone())),true,t.volume,t.area)?
+}
+
+priv fn ap_pocket(mut p:AdPart,tools:AdPart) fails {RectError} {
+    let .Solid(a)=p.terms[0].shape else {fail .Unsupported}
+    if a.kind!=0 || p.terms.len()!=1 {fail .Unsupported}
+    for term in tools.terms {
+        let .Profile(.Extruded(s))=term.shape else {fail .Unsupported}
+        if !term.add || s.mode!="extrude" || rx_len(rx_sub(s.frame.z,a.f.z))>1e-11 {fail .Unsupported}
+        let b=ap_box(s,a.f)?
+        if b.lo.x<=a.lo.x || b.lo.y<=a.lo.y || b.hi.x>=a.hi.x || b.hi.y>=a.hi.y ||
+           b.lo.z<=a.lo.z || b.hi.z<=a.hi.z || b.lo.z>=a.hi.z {fail .Unsupported}
+        for i in 1..p.terms.len() {
+            let .Profile(.Extruded(prev))=p.terms[i].shape else {fail .Unsupported}
+            if !ap_disjoint(b,ap_box(prev,a.f)?) {fail .Unsupported}
+        }
+        let h=a.hi.z-b.lo.z
+        ap_term(mut p,term.shape,false,h*s.section.area,h*s.section.perimeter)?
+    }
+}

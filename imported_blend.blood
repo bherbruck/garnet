@@ -1,0 +1,112 @@
+namespace garnet
+
+priv struct ImBlend {
+    clip:Vec<PolyPlane>, origin:XYZ,axis:XYZ, inward:XYZ,
+    chord:f64, radius:f64, center:f64,
+}
+
+priv fn im_blend_location(blend:ImBlend,p:XYZ) -> str {
+    let edge=false
+    for f in blend.clip {
+        let gap=rx_dot(rx_sub(p,f.p),f.n)
+        if gap>1e-7 {return "out"}
+        if gap>= -1e-7 {edge=true}
+    }
+    let q=rx_sub(p,blend.origin)
+    let depth=rx_dot(q,blend.inward)
+    if depth<blend.chord+1e-7 {
+        let gap=if blend.radius==0.0 {blend.chord-depth}
+        else {
+            let delta=rx_sub(q,rx_scale(blend.inward,blend.center))
+            rx_len(rx_cross(delta,blend.axis))-blend.radius
+        }
+        if gap>1e-7 {return "out"}
+        if gap>= -1e-7 {edge=true}
+    }
+    if edge {"on"} else {"in"}
+}
+
+// One straight edge of a convex polyhedron, terminated by parallel end
+// faces. Its section normal to the edge sweeps with constant thickness;
+// the area reduction on each oblique end includes its projection factor.
+pub fn imported_blend(body:PolySolid,edges:[XYZ],command:str,size:f64) -> ImportedBrep fails {RectError} {
+    if edges.len()!=1 || (command!="fillet" && command!="chamfer") || body.vertices.len()>2048 {fail .Unsupported}
+    if !(size>0.0 && std.f64.is_finite(size)) {fail .Invalid}
+    let _=pp_shells(body)?
+    let clip:Vec<PolyPlane>=[]
+    let support:Vec<XYZ>=[]
+    let ends:Vec<XYZ>=[]
+    let other:Vec<u64>=[]
+    let p=edges[0]
+    for ring in body.facets {
+        let f=pp_plane(body,ring)?
+        for point in body.vertices {
+            if rx_dot(rx_sub(point,f.p),f.n)>1e-8 {fail .Unsupported}
+        }
+        if std.f64.abs(rx_dot(rx_sub(p,f.p),f.n))<1e-7 {
+            let on=false
+            for j in 0..ring.len() {
+                let a=body.vertices[ring[j]]
+                let b=body.vertices[ring[(j+1)%ring.len()]]
+                let v=rb_unit(rx_sub(b,a))?
+                let d=rx_sub(p,a)
+                if rx_len(rx_cross(v,d))<1e-7 && rx_dot(d,v)>1e-7 && rx_dot(rx_sub(b,p),v)>1e-7 {
+                    on=true
+                    if ends.is_empty() {ends.push(a);ends.push(b)}
+                }
+            }
+            if !on {fail .Unsupported}
+            support.push(f.n)
+        } else {other.push(clip.len())}
+        clip.push(f)
+    }
+    if support.len()!=2 || ends.len()!=2 {fail .Unsupported}
+    let span=rx_sub(ends[1],ends[0])
+    let length=rx_len(span)
+    let axis=rb_unit(span)?
+    let inward=rb_unit(rx_scale(rx_add(support[0],support[1]),-1.0))?
+    let phi=std.f64.atan2(rx_len(rx_cross(support[0],support[1])),rx_dot(support[0],support[1]))
+    if !(phi>1e-8 && phi<std.f64.PI-1e-8) {fail .Unsupported}
+    let half=0.5*phi
+    let rounded=command=="fillet"
+    let radius=if rounded {size} else {0.0}
+    let center=radius/std.f64.cos(half)
+    let setback=if rounded {radius*std.f64.tan(half)} else {size}
+    let chord=setback*std.f64.sin(half)
+    let end_normals:Vec<XYZ>=[]
+    for a in ends {
+        let cap=clip.len()
+        for i in other {
+            let plane=clip[i]
+            if std.f64.abs(rx_dot(rx_sub(a,plane.p),plane.n))<1e-8 {
+                if cap!=clip.len() {fail .Unsupported}
+                cap=i
+            }
+        }
+        if cap==clip.len() {fail .Unsupported}
+        let normal=clip[cap].n
+        end_normals.push(normal)
+        let cos=rx_dot(axis,normal)
+        if std.f64.abs(cos)<1e-8 {fail .Unsupported}
+        for n in support {
+            let ray=rb_unit(rx_sub(inward,rx_scale(n,rx_dot(inward,n))))?
+            let step=rx_sub(ray,rx_scale(axis,rx_dot(ray,normal)/cos))
+            let tangent=rx_add(a,rx_scale(step,setback))
+            for i in other {
+                if i==cap {continue}
+                if rx_dot(rx_sub(tangent,clip[i].p),clip[i].n)>= -1e-8 {fail .Unsupported}
+            }
+        }
+    }
+    if rx_len(rx_add(end_normals[0],end_normals[1]))>1e-8 {fail .Unsupported}
+    let projection=std.f64.abs(rx_dot(axis,end_normals[0]))
+    let section=if rounded {size*size*(std.f64.tan(half)-half)} else {0.5*size*size*std.f64.sin(phi)}
+    let width=if rounded {phi*size} else {2.0*size*std.f64.cos(half)}
+    let mass=pp_mass(body)
+    let volume=mass.v-section*length
+    let area=mass.area+(width-2.0*setback)*length-2.0*section/projection
+    if !(volume>0.0 && area>0.0) {fail .Invalid}
+    let blend=ImBlend {clip:move clip,origin:ends[0],axis,inward,chord,radius,center}
+    .{file:Map.new(),uses:[],report:Inspection{},volume,area,scale:1.0,blend:.Some(move blend)}
+}
+

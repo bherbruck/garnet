@@ -1,0 +1,110 @@
+namespace garnet
+
+@derive(Show)
+pub struct StepError { pub id: u64, pub message: str }
+
+/// A Part 21 instance. References follow lexical order. Complex instances
+/// have an empty kind. Args includes parentheses and preserves quoted text.
+pub struct StepEntity {
+    pub kind: str,
+    pub refs: Vec<u64>,
+    pub sense: Option<bool>,
+    pub args: str,
+}
+
+priv fn instance_id(record: str, mut at: u64) -> u64 fails { StepError } {
+    let start = at
+    while at < record.len() && record.byte(at) >= '0' && record.byte(at) <= '9' {
+        at += 1
+    }
+    let id = std.num.parse_u64(record[start..at]) ?? 0
+    if id == 0 { fail StepError { id, message: "Invalid or overflowing instance number" } }
+    id
+}
+
+priv fn read_entity(record: str, mut entities: Map<u64, StepEntity>) fails { StepError } {
+    let at: u64 = 1
+    let id = instance_id(record, mut at)?
+    if entities.contains(id) { fail StepError { id, message: "Duplicate instance" } }
+    if at == record.len() || record.byte(at) != '=' || !record.ends_with(")") {
+        fail StepError { id, message: "Malformed instance" }
+    }
+    let start = at + 1
+    let open = std.bytes.find_byte(record, start, record.len(), '(')
+    if open == record.len() { fail StepError { id, message: "Missing parameter list" } }
+    let refs: Vec<u64> = []
+    let quoted = false
+    let depth: u64 = 0
+    at = open
+    while at < record.len() {
+        let c = record.byte(at)
+        at += 1
+        if c == 39 { quoted = !quoted }
+        if quoted { continue }
+        if c == '#' { refs.push(instance_id(record, mut at)?) }
+        if c == '(' { depth += 1 }
+        if c == ')' {
+            if depth == 0 { fail StepError { id, message: "Extra closing parenthesis" } }
+            depth -= 1
+            if depth == 0 && at != record.len() {
+                fail StepError { id, message: "Unexpected text after instance" }
+            }
+        }
+    }
+    if depth != 0 { fail StepError { id, message: "Unclosed instance" } }
+    let sense: Option<bool> = if record.ends_with(",.T.)") {
+        .Some(true)
+    } else if record.ends_with(",.F.)") {
+        .Some(false)
+    } else { .None }
+    entities.insert(id, StepEntity {
+        kind: record[start..open].clone(),
+        refs,
+        sense,
+        args: record[open..].clone(),
+    })
+}
+
+/// Read simple instance assignments in DATA sections. Quoted apostrophes
+/// occur in pairs, so toggling on both maintains the current quote state.
+pub fn parse_step(text: str) -> Map<u64, StepEntity> fails { StepError } {
+    let entities: Map<u64, StepEntity> = Map.new()
+    let record = std.bytes.Bytes.new()
+    let quoted = false
+    let data = false
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        at += 1
+        if c == 39 { quoted = !quoted }
+        if quoted { record.push_byte(c); continue }
+        if c <= 32 { continue }
+        if c == '/' && at < text.len() && text.byte(at) == '*' {
+            at = std.bytes.find(text, at + 1, text.len(), b"*/")
+            if at == text.len() {
+                fail StepError { id: 0, message: "Unterminated comment" }
+            }
+            at += 2
+            continue
+        }
+        if c != ';' { record.push_byte(c); continue }
+        let line = record.to_str() ?? ""
+        record.clear()
+        if line == "DATA" || line.starts_with("DATA(") { data = true }
+        if line == "ENDSEC" { data = false }
+        if data && line.starts_with("#") { read_entity(line, mut entities)? }
+    }
+    if quoted || data || record.len() != 0 || entities.is_empty() {
+        fail StepError { id: 0, message: "Truncated or empty Part 21 data section" }
+    }
+    entities
+}
+
+test "Part 21 scanner skips comments and protects quoted text" {
+    let file = parse_step("DATA; /* #42; */ #42 = EDGE_LOOP('a''#1; ',\n (#3, #5)); ENDSEC;")?
+    let e = file.get(42)?
+    assert e.kind == "EDGE_LOOP" && e.refs.len() == 2
+    assert e.refs[0] == 3 && e.refs[1] == 5
+    assert e.args == "('a''#1; ',(#3,#5))"
+    assert (try parse_step("DATA; #1=A(); #1=B(); ENDSEC;")) is .Err
+}

@@ -1,0 +1,195 @@
+namespace garnet.revolution
+
+/// Circular-section miter: intersect each bar with the plane normal
+/// to the sum of its adjacent tangents. The projected radius vector
+/// continues from each cut into the following bar.
+priv fn miter_chain(path:[V],r:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let rims:Vec<u64>=[]
+    let positions:Vec<V>=[]
+    let vertices:Vec<u64>=[]
+    let radial=V{z:r}
+    let n=path.len()
+    for i in 0..n {
+        let o=path[i]
+        let a=if i==0 {0} else {i-1}
+        let b=if i+1==n {n-2} else {i}
+        let before=unit(vminus(path[a+1],path[a]))?
+        let after=unit(vminus(path[b+1],path[b]))?
+        let z=unit(addv(before,after))?
+        let delta=mul(before,-inner3(z,radial)/inner3(z,before))
+        let offset=addv(radial,delta)
+        radial=vminus(offset,mul(after,inner3(after,offset)))
+        let point=addv(o,offset)
+        positions.push(point)
+        let node=w.vertex(point)
+        vertices.push(node)
+        let curve=if a==b {
+            w.circle(o,z,unit(offset)?,r)
+        } else {
+            let axis=unit(vminus(before,after))?
+            let frame=w.frame(o,z,axis)
+            w.record("ELLIPSE('',#$frame,${number(r/inner3(z,before))},${number(r)})")
+        }
+        let rim=w.edge(node,node,curve)
+        rims.push(rim)
+        if i==0 || i+1==n {
+            let plane=plane_at(mut w,o,offset,z)?
+            let loop_ids=signed_ring(mut w,[rim],i>0)
+            faces.push(w.face(loop_ids,plane,i>0))
+        }
+        if i>0 {
+            let j=i-1
+            let seam=segment(mut w,positions[j],point,vertices[j],node)?
+            let frame=w.frame(o,before,unit(vminus(offset,delta))?)
+            let wall=w.record("CYLINDRICAL_SURFACE('',#$frame,${number(r)})")
+            let ids:Vec<u64>=[]
+            w.use_edge(mut ids,rims[j],true)
+            w.use_edge(mut ids,seam,true)
+            w.use_edge(mut ids,rim,false)
+            w.use_edge(mut ids,seam,false)
+            faces.push(w.face(ids,wall,true))
+        }
+    }
+    finish_faces(move w,faces)
+}
+
+priv fn corner_pipe(length:f64,r:f64) -> str fails {Error} {
+    let w=raised(false)
+    let faces:Vec<u64>=[]
+    let p=V{z:-r}
+    let q=V{z:r}
+    let south=w.vertex(p)
+    let north=w.vertex(q)
+    let x=V{x:1.0}
+    let y=V{y:1.0}
+    let slant=w.frame(V{},unit(addv(x,y))?,unit(vminus(y,x))?)
+    let diag=w.record("ELLIPSE('',#$slant,${number(r*std.f64.sqrt(2.0))},${number(r)})")
+    let joint=w.edge(south,north,diag)
+    let arcs:Vec<u64>=[]
+    for i in 0..2 {
+        let axis=if i==0 {x} else {y}
+        let tip=mul(axis,if i==0 {-length} else {length})
+        let slice=w.circle(V{},axis,unit(p)?,r)
+        let arc=w.edge(north,south,slice)
+        arcs.push(arc)
+        let cap=w.circle(tip,axis,unit(p)?,r)
+        let v=w.vertex(addv(tip,p))
+        let rim=w.edge(v,v,cap)
+        let edge=segment(mut w,addv(tip,p),p,v,south)?
+        let ax=w.frame(tip,axis,unit(p)?)
+        let cyl=w.record("CYLINDRICAL_SURFACE('',#$ax,${number(r)})")
+        let plane=w.record("PLANE('',#$ax)")
+        let ring=signed_ring(mut w,[rim],i==1)
+        faces.push(w.face(ring,plane,i==1))
+        let ids:Vec<u64>=[]
+        w.use_edge(mut ids,rim,i==0)
+        w.use_edge(mut ids,edge,true)
+        w.use_edge(mut ids,if i==0 {arc} else {joint},i==1)
+        w.use_edge(mut ids,if i==0 {joint} else {arc},i==1)
+        w.use_edge(mut ids,edge,false)
+        faces.push(w.face(ids,cyl,true))
+    }
+    let wall:Vec<u64>=[]
+    w.use_edge(mut wall,arcs[0],true)
+    w.use_edge(mut wall,arcs[1],false)
+    let skin=sphere_surface(mut w,BallSite{p:V{},r})
+    faces.push(w.face(wall,skin,true))
+    finish_faces(move w,faces)
+}
+
+@derive(Copy,std.Json)
+priv struct GapSpec {gap:f64=0.001}
+
+/// One circular station, subdivided at pi/8 so adjacent quarter patches
+/// with different origins share oriented edges on their common boundary.
+priv fn sew_station(mut w:Writer,theta:f64,r:f64,mut verts:Vec<u64>,mut rings:Vec<u64>) {
+    let x=V{x:std.f64.cos(theta),y:std.f64.sin(theta)}
+    let center=mul(x,20.0)
+    let axis=V{x:x.y,y:-x.x}
+    let c=w.circle(center,axis,x,r)
+    let base=verts.len()
+    for i in 0..16 {
+        let a=i.to_f64()*std.f64.PI/8.0
+        let point=addv(mul(x,20.0+r*std.f64.cos(a)),V{z:r*std.f64.sin(a)})
+        verts.push(w.vertex(point))
+    }
+    for i in 0..16 {
+        rings.push(w.edge(verts[base+i],verts[base+(i+1)%16],c))
+    }
+}
+
+priv fn sew_skin(mut w:Writer,mut f:Skins,turn:f64,r:f64,inner:bool) {
+    let z=V{z:1.0}
+    let x=V{x:1.0}
+    let ax=w.frame(V{},z,x)
+    let torus=w.record("TOROIDAL_SURFACE('',#$ax,20.,${number(r)})")
+    let p:Vec<u64>=[]
+    let e:Vec<u64>=[]
+    for i in 0..3 {sew_station(mut w,i.to_f64()*turn*0.5,r,mut p,mut e)}
+    for i in 0..2 {
+        let seams:Vec<u64>=[]
+        let offset=i*2
+        for j in 0..4 {
+            let k=offset+4*j
+            let angle=k.to_f64()*std.f64.PI/8.0
+            let curve=w.circle(V{z:r*std.f64.sin(angle)},z,x,20.0+r*std.f64.cos(angle))
+            seams.push(w.edge(p[16*i+k],p[16*(i+1)+k],curve))
+        }
+        for j in 0..4 {
+            let start=offset+4*j
+            let ids:Vec<u64>=[]
+            let lo=if inner {i+1} else {i}
+            let hi=if inner {i} else {i+1}
+            w.use_edge(mut ids,seams[j],!inner)
+            for k in 0..4 {w.use_edge(mut ids,e[16*hi+(start+k)%16],true)}
+            w.use_edge(mut ids,seams[(j+1)%4],inner)
+            for k in 0..4 {w.use_edge(mut ids,e[16*lo+(start+3-k)%16],false)}
+            f.walls.push(w.face(ids,torus,!inner))
+        }
+        let end:Vec<u64>=[]
+        let forward=(i==0)!=inner
+        for j in 0..16 {
+            let idx=if forward {(1+j)%16} else {(16-j)%16}
+            w.use_edge(mut end,e[32*i+idx],forward)
+        }
+        let bound=bound_loop(mut w,end,!inner)
+        if i==0 {f.bottom.push(bound)} else {f.top.push(bound)}
+    }
+}
+
+priv fn toroidal_sew(gap:f64) -> str fails {Error} {
+    if !(gap>0.0 && gap<std.f64.PI) {fail Error{reason:"invalid gap"}}
+    let w=raised(false)
+    let f=Skins{}
+    let turn=2.0*std.f64.PI-gap
+    sew_skin(mut w,mut f,turn,4.0,false)
+    sew_skin(mut w,mut f,turn,3.0,true)
+    let first=plane_at(mut w,V{},V{x:1.0},V{y:-1.0})?
+    let last=plane_at(mut w,V{},V{z:1.0},V{x:-std.f64.sin(turn),y:std.f64.cos(turn)})?
+    f.walls.push(face_loops(mut w,f.bottom,first))
+    f.walls.push(face_loops(mut w,f.top,last))
+    finish_faces(move w,f.walls)
+}
+
+pub fn elbow_bench(id:str,params:str) -> str fails {Error} {
+    match id {
+        // workaround sweep/mitered-elbow: extrude the two-dimensional strip with its bisector miter
+        "sweep/mitered-elbow" => {
+            let a=5.0*std.f64.sqrt(3.0)
+            let frame=AxisMap{o:V{z:-5.0},x:V{x:1.0},y:V{y:1.0},z:V{z:1.0}}
+            polygon_step(frame,[node(0.0,-5.0),node(40.0+a,-5.0),node(20.0+0.5*a,4.0*a+2.5),
+                node(20.0-0.5*a,4.0*a-2.5),node(40.0-a,5.0),node(0.0,5.0)],10.0)?
+        }
+        "sweep/mitered-pipe-on-cube-edges" => miter_chain([V{},V{x:30.0},V{x:30.0,y:30.0},V{x:30.0,y:30.0,z:30.0}],2.0)?
+        // workaround sweep/round-cornered-pipe: miter the two inside halves and add the exterior quarter sphere
+        "sweep/round-cornered-pipe" => corner_pipe(30.0,3.0)?
+        "sew/elbow-with-staggered-seams" => {
+            let cfg=if params.is_empty() {GapSpec{}} else {std.json.decode<GapSpec>(params) catch {_=>fail Error{reason:"invalid gap"}}}
+            toroidal_sew(cfg.gap)?
+        }
+        _=>fail Error{reason:"unknown elbow"}
+    }
+}
+

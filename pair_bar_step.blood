@@ -1,0 +1,318 @@
+namespace garnet
+
+/// Parallel cylinder Booleans with analytic cylindrical and planar faces.
+/// The axial overlap can be partial, contained, or full.
+pub fn bar_pair_step(s:PairBody) -> str fails {RectError} {
+    let a = s.a
+    let b = s.b
+    let z = a.f.z
+    if a.kind!=2 || b.kind!=2 || rx_len(rx_cross(z,b.f.z))>1e-12 { fail .Unsupported }
+    let delta = rx_sub(b.f.origin,a.f.origin)
+    let d = rx_len(rx_cross(delta,z))
+    if d<=1e-14*(a.r+b.r) { d=0.0 }
+    let start = rx_dot(delta,z)
+    let end = start + b.h*rx_dot(z,b.f.z)
+    let low = std.num.min(start,end)
+    let high = std.num.max(start,end)
+    let eps = 1e-14*(a.h+b.h)
+    if std.f64.abs(low)<=eps { low=0.0 }
+    if std.f64.abs(high-a.h)<=eps { high=a.h }
+    let lo = std.num.max(low,0.0)
+    let hi = std.num.min(high,a.h)
+    if hi<=lo || !(d>std.f64.abs(a.r-b.r) && d<a.r+b.r) { return bar_other(s,d,low,high)? }
+    let x = rb_unit(rx_cross(z,rx_cross(delta,z)))?
+    let u = 0.5*(d+(a.r-b.r)*(a.r+b.r)/d)
+    let v = std.f64.sqrt((a.r-u)*(a.r+u))
+    if !(v>0.0) { fail .Unsupported }
+    let levels:Vec<f64> = []
+    let sections:Vec<u64> = [0]
+    if s.op==.Union && low<0.0 { levels.push(low); sections.push(4) }
+    if s.op!=.Common && low>0.0 { levels.push(0.0); sections.push(3) }
+    levels.push(lo)
+    let middle:u64 = match s.op { .Common=>1, .Cut=>2, .Union=>5, _=>fail .Unsupported }
+    sections.push(middle)
+    levels.push(hi)
+    if s.op==.Union && high>a.h { levels.push(high); sections.push(4) }
+    if s.op!=.Common && high<a.h { levels.push(a.h); sections.push(3) }
+    sections.push(0)
+    let shape = garnet.revolution.BarSection {
+        o:pair_origin(a.f.origin), z:pair_origin(z), x:pair_origin(x), d, u, v, r:a.r, t:b.r
+    }
+    garnet.revolution.bar_steps(shape,levels,sections) catch { _=>fail .Failed }
+}
+
+
+priv fn bar_part(f:Placement, r:f64, low:f64, high:f64) -> garnet.revolution.Body {
+    garnet.revolution.placed(garnet.revolution.ring(0.0,r,low,high),pair_origin(f.origin),pair_origin(f.z),pair_origin(f.x))
+}
+
+// Disjoint components and radially nested cylinders. A proper annular
+// shoulder can have eccentric circles, so it cannot be revolved as one
+// meridian even though both of its neighboring walls are cylindrical.
+priv fn bar_other(s:PairBody, d:f64, low:f64, high:f64) -> str fails {RectError} {
+    let a=s.a
+    let b=s.b
+    let lo=std.num.max(0.0,low)
+    let hi=std.num.min(a.h,high)
+    if hi<lo || d>=a.r+b.r || (hi==lo && s.op==.Cut) {
+        let one=bar_part(a.f,a.r,0.0,a.h)
+        if s.op==.Cut {return garnet.revolution.step(one) catch {_=>fail .Failed}}
+        if s.op!=.Union {fail .Unsupported}
+        let both=[one,bar_part(b.f,b.r,0.0,b.h)]
+        return garnet.revolution.compound(both) catch {_=>fail .Failed}
+    }
+    if d>std.f64.abs(a.r-b.r) || (hi==lo && s.op!=.Union) {fail .Unsupported}
+    let axis=a.f.z
+    let delta=rx_sub(b.f.origin,a.f.origin)
+    let b0=rx_sub(b.f.origin,rx_scale(axis,rx_dot(delta,axis)))
+    let g=Placement {origin:b0,..a.f}
+    if s.op==.Common {
+        let p=if a.r<=b.r {a.f} else {g}
+        return garnet.revolution.step(bar_part(p,std.num.min(a.r,b.r),lo,hi)) catch {_=>fail .Failed}
+    }
+    if s.op==.Cut && a.r<=b.r {
+        let pieces:Vec<garnet.revolution.Body>=[]
+        if lo>0.0 {pieces.push(bar_part(a.f,a.r,0.0,lo))}
+        if hi<a.h {pieces.push(bar_part(a.f,a.r,hi,a.h))}
+        if pieces.is_empty() {fail .Unsupported}
+        return garnet.revolution.compound(pieces) catch {_=>fail .Failed}
+    }
+    if s.op==.Union && a.r==b.r {
+        let joined=bar_part(a.f,a.r,std.num.min(0.0,low),std.num.max(a.h,high))
+        return garnet.revolution.step(joined) catch {_=>fail .Failed}
+    }
+    if d==std.f64.abs(a.r-b.r) {fail .Unsupported}
+    if s.op==.Cut && lo>0.0 && hi<a.h {
+        let outer=bar_part(a.f,a.r,0.0,a.h)
+        let inner=bar_part(g,b.r,lo,hi)
+        return garnet.revolution.hollow(outer,inner) catch {_=>fail .Failed}
+    }
+    let first=a.r>b.r
+    let origin=if first {a.f.origin} else {b0}
+    let offset=if first {rx_sub(b0,a.f.origin)} else {rx_sub(a.f.origin,b0)}
+    let x=if d>0.0 {rb_unit(offset)?} else {a.f.x}
+    let r=std.num.max(a.r,b.r)
+    let t=std.num.min(a.r,b.r)
+    let f=garnet.revolution.BarSection {o:pair_origin(origin),z:pair_origin(axis),x:pair_origin(x),d,u:0.0,v:r,r,t}
+    if s.op==.Cut {return garnet.revolution.bar_nested(f,0.0,a.h,lo,hi,true)}
+    if s.op!=.Union {fail .Unsupported}
+    if first {garnet.revolution.bar_nested(f,0.0,a.h,low,high,false)}
+    else {garnet.revolution.bar_nested(f,low,high,0.0,a.h,false)}
+}
+
+test "parallel cylinder STEP includes trimmed arcs, planar shoulders and cylinder walls" {
+    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=WireSolid.Round(round_make("cylinder",f,5.0,8.0)?)
+    f.origin=.{x:2.4,y:3.2,z:2.0}
+    let b=WireSolid.Round(round_make("cylinder",f,4.0,9.0)?)
+    for cmd in ["union","intersection","difference"] {
+        let s=crossed(a,b,cmd)?
+        let output=bar_pair_step(s)?
+        assert output.contains("CYLINDRICAL_SURFACE") && output.contains("CIRCLE") && output.contains("PLANE")
+        let _=inspect_advanced(output)?
+    }
+}
+
+test "eccentric through bore and shoulder preserve an annular cap" {
+    let f=Placement {origin:rx_zero(),x:.{x:1.0,y:0.0,z:0.0},y:.{x:0.0,y:1.0,z:0.0},z:.{x:0.0,y:0.0,z:1.0}}
+    let a=WireSolid.Round(round_make("cylinder",f,8.0,8.0)?)
+    f.origin=.{x:2.0,y:1.0,z:-2.0}
+    let b=WireSolid.Round(round_make("cylinder",f,4.0,13.0)?)
+    for cmd in ["union","difference"] {
+        let output=bar_pair_step(crossed(a,b,cmd)?)?
+        assert output.contains("FACE_BOUND") && output.contains("CYLINDRICAL_SURFACE")
+        let _=inspect_advanced(output)?
+    }
+}
+
+namespace garnet.revolution
+
+// Blood 0.0.24 resolves receiver methods locally to their source file.
+// Share the AP214 header, references and real formatting with revolution.
+priv struct BarFile { data:str, id:u64 }
+priv fn BarFile.record(mut w:BarFile, entity:str) -> u64 {
+    w.id += 1
+    w.data.push("#${w.id}=$entity;\n")
+    w.id
+}
+priv fn BarFile.point(mut w:BarFile, p:V) -> u64 {
+    w.record("CARTESIAN_POINT('',${xyz(p)})")
+}
+priv fn BarFile.vertex(mut w:BarFile, p:V) -> u64 {
+    let id = w.point(p)
+    w.record("VERTEX_POINT('',#$id)")
+}
+priv fn BarFile.frame(mut w:BarFile, o:V, z:V, x:V) -> u64 {
+    let p = w.point(o)
+    let axis = w.record("DIRECTION('',${xyz(z)})")
+    let ref_id = w.record("DIRECTION('',${xyz(x)})")
+    w.record("AXIS2_PLACEMENT_3D('',#$p,#$axis,#$ref_id)")
+}
+priv fn BarFile.circle(mut w:BarFile, o:V, z:V, x:V, r:f64) -> u64 {
+    let ax = w.frame(o,z,x)
+    w.record("CIRCLE('',#$ax,${number(r)})")
+}
+priv fn BarFile.line(mut w:BarFile, o:V, z:V) -> u64 {
+    let p = w.point(o)
+    let axis = w.record("DIRECTION('',${xyz(z)})")
+    let v = w.record("VECTOR('',#$axis,1.)")
+    w.record("LINE('',#$p,#$v)")
+}
+priv fn BarFile.edge(mut w:BarFile, a:u64,b:u64,c:u64) -> u64 {
+    w.record("EDGE_CURVE('',#$a,#$b,#$c,.T.)")
+}
+priv fn BarFile.use_edge(mut w:BarFile, mut ids:Vec<u64>, e:u64, sense:bool) {
+    ids.push(w.record("ORIENTED_EDGE('',*,*,#$e,${flag(sense)})"))
+}
+priv fn BarFile.face(mut w:BarFile, ids:[u64], s:u64, sense:bool) -> u64 {
+    let loop_id = w.record("EDGE_LOOP('',(${refs(ids)}))")
+    let outer = w.record("FACE_OUTER_BOUND('',#$loop_id,.T.)")
+    w.record("ADVANCED_FACE('',(#$outer),#$s,${flag(sense)})")
+}
+
+pub struct BarSection {
+    pub o:V, pub z:V, pub x:V, pub d:f64, pub u:f64, pub v:f64, pub r:f64, pub t:f64
+}
+
+// Increasing order for every transition between nested regions. Each
+// nonempty section uses two arcs. With P at -v and Q at +v, a positive
+// circle edge goes P to Q for A inner (0) and B outer (2), Q to P for
+// A outer (1) and B inner (3). Only a cut reverses the B inner arc.
+priv fn bar_has(section:u64, arc:u64) -> bool {
+    match section {
+        1 => arc==0 || arc==3
+        2 => arc==1 || arc==3
+        3 => arc<2
+        6 => arc<2 // reversed full cylinder for a bore
+        4 => arc>=2
+        5 => arc==1 || arc==2
+        _ => false
+    }
+}
+priv fn bar_forward(section:u64,arc:u64) -> bool { section!=6 && !(section==2 && arc==3) }
+
+priv struct BarRing { p:u64, q:u64, a:V, b:V, arcs:Vec<u64> }
+
+// Construct arc edges only once per height. A shared arc continues on
+// the next wall. The symmetric difference bounds the planar end face.
+priv fn bar_ring(mut w:BarFile, mut faces:Vec<u64>, f:BarSection, h:f64, below:u64, above:u64) -> BarRing {
+    let o = addv(f.o,mul(f.z,h))
+    let m = addv(o,mul(f.x,f.u))
+    let y = cross(f.z,f.x)
+    let a = addv(m,mul(y,-f.v))
+    let b = addv(m,mul(y,f.v))
+    let p = w.vertex(a)
+    let q = w.vertex(b)
+    let arcs:Vec<u64> = []
+    let cap:Vec<u64> = []
+    for i in 0..4 {
+        let lower = bar_has(below,i)
+        let upper = bar_has(above,i)
+        if !lower && !upper { arcs.push(0); continue }
+        let center = if i<2 { o } else { addv(o,mul(f.x,f.d)) }
+        let circle = w.circle(center,f.z,f.x,if i<2 { f.r } else { f.t })
+        let id = if i%2==0 { w.edge(p,q,circle) } else { w.edge(q,p,circle) }
+        arcs.push(id)
+        if lower!=upper {
+            let sense = if lower { bar_forward(below,i) } else { !bar_forward(above,i) }
+            w.use_edge(mut cap,id,sense)
+        }
+    }
+    if below==above {return BarRing { p,q,a,b,arcs }}
+    let frame = w.frame(o,f.z,f.x)
+    let plane = w.record("PLANE('',#$frame)")
+    faces.push(w.face(cap,plane,below>above))
+    BarRing { p,q,a,b,arcs }
+}
+
+priv fn bar_walls(mut w:BarFile, mut faces:Vec<u64>, f:BarSection, low:BarRing, high:BarRing, section:u64) {
+    let pa = w.line(low.a,f.z)
+    let pb = w.line(low.b,f.z)
+    let p = w.edge(low.p,high.p,pa)
+    let q = w.edge(low.q,high.q,pb)
+    for i in 0..4 {
+        if !bar_has(section,i) { continue }
+        let forward = bar_forward(section,i)
+        let from_p = (i%2==0)==forward
+        let ids:Vec<u64> = []
+        w.use_edge(mut ids,low.arcs[i],forward)
+        w.use_edge(mut ids,if from_p {q} else {p},true)
+        w.use_edge(mut ids,high.arcs[i],!forward)
+        w.use_edge(mut ids,if from_p {p} else {q},false)
+        let center = if i<2 { f.o } else { addv(f.o,mul(f.x,f.d)) }
+        let radius = if i<2 { f.r } else { f.t }
+        let frame = w.frame(center,f.z,f.x)
+        let surface = w.record("CYLINDRICAL_SURFACE('',#$frame,${number(radius)})")
+        faces.push(w.face(ids,surface,forward))
+    }
+}
+
+pub fn bar_steps(f:BarSection, heights:[f64], sections:[u64]) -> str fails {Error} {
+    if heights.len()<2 || sections.len()!=heights.len()+1 || sections[0]!=0 || sections[heights.len()]!=0 {
+        fail Error {reason:"invalid cylinder height partition"}
+    }
+    let w = BarFile { data:header().replace("Solid of revolution","Parallel cylinder Boolean"), id:15 }
+    let faces:Vec<u64> = []
+    let rings:Vec<BarRing> = []
+    for i in 0..heights.len() {
+        rings.push(bar_ring(mut w,mut faces,f,heights[i],sections[i],sections[i+1]))
+        if i>0 { bar_walls(mut w,mut faces,f,rings[i-1],rings[i],sections[i]) }
+    }
+    bar_solid(move w,faces)
+}
+priv fn bar_solid(move w:BarFile,faces:[u64]) -> str {
+    let shell = w.record("CLOSED_SHELL('',(${refs(faces)}))")
+    let solid = w.record("MANIFOLD_SOLID_BREP('Garnet',#$shell)")
+    w.data.push("#15=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$solid),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    w.data
+}
+// A full disk uses two matching semicircles. For an annulus, reverse
+// both edges of the inner loop relative to the outer boundary.
+priv fn bar_bound(mut w:BarFile, ring:BarRing, outer:bool, up:bool) -> u64 {
+    let ids:Vec<u64> = []
+    for i in 0..2 { w.use_edge(mut ids,ring.arcs[i],up==outer) }
+    let loop_id = w.record("EDGE_LOOP('',(${refs(ids)}))")
+    let kind = if outer {"FACE_OUTER_BOUND"} else {"FACE_BOUND"}
+    w.record("$kind('',#$loop_id,.T.)")
+}
+priv fn bar_disk(mut w:BarFile, mut faces:Vec<u64>, f:BarSection, outer:BarRing, inner:BarRing, hole:bool, up:bool) {
+    let bounds:Vec<u64> = [bar_bound(mut w,outer,true,up)]
+    if hole { bounds.push(bar_bound(mut w,inner,false,up)) }
+    let frame = w.frame(outer.a,f.z,f.x)
+    let plane = w.record("PLANE('',#$frame)")
+    faces.push(w.record("ADVANCED_FACE('',(${refs(bounds)}),#$plane,${flag(up)})"))
+}
+pub fn bar_nested(f:BarSection, low:f64, high:f64, a:f64, b:f64, bore:bool) -> str {
+    let w = BarFile {data:header().replace("Solid of revolution","Nested cylinders"),id:15}
+    let faces:Vec<u64>=[]
+    let base = bar_ring(mut w,mut faces,f,low,3,3)
+    let top = bar_ring(mut w,mut faces,f,high,3,3)
+    bar_walls(mut w,mut faces,f,base,top,3)
+    let e = BarSection {o:addv(f.o,mul(f.x,f.d)),x:f.x,z:f.z,d:0.0,u:0.0,v:f.t,r:f.t,t:f.t}
+    if bore {
+        let p = bar_ring(mut w,mut faces,e,a,6,6)
+        let q = bar_ring(mut w,mut faces,e,b,6,6)
+        bar_walls(mut w,mut faces,e,p,q,6)
+        bar_disk(mut w,mut faces,f,base,p,a==low,false)
+        bar_disk(mut w,mut faces,f,top,q,b==high,true)
+        if a>low {bar_disk(mut w,mut faces,e,p,p,false,true)}
+        if b<high {bar_disk(mut w,mut faces,e,q,q,false,false)}
+    } else {
+        if a<low {
+            let p = bar_ring(mut w,mut faces,e,a,3,3)
+            let q = bar_ring(mut w,mut faces,e,low,3,3)
+            bar_walls(mut w,mut faces,e,p,q,3)
+            bar_disk(mut w,mut faces,f,base,q,true,false)
+            bar_disk(mut w,mut faces,e,p,p,false,false)
+        } else {bar_disk(mut w,mut faces,f,base,base,false,false)}
+        if b>high {
+            let p = bar_ring(mut w,mut faces,e,high,3,3)
+            let q = bar_ring(mut w,mut faces,e,b,3,3)
+            bar_walls(mut w,mut faces,e,p,q,3)
+            bar_disk(mut w,mut faces,f,top,p,true,true)
+            bar_disk(mut w,mut faces,e,q,q,false,true)
+        } else {bar_disk(mut w,mut faces,f,top,top,false,true)}
+    }
+    bar_solid(move w,faces)
+}
+

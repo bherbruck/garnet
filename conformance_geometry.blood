@@ -1,0 +1,273 @@
+namespace garnet
+
+@derive(Copy, Show)
+pub struct XYZ { pub x: f64, pub y: f64, pub z: f64 }
+
+@derive(Copy)
+pub struct Placement { pub origin: XYZ, pub x: XYZ, pub y: XYZ, pub z: XYZ }
+
+@derive(Copy)
+pub struct Brick { pub lo: XYZ, pub hi: XYZ }
+
+@derive(Copy, Show)
+pub enum RectError { Invalid, Unsupported, Failed }
+
+pub struct RectBody {
+    pub frame: Placement,
+    priv cells: Vec<Brick>,
+    priv points_mm: Vec<XYZ>,
+    priv lattice: Solid,
+}
+
+pub fn RectBody.points(s: RectBody) -> [XYZ] { s.points_mm.view_of() }
+pub fn RectBody.quads(s: RectBody) -> [Quad] { s.lattice.quads() }
+pub fn RectBody.topology(s: RectBody) -> Topology { s.lattice.topology() }
+
+priv fn rx_zero() -> XYZ { XYZ { x: 0.0, y: 0.0, z: 0.0 } }
+priv fn rx_add(a: XYZ, b: XYZ) -> XYZ { XYZ { x:a.x+b.x, y:a.y+b.y, z:a.z+b.z } }
+priv fn rx_sub(a: XYZ, b: XYZ) -> XYZ { XYZ { x:a.x-b.x, y:a.y-b.y, z:a.z-b.z } }
+priv fn rx_scale(a: XYZ, k: f64) -> XYZ { XYZ { x:a.x*k, y:a.y*k, z:a.z*k } }
+priv fn rx_dot(a: XYZ, b: XYZ) -> f64 { a.x*b.x + a.y*b.y + a.z*b.z }
+priv fn rx_len(a: XYZ) -> f64 { std.f64.sqrt(rx_dot(a,a)) }
+priv fn rx_cross(a: XYZ, b: XYZ) -> XYZ {
+    XYZ { x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x }
+}
+priv fn rx_array(a: XYZ) -> Vec<f64> { [a.x, a.y, a.z] }
+priv fn rx_at(a: XYZ, i: u64) -> f64 { if i == 0 { a.x } else if i == 1 { a.y } else { a.z } }
+priv fn rx_det(f: Placement) -> f64 { rx_dot(f.x, rx_cross(f.y, f.z)) }
+priv fn rx_vector(f: Placement, v: XYZ) -> XYZ {
+    rx_add(rx_add(rx_scale(f.x,v.x),rx_scale(f.y,v.y)),rx_scale(f.z,v.z))
+}
+priv fn rx_world(f: Placement, p: XYZ) -> XYZ { rx_add(rx_vector(f,p), f.origin) }
+priv fn rx_inverse(f: Placement, v: XYZ) -> XYZ {
+    let d = rx_det(f)
+    XYZ { x:rx_dot(v,rx_cross(f.y,f.z))/d, y:rx_dot(v,rx_cross(f.z,f.x))/d, z:rx_dot(v,rx_cross(f.x,f.y))/d }
+}
+priv fn rx_min(a: XYZ, b: XYZ) -> XYZ {
+    XYZ { x:std.num.min(a.x,b.x), y:std.num.min(a.y,b.y), z:std.num.min(a.z,b.z) }
+}
+priv fn rx_max(a: XYZ, b: XYZ) -> XYZ {
+    XYZ { x:std.num.max(a.x,b.x), y:std.num.max(a.y,b.y), z:std.num.max(a.z,b.z) }
+}
+
+// The integer grid sees only the *order* of supporting planes. Plane
+// coordinates stay binary64 in the placement basis, with no quantization.
+priv fn rx_levels(a: [Brick], b: [Brick], axis: u64) -> Vec<f64> {
+    let all: Vec<f64> = []
+    for item in a {
+        all.push(rx_at(item.lo,axis))
+        all.push(rx_at(item.hi,axis))
+    }
+    for item in b {
+        all.push(rx_at(item.lo,axis))
+        all.push(rx_at(item.hi,axis))
+    }
+    all.sort_by { (x:f64,y:f64) -> Ordering => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    let out: Vec<f64> = []
+    for v in all {
+        if out.is_empty() || out[out.len()-1] != v { out.push(v) }
+    }
+    out
+}
+
+priv fn rx_rank(xs: [f64], v: f64) -> u64 {
+    let a: u64 = 0
+    let b = xs.len()
+    while a < b {
+        let m = (a+b)/2
+        if xs[m] < v { a = m+1 } else { b = m }
+    }
+    a
+}
+
+priv fn rx_marks(bricks: [Brick], x: [f64], y: [f64], z: [f64], n: u64)
+    -> Vec<bool> fails { RectError } {
+    let out = Vec.filled(n, false)
+    let budget: u64 = 0
+    for r in bricks {
+        let i0 = rx_rank(x,r.lo.x)
+        let j0 = rx_rank(y,r.lo.y)
+        let k0 = rx_rank(z,r.lo.z)
+        let i1 = rx_rank(x,r.hi.x)
+        let j1 = rx_rank(y,r.hi.y)
+        let k1 = rx_rank(z,r.hi.z)
+        if i0>=i1 || j0>=j1 || k0>=k1 { fail .Invalid }
+        budget += (i1-i0)*(j1-j0)*(k1-k0)
+        if budget > 50000000 { fail .Failed }
+        for k in k0..k1 {
+            for j in j0..j1 {
+                let row = (x.len()-1)*(j+(y.len()-1)*k)
+                for i in i0..i1 { out[row+i] = true }
+            }
+        }
+    }
+    out
+}
+
+priv fn rx_ranks(n:u64) -> Vec<i64> {
+    let out = Vec.with_capacity<i64>(n)
+    for i in 0..n { out.push(i.to_i64()) }
+    out
+}
+
+priv fn rx_body(frame:Placement, a:[Brick], b:[Brick], op:Op) -> RectBody fails { RectError } {
+    if rx_det(frame) == 0.0 || !std.f64.is_finite(rx_det(frame)) { fail .Invalid }
+    let x = rx_levels(a,b,0)
+    let y = rx_levels(a,b,1)
+    let z = rx_levels(a,b,2)
+    if x.is_empty() {
+        return RectBody { frame, cells:[], points_mm:[], lattice:Solid {
+            vertices:[], faces:[], topology:Topology { edges:0, shells:0, euler:0 },
+            measures:Measures { volume_um3:0, area_um2:0 }
+        } }
+    }
+    if x.len()>500000 || y.len()>500000 || z.len()>500000 { fail .Failed }
+    let n = (x.len()-1)*(y.len()-1)*(z.len()-1)
+    if n > 1000000 { fail .Failed }
+    let filled = rx_marks(a,x,y,z,n)?
+    let rhs = rx_marks(b,x,y,z,n)?
+    let cells: Vec<Brick> = []
+    for index in 0..n {
+        let keep = combine(op,filled[index],rhs[index])
+        filled[index] = keep
+        if keep {
+            let i = index % (x.len()-1)
+            let row = index / (x.len()-1)
+            let j = row % (y.len()-1)
+            let k = row / (y.len()-1)
+            cells.push(.{ lo:XYZ { x:x[i], y:y[j], z:z[k] }, hi:XYZ { x:x[i+1], y:y[j+1], z:z[k+1] } })
+        }
+    }
+    let grid = measured_grid(rx_ranks(x.len()),rx_ranks(y.len()),rx_ranks(z.len()),move filled)
+    let lattice = finish(grid) ?? fail .Failed
+    let points_mm: Vec<XYZ> = []
+    for v in lattice.points() {
+        let p = XYZ { x:x[v.x.to_u64()], y:y[v.y.to_u64()], z:z[v.z.to_u64()] }
+        points_mm.push(rx_world(frame,p))
+    }
+    if rx_det(frame) < 0.0 {
+        for q in mut lattice.faces {
+            let b0 = q.b
+            q.b = q.d
+            q.d = b0
+        }
+    }
+    RectBody { frame, cells:move cells, points_mm:move points_mm, lattice:move lattice }
+}
+
+/// Regularized union of finite positive boxes in one local coordinate frame.
+pub fn from_bricks(frame:Placement, bricks:[Brick]) -> RectBody fails { RectError } {
+    let empty: Vec<Brick> = []
+    rx_body(frame,bricks,empty,.Union)?
+}
+
+pub fn rect_box(frame:Placement, size:XYZ) -> RectBody fails { RectError } {
+    if size.x <= 0.0 || size.y <= 0.0 || size.z <= 0.0 { fail .Invalid }
+    let bricks: Vec<Brick> = [Brick { lo:rx_zero(), hi:size }]
+    from_bricks(frame,bricks)?
+}
+
+priv fn rx_aligned(v:XYZ) -> XYZ fails { RectError } {
+    let eps = 1.0e-13 * rx_len(v)
+    let x = if std.f64.abs(v.x) <= eps { 0.0 } else { v.x }
+    let y = if std.f64.abs(v.y) <= eps { 0.0 } else { v.y }
+    let z = if std.f64.abs(v.z) <= eps { 0.0 } else { v.z }
+    if (x != 0.0 && (y != 0.0 || z != 0.0)) || (y != 0.0 && z != 0.0) { fail .Unsupported }
+    XYZ { x,y,z }
+}
+
+priv fn rx_map(frame:Placement, other:RectBody) -> Vec<Brick> fails { RectError } {
+    if other.cells.is_empty() { return [] }
+    let f = Placement {
+        origin:rx_inverse(frame,rx_sub(other.frame.origin,frame.origin)),
+        x:rx_aligned(rx_inverse(frame,other.frame.x))?,
+        y:rx_aligned(rx_inverse(frame,other.frame.y))?,
+        z:rx_aligned(rx_inverse(frame,other.frame.z))?,
+    }
+    let out:Vec<Brick> = []
+    for r in other.cells {
+        let p = rx_world(f,r.lo)
+        let q = rx_world(f,r.hi)
+        out.push(.{lo:rx_min(p,q),hi:rx_max(p,q)})
+    }
+    out
+}
+
+// Independent placement inversions can separate mathematically coincident
+// supports by a few ulps. Match a transformed plane only to the closest
+// plane of the other body. If this would merge two levels of one body,
+// keep all that body's original levels, preserving thin walls.
+priv fn rx_coincident(xs:[f64],v:f64,epsilon:f64) -> f64 {
+    let i = rx_rank(xs,v)
+    let target = if i==xs.len() { xs[i-1] } else { xs[i] }
+    if i>0 && v-xs[i-1] < std.f64.abs(target-v) { target=xs[i-1] }
+    if std.f64.abs(target-v)<=epsilon { target } else { v }
+}
+
+priv fn rx_adjust(left:[Brick],mut right:Vec<Brick>,origin_scale:f64) {
+    if right.is_empty() || left.is_empty() { return }
+    let empty:Vec<Brick> = []
+    for i in 0..3 {
+        let xs = rx_levels(left,empty,i)
+        let ys = rx_levels(right,empty,i)
+        let scale = std.num.max(std.f64.abs(ys[0]),std.f64.abs(ys[ys.len()-1]))
+        let epsilon = std.num.min(1.0e-8,origin_scale*2.0e-15+scale*1.0e-14)
+        let next:Vec<f64> = []
+        let changed = false
+        for v in ys {
+            let t = rx_coincident(xs,v,epsilon)
+            if !next.is_empty() && t<=next[next.len()-1] { break }
+            next.push(t)
+            if t!=v { changed=true }
+        }
+        if !changed || next.len()!=ys.len() { continue }
+        for cell in mut right {
+            let a = next[rx_rank(ys,rx_at(cell.lo,i))]
+            let b = next[rx_rank(ys,rx_at(cell.hi,i))]
+            if i==0 { cell.lo.x=a
+                cell.hi.x=b }
+            if i==1 { cell.lo.y=a
+                cell.hi.y=b }
+            if i==2 { cell.lo.z=a
+                cell.hi.z=b }
+        }
+    }
+}
+
+pub fn rect_boolean(a:RectBody, op:Op, b:RectBody) -> RectBody fails { RectError } {
+    if a.cells.is_empty() { return rx_body(b.frame,a.cells,b.cells,op)? }
+    let rhs = rx_map(a.frame,b)?
+    rx_adjust(a.cells,mut rhs,rx_len(a.frame.origin)+rx_len(b.frame.origin))
+    rx_body(a.frame,a.cells,rhs,op)?
+}
+
+pub fn RectBody.transformed(s:RectBody, map:Placement) -> RectBody fails { RectError } {
+    let frame = Placement {
+        origin:rx_world(map,s.frame.origin), x:rx_vector(map,s.frame.x),
+        y:rx_vector(map,s.frame.y), z:rx_vector(map,s.frame.z),
+    }
+    from_bricks(frame,s.cells)?
+}
+
+priv fn rx_volume(r:Brick) -> f64 {
+    let d = rx_sub(r.hi,r.lo)
+    d.x*d.y*d.z
+}
+
+pub fn RectBody.volume(s:RectBody) -> f64 {
+    let sum = 0.0
+    for r in s.cells { sum += rx_volume(r) }
+    sum * std.f64.abs(rx_det(s.frame))
+}
+
+pub fn RectBody.area(s:RectBody) -> f64 {
+    let p = s.points()
+    let sum = 0.0
+    for q in s.quads() {
+        let u = rx_sub(p[q.b],p[q.a])
+        let v = rx_sub(p[q.d],p[q.a])
+        sum += rx_len(rx_cross(u,v))
+    }
+    sum
+}
+

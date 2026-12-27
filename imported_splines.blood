@@ -1,0 +1,200 @@
+namespace garnet
+
+// Split an EXPRESS aggregate at commas outside nested lists and strings.
+priv fn im_list(s:str) -> Vec<str> fails {RectError} {
+    if !s.starts_with("(") || !s.ends_with(")") {fail .Invalid}
+    let out:Vec<str>=[]
+    let start=1u64
+    let depth=0u64
+    let quote=false
+    for i in 1..s.len()-1 {
+        let c=s.byte(i)
+        if c==39 {quote= !quote}
+        if quote {continue}
+        if c=='(' {depth+=1}
+        if c==')' {
+            if depth==0 {fail .Invalid}
+            depth-=1
+        }
+        if c==',' && depth==0 {
+            out.push(s[start..i].clone())
+            start=i+1
+        }
+    }
+    if depth!=0 || quote {fail .Invalid}
+    if start<s.len()-1 {out.push(s[start..s.len()-1].clone())}
+    out
+}
+
+priv fn im_subtype(s:str,key:str) -> Vec<str> fails {RectError} {
+    let k=s.find(key) ?? fail .Unsupported
+    let start=k+key.len()-1
+    let depth=0u64
+    for i in start..s.len() {
+        if s.byte(i)=='(' {depth+=1}
+        if s.byte(i)==')' {
+            if depth==0 {fail .Invalid}
+            depth-=1
+            if depth==0 {return im_list(s[start..i+1])?}
+        }
+    }
+    fail .Invalid
+}
+
+priv struct ImBasis {degree:u64,knots:Vec<f64>,count:u64}
+priv fn im_basis(d:str,mult:str,values:str,count:u64) -> ImBasis fails {RectError} {
+    let degree=std.num.parse_u64(d) ?? fail .Invalid
+    if degree==0 || degree>12 || degree>=count || count>8192 {fail .Unsupported}
+    let knots:Vec<f64>=[]
+    if mult=="" {
+        if values=="UNIFORM_SURFACE" {
+            for j in 0..count+degree+1 {knots.push(j.to_f64())}
+        } else {
+            for j in 0..count+degree+1 {
+                knots.push(if j<degree {0.0} else {std.num.min(j-degree,count-degree).to_f64()})
+            }
+        }
+    } else {
+        let ms=im_list(mult)?
+        let xs=im_list(values)?
+        if ms.len()!=xs.len() || xs.is_empty() {fail .Invalid}
+        for j in 0..ms.len() {
+            let m=std.num.parse_u64(ms[j]) ?? fail .Invalid
+            let x=step_number(xs[j],0) ?? fail .Invalid
+            if m==0 || m>degree+1 || (!knots.is_empty() && x<=knots[knots.len()-1]) {fail .Invalid}
+            for k in 0..m {knots.push(x)}
+        }
+    }
+    if knots.len()!=count+degree+1 || knots[degree]>=knots[count] {fail .Invalid}
+    .{degree,knots:move knots,count}
+}
+
+@derive(Copy)
+priv struct ImH {p:XYZ,w:f64}
+priv fn im_h(a:ImH,b:ImH,t:f64) -> ImH {
+    .{p:rx_add(a.p,rx_scale(rx_sub(b.p,a.p),t)),w:a.w+(b.w-a.w)*t}
+}
+
+priv fn im_control(file:Map<u64,StepEntity>,id:u64,weight:f64) -> ImH fails {RectError} {
+    if weight<=0.0 {fail .Invalid}
+    let p=ar_xyz(file,id,"CARTESIAN_POINT")?
+    .{p:rx_scale(p,weight),w:weight}
+}
+
+priv struct ImCurve {b:ImBasis,points:Vec<ImH>}
+priv fn im_curve(file:Map<u64,StepEntity>,e:StepEntity) -> ImCurve fails {RectError} {
+    let simple=e.kind=="B_SPLINE_CURVE_WITH_KNOTS"
+    let data=if simple {im_list(e.args)?} else {im_subtype(e.args,"B_SPLINE_CURVE(")?}
+    let weights:Vec<str>=[]
+    if e.args.contains("RATIONAL_B_SPLINE_CURVE(") {
+        let w=im_subtype(e.args,"RATIONAL_B_SPLINE_CURVE(")?
+        if w.len()!=1 {fail .Invalid}
+        weights=im_list(w[0])?
+        if weights.len()!=e.refs.len() {fail .Invalid}
+    }
+    let b=if simple {
+        if data.len()!=9 {fail .Invalid}
+        im_basis(data[1],data[6],data[7],e.refs.len())?
+    } else {
+        let knots=im_subtype(e.args,"B_SPLINE_CURVE_WITH_KNOTS(")?
+        if data.len()!=5 || knots.len()!=3 {fail .Invalid}
+        im_basis(data[0],knots[0],knots[1],e.refs.len())?
+    }
+    let points:Vec<ImH>=[]
+    for i in 0..e.refs.len() {
+        let w=if weights.is_empty() {1.0} else {step_number(weights[i],0) ?? fail .Invalid}
+        points.push(im_control(file,e.refs[i],w)?)
+    }
+    .{b:move b,points:move points}
+}
+
+// de Boor's final interpolation bracket gives the position derivative
+// directly in homogeneous coordinates. Differentiate the quotient once.
+priv fn im_eval(c:ImCurve,span:u64,x:f64) -> ImSample fails {RectError} {
+    let d=c.b.degree
+    let k=c.b.knots.view_of()
+    let p:Vec<ImH>=[]
+    for i in 0..d+1 {p.push(c.points[span-d+i])}
+    for level in 1..d {
+        for step in 0..d-level+1 {
+            let j=d-step
+            let i=span-d+j
+            let u=k[i]
+            let v=k[i+d+1-level]
+            if v<=u {fail .Invalid}
+            p[j]=im_h(p[j-1],p[j],(x-u)/(v-u))
+        }
+    }
+    let a=p[d-1]
+    let b=p[d]
+    let size=k[span+1]-k[span]
+    if size<=0.0 {fail .Invalid}
+    let y=im_h(a,b,(x-k[span])/size)
+    if y.w<=0.0 {fail .Invalid}
+    let q=rx_scale(y.p,1.0/y.w)
+    let delta=rx_sub(rx_sub(b.p,a.p),rx_scale(q,b.w-a.w))
+    .{p:q,d:rx_scale(delta,d.to_f64()/(size*y.w))}
+}
+
+// Trim each finite spline at the nearest points of its actual vertices.
+// Search every nonempty knot interval; chord direction alone is not
+// sufficient on a curve that reverses or approaches itself.
+priv fn im_trim(c:ImCurve,p:XYZ,low:bool,tol:f64) -> f64 fails {RectError} {
+    let b=c.b.knots.view_of()
+    let first=c.b.degree
+    let n=c.b.count
+    let span=if low {first} else {n-1}
+    let parameter=if low {b[first]} else {b[n]}
+    let best=rx_len(rx_sub(im_eval(c,span,parameter)?.p,p))
+    if best<=tol {return parameter}
+    for i in first..n {
+        let a=b[i]
+        let z=b[i+1]
+        if z<=a {continue}
+        for j in 0..3 {
+            let t=a+(z-a)*0.5*j.to_f64()
+            for k in 0..14 {
+                let sample=im_eval(c,i,t)?
+                let v=rx_sub(p,sample.p)
+                let distance=rx_len(v)
+                if distance<best {parameter=t;best=distance}
+                let den=rx_dot(sample.d,sample.d)
+                if den==0.0 {break}
+                let next=std.num.min(z,std.num.max(a,t+rx_dot(v,sample.d)/den))
+                if std.f64.abs(next-t)<1e-14*(z-a) {break}
+                t=next
+            }
+        }
+    }
+    if best>tol {fail .Unsupported}
+    parameter
+}
+
+priv fn im_spline_edge(file:Map<u64,StepEntity>,e:StepEntity,forward:bool,p:XYZ,q:XYZ,
+                       s:ImFace,mut out:ImIntegral) fails {RectError} {
+    let c=im_curve(file,e)?
+    let n=c.b.count
+    let d=c.b.degree
+    let k=c.b.knots.view_of()
+    let low=im_trim(c,if forward {p} else {q},true,s.tol)?
+    let high=im_trim(c,if forward {q} else {p},false,s.tol)?
+    if high<=low {fail .Unsupported}
+    let sign=if forward {1.0} else {-1.0}
+    let nodes=im_nodes()
+    let weights=im_weights()
+    for span in d..n {
+        let lo=std.num.max(low,k[span])
+        let hi=std.num.min(high,k[span+1])
+        if hi<=lo {continue}
+        let half=(hi-lo)*0.5
+        let mid=lo+half
+        for j in 0..4 {
+            for side in [-1.0f64,1.0f64] {
+                let sample=im_eval(c,span,mid+side*nodes[j]*half)?
+                sample.d=rx_scale(sample.d,sign*weights[j]*half)
+                im_point(mut out,s,sample)?
+            }
+        }
+    }
+}
+

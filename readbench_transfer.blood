@@ -1,0 +1,149 @@
+namespace garnet
+
+priv fn transfer_axis(s:Solid,axis:u64) -> Vec<i64> {
+    let values:Vec<i64> = []
+    for p in s.points() { values.push(coord(p,axis)) }
+    unique(move values)
+}
+
+priv fn transfer_mm(values:[i64]) -> Vec<f64> {
+    let mm:Vec<f64> = []
+    for value in values { mm.push(value.to_f64()/1000.0) }
+    mm
+}
+
+// A body must carry its actual occupied cells for future booleans. Do not
+// substitute a bounding box for a part with slots, steps or internal holes.
+priv fn transfer_cells(s:Solid, x:[i64], y:[i64], z:[i64],
+                       xs:[f64], ys:[f64], zs:[f64]) -> RectBody fails { RectError } {
+    if x.len()<2 || y.len()<2 || z.len()<2 { fail .Invalid }
+    let nx = x.len()-1
+    let ny = y.len()-1
+    let nz = z.len()-1
+    if nx*ny*nz>1000000 { fail .Unsupported }
+    let flags = occupancy(s,x,y,z) ?? fail .Invalid
+    let cells:Vec<Brick> = []
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                if flags[i+nx*(j+ny*k)] {
+                    cells.push(.{
+                        lo:.{x:xs[i],y:ys[j],z:zs[k]},
+                        hi:.{x:xs[i+1],y:ys[j+1],z:zs[k+1]}
+                    })
+                }
+            }
+        }
+    }
+    if cells.is_empty() { fail .Invalid }
+    let body = from_bricks(bench_frame(),cells)?
+    if body.topology().shells != 1 || body.topology().euler != s.topology().euler { fail .Invalid }
+    body
+}
+
+// Placed STEP output stores unrestricted decimal millimetres. Reuse its
+// original coordinates and run the integer winding sweep on sorted ranks.
+// Rotations or shears yielding non-axis-aligned edges are outside this path.
+priv fn placed_levels(points:[XYZ],axis:u64) -> Vec<f64> {
+    let values:Vec<f64> = []
+    for p in points { values.push(rx_at(p,axis)) }
+    values.sort_by { (a:f64,b:f64) -> Ordering =>
+        if a<b { .Less } else if a>b { .Greater } else { .Equal }
+    }
+    let out:Vec<f64> = []
+    for value in values {
+        if out.is_empty() || out[out.len()-1]!=value { out.push(value) }
+    }
+    out
+}
+
+priv fn placed_number(s:str) -> f64 fails { RectError } {
+    let value = std.num.parse_f64(s) ?? fail .Invalid
+    if !std.f64.is_finite(value) { fail .Invalid }
+    value
+}
+
+priv fn read_placed(source:str) -> RectBody fails { RectError } {
+    let text = source.replace("\r\n","\n")
+    if !text.starts_with(step_preamble()) { fail .Unsupported }
+    let point = "=CARTESIAN_POINT('',("
+    let poly = "=POLY_LOOP('',("
+    let points:Vec<XYZ> = []
+    let faces:Vec<Vec<u64>> = []
+    let quads:Vec<Quad> = []
+    for line in text.lines() {
+        if !line.ends_with("));") { continue }
+        if (try line.find(point)) is .Ok(pos) {
+            let a = line[pos+point.len()..line.len()-3].clone().split(",")
+            if a.len()!=3 { fail .Unsupported }
+            points.push(.{x:placed_number(a[0])?,y:placed_number(a[1])?,z:placed_number(a[2])?})
+        } else if (try line.find(poly)) is .Ok(pos) {
+            let ids = line[pos+poly.len()..line.len()-3].clone().split(",")
+            if ids.len()!=4 { fail .Unsupported }
+            let f:Vec<u64> = []
+            for id in ids { f.push(point_ref(id,points.len()) ?? fail .Invalid) }
+            quads.push(.{a:f[0],b:f[1],c:f[2],d:f[3]})
+            faces.push(move f)
+        }
+    }
+    if quads.is_empty() || points.len()>500000 || quads.len()>200000 { fail .Unsupported }
+    let xs = placed_levels(points,0)
+    let ys = placed_levels(points,1)
+    let zs = placed_levels(points,2)
+    let vertices:Vec<Point> = []
+    for p in points {
+        vertices.push(.{x:rx_rank(xs,p.x).to_i64(),y:rx_rank(ys,p.y).to_i64(),z:rx_rank(zs,p.z).to_i64()})
+    }
+    for q in quads { check_rectangle(q,vertices) ?? fail .Unsupported }
+    // Round-trip comparison verifies every reference, unit, sense and
+    // orientation record, including the generated per-face plane frames.
+    if placed_facets(points,faces)? != text { fail .Unsupported }
+    let topology = audit(vertices.len(),quads) ?? fail .Invalid
+    if topology.shells!=1 { fail .Unsupported }
+    let measures = measure(vertices,quads) ?? fail .Invalid
+    if measures.volume_um3<=0 { fail .Invalid }
+    let s = Solid { vertices:move vertices,faces:move quads,topology,measures }
+    transfer_cells(s,rx_ranks(xs.len()),rx_ranks(ys.len()),rx_ranks(zs.len()),xs,ys,zs)?
+}
+
+/// Import into the same editable cell representation used by the session.
+/// Refuse unsupported surface types and assemblies without creating a handle.
+pub fn read_step(source:str) -> RectBody fails { RectError } {
+    if !source.contains("ISO-10303-21;") || !source.contains("END-ISO-10303-21;") {
+        fail .Invalid
+    }
+    let result:Option<Solid> = try from_step(source)
+    let .Some(s) = result else {
+        if source.contains("FACETED_BREP(") { return read_placed(source)? }
+        let _ = parse_step(source) ?? fail .Invalid
+        fail .Unsupported
+    }
+    let x = transfer_axis(s,0)
+    let y = transfer_axis(s,1)
+    let z = transfer_axis(s,2)
+    transfer_cells(s,x,y,z,transfer_mm(x),transfer_mm(y),transfer_mm(z))?
+}
+
+test "STEP bridge retains the material cells of a pierced block in millimetres" {
+    let code = "box -3000 -3000 0 3000 3000 4000\nbox -1000 -1000 -1 1000 1000 4001\ncut"
+    let part = read_step(build(parse(code)?)?.step()?)?
+    assert part.volume() == 128.0 && part.area() == 192.0
+    assert part.topology().euler == 0
+    let tool = bench_brick(bench_xyz(-1.0,-1.0,0.0),bench_xyz(1.0,1.0,4.0))?
+    assert rect_boolean(part,.Common,tool)?.volume() == 0.0
+    assert rect_boolean(part,.Union,tool)?.volume() == 144.0
+    assert (try read_step("not a STEP file")) is .Err(.Invalid)
+}
+
+test "placed STEP preserves off-grid dimensions and refuses nonrectilinear walls" {
+    let a = bench_brick(bench_xyz(-1.0001,2.0,3.0),bench_xyz(4.0003,5.0,6.0))?
+    let text = a.step()?
+    let b = read_step(text)?
+    assert b.volume() == a.volume() && b.area() == a.area()
+    assert b.step()? == text
+    assert (try read_step(text.replace(".MILLI.",".CENTI."))) is .Err(.Unsupported)
+    let frame = Placement { x:bench_xyz(1.0,0.5,0.0), ..bench_frame() }
+    let slanted = a.transformed(frame)?
+    assert (try read_step(slanted.step()?)) is .Err(.Unsupported)
+}
+

@@ -1,0 +1,446 @@
+namespace garnet
+
+/// A plate with independently selected lower and upper edge treatments.
+/// Radius is positive for circular fillets, negative for planar chamfers.
+@derive(Copy)
+priv struct HoleEdge { base:BoreDisk, bottom:f64=0.0, top:f64=0.0 }
+pub struct RimPlate { b:BoreBasis, holes:Vec<HoleEdge>, m:Moments, area:f64 }
+
+priv fn ss_mass_of_turn(mut m:Moments,f:Placement,s:RbMass,sign:f64) {
+    let v=sign*s.vol
+    lump(mut m,rx_add(f.origin,rx_scale(f.z,s.z)),v)
+    dyad(mut m,f.x,0.5*v*s.axial)
+    dyad(mut m,f.y,0.5*v*s.axial)
+    dyad(mut m,f.z,v*(s.transverse-0.5*s.axial))
+}
+
+priv fn ss_rim_plate(b:BoreBasis,move holes:Vec<HoleEdge>) -> RimPlate fails {RectError} {
+    let size=XYZ {x:b.w,y:b.d,z:b.h}
+    let area=2.0*(b.w*b.d+b.w*b.h+b.d*b.h)
+    let block=PrimitivePatch {f:b.f,kind:0,r:0.0,h:0.0,lo:rx_zero(),hi:size,volume:b.w*b.d*b.h,area}
+    let m=moments(rx_world(b.f,rx_scale(size,0.5)))
+    full_moments(mut m,block,1.0)
+    for i in 0..holes.len() {
+        let h=holes[i]
+        let c=h.base
+        let a=std.f64.abs(h.bottom)
+        let z=std.f64.abs(h.top)
+        let ring=c.r+std.num.max(a,z)
+        if a+z>b.h || ring>c.x || ring>c.y || ring>b.w-c.x || ring>b.d-c.y {fail .Invalid}
+        for j in 0..i {
+            let other=holes[j]
+            let gap=std.f64.hypot(other.base.x-c.x,other.base.y-c.y)-other.base.r-c.r
+            if gap<=0.0 {fail .Unsupported}
+            if gap<a+std.f64.abs(other.bottom) || gap<z+std.f64.abs(other.top) {fail .Invalid}
+        }
+        let frame=Placement {origin:rx_world(b.f,XYZ {x:c.x,y:c.y,z:0.0}),x:b.f.x,y:b.f.y,z:b.f.z}
+        // Integrate the bore as the signed difference of coaxial profiles.
+        // The arbitrary outer radius cancels in both area and mass moments.
+        let outer=RoundBody {frame,kind:2,r:ring+c.r,top:ring+c.r,h:b.h}
+        let cylinder=rb_mass(outer)
+        ss_mass_of_turn(mut m,frame,cylinder,-1.0)
+        area-=cylinder.area
+        let annular=RoundBody {inner:c.r,..outer}
+        let treatment=RimBlend {stock:annular,rounded:true,low:0.0,high:0.0,bore_low:a,bore_high:z}
+        let curve=rim_profile(treatment)
+        for node in mut curve {
+            if node.arc==0 {continue}
+            if (node.z==b.h && h.top<0.0) || (node.z!=b.h && h.bottom<0.0) {node.arc=0}
+        }
+        let shell=rim_mass(curve)
+        ss_mass_of_turn(mut m,frame,shell,1.0)
+        area+=shell.area
+    }
+    if !(area>0.0 && m.v>0.0) {fail .Failed}
+    RimPlate {b,holes:move holes,m:move m,area}
+}
+
+priv fn ss_pick_rims(b:BoreBasis,move holes:Vec<HoleEdge>,edges:[XYZ],values:[f64],rounded:bool)
+    -> WireSolid fails {RectError} {
+    for i in 0..edges.len() {
+        let p=rb_local(b.f,rx_sub(edges[i],b.f.origin))
+        let top=p.z>0.5*b.h
+        let end=if top {b.h} else {0.0}
+        let index=holes.len()
+        for j in 0..holes.len() {
+            let c=holes[j].base
+            let gap=std.f64.hypot(p.x-c.x,p.y-c.y)-c.r
+            if std.f64.hypot(gap,p.z-end)>1e-6 {continue}
+            if index!=holes.len() {fail .Unsupported}
+            index=j
+        }
+        if index==holes.len() {fail .Unsupported}
+        let value=if rounded {values[i]} else {-values[i]}
+        let old=if top {holes[index].top} else {holes[index].bottom}
+        if old!=0.0 && old!=value {fail .Invalid}
+        if top {holes[index].top=value} else {holes[index].bottom=value}
+    }
+    .RimPlate(ss_rim_plate(b,move holes)?)
+}
+
+priv fn ss_edge_tools(stock:PrimitivePatch,tools:[PrimitivePatch],edges:[XYZ],values:[f64],round:bool)
+    -> WireSolid fails {RectError} {
+    if tools.is_empty() {fail .Invalid}
+    let b=bore_basis(stock,tools[0],true)?
+    let holes:Vec<HoleEdge>=[]
+    for t in tools {holes.push(.{base:bore_disk(b,t,true)?})}
+    ss_pick_rims(b,move holes,edges,values,round)?
+}
+
+priv fn ss_rim_gap(t:f64,rho:f64,d:f64) -> f64 {
+    let width=std.f64.abs(t)
+    if width==0.0 || d>=width || rho>=width {return -rho}
+    if t<0.0 {return (width-d-rho)*0.7071067811865476}
+    std.f64.hypot(width-d,width-rho)-width
+}
+
+priv fn ss_rim_place(s:RimPlate,p:XYZ) -> str {
+    let b=s.b
+    let q=rb_local(b.f,rx_sub(p,b.f.origin))
+    let gap=std.num.max(std.num.max(-q.x,q.x-b.w),std.num.max(-q.y,q.y-b.d))
+    gap=std.num.max(gap,std.num.max(-q.z,q.z-b.h))
+    for hole in s.holes {
+        let c=hole.base
+        let r=std.f64.hypot(q.x-c.x,q.y-c.y)-c.r
+        gap=std.num.max(gap,ss_rim_gap(hole.bottom,r,q.z))
+        gap=std.num.max(gap,ss_rim_gap(hole.top,r,b.h-q.z))
+    }
+    if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"}
+}
+
+priv fn ss_rim_query(s:RimPlate,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    if cmd=="check" {
+        if !(s.m.v>0.0 && s.area>0.0 && std.f64.is_finite(s.m.v+s.area)) {return r#"["invalid meridian"]"#}
+        return "[]"
+    }
+    if cmd=="area" {return std.json.encode(s.area)}
+    if cmd=="betti" {
+        let values:Vec<u64>=[1,s.holes.len(),0]
+        return std.json.encode(values)
+    }
+    if cmd=="classify" {
+        let out:Vec<str>=[]
+        for p in points {out.push(ss_rim_place(s,p))}
+        return std.json.encode(out)
+    }
+    ss_moment_result(s.m,cmd)?
+}
+
+// A cell decomposition may split a long edge at supports from an earlier
+// Boolean. Prove that its Cartesian product is full before coalescing it.
+priv fn ss_whole_box(s:RectBody) -> Brick fails {RectError} {
+    if s.cells.is_empty() {fail .Invalid}
+    let empty:Vec<Brick>=[]
+    let x=rx_levels(s.cells,empty,0)
+    let y=rx_levels(s.cells,empty,1)
+    let z=rx_levels(s.cells,empty,2)
+    let n=(x.len()-1)*(y.len()-1)*(z.len()-1)
+    if n>1000000 {fail .Unsupported}
+    let marks=rx_marks(s.cells,x,y,z,n)?
+    for m in marks {if !m {fail .Unsupported}}
+    Brick {lo:XYZ {x:x[0],y:y[0],z:z[0]},hi:XYZ {x:x[x.len()-1],y:y[y.len()-1],z:z[z.len()-1]}}
+}
+
+priv fn ss_edge_blend(s:WireSolid,cmd:str,edges:[XYZ],values:[f64]) -> WireSolid fails {RectError} {
+    if cmd=="chamfer" && s is .Swept(b) && b.helix is .Some(h) && edges.len()==1 && values.len()==1 {return hx_chamfer(b,h,edges[0],values[0])?}
+    if cmd=="fillet" && s is .Feature(body) && edges.len()==1 && values.len()==1 {
+        return .Feature(ap_root_blend(body,edges[0],values[0])?)
+    }
+    if cmd=="fillet" && s is .Rect(b) {
+        if (try sri_blend(b,edges,values)) is .Ok(result) {return move result}
+    }
+    if edges.len()==1 && values.len()==1 && s is .Swept(b) && b.clip is .Some(_) && b.mode=="extrude" {
+        if (try swot_blend(b,edges[0],values[0],cmd=="fillet" || cmd=="fillet_radii")) is .Ok(v) {return move v}
+    }
+    if (cmd=="fillet" || cmd=="fillet_radii") && s is .EdgeRoll(body) && body.shape is .Sunk(_) {
+        return .EdgeRoll(xn_blend(body,edges,values)?)
+    }
+    if (cmd=="fillet" || cmd=="fillet_radii") && s is .Swept(profile) {
+        if (try hr_roll(profile,edges,values)) is .Ok(rolled) {return move rolled}
+        if (try xk_blend(profile,edges,values)) is .Ok(keyed) {return move keyed}
+    }
+    if s is .Contact(p) {return .Contact(pc_blend(p,edges,values,cmd=="fillet" || cmd=="fillet_radii")?)}
+    if cmd=="fillet" && edges.len()==1 && values.len()==1 && s is .Swept(b) && b.joint is .Some(j) && j.mark.is_empty() {
+        return aj_do_blend(j.s,b.volume,b.area,edges[0],.{r:values[0],d:values[0],round:true})?
+    }
+    if s is .Swept(b) && b.turned is .Some(_) {return aj_turn_blend(b,edges,values,cmd=="fillet",0.0)?}
+    if (try aj_pair(s)) is .Ok(pair) && edges.len()==1 && values.len()==1 && (cmd=="fillet" || cmd=="chamfer") {
+        let g=AjBlend{r:values[0],d:values[0],round:cmd=="fillet"}
+        if (try aj_blend(pair,edges[0],g)) is .Ok(result) {return move result}
+    }
+    if edges.len()==1 && values.len()==1 {
+        if (try xg_edit(s,edges[0],values[0],cmd=="fillet" || cmd=="fillet_radii")) is .Ok(roll) {
+            return .EdgeRoll(move roll)
+        }
+    }
+    if s is .Change(_) || s is .Rect(_) || s is .Swept(_) || s is .Poly(_) {
+        if (try ch_ramp_blend(s,cmd,edges,values)) is .Ok(ramp) {return move ramp}
+    }
+    let round=cmd=="fillet" || cmd=="fillet_radii"
+    if round {
+        if s is .Poly(body) {return .Blend(ball_all(body,edges,values)?)}
+        if s is .Change(change) {
+            if change is .Hull(_) {return .Blend(ball_all(pp_boundary(s)?,edges,values)?)}
+        }
+    }
+    if s is .Swept(a) {
+        if a.mode=="loft" {return swlt_blend(a,cmd,edges,values)?}
+        if a.mode=="sweep_path" && a.pipe is .Some(_) {
+            return pt_edit(a,edges,values,round,.None,0.0)?
+        }
+        if round {
+            let result=ch_roll_rim(a,cmd,edges,values) catch {
+                RectError.Unsupported => return ss_default_rims(s,a,cmd,edges,values,round)?
+                RectError.Invalid => fail .Invalid
+                RectError.Failed => fail .Failed
+            }
+            return .Change(move result)
+        }
+        return ss_default_rims(s,a,cmd,edges,values,round)?
+    }
+    if s is .Pair(a) {
+        if a.a.kind==2 && a.b.kind==2 {return .Pair(pair_blend(a,cmd,edges,values)?)}
+        if a.op==.Union {return .Blend(edge_blend_many(s,cmd,edges,values)?)}
+        if a.op!=.Cut {fail .Unsupported}
+        return ch_pocket_blend(s,cmd,edges,values,0.0) catch {
+            RectError.Unsupported => ss_edge_tools(a.a,[a.b],edges,values,round)?
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+    }
+    if s is .Bores(a) {
+        if !a.cut {fail .Unsupported}
+        return ss_edge_tools(a.stock,a.tools,edges,values,round)?
+    }
+    if s is .RimPlate(a) {
+        return ss_pick_rims(a.b,a.holes.clone(),edges,values,round)?
+    }
+    if s is .Rect(a) {
+        ss_box_selections(a,edges,values)?
+        if a.cells.len()>1 {
+            let b=ss_whole_box(a) catch {
+                RectError.Unsupported => {
+                    let uniform=round
+                    for value in values {if value!=values[0] {uniform=false}}
+                    if !uniform {return .Blend(edge_blend_many(s,cmd,edges,values)?)}
+                    return ss_open(a,edges,values[0]) catch {
+                        RectError.Unsupported => .Blend(edge_blend_many(s,cmd,edges,values)?)
+                        RectError.Invalid => fail .Invalid
+                        RectError.Failed => fail .Failed
+                    }
+                }
+                RectError.Invalid => fail .Invalid
+                RectError.Failed => fail .Failed
+            }
+            let stock=WireSolid.Rect(from_bricks(a.frame,[b])?)
+            return .Blend(edge_blend_many(stock,cmd,edges,values)?)
+        }
+    }
+    .Blend(edge_blend_many(s,cmd,edges,values)?)
+}
+
+// If a trimming block contains every profile vertex in its two transverse
+// dimensions, the entire convex profile lies under the cutter. Restrict
+// just the extrusion interval and preserve each arc and corner setback.
+priv fn ss_trim_prism(p:Prism,box:RectBody,cmd:str) -> WireSolid fails {RectError} {
+    if cmd!="intersection" && cmd!="difference" {fail .Unsupported}
+    let b=ss_whole_box(box)?
+    let axis=rx_aligned(rx_inverse(box.frame,p.f.z))?
+    let k:u64=if axis.x!=0.0 {0} else if axis.y!=0.0 {1} else {2}
+    let dz=rx_at(axis,k)
+    if dz==0.0 {fail .Invalid}
+    let u=rx_inverse(box.frame,p.f.x)
+    let v=rx_inverse(box.frame,p.f.y)
+    if std.f64.abs(rx_at(u,k))+std.f64.abs(rx_at(v,k))>1e-12 {fail .Unsupported}
+    let o=rx_inverse(box.frame,rx_sub(p.f.origin,box.frame.origin))
+    for point in p.polygon {
+        let q=rx_add(o,rx_add(rx_scale(u,point.x),rx_scale(v,point.y)))
+        for i in 0..3 {
+            if i==k {continue}
+            if rx_at(q,i)<rx_at(b.lo,i)-1e-12 || rx_at(q,i)>rx_at(b.hi,i)+1e-12 {fail .Unsupported}
+        }
+    }
+    let a=(rx_at(b.lo,k)-rx_at(o,k))/dz
+    let c=(rx_at(b.hi,k)-rx_at(o,k))/dz
+    let lo=std.num.clamp(std.num.min(a,c),0.0,p.h)
+    let hi=std.num.clamp(std.num.max(a,c),0.0,p.h)
+    if cmd=="difference" {
+        if lo>0.0 && hi<p.h {fail .Unsupported}
+        if lo==0.0 {
+            lo=hi
+            hi=p.h
+        } else {
+            hi=lo
+            lo=0.0
+        }
+    }
+    if hi<=lo {
+        let empty:Vec<Brick>=[]
+        return .Rect(from_bricks(p.f,empty)?)
+    }
+    let f=Placement {origin:rx_add(p.f.origin,rx_scale(p.f.z,lo)),..p.f}
+    .Blend(.Prism(pr_body(f,hi-lo,p.polygon,p.treatments)?))
+}
+
+
+// Recover through-hole supports from a true planar rectangular extrusion.
+// The source keeps its swept representation for subsequent independent edits.
+priv fn ss_swept_rims(s:SweptBody,edges:[XYZ],values:[f64],round:bool) -> WireSolid fails {RectError} {
+    if s.mode!="extrude" || s.profile.len()<2 || s.profile[0].len()!=4 || s.clip is .Some(_) {fail .Unsupported}
+    for e in s.profile[0] {
+        if e.line.len()!=2 || (e.line[0][0]!=e.line[1][0] && e.line[0][1]!=e.line[1][1]) {fail .Unsupported}
+    }
+    let lo=s.section.low
+    let hi=s.section.high
+    let f=Placement {origin:rx_world(s.frame,pr_xy(lo.x,lo.y)),..s.frame}
+    let b=BoreBasis {f,w:hi.x-lo.x,d:hi.y-lo.y,h:s.height}
+    let holes:Vec<HoleEdge>=[]
+    for i in 1..s.profile.len() {
+        let loop_edges=s.profile[i].view_of()
+        if loop_edges.is_empty() {fail .Invalid}
+        let .Some(first)=loop_edges[0].arc else {fail .Unsupported}
+        let angle=0.0
+        for edge in loop_edges {
+            let .Some(a)=edge.arc else {fail .Unsupported}
+            if a.radius!=first.radius || a.center[0]!=first.center[0] || a.center[1]!=first.center[1] ||
+               a.sweep*first.sweep<=0.0 {fail .Unsupported}
+            angle+=std.f64.abs(a.sweep)
+        }
+        if std.f64.abs(angle-2.0*std.f64.PI)>1e-10 {fail .Unsupported}
+        holes.push(.{base:BoreDisk {x:first.center[0]-lo.x,y:first.center[1]-lo.y,r:first.radius}})
+    }
+    ss_pick_rims(b,move holes,edges,values,round)?
+}
+
+priv fn ss_sw_line(a:XYZ,b:XYZ) -> SwEdge {
+    SwEdge {line:[[a.x,a.y],[b.x,b.y]]}
+}
+
+// On a surface of revolution a circular crease corresponds to one meridian
+// vertex. The support lines determine exact tangent contacts and the signed
+// arc angle for both inward and outward blends.
+priv fn ss_turn_rims(s:SweptBody,edges:[XYZ],values:[f64],round:bool) -> WireSolid fails {RectError} {
+    if s.mode!="revolve" || s.profile.len()!=1 || s.clip is .Some(_) ||
+       std.f64.abs(s.angle-2.0*std.f64.PI)>1e-12 {fail .Unsupported}
+    let points:Vec<XYZ>=[]
+    for e in s.profile[0] {
+        if e.line.len()!=2 {fail .Unsupported}
+        points.push(sw_xy(e.line[0])?)
+    }
+    let n=points.len()
+    if n<3 {fail .Invalid}
+    let radii=Vec.filled<f64>(n,0.0)
+    for k in 0..edges.len() {
+        let p=rb_local(s.frame,rx_sub(edges[k],s.frame.origin))
+        let target=pr_xy(std.f64.hypot(p.x,p.y),p.z)
+        let selected=n
+        for i in 0..n {
+            if points[i].x>0.0 && rx_len(rx_sub(target,points[i]))<=1e-6 {
+                if selected!=n {fail .Unsupported}
+                selected=i
+            }
+        }
+        if selected==n {fail .Unsupported}
+        if radii[selected]>0.0 && radii[selected]!=values[k] {fail .Invalid}
+        radii[selected]=values[k]
+    }
+    let a:Vec<XYZ>=[]
+    let b:Vec<XYZ>=[]
+    let angles:Vec<f64>=[]
+    let centers:Vec<XYZ>=[]
+    for i in 0..n {
+        let p=points[i]
+        let u=rb_unit(rx_sub(p,points[(i+n-1)%n]))?
+        let v=rb_unit(rx_sub(points[(i+1)%n],p))?
+        let cross=rx_cross(u,v).z
+        let dot=rx_dot(u,v)
+        if 1.0+dot<=1e-13 || (radii[i]>0.0 && std.f64.abs(cross)<1e-13) {fail .Invalid}
+        let d=if round {radii[i]*std.f64.abs(cross)/(1.0+dot)} else {radii[i]}
+        let start=rx_sub(p,rx_scale(u,d))
+        let finish=rx_add(p,rx_scale(v,d))
+        let sign=if cross<0.0 {-1.0} else {1.0}
+        let center=rx_add(start,rx_scale(pr_xy(-u.y,u.x),sign*radii[i]))
+        if start.x< -1e-10 || finish.x< -1e-10 {fail .Invalid}
+        a.push(start)
+        b.push(finish)
+        centers.push(center)
+        angles.push(std.f64.atan2(cross,dot))
+    }
+    let loop_edges:Vec<SwEdge>=[]
+    for i in 0..n {
+        let j=(i+1)%n
+        if radii[i]>0.0 {
+            if round {
+                let center=centers[i]
+                let u=rx_sub(a[i],center)
+                let arc=SwArc {center:[center.x,center.y],radius:radii[i],start:std.f64.atan2(u.y,u.x),sweep:angles[i]}
+                loop_edges.push(SwEdge {arc:.Some(move arc)})
+            } else {loop_edges.push(ss_sw_line(a[i],b[i]))}
+        }
+        let len=rx_dot(rb_unit(rx_sub(points[j],points[i]))?,rx_sub(a[j],b[i]))
+        if len< -1e-10 {if round {fail .Unsupported};fail .Invalid}
+        if len>1e-10 {loop_edges.push(ss_sw_line(b[i],a[j]))}
+    }
+    let rings:Vec<Vec<SwEdge>>=[move loop_edges]
+    let section=sw_profile(rings,0.0,0.0)?
+    let volume=section.mx*s.angle
+    let area=section.helix*s.angle
+    .Swept(SweptBody {frame:s.frame,mode:"revolve",height:0.0,angle:s.angle,rise:0.0,scale:1.0,
+                      section:move section,volume,area,profile:move rings})
+}
+
+
+
+priv fn ss_default_rims(s:WireSolid,a:SweptBody,cmd:str,edges:[XYZ],values:[f64],round:bool)
+    -> WireSolid fails {RectError} {
+    if a.mode=="revolve" {
+        return ss_turn_rims(a,edges,values,round) catch {
+            RectError.Unsupported => .Blend(edge_blend_many(s,cmd,edges,values)?)
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+    }
+    ss_swept_rims(a,edges,values,round) catch {
+        RectError.Unsupported => .Blend(edge_blend_many(s,cmd,edges,values)?)
+        RectError.Invalid => fail .Invalid
+        RectError.Failed => fail .Failed
+    }
+}
+
+priv fn ss_extra(s:WireSolid,cmd:str,line:str) -> WireSolid fails {RectError} {
+    if cmd=="chamfer_two" && s is .Swept(profile) {
+        if (try xk_half(profile,line)) is .Ok(cut) {return move cut}
+    }
+    if cmd=="chamfer_two" && s is .Swept(b) && b.turned is .Some(_) {return aj_turn_two(b,line)?}
+    if cmd=="chamfer_two" && (try aj_pair(s)) is .Ok(pair) {
+        if (try aj_two(pair,line)) is .Ok(result) {return move result}
+    }
+    if cmd=="fillet_variable" && s is .Change(.Cross(t)) {return ch_dying_variable(t,line)?}
+    if cmd=="chamfer_two" && s is .Pair(a) {
+        if a.a.kind==2 && a.b.kind==2 {return .Pair(pair_two(a,line)?)}
+    }
+    if cmd=="chamfer_two" && s is .Swept(a) {
+        if a.mode=="loft" {
+            let r=std.json.decode<PrRequest>(line) ?? fail .Invalid
+            return swlt_two(a,wire_vector(r.edge)?,wire_vector(r.face)?,r.d1,r.d2)?
+        }
+        if a.mode=="sweep_path" && a.pipe is .Some(_) {
+            let request=std.json.decode<PrRequest>(line) ?? fail .Invalid
+            let marks=[wire_vector(request.edge)?]
+            let widths=[request.d1]
+            return pt_edit(a,marks,widths,false,.Some(wire_vector(request.face)?),request.d2)?
+        }
+    }
+    if cmd=="fillet_conic" && s is .Pair(_) {
+        let request=std.json.decode<PrRequest>(line) ?? fail .Invalid
+        let edges:Vec<XYZ>=[]
+        for e in request.edges {edges.push(wire_vector(e)?)}
+        let values=Vec.filled<f64>(edges.len(),if request.setback>0.0 {request.setback} else {request.radius})
+        return ch_pocket_blend(s,cmd,edges,values,request.rho) catch {
+            RectError.Unsupported => .Blend(extra_blend(s,cmd,line)?)
+            RectError.Invalid => fail .Invalid
+            RectError.Failed => fail .Failed
+        }
+    }
+    .Blend(extra_blend(s,cmd,line)?)
+}

@@ -1,0 +1,93 @@
+namespace garnet
+
+// For a regularized Boolean the open interior of a shared planar patch
+// is no longer a boundary when both adjacent half-spaces are filled
+// (union), or both are empty (cut). Resolve this locally using outward
+// normals. A trim endpoint, edge or unsupported curved face stays "on".
+priv fn ap_plane(shape:ApAtom,p:XYZ) -> XYZ fails {RectError} {
+    let tol=1e-7
+    let zero=rx_zero()
+    if shape is .Solid(a) {
+        let q=pr_local(a.f,p)
+        if a.kind==2 || a.kind==4 {
+            let d=std.f64.hypot(q.x,q.y)
+            if std.f64.abs(q.z)<=tol && d<a.r-tol {return rx_scale(a.f.z,-1.0)}
+            if std.f64.abs(q.z-a.h)<=tol && d<a.top-tol {return a.f.z}
+            return zero
+        }
+        if a.kind!=0 {return zero}
+        let n=zero
+        for i in 0..3 {
+            let lo=rx_at(q,i)-rx_at(a.lo,i)
+            let hi=rx_at(a.hi,i)-rx_at(q,i)
+            if std.num.min(lo,hi)>tol {continue}
+            if rx_square(n)>0.0 || std.num.max(lo,hi)<=tol {return zero}
+            n=rx_scale(bx_axis(a.f,i),if lo<hi {-1.0} else {1.0})
+        }
+        return n
+    }
+    let .Profile(.Extruded(s))=shape else {return zero}
+    let q=pr_local(s.frame,p)
+    let turn=s.mode=="revolve"
+    let v=if turn {ly_xy(std.f64.hypot(q.x,q.y),q.z)} else {ly_xy(q.x,q.y)}
+    if !turn && (q.z<=tol || q.z>=s.height-tol) {
+        if sw_region(s,v)?!="in" {return zero}
+        return rx_scale(s.frame.z,if q.z<=tol {-1.0} else {1.0})
+    }
+    for ring in s.profile {for edge in ring {
+        if edge.line.len()!=2 {continue}
+        let e=de_span(edge)?
+        if !de_on(e,v) {continue}
+        if std.num.min(rx_len(rx_sub(e.a,v)),rx_len(rx_sub(e.b,v)))<=tol {return zero}
+        let u=rx_sub(e.b,e.a)
+        if turn {
+            if std.f64.abs(u.y)>1e-11 {return zero}
+            return rx_scale(s.frame.z,if u.x>0.0 {-1.0} else {1.0})
+        }
+        return rb_unit(rx_vector(s.frame,ly_xy(u.y,-u.x)))?
+    }}
+    zero
+}
+
+priv fn ap_position(s:AdPart,p:XYZ) -> str fails {RectError} {
+    let label="out"
+    let n=rx_zero()
+    for term in s.terms {
+        let t=ap_inside(term.shape,p)?
+        if t=="out" {continue}
+        let target=if term.add {"in"} else {"out"}
+        if t=="in" {label=target;continue}
+        if label==target {continue}
+        let normal=rx_scale(ap_plane(term.shape,p)?,if term.add {1.0} else {-1.0})
+        if label=="on" {
+            if rx_dot(n,normal)< -1.0+1e-12 {label=target}
+            else if rx_dot(n,normal)<1.0-1e-12 {n=rx_zero()}
+        } else {
+            label="on"
+            n=normal
+        }
+    }
+    label
+}
+
+test "supporting face disappears only inside the contact patch" {
+    let f=rb_origin_frame()
+    let plate=PrimitivePatch{kind:0,f,lo:.{x: -2.0,y: -2.0,z: -1.0},hi:.{x:2.0,y:2.0,z:0.0},r:0.0,h:0.0,volume:16.0,area:48.0}
+    let post=PrimitivePatch{kind:2,f,lo:rx_zero(),hi:rx_zero(),r:1.0,top:1.0,h:1.0,volume:std.f64.PI,area:4.0*std.f64.PI}
+    let p=AdPart{terms:[],volume:0.0,area:0.0}
+    ap_term(mut p,.Solid(plate),true,plate.volume,plate.area)?
+    ap_term(mut p,.Solid(post),true,post.volume,2.0*std.f64.PI)?
+    assert ap_position(p,rx_zero())?=="in"
+    assert ap_position(p,f.x)?=="on"
+    assert ap_position(p,rx_scale(f.x,1.5))?=="on"
+}
+
+test "Green integral of a circular segment recovers its wall and arc" {
+    let d=ApDisk{}
+    let path=[ly_xy(0.5,-2.0),ly_xy(2.0,-2.0),ly_xy(2.0,2.0),ly_xy(0.5,2.0)]
+    for i in 0..4 {ap_disk_line(mut d,path[i],path[(i+1)%4],1.0)}
+    let length=std.f64.sqrt(3.0)
+    assert std.f64.abs(d.area-(std.f64.PI/3.0-length/4.0))<1e-12
+    assert std.f64.abs(d.wall-length)<1e-12
+    assert std.f64.abs(d.angle-2.0*std.f64.PI/3.0)<1e-12
+}

@@ -1,0 +1,437 @@
+namespace garnet
+
+/// Boolean of two regularized unions of balls. One union may be a
+/// rectangular half-space cutter if only a single stock face can meet the
+/// balls. Every boundary arc has a positive and a negative oriented use.
+pub struct BallRegion {
+    priv pieces:Vec<PrimitivePatch>, priv split:u64, priv op:Op, priv reverse:bool,
+    priv stock:bool, priv plane:Placement, priv axes:Placement,
+    priv vertices:Vec<XYZ>, priv arcs:Vec<ScArc>, priv mass:Moments, priv area:f64
+}
+
+@derive(Copy)
+priv struct ScCircle { f:Placement, r:f64 }
+@derive(Copy)
+priv struct ScArc { c:ScCircle, a:f64, b:f64, start:u64, end:u64, positive:u64, negative:u64 }
+
+priv fn sc_chain(s:WireSolid) -> bool {
+    if s is .Cluster(_) {return true}
+    if s is .Pair(p) {return p.a.kind==1 && p.b.kind==1 && p.op==.Union}
+    false
+}
+
+priv fn sc_group(s:WireSolid,mut out:Vec<PrimitivePatch>) fails {RectError} {
+    if s is .Cluster(t) {
+        if t.stock || t.op!=.Union {fail .Unsupported}
+        for p in t.pieces {out.push(p)}
+    } else if s is .Pair(q) {
+        if !sc_chain(s) {fail .Unsupported}
+        out.push(q.a)
+        out.push(q.b)
+    } else {
+        let p=patch(s)?
+        if p.kind>1 {fail .Unsupported}
+        out.push(p)
+    }
+}
+
+priv fn sc_combine(a:WireSolid,b:WireSolid,cmd:str) -> WireSolid fails {RectError} {
+    let pieces:Vec<PrimitivePatch>=[]
+    let reverse=a is .Rect(_)
+    if reverse {sc_group(b,mut pieces)?} else {sc_group(a,mut pieces)?}
+    let split=pieces.len()
+    if reverse {sc_group(a,mut pieces)?} else {sc_group(b,mut pieces)?}
+    let op:Op=if cmd=="union" {.Union} else if cmd=="difference" {.Cut} else {.Common}
+    .Cluster(sc_region(pieces,split,op,reverse)?)
+}
+
+priv fn sc_transform(s:BallRegion,map:Placement) -> BallRegion fails {RectError} {
+    let k=ss_scale(map)?
+    let pieces:Vec<PrimitivePatch>=[]
+    for p in s.pieces {pieces.push(ss_patch(p,map,k))}
+    sc_region(pieces,s.split,s.op,s.reverse)?
+}
+
+priv fn sc_clip(pieces:[PrimitivePatch]) -> Placement fails {RectError} {
+    let n=pieces.len()-1
+    let stock=pieces[n]
+    let a=stock.f
+    let found=false
+    let f=pm_frame(rx_world(a,stock.hi),a.z)?
+    for k in 0..3 {
+        for sign in [-1.0f64,1.0] {
+            let z=rx_scale(bx_axis(a,k),sign)
+            let p=rx_world(a,if sign>0.0 {stock.hi} else {stock.lo})
+            for i in 0..n {
+                let t=pieces[i]
+                let gap=rx_dot(z,rx_sub(t.f.origin,p))
+                if gap+t.r<= -1e-9 {continue}
+                if found {fail .Unsupported}
+                found=true
+                let origin=rx_sub(t.f.origin,rx_scale(z,gap))
+                f=pm_frame(origin,z)?
+                break
+            }
+        }
+    }
+    f
+}
+
+priv fn sc_is_outer(g:BallRegion,i:u64) -> bool {
+    g.op!=.Cut || ((i<g.split)!=g.reverse)
+}
+priv fn sc_count(g:BallRegion) -> u64 {if g.stock {g.pieces.len()-1} else {g.pieces.len()}}
+
+// For testing a face, replace the indicated support equation by a strictly
+// positive or strictly negative value. This avoids making any topology
+// decision from roundoff in a constructed intersection point.
+priv fn sc_contains(g:BallRegion,p:XYZ,i:u64,left:bool,j:u64,right:bool) -> bool {
+    let a=false
+    let b=false
+    for k in 0..g.pieces.len() {
+        let inside=if k==i {left} else if k==j {right} else {patch_distance(g.pieces[k],p)<0.0}
+        if !inside {continue}
+        if k<g.split {a=true} else {b=true}
+    }
+    if g.op==.Union {a || b} else if g.op==.Common {a && b} else if g.reverse {b && !a} else {a && !b}
+}
+
+priv fn sc_level(g:BallRegion,p:XYZ) -> f64 {
+    let a=1e300
+    let b=1e300
+    for k in 0..g.pieces.len() {
+        let v=patch_distance(g.pieces[k],p)
+        if k<g.split {a=std.num.min(a,v)} else {b=std.num.min(b,v)}
+    }
+    if g.op==.Union {std.num.min(a,b)} else if g.op==.Common {std.num.max(a,b)}
+    else if g.reverse {std.num.max(b,-a)} else {std.num.max(a,-b)}
+}
+
+priv fn sc_location(c:ScCircle,t:f64) -> XYZ {
+    rx_world(c.f,.{x:c.r*std.f64.cos(t),y:c.r*std.f64.sin(t),z:0.0})
+}
+
+priv fn sc_meet(mut cuts:Vec<f64>,c:ScCircle,n:XYZ,h:f64) {
+    let a=c.r*rx_dot(c.f.x,n)
+    let b=c.r*rx_dot(c.f.y,n)
+    let r=std.f64.hypot(a,b)
+    if r==0.0 || std.f64.abs(h)>=r {return}
+    let t=std.f64.atan2(b,a)
+    let d=std.f64.acos(h/r)
+    for k in [t-d,t+d] {cuts.push(if k<0.0 {k+2.0*std.f64.PI} else {k})}
+}
+
+priv fn sc_vertex(mut vertices:Vec<XYZ>,p:XYZ) -> u64 {
+    for i in 0..vertices.len() {
+        if rx_len(rx_sub(vertices[i],p))<1e-9 {return i}
+    }
+    vertices.push(p)
+    vertices.len()-1
+}
+
+priv fn sc_cell(g:BallRegion,i:u64,p:XYZ,helper:u64,positive:bool) -> u64 {
+    let id=i*8
+    if i>=sc_count(g) {return id}
+    let d=rx_sub(p,g.pieces[i].f.origin)
+    let bit:u64=1
+    for k in 0..3 {
+        let side=if k==helper {positive} else {rx_dot(d,bx_axis(g.axes,k))>0.0}
+        if side {id+=bit}
+        bit*=2
+    }
+    id
+}
+
+priv fn sc_partition(mut g:BallRegion,c:ScCircle,i:u64,j:u64,helper:u64) fails {RectError} {
+    let cuts:Vec<f64>=[0.0,std.f64.PI*0.5,std.f64.PI,std.f64.PI*1.5,2.0*std.f64.PI]
+    let n=sc_count(g)
+    for k in 0..n {
+        let delta=rx_sub(g.pieces[k].f.origin,c.f.origin)
+        if k==i || k==j {
+            for h in 0..3 {
+                if h==helper {continue}
+                let axis=bx_axis(g.axes,h)
+                sc_meet(mut cuts,c,axis,rx_dot(axis,delta))
+            }
+        } else {
+            let r=g.pieces[k].r
+            sc_meet(mut cuts,c,delta,0.5*(rx_dot(delta,delta)+c.r*c.r-r*r))
+        }
+    }
+    if g.stock && j!=n {
+        sc_meet(mut cuts,c,g.plane.z,rx_dot(g.plane.z,rx_sub(g.plane.origin,c.f.origin)))
+    }
+    cuts.sort_by { (a:f64,b:f64) -> Ordering =>
+        if a<b {.Less} else if a>b {.Greater} else {.Equal}
+    }
+    for l in 1..cuts.len() {
+        let a=cuts[l-1]
+        let b=cuts[l]
+        if b-a<1e-12 {continue}
+        let p=sc_location(c,(a+b)*0.5)
+        let positive:u64=0
+        let negative:u64=0
+        if helper<3 {
+            if sc_contains(g,p,i,true,j,false)==sc_contains(g,p,i,false,j,false) {continue}
+            let same=sc_is_outer(g,i)
+            positive=sc_cell(g,i,p,helper,same)
+            negative=sc_cell(g,i,p,helper,!same)
+        } else {
+            // With z directed from sphere i toward j, a positive arc
+            // leaves the side inside j on the left as seen from sphere i.
+            // A plane's positive half-space lies outside the stock.
+            let t00=sc_contains(g,p,i,false,j,false)
+            let t10=sc_contains(g,p,i,true,j,false)
+            let t01=sc_contains(g,p,i,false,j,true)
+            let t11=sc_contains(g,p,i,true,j,true)
+            if t00==t10 && t01==t11 {continue}
+            if t00==t01 && t10==t11 {continue}
+            if t00!=t10 && t01!=t11 {fail .Unsupported}
+            let inward=if t01!=t11 {t11} else {t00}
+            let forward=if j<n {inward} else {!inward}
+            positive=sc_cell(g,if forward {i} else {j},p,3,false)
+            negative=sc_cell(g,if forward {j} else {i},p,3,false)
+        }
+        let start=sc_vertex(mut g.vertices,sc_location(c,a))
+        let end=sc_vertex(mut g.vertices,sc_location(c,b))
+        if start==end {fail .Unsupported}
+        g.arcs.push(.{c,a,b,start,end,positive,negative})
+    }
+}
+
+priv fn sc_boundary(mut g:BallRegion) fails {RectError} {
+    let n=sc_count(g)
+    for i in 0..n {
+        let a=g.pieces[i]
+        for k in 0..3 {
+            let f=Placement {origin:a.f.origin,x:bx_axis(g.axes,(k+1)%3),
+                              y:bx_axis(g.axes,(k+2)%3),z:bx_axis(g.axes,k)}
+            sc_partition(mut g,.{f,r:a.r},i,n+1,k)?
+        }
+        for j in (i+1)..n {
+            let b=g.pieces[j]
+            let v=rx_sub(b.f.origin,a.f.origin)
+            let d=rx_len(v)
+            if d<1e-12 && std.f64.abs(a.r-b.r)<1e-12 {fail .Unsupported}
+            if d>=a.r+b.r || d<=std.f64.abs(a.r-b.r) {continue}
+            let t=0.5*(d+(a.r-b.r)*(a.r+b.r)/d)
+            let f=pm_frame(rx_add(a.f.origin,rx_scale(v,t/d)),v)?
+            let r=std.f64.sqrt((a.r-t)*(a.r+t))
+            sc_partition(mut g,.{f,r},i,j,3)?
+        }
+        if g.stock {
+            let z=g.plane.z
+            let h=rx_dot(z,rx_sub(g.plane.origin,a.f.origin))
+            if std.f64.abs(h)<a.r {
+                let f=g.plane
+                f.origin=rx_add(a.f.origin,rx_scale(z,h))
+                let r=std.f64.sqrt((a.r-h)*(a.r+h))
+                sc_partition(mut g,.{f,r},i,n,3)?
+            }
+        }
+    }
+}
+
+
+// On the unit sphere each octant admits the smooth solid-angle primitive
+// (k cross u).du/(1 + k.u), with k pointing at the octant centre. No
+// singularities are crossed, even for a multiply-connected patch.
+priv fn sc_pole(g:BallRegion,cell:u64) -> XYZ {
+    let v=rx_zero()
+    let j=cell
+    for i in 0..3 {
+        let sign=if j%2==1 {1.0} else {-1.0}
+        v=rx_add(v,rx_scale(bx_axis(g.axes,i),sign))
+        j/=2
+    }
+    rx_scale(v,1.0/std.f64.sqrt(3.0))
+}
+
+// Surface moments by Green's identity. For a unit normal u and v=u cross
+// du, integration of Laplace-Beltrami(u_i) gives integral(u_i)=int(v_i)/2.
+// The quadratic and cubic analogues follow from
+// Laplace-Beltrami(P_d)=Laplacian(P_d)-d(d+1)P_d for a homogeneous P_d.
+// Contract with (centre + r*u).u and divide by 3+d to obtain volume,
+// first moments and products of inertia directly from circular edges.
+priv fn sc_flux(mut mass:Moments,c:XYZ,r:f64,u:XYZ,v:XYZ,k:XYZ,weight:f64) -> f64 {
+    let w=weight*r*r
+    let omega=rx_dot(k,v)/(1.0+rx_dot(k,u))
+    let cv=rx_dot(c,v)
+    let cu=rx_dot(c,u)
+    let h=r*omega+0.5*cv
+    let b=rx_add(rx_scale(c,omega/3.0),
+        rx_add(rx_scale(v,0.5*r+cu/6.0),rx_scale(u,cv/6.0)))
+    mass.v+=w*h/3.0
+    let first=rx_add(rx_scale(c,h),rx_scale(b,r))
+    mass.first=rx_add(mass.first,rx_scale(first,0.25*w))
+    for i in 0..3 {
+        let x=rx_at(c,i)
+        let y=rx_at(b,i)
+        let a=rx_at(u,i)
+        let t=rx_at(v,i)
+        for j in i..3 {
+            let z=rx_at(c,j)
+            let q=rx_at(u,j)
+            let e=rx_at(v,j)
+            let diag=if i==j {r*omega/3.0+cv/12.0} else {0.0}
+            let uv=a*e+t*q
+            let d=diag+r*uv/6.0+(x*e+z*t+a*q*cv+cu*uv)/12.0
+            let add=w*(x*z*h+r*(x*rx_at(b,j)+y*z)+r*r*d)/5.0
+            mass.second[i*3+j]+=add
+            if j!=i {mass.second[j*3+i]+=add}
+        }
+    }
+    w*omega
+}
+
+priv fn sc_measures(mut g:BallRegion) {
+    let m=moments(g.plane.origin)
+    let n=sc_count(g)
+    let area=0.0
+    if g.stock && (g.op==.Union || (g.op==.Cut && g.reverse)) {
+        let box=g.pieces[n]
+        full_moments(mut m,box,1.0)
+        area=box.area
+    }
+    for arc in g.arcs {
+        for forward in [true,false] {
+            let cell=if forward {arc.positive} else {arc.negative}
+            let i=cell/8
+            let sign=if forward {1.0} else {-1.0}
+            let same=if sc_is_outer(g,i) {1.0} else {-1.0}
+            if i==n {
+                // The reference lies on the only trimmed box plane, so
+                // that plane makes no contribution to the volume flux.
+                let c=rb_local(g.plane,rx_sub(arc.c.f.origin,g.plane.origin))
+                let a=arc.a
+                let b=arc.b
+                let r=arc.c.r
+                area+=same*sign*0.5*r*(r*(b-a)+c.x*(std.f64.sin(b)-std.f64.sin(a))+
+                                      c.y*(std.f64.cos(a)-std.f64.cos(b)))
+                continue
+            }
+            let k=sc_pole(g,cell)
+            let piece=g.pieces[i]
+            let center=piece.f.origin
+            let c=rx_sub(center,m.refpoint)
+            let d=rx_sub(arc.c.f.origin,center)
+            let r=piece.r
+            let half=(arc.b-arc.a)*0.25
+            for step in 0..2 {
+                let mid=arc.a+half*(1.0+2.0*step.to_f64())
+                for j in 0..8 {
+                    let t=mid+half*slab_nodes(j)
+                    let x=arc.c.r*std.f64.cos(t)
+                    let y=arc.c.r*std.f64.sin(t)
+                    let f=arc.c.f
+                    let u=rx_scale(rx_add(d,rx_add(rx_scale(f.x,x),rx_scale(f.y,y))),1.0/r)
+                    let tangent=rx_scale(rx_sub(rx_scale(f.y,x),rx_scale(f.x,y)),1.0/r)
+                    let v=rx_cross(u,tangent)
+                    area+=same*sc_flux(mut m,c,r,u,v,k,sign*half*slab_weight(j))
+                }
+            }
+        }
+    }
+    g.area=area
+    g.mass=move m
+}
+
+priv fn sc_region(src:[PrimitivePatch],split:u64,op:Op,reverse:bool) -> BallRegion fails {RectError} {
+    if src.is_empty() || src.len()>24 {fail .Unsupported}
+    let stock=src[src.len()-1].kind==0
+    let origin=src[0].f.origin
+    let axes=pm_frame(origin,.{x:0.33809,y:0.58912,z:0.73357})?
+    let plane=if stock {sc_clip(src)?} else {axes}
+    let pieces:Vec<PrimitivePatch>=[]
+    for p in src {pieces.push(p)}
+    let g=BallRegion {pieces:move pieces,split,op,reverse,stock,plane,axes,
+                      vertices:[],arcs:[],mass:moments(plane.origin),area:0.0}
+    sc_boundary(mut g)?
+    sc_measures(mut g)
+    if !(g.mass.v>=0.0 && g.area>=0.0 && std.f64.is_finite(g.mass.v+g.area)) {fail .Failed}
+    move g
+}
+
+priv fn sc_query(g:BallRegion,cmd:str,points:[XYZ],tol:f64) -> str fails {RectError} {
+    if cmd=="check" {
+        if g.mass.v<0.0 || g.area<0.0 || !std.f64.is_finite(g.area+g.mass.v) {
+            return r#"["invalid analytic sphere measures"]"#
+        }
+        for a in g.arcs {
+            for cell in [a.positive,a.negative] {
+                let tail=if cell==a.positive {a.end} else {a.start}
+                let count:u64=0
+                for b in g.arcs {
+                    if (b.positive==cell && b.start==tail) || (b.negative==cell && b.end==tail) {count+=1}
+                }
+                if count!=1 {return r#"["open or branched sphere trim"]"#}
+            }
+        }
+        return "[]"
+    }
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for p in points {
+            let gap=sc_level(g,p)
+            labels.push(if gap>1e-7 {"out"} else if gap< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(labels)
+    }
+    if cmd=="raycast" {return std.json.encode(sc_ray(g,points[0],points[1])?)}
+    if cmd=="section_area" {return std.json.encode(sc_section(g,points[0],points[1])?)}
+    if cmd=="mesh" {return sc_mesh(g,tol)?}
+    if cmd=="area" {return std.json.encode(g.area)}
+    if cmd=="write_step" {return std.json.encode(sc_step(g)?)}
+    ss_moment_result(g.mass,cmd)?
+}
+
+
+priv fn sc_distance(a:WireSolid,b:WireSolid,cmd:str) -> str fails {RectError} {
+    let left:Vec<PrimitivePatch>=[]
+    let right:Vec<PrimitivePatch>=[]
+    sc_group(a,mut left)?
+    sc_group(b,mut right)?
+    let gap=1e300
+    for x in left {
+        for y in right {
+            let d=if x.kind==1 && y.kind==1 {std.num.max(0.0,rx_len(rx_sub(x.f.origin,y.f.origin))-x.r-y.r)}
+                  else {patch_gap(x,y)?}
+            gap=std.num.min(gap,d)
+        }
+    }
+    if cmd=="distance" {return std.json.encode(gap)}
+    if cmd!="interference" {fail .Unsupported}
+    let .Cluster(g)=sc_combine(a,b,"intersection")? else {fail .Failed}
+    std.json.encode(RbContact{gap,volume:g.mass.v})
+}
+
+priv fn sc_ray(g:BallRegion,p:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_unit(direction)?
+    let events:Vec<f64>=[]
+    for piece in g.pieces {pair_emit(mut events,pair_line(piece,p,d))}
+    events.sort_by { (a:f64,b:f64) -> Ordering =>
+        if a<b {.Less} else if a>b {.Greater} else {.Equal}
+    }
+    let out:Vec<f64>=[]
+    for t in events {
+        if !out.is_empty() && t-out[out.len()-1]<1e-11 {continue}
+        if std.f64.abs(sc_level(g,rx_add(p,rx_scale(d,t))))<1e-9 {out.push(t)}
+    }
+    move out
+}
+
+
+test "spherical arc flux agrees with independent solid lens moments" {
+    let f=rb_origin_frame()
+    let a=patch(.Round(round_make("sphere",f,3.0,0.0)?))?
+    f.origin=XYZ{x:1.0,y:2.0,z:1.0}
+    let b=patch(.Round(round_make("sphere",f,2.0,0.0)?))?
+    let m=moments(a.f.origin)
+    lens_moments(mut m,a,b,1.0)
+    let q=sc_region([a,b],1,.Common,false)?
+    assert std.f64.abs(m.v-q.mass.v)<1e-9
+    assert rx_len(rx_sub(m.first,q.mass.first))<1e-9
+    for i in 0..9 {assert std.f64.abs(m.second[i]-q.mass.second[i])<1e-9}
+    assert sc_query(q,"check",[],0.0)?=="[]"
+}
+

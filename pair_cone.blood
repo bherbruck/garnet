@@ -1,0 +1,326 @@
+namespace garnet
+
+// A frustum clipped by a rectangular solid. Work in the frustum's local
+// frame; each plane is n·p <= d and the side is rho = r + s*z.
+// Plane-plane intersections give line segments. On a generator, all
+// eight planes cut out one interval. Its two endpoints trace conics as
+// azimuth varies. Events occur when two endpoints exchange order or an
+// entire generator lies in a cutting plane.
+@derive(Copy)
+priv struct XcPlane { n:XYZ,d:f64 }
+
+priv struct XcSetup {
+    f:Placement,r:f64,h:f64,s:f64,eps:f64,bound:f64,planes:Vec<XcPlane>
+}
+
+@derive(Copy)
+priv struct XcEdge {
+    a:XYZ,b:XYZ,left:u64,right:u64,
+    // Quadratic homogeneous interior control point. Weight 0 denotes
+    // a straight line. A positive weight denotes a conic.
+    mid:XYZ=.{x:0.0,y:0.0,z:0.0},w:f64=0.0
+}
+
+@derive(Copy)
+priv struct XcStrip {
+    lo:u64,hi:u64,id:u64,
+    a:XYZ,b:XYZ,c:XYZ,d:XYZ,
+    u:f64,v:f64
+}
+
+priv struct XcBoundary {
+    edges:Vec<XcEdge>=[],strips:Vec<XcStrip>=[]
+}
+
+priv fn xc_valid(a:PrimitivePatch,b:PrimitivePatch) -> bool {
+    let q=if a.kind==0 {b} else {a}
+    let t=if a.kind==0 {a} else {b}
+    if t.kind!=0 {return false}
+    if q.kind==4 {return true}
+    if q.kind!=2 {return false}
+    for i in 0..3 {
+        if rx_len(rx_cross(bx_axis(t.f,i),q.f.z))<1e-12 {return false}
+    }
+    true
+}
+
+priv fn xc_setup(a:PrimitivePatch,b:PrimitivePatch) -> XcSetup {
+    let q=if a.kind==0 {b} else {a}
+    let t=if a.kind==0 {a} else {b}
+    let delta=rx_sub(q.f.origin,t.f.origin)
+    let center=rb_local(t.f,delta)
+    let planes:Vec<XcPlane>=[]
+    let bound=rx_len(delta)+rx_len(t.lo)+rx_len(t.hi)+q.r+q.top+q.h
+    for i in 0..3 {
+        let n=rb_local(q.f,bx_axis(t.f,i))
+        planes.push(.{n:rx_scale(n,-1.0),d:rx_at(center,i)-rx_at(t.lo,i)})
+        planes.push(.{n,d:rx_at(t.hi,i)-rx_at(center,i)})
+    }
+    planes.push(.{n:.{x:0.0,y:0.0,z:-1.0},d:0.0})
+    planes.push(.{n:.{x:0.0,y:0.0,z:1.0},d:q.h})
+    .{f:q.f,r:q.r,h:q.h,s:(q.top-q.r)/q.h,eps:2e-13*bound,bound,planes:move planes}
+}
+
+priv fn xc_eval(e:XcEdge,t:f64) -> XSample {
+    let u=1.0-t
+    if e.w==0.0 {return .{p:rx_add(rx_scale(e.a,u),rx_scale(e.b,t)),d:rx_sub(e.b,e.a)}}
+    let w=u*u+2.0*e.w*u*t+t*t
+    let v=2.0*(e.w-1.0)*(u-t)
+    let p=rx_scale(rx_add(rx_add(rx_scale(e.a,u*u),rx_scale(e.b,t*t)),rx_scale(e.mid,2.0*u*t)),1.0/w)
+    let d=rx_add(rx_sub(rx_scale(e.b,2.0*t),rx_scale(e.a,2.0*u)),rx_scale(e.mid,2.0*(u-t)))
+    .{p,d:rx_scale(rx_sub(d,rx_scale(p,v)),1.0/w)}
+}
+
+priv fn xc_event(mut angles:Vec<f64>,theta:f64) {
+    let turn=2.0*std.f64.PI
+    let x=theta
+    while x<0.0 {x+=turn}
+    while x>=turn {x-=turn}
+    for y in angles {if std.f64.abs(x-y)<2e-13 {return}}
+    xt_insert(mut angles,x)
+}
+
+priv fn xc_roots(mut cuts:Vec<f64>,f:XcSetup,p:XYZ,v:XYZ) {
+    let rho=f.r+f.s*p.z
+    let slope=f.s*v.z
+    let a=v.x*v.x+v.y*v.y-slope*slope
+    let b=p.x*v.x+p.y*v.y-rho*slope
+    let c=p.x*p.x+p.y*p.y-rho*rho
+    if a==0.0 {
+        if b!=0.0 {xt_insert(mut cuts,-0.5*c/b)}
+        return
+    }
+    let d=b*b-a*c
+    if d<=0.0 {return}
+    let h=std.f64.sqrt(d)
+    let q=if b>0.0 {-b-h} else {-b+h}
+    xt_insert(mut cuts,q/a)
+    xt_insert(mut cuts,c/q)
+}
+
+priv fn xc_line(mut out:XcBoundary,mut angles:Vec<f64>,f:XcSetup,i:u64,j:u64,common:bool) {
+    let a=f.planes[i]
+    let b=f.planes[j]
+    let axis=rx_cross(a.n,b.n)
+    let speed=rx_len(axis)
+    if speed<1e-13 {return}
+    let v=rx_scale(axis,1.0/speed)
+    let p=rx_add(rx_scale(rx_cross(b.n,v),a.d/speed),rx_scale(rx_cross(v,a.n),b.d/speed))
+    let span=PairSpan{lo:-f.bound,hi:f.bound}
+    for k in 0..6 {
+        if i==k || j==k {continue}
+        let n=f.planes[k]
+        let d=n.d-rx_dot(n.n,p)
+        let slope=rx_dot(n.n,v)
+        if std.f64.abs(slope)<1e-14 {
+            if d< -f.eps {return}
+        } else if slope>0.0 {span.hi=std.num.min(span.hi,d/slope)}
+        else {span.lo=std.num.max(span.lo,d/slope)}
+    }
+    if span.lo>=span.hi-f.eps {return}
+    let cuts:Vec<f64>=[span.lo,span.hi]
+    if std.f64.abs(v.z)>1e-14 {
+        xt_insert(mut cuts,-p.z/v.z)
+        xt_insert(mut cuts,(f.h-p.z)/v.z)
+    }
+    xc_roots(mut cuts,f,p,v)
+    for k in 1..cuts.len() {
+        let lo=cuts[k-1]
+        let hi=cuts[k]
+        if lo<span.lo || hi>span.hi || hi-lo<=f.eps {continue}
+        let x=rx_add(p,rx_scale(v,lo))
+        let y=rx_add(p,rx_scale(v,hi))
+        let m=rx_scale(rx_add(x,y),0.5)
+        let inside=m.z>= -f.eps && m.z<=f.h+f.eps && std.f64.hypot(m.x,m.y)<=f.r+f.s*m.z+f.eps
+        for t in [x,y] {
+            let r=std.f64.hypot(t.x,t.y)
+            if r>f.eps && t.z>= -f.eps && t.z<=f.h+f.eps && std.f64.abs(r-(f.r+f.s*t.z))<10.0*f.eps {
+                xc_event(mut angles,std.f64.atan2(t.y,t.x))
+            }
+        }
+        let shared=i>=6 || j>=6
+        if inside!=(common || shared) {continue}
+        if !common && shared {out.edges.push(.{a:y,b:x,left:i,right:j})}
+        else {out.edges.push(.{a:x,b:y,left:i,right:j})}
+    }
+}
+
+priv fn xc_angles(mut out:XcBoundary,f:XcSetup,common:bool) -> Vec<f64> {
+    let angles:Vec<f64>=[]
+    for i in 0..=4 {angles.push(std.f64.PI*(0.5*i.to_f64()))}
+    for i in 0..8 {
+        for j in 0..i {xc_line(mut out,mut angles,f,i,j,common)}
+    }
+    for i in 0..6 {
+        let p=f.planes[i]
+        let r=std.f64.hypot(p.n.x,p.n.y)
+        if r<1e-14 {continue}
+        let a=std.f64.atan2(p.n.y,p.n.x)
+        // Splitting at the extremum also keeps homogeneous weights
+        // positive for conics approaching a hyperbola's asymptote.
+        xc_event(mut angles,a)
+        xc_event(mut angles,a+std.f64.PI)
+        for z in [0.0f64,f.h] {
+            let d=r*(f.r+f.s*z)
+            if d<=f.eps {continue}
+            let x=(p.d-p.n.z*z)/d
+            if std.f64.abs(x)>1.0+1e-13 {continue}
+            let delta=std.f64.atan2(pm_width(1.0,x),x)
+            xc_event(mut angles,a-delta)
+            xc_event(mut angles,a+delta)
+        }
+    }
+    angles
+}
+
+priv fn xc_at(f:XcSetup,face:u64,u:f64) -> XYZ fails {RectError} {
+    let x=std.f64.cos(u)
+    let y=std.f64.sin(u)
+    let q=f.planes[face]
+    let d=q.n.x*x+q.n.y*y
+    let w=q.n.z+f.s*d
+    if w==0.0 {fail .Unsupported}
+    let z=(q.d-f.r*d)/w
+    if z< -1e-5*f.bound || z>f.h+1e-5*f.bound {fail .Unsupported}
+    z=std.num.clamp(z,0.0,f.h)
+    let r=std.num.max(0.0,f.r+f.s*z)
+    .{x:x*r,y:y*r,z}
+}
+
+// Homogeneous quadratic Bézier directly on a cone. Intersect the unit
+// circle's control polygon with the plane by projective substitution,
+// then normalize endpoint weights. Reparameterization keeps the exact
+// conic even when the two generator lengths differ by many decades.
+priv fn xc_arc(f:XcSetup,face:u64,id:u64,a:XYZ,b:XYZ,u:f64,v:f64) -> XcEdge fails {RectError} {
+    let q=f.planes[face]
+    let c=0.5*(u+v)
+    let k=std.f64.cos(0.5*(u-v))
+    let x=std.f64.cos(c)
+    let y=std.f64.sin(c)
+    let d=q.n.x*x+q.n.y*y
+    let r=std.f64.sqrt(std.f64.hypot(a.x,a.y)*std.f64.hypot(b.x,b.y))
+    let den=f.r*q.n.z+f.s*q.d
+    if den==0.0 {fail .Unsupported}
+    let w=r*(q.n.z*k+f.s*d)/den
+    let z=if f.s==0.0 {(q.d*k-f.r*d)/q.n.z} else {(r*k-f.r*w)/f.s}
+    if !(w>0.0 && std.f64.is_finite(w)) {fail .Unsupported}
+    .{a,b,left:id,right:face,w,mid:.{x:r*x,y:r*y,z}}
+}
+
+priv fn xc_strip(mut out:XcBoundary,f:XcSetup,lo:u64,hi:u64,u:f64,v:f64) fails {RectError} {
+    let id=8+out.strips.len()
+    let a=xc_at(f,lo,u)?
+    let b=xc_at(f,lo,v)?
+    let c=xc_at(f,hi,v)?
+    let d=xc_at(f,hi,u)?
+    if rx_len(rx_sub(a,b))>f.eps {out.edges.push(xc_arc(f,lo,id,a,b,u,v)?)}
+    if rx_len(rx_sub(c,d))>f.eps {out.edges.push(xc_arc(f,hi,id,c,d,v,u)?)}
+    out.strips.push(.{lo,hi,id,a,b,c,d,u,v})
+}
+
+priv fn xc_sector(mut out:XcBoundary,f:XcSetup,u:f64,v:f64,common:bool) fails {RectError} {
+    let mid=0.5*(u+v)
+    let x=std.f64.cos(mid)
+    let y=std.f64.sin(mid)
+    let low=0.0
+    let high=f.h
+    let lo=6u64
+    let hi=7u64
+    for i in 0..6 {
+        let p=f.planes[i]
+        let a=p.n.x*x+p.n.y*y
+        let den=p.n.z+f.s*a
+        let dist=p.d-f.r*a
+        if std.f64.abs(f.r*p.n.z+f.s*p.d)<f.eps*std.f64.abs(f.s) {
+            if dist<0.5*f.h*den {high= -1.0;break}
+            continue
+        }
+        if std.f64.abs(den)<1e-14 {
+            if dist<0.0 {high= -1.0;break}
+            continue
+        }
+        let z=dist/den
+        if den>0.0 && z<high {high=z;hi=i}
+        if den<0.0 && z>low {low=z;lo=i}
+    }
+    if high<=low {
+        if !common {xc_strip(mut out,f,6,7,u,v)?}
+    } else if common {xc_strip(mut out,f,lo,hi,u,v)?}
+    else {
+        if lo!=6 {xc_strip(mut out,f,6,lo,u,v)?}
+        if hi!=7 {xc_strip(mut out,f,hi,7,u,v)?}
+    }
+}
+
+// Split the generator at the endpoints on both sides of the angular
+// event. An unpaired interval is a straight cut through the cone apex.
+priv fn xc_seam(mut out:XcBoundary,f:XcSetup,u:f64,prev:u64,mid:u64,next:u64,end:u64) fails {RectError} {
+    let cuts:Vec<f64>=[]
+    for i in prev..mid {
+        xt_insert(mut cuts,out.strips[i].b.z)
+        xt_insert(mut cuts,out.strips[i].c.z)
+    }
+    for i in next..end {
+        xt_insert(mut cuts,out.strips[i].a.z)
+        xt_insert(mut cuts,out.strips[i].d.z)
+    }
+    if cuts.len()<2 {return}
+    let x=std.f64.cos(u)
+    let y=std.f64.sin(u)
+    for j in 1..cuts.len() {
+        let lo=cuts[j-1]
+        let hi=cuts[j]
+        if hi-lo<5.0*f.eps {continue}
+        let z=0.5*(lo+hi)
+        let left=0u64
+        let right=0u64
+        for i in prev..mid {
+            let q=out.strips[i]
+            if q.b.z<z && q.c.z>z {left=q.id}
+        }
+        for i in next..end {
+            let q=out.strips[i]
+            if q.a.z<z && q.d.z>z {right=q.id}
+        }
+        if left==0 && right==0 {continue}
+        let a=XYZ{x:x*(f.r+f.s*lo),y:y*(f.r+f.s*lo),z:lo}
+        let b=XYZ{x:x*(f.r+f.s*hi),y:y*(f.r+f.s*hi),z:hi}
+        if left==0 || right==0 {
+            let k=6u64
+            for i in 0..6 {
+                let p=f.planes[i]
+                if std.f64.abs(rx_dot(p.n,a)-p.d)+std.f64.abs(rx_dot(p.n,b)-p.d)<30.0*f.eps {k=i;break}
+            }
+            if k==6 {fail .Unsupported}
+            if left==0 {left=k} else {right=k}
+        }
+        out.edges.push(.{a,b,left,right})
+    }
+}
+
+priv fn xc_shape(f:XcSetup,common:bool) -> XcBoundary fails {RectError} {
+    if f.s!=0.0 && std.f64.abs(f.s)<1e-8 {fail .Unsupported}
+    let out=XcBoundary{}
+    let cuts=xc_angles(mut out,f,common)
+    let start:Vec<u64>=[0]
+    for i in 1..cuts.len() {
+        xc_sector(mut out,f,cuts[i-1],cuts[i],common)?
+        start.push(out.strips.len())
+    }
+    for j in 0..cuts.len()-1 {
+        let i=if j==0 {cuts.len()-2} else {j-1}
+        xc_seam(mut out,f,cuts[j],start[i],start[i+1],start[j],start[j+1])?
+    }
+    out
+}
+
+test "a plane through the apex bisects all coaxial frustum moments" {
+    let f=rb_origin_frame()
+    let c=WireSolid.Round(round_cone(f,6.0,3.0,4.0)?)
+    f.origin=.{x:0.0,y:-12.0,z:-12.0}
+    let box=WireSolid.Rect(rect_box(f,.{x:12.0,y:24.0,z:24.0})?)
+    let common=crossed(c,box,"intersection")?
+    assert std.f64.abs(common.volume-common.a.volume*0.5)<1e-8
+    assert std.f64.abs(common.area-common.a.area*0.5-36.0)<1e-8
+    assert std.f64.abs(pair_section_area(common,rx_zero(),f.x)?-36.0)<1e-8
+}

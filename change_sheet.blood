@@ -1,0 +1,71 @@
+namespace garnet
+
+// A bent profile swept along a line or turned about its upright axis.
+// The inner wall intersects the floor once the bend is consumed.
+priv fn ch_bend(x0:f64,x:f64,b:f64,h:f64,shift:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    let outer=b-std.num.min(shift,0.0)
+    let inner=b-std.num.max(shift,0.0)
+    if outer<=0.0 || inner>=outer || h<=b-inner || x+inner<=x0 {fail .Invalid}
+    let p:Vec<garnet.revolution.Node>=[
+        garnet.revolution.node(x0,b-outer),garnet.revolution.arc(x,b-outer,x,b,1),
+        garnet.revolution.node(x+outer,b),garnet.revolution.node(x+outer,h),garnet.revolution.node(x+inner,h)]
+    if inner>0.0 {
+        p.push(garnet.revolution.arc(x+inner,b,x,b,-1))
+        p.push(garnet.revolution.node(x,b-inner))
+    } else {p.push(garnet.revolution.node(x+inner,b-inner))}
+    p.push(garnet.revolution.node(x0,b-inner))
+    move p
+}
+
+priv fn ch_thick_cup(x:f64,b:f64,h:f64,d:f64) -> str fails {RectError} {
+    ch_turn_step(.{f:rb_origin_frame(),p:ch_bend(0.0,x,b,h,d)?})?
+}
+
+priv fn ch_bracket(length:f64,b:f64,h:f64,w:f64,d:f64,reverse:bool) -> str fails {RectError} {
+    let world=rb_origin_frame()
+    let f=if reverse {
+        Placement {origin:rx_zero(),x:rx_scale(world.x,-1.0),y:world.z,z:world.y}
+    } else {
+        Placement {origin:pr_xy(0.0,w),x:world.x,y:world.z,z:rx_scale(world.y,-1.0)}
+    }
+    ch_tray_step(.{f,h:w,outer:ch_bend(-length,0.0,b,h,d)?})?
+}
+
+priv fn ch_conic_shell(bottom:f64,top:f64,h:f64,r:f64,d:f64) -> str fails {RectError} {
+    let u=(bottom-top)/h
+    let k=std.f64.hypot(1.0,u)
+    let center=bottom-r*(u+k)
+    if d<r || d>=h || d*k>=top || center<=0.0 {fail .Unsupported}
+    let p:Vec<garnet.revolution.Node>=[
+        garnet.revolution.node(0.0,0.0),garnet.revolution.arc(center,0.0,center,r,1),
+        garnet.revolution.node(center+r/k,r+r*u/k),garnet.revolution.node(top,h),
+        garnet.revolution.node(top-d*k,h),garnet.revolution.node(bottom-d*(u+k),d),garnet.revolution.node(0.0,d)]
+    ch_turn_step(.{f:rb_origin_frame(),p:move p})?
+}
+
+priv fn ch_d_section(r:f64,x:f64) -> Vec<garnet.revolution.Node> fails {RectError} {
+    if std.f64.abs(x)>=r {fail .Invalid}
+    let y=std.f64.sqrt(r*r-x*x)
+    [garnet.revolution.arc(x,-y,0.0,0.0,1),garnet.revolution.arc(r,0.0,0.0,0.0,1),garnet.revolution.node(x,y)]
+}
+
+priv fn ch_draft_round(p:[XYZ],r:f64,slope:f64,d:f64,z:f64,h:f64) -> garnet.revolution.StraightWall fails {RectError} {
+    let inset=d*std.f64.hypot(1.0,slope)
+    let radii=Vec.filled<f64>(p.len(),r)
+    .{z0:z,z1:h,low:ch_parallel(p,radii,z*slope-inset)?,high:ch_parallel(p,radii,h*slope-inset)?}
+}
+
+priv fn ch_roll_tray(f:Placement,p:[XYZ],h:f64,r:f64,roll:f64,d:f64) -> str fails {RectError} {
+    if h<=d || d<=0.0 || roll<=0.0 || roll>r || roll>=h {fail .Invalid}
+    let radii=Vec.filled<f64>(p.len(),r)
+    let s=ChTray {f,h,outer:ch_parallel(p,radii,0.0)?,inner:ch_parallel(p,radii,-d)?,lo:d,hi:h,
+                  rim:roll,inside_rim:std.num.max(0.0,roll-d)}
+    ch_tray_step(s)?
+}
+
+priv fn ch_exterior_box(x:f64,y:f64,h:f64,d:f64) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    f.origin.z= -d
+    ch_roll_tray(f,ch_nodes(ch_rectangle(-d,-d,x+d,y+d))?,h+d,d,d,d)?
+}
+

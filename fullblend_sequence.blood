@@ -1,0 +1,104 @@
+namespace garnet
+
+// A signed treatment per wall allows independent operations on the
+// same lip. Positive sizes denote rounds and negative sizes chamfers.
+// At each depth intersect the shifted supports, including their
+// continuations beyond every shared, originally sharp corner.
+priv fn rq_shift(size:f64,t:f64) -> XYZ {
+    let r=std.f64.abs(size)
+    if t>=r {return pr_xy(0.0,1.0)}
+    if size<0.0 {return pr_xy(r-t,std.f64.sqrt(2.0))}
+    let q=std.f64.sqrt(t*(2.0*r-t))
+    pr_xy(r-q,if t==0.0 {0.0} else {r/q})
+}
+
+priv fn rq_slice(path:[SkEdge],sizes:[f64],t:f64) -> Vec<SkEdge> fails {RectError} {
+    let n=path.len()
+    let points:Vec<XYZ>=[]
+    for j in 0..n {
+        let i=(j+n-1)%n
+        points.push(gd_meet(path[i],path[j],-rq_shift(sizes[i],t).x,-rq_shift(sizes[j],t).x)?)
+    }
+    let out:Vec<SkEdge>=[]
+    for i in 0..n {
+        let edge=sk_line(points[i],points[(i+1)%n])
+        if rx_dot(rx_sub(edge.b,edge.a),rx_sub(path[i].b,path[i].a))<=0.0 {fail .Unsupported}
+        out.push(edge)
+    }
+    out
+}
+
+priv fn rq_build(b:Brick,p:CurvePrism,boss:bool,move sizes:Vec<f64>) -> BlendBody fails {RectError} {
+    let n=sizes.len()
+    if n>64 || n!=p.path.len() || (!boss && b.lo.z==0.0) {fail .Unsupported}
+    let cuts:Vec<f64>=[0.0,p.h]
+    let chosen=Vec.filled(n,false)
+    for i in 0..n {
+        let e=p.path[i]
+        if e.sense!=0.0 {fail .Unsupported}
+        let d=std.f64.abs(sizes[i])
+        if d>=p.h {fail .Unsupported}
+        if d!=0.0 {cuts.push(d);chosen[i]=true}
+    }
+    cuts.sort()
+    let sign=if boss {1.0} else {-1.0}
+    let s=rx_sub(b.hi,b.lo)
+    let area=2.0*(s.x*s.y+s.y*s.z+s.x*s.z)
+    let volume=rx_volume(b)
+    let top=rq_slice(p.path,sizes,0.0)?
+    for e in top {
+        if e.a.x<=b.lo.x || e.a.x>=b.hi.x || e.a.y<=b.lo.y || e.a.y>=b.hi.y {fail .Unsupported}
+    }
+    if !sk_simple(top)? {fail .Unsupported}
+    area+=p.m.v/p.h-gd_section(top,chosen).area
+    let m=PrMoments {}
+    for t in [0.21132486540518713f64,0.7886751345948129] {
+        gd_layer(mut m,rc_lines(b),b.lo.z+t*s.z,0.5*s.z)?
+    }
+    // Parametrize depth by a square to remove the integrable
+    // singularity where the round kisses the horizontal plane.
+    for j in 1..cuts.len() {
+        let a=std.f64.sqrt(cuts[j-1])
+        let gap=std.f64.sqrt(cuts[j])-a
+        if gap<=0.0 {continue}
+        for k in 0..16 {
+            let g=pr_gauss(k)
+            let q=a+gap*g[0]
+            let t=q*q
+            let dt=2.0*q*gap*g[1]
+            let slice=rq_slice(p.path,sizes,t)?
+            let stats=gd_section(slice,chosen)
+            if !(stats.area>0.0) {fail .Unsupported}
+            volume+=sign*dt*stats.area
+            gd_layer(mut m,slice,if boss {t} else {p.h-t},sign*dt)?
+            for i in 0..n {
+                area+=dt*rx_len(rx_sub(slice[i].b,slice[i].a))*rq_shift(sizes[i],t).y
+            }
+        }
+    }
+    if std.f64.abs(m.v-volume)>1e-9*volume {fail .Failed}
+    .Extended(.Recess(.{b,p:p.clone(),boss,chosen:move chosen,round:false,r:cuts[cuts.len()-2],
+                        area,volume,sequence:move sizes,mass:.Some(m)}))
+}
+
+priv fn rq_next(s:RecessBlend,edges:[XYZ],values:[f64],round:bool) -> BlendBody fails {RectError} {
+    let sizes=s.sequence.clone()
+    if sizes.is_empty() {
+        for b in s.chosen {sizes.push(if b {if s.round {s.r} else {-s.r}} else {0.0})}
+    }
+    let path=rq_slice(s.p.path,sizes,0.0)?
+    for i in 0..edges.len() {
+        let p=pr_local(s.p.f,edges[i])
+        if std.f64.abs(p.z-(if s.boss {0.0} else {s.p.h}))>1e-7 {fail .Unsupported}
+        let xy=pr_xy(p.x,p.y)
+        let found=false
+        for j in 0..path.len() {
+            if sizes[j]!=0.0 || rx_len(rx_sub(sk_nearest(path[j],xy),xy))>1.01e-7 {continue}
+            sizes[j]=if round {values[i]} else {-values[i]}
+            found=true
+        }
+        if !found {fail .Unsupported}
+    }
+    rq_build(s.b,s.p,s.boss,move sizes)?
+}
+

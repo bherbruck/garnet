@@ -1,0 +1,49 @@
+<img src="docs/garnet.png" width="120" align="right" alt="Garnet crystal with rounded edges">
+
+# Garnet
+
+Garnet is an experimental solid modeling kernel written in [Blood](https://blood-lang.org/). Build solids from profiles, select faces and edges, replay feature histories, and export STEP or triangle meshes. The package, command line, and benchmark reports retain the name **Garnet 0.2.0** to keep existing programs and recorded results reproducible.
+
+[Example STEP](gallery/examples/garnet.step) · [Crystal source](examples/garnet.blood.txt) · [Modeling guide](docs/modeling.md) · [Benchmark details](docs/benchmarks.md) · [Known limits](docs/operation-limits.md)
+
+## Build
+
+Use Linux x86-64 or WSL, [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), and Clang 16 or newer. With Blood on your PATH, run these commands from the repository root.
+
+~~~sh
+mkdir -p bin
+blood check
+blood test --release
+blood build -o bin/garnet-linux-x86_64
+./bin/garnet-linux-x86_64 examples/bracket.csg bracket.step
+~~~
+
+For a reproducible Linux build with the pinned Blood SDK, run `bash tools/build-linux.sh`. The script downloads the SDK from the Blood release, verifies its SHA-256, and installs it locally under the ignored build directory. It requires curl, tar, sha256sum and clang.
+
+## Explore models
+
+Open `studio.html` locally in a WebGL 2 browser for the self-contained examples. For the editor and history browser, start the local server with Python 3.11 or later.
+
+~~~sh
+python3 -B tools/live.py --port 8743
+~~~
+
+Open [the garnet](http://127.0.0.1:8743/gallery#examples/garnet), [the S profile](http://127.0.0.1:8743/#rounded-s) or [feature histories](http://127.0.0.1:8743/bench#history). The source distribution includes the crystal, the catalog and selected examples. [Rebuild the full model cache](docs/gallery.md) for the rest of the interactive benchmark gallery. The optional Open Cascade companion has a separate export and validation path.
+
+## Local benchmark results
+
+These are self-reported measurements on pinned public suites. The projects have not certified these results. Passing a measured recipe does not establish general support for an operation.
+
+| Suite | Reported outcome | Scope |
+| --- | --- | --- |
+| [BRep Bench](docs/native-bench.md) | 688 of 688 graded cases passed | 285 graded passes used flagged workarounds. Of the 17 additional ungraded builds, four also carry flags. |
+| [BRep Bench probes](docs/native-cases.json) | 587 of 587 passed | Additional public inputs |
+| [Springcraft B-rep conformance 3.1.1](docs/check-counts.json) | 5,217 of 5,217 cases passed | 4,955 at the finest tier, 249 required refusals, 13 permitted refusals. 52 optional checks did not run. |
+| [Springrep assertions](docs/spring-checks.json) | 27 of 27 passed | Selected assertions from 14 test functions only |
+
+The kernel uses specialized constructions in some domains. See the [workaround descriptions](workarounds.toml), [independent discrepancies](docs/chain-integrals.md), [G2 corner limitations](docs/g2-convexity.md), and [STEP coverage](docs/readbench.md). The [native session](docs/native-session.md) ([adapter notes](docs/adapter.md)) implements the conformance protocol directly. The [benchmark runner](tools/bench.py) uses a separate combined dispatch for BRep Bench.
+
+## License
+
+Original code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for third-party material, dataset attribution and applicable licenses.
+

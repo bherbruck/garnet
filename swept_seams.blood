@@ -1,0 +1,265 @@
+namespace garnet
+
+// Each station's end segments are partitioned at all incident endpoints.
+// A rail turning back at a horizontal tangent creates two incident faces
+// at one vertex on a longer edge. Explicit splits avoid T-junctions.
+priv struct SwStation {x:f64,ids:Vec<u64>=[]}
+priv struct SwBand {left:Vec<u64>,right:Vec<u64>,low:Vec<Vec<u64>>,high:Vec<Vec<u64>>}
+priv struct SwSeams {points:Vec<XYZ>=[],bands:Vec<SwBand>=[]}
+priv fn swx_vertex(mut q:SwSeams,mut s:SwStation,p:XYZ) -> u64 {
+    for i in s.ids {if rx_len(rx_sub(p,q.points[i]))<=2e-8 {return i}}
+    let i=q.points.len()
+    s.ids.push(i)
+    q.points.push(p)
+    i
+}
+priv fn swx_chain(q:SwSeams,s:SwStation,l:u64,h:u64) -> Vec<u64> {
+    let ids:Vec<u64>=[l]
+    if l==h {return ids}
+    let a=q.points[l]
+    let d=rx_sub(q.points[h],a)
+    let den=rx_dot(d,d)
+    for i in s.ids {
+        if i==l || i==h {continue}
+        let v=rx_sub(q.points[i],a)
+        let t=rx_dot(v,d)/den
+        if t<=0.0 || t>=1.0 || rx_len(rx_sub(v,rx_scale(d,t)))>1e-8 {continue}
+        ids.push(i)
+        let j=ids.len()-1
+        while j>0 && rx_dot(rx_sub(q.points[ids[j-1]],a),d)>t*den {
+            ids[j]=ids[j-1]
+            j-=1
+        }
+        ids[j]=i
+    }
+    ids.push(h)
+    ids
+}
+priv fn swx_station(mut rows:Vec<SwStation>,x:f64) -> u64 {
+    if !rows.is_empty() && std.f64.abs(rows[rows.len()-1].x-x)<1e-10 {return rows.len()-1}
+    rows.push(.{x})
+    rows.len()-1
+}
+priv fn swx_track_links(mut links:Map<u64,u64>,row:[u64],reverse:bool) fails {RectError} {
+    for i in 1..row.len() {
+        let a=if reverse {row[i]} else {row[i-1]}
+        let b=if reverse {row[i-1]} else {row[i]}
+        let id=a*10000000+b
+        if links.contains(id) {fail .Unsupported}
+        links.insert(id,b*10000000+a)
+    }
+}
+// A hole may touch its exterior at a profile point. A cross section
+// ending there runs down one side and immediately back on the other.
+// If both adjacent slabs have that same limiting double edge they are
+// distinct sheets. Keep their vertex uses separate to avoid sewing four
+// side faces to a single edge.
+priv fn swx_pinched(panel:SwPanel,row:[u64],a:u64,b:u64) -> bool {
+    let up=false
+    let down=false
+    for e in panel.sides {
+        let x=row[e.left]
+        let y=row[e.right]
+        if x==a && y==b {up=true}
+        if x==b && y==a {down=true}
+    }
+    up && down
+}
+priv fn swx_pinch(mut q:SwSeams,panels:[SwPanel],k:u64) {
+    let row=q.bands[k].left.clone()
+    let prev=q.bands[k-1].right.clone()
+    let ids:Vec<u64>=[]
+    for edge in panels[k].sides {
+        let a=row[edge.left]
+        let b=row[edge.right]
+        if a==b || !swx_pinched(panels[k],row,a,b) || !swx_pinched(panels[k-1],prev,a,b) {continue}
+        for j in [a,b] {
+            let exists=false
+            for i in ids {if i==j {exists=true}}
+            if !exists {ids.push(j)}
+        }
+    }
+    for id in ids {
+        // An end on an ordinary adjacent strip is still a shared
+        // junction, e.g. where another solid covers part of the pinch.
+        let joint=false
+        for e in panels[k].sides {
+            let a=row[e.left]
+            let b=row[e.right]
+            if (a==id || b==id) && a!=b && !swx_pinched(panels[k],row,a,b) {joint=true;break}
+        }
+        if joint {continue}
+        let copy=q.points.len()
+        let pt=q.points[id]
+        q.points.push(pt)
+        for i in 0..row.len() {
+            if row[i]==id {q.bands[k].left[i]=copy}
+        }
+    }
+}
+// A double edge can have two shared junctions. Splitting a vertex
+// would break the ordinary adjacent strips. Split the doubled edge
+// instead, giving this sheet its own interior vertex and edge uses.
+// Require both orientations in each slab before doing so.
+priv fn swx_split_pinches(mut q:SwSeams,i:u64,links:Map<u64,u64>) {
+    let band=q.bands[i].low.clone()
+    let local:Map<u64,u64>=Map.new()
+    for row in band {
+        for j in 1..row.len() {
+            let id=row[j-1]*10000000+row[j]
+            if links.contains(id) {local.insert(id,0)}
+        }
+    }
+    if local.is_empty() {return}
+    let points:Map<u64,u64>=Map.new()
+    for k in 0..band.len() {
+        let row=band[k]
+        let out:Vec<u64>=[row[0]]
+        for j in 1..row.len() {
+            let a=row[j-1]
+            let b=row[j]
+            let id=a*10000000+b
+            let rev=b*10000000+a
+            if local.contains(id) && local.contains(rev) {
+                if points.lookup(rev) is .Some(mid) {out.push(mid)}
+                else {
+                    let v=q.points.len()
+                    let p=sw_mix(q.points[a],q.points[b],0.5)
+                    points.insert(id,v)
+                    q.points.push(p)
+                    out.push(v)
+                }
+            }
+            out.push(b)
+        }
+        q.bands[i].low[k]=move out
+    }
+}
+priv fn swx_seams(panels:[SwPanel]) -> SwSeams fails {RectError} {
+    let q=SwSeams{}
+    let rows:Vec<SwStation>=[]
+    let base:Vec<u64>=[]
+    let stop:Vec<u64>=[]
+    for panel in panels {
+        let l=swx_station(mut rows,panel.tracks[0][0].x)
+        let h=swx_station(mut rows,panel.tracks[0][8].x)
+        if l==h {fail .Unsupported}
+        base.push(l)
+        stop.push(h)
+        let left:Vec<u64>=[]
+        let right:Vec<u64>=[]
+        for v in panel.tracks {
+            left.push(swx_vertex(mut q,mut rows[l],v[0]))
+            right.push(swx_vertex(mut q,mut rows[h],v[8]))
+        }
+        q.bands.push(.{left:move left,right:move right,low:[],high:[]})
+    }
+    for i in 1..panels.len() {
+        if base[i]==stop[i-1] {swx_pinch(mut q,panels,i)}
+    }
+    let links:Map<u64,u64>=Map.new()
+    for i in 0..panels.len() {
+        let a=rows[base[i]]
+        let b=rows[stop[i]]
+        for edge in panels[i].sides {
+            let x=swx_chain(q,a,q.bands[i].left[edge.left],q.bands[i].left[edge.right])
+            let y=swx_chain(q,b,q.bands[i].right[edge.left],q.bands[i].right[edge.right])
+            q.bands[i].low.push(move x)
+            q.bands[i].high.push(move y)
+        }
+        if i>0 {swx_split_pinches(mut q,i,links)}
+        for row in q.bands[i].low {swx_track_links(mut links,row,false)?}
+        for row in q.bands[i].high {swx_track_links(mut links,row,true)?}
+    }
+    for k in links.keys_view() {
+        let rev=links.lookup(k) ?? fail .Failed
+        if !links.contains(rev) {fail .Unsupported}
+    }
+    q
+}
+priv fn swx_pitch(panel:SwPanel,x:f64) -> f64 {
+    let v=panel.tracks[0].view_of()
+    let lo=0.0
+    let hi=1.0
+    for i in 0..40 {
+        let mid=(lo+hi)*0.5
+        if swx_curve(v,mid).x<x {lo=mid} else {hi=mid}
+    }
+    (lo+hi)*0.5
+}
+priv fn swx_location(net:SwNet,p:XYZ) -> str {
+    let lo=0u64
+    let hi=net.panels.len()
+    while lo<hi {
+        let mid=(lo+hi)/2
+        if net.panels[mid].tracks[0][8].x<p.x {lo=mid+1} else {hi=mid}
+    }
+    if lo==net.panels.len() {return "out"}
+    let q=net.panels[lo]
+    if p.x<q.tracks[0][0].x {return "out"}
+    let basis=swx_bern(swx_pitch(q,p.x))
+    let inside=false
+    for edge in q.sides {
+        let a=swx_eval(q.tracks[edge.left],basis)
+        let b=swx_eval(q.tracks[edge.right],basis)
+        let d=rx_sub(b,a)
+        let v=rx_sub(p,a)
+        let len=rx_dot(d,d)
+        if len>0.0 {
+            let s=std.num.clamp(rx_dot(d,v)/len,0.0,1.0)
+            if rx_len(rx_sub(v,rx_scale(d,s)))<1e-7 {return "on"}
+        }
+        if (a.z>p.z)!=(b.z>p.z) && p.y<a.y+d.y*(p.z-a.z)/d.z {inside= !inside}
+    }
+    if inside {"in"} else {"out"}
+}
+priv fn swx_join(mut mesh:RbMesh,l:[u64],h:[u64]) {
+    for j in 1..l.len() {
+        if l[j-1]!=l[j] {mesh.triangles.push([l[j-1],l[j],h[0]])}
+    }
+    for j in 1..h.len() {
+        if h[j-1]!=h[j] {mesh.triangles.push([l[l.len()-1],h[j],h[j-1]])}
+    }
+}
+priv fn swx_mesh(f:Placement,net:SwNet,tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let q=swx_seams(net.panels)?
+    let mesh=RbMesh {positions:[],triangles:[]}
+    for p in q.points {mesh.positions.push(rx_array(rx_world(f,p)))}
+    for i in 0..net.panels.len() {
+        let panel=net.panels[i]
+        let bound=0.0
+        for row in panel.tracks {
+            for j in 1..8 {
+                let delta=rx_sub(rx_add(row[j-1],row[j+1]),rx_scale(row[j],2.0))
+                bound=std.num.max(bound,rx_len(delta)*56.0)
+            }
+        }
+        let count=std.f64.ceil(std.f64.sqrt(bound/(6.0*tol)))
+        if !(count<=16384.0) {fail .Unsupported}
+        let n=std.num.max(2u64,count.to_u64())
+        let last=q.bands[i].left.clone()
+        for k in 1..n+1 {
+            let ids:Vec<u64>=[]
+            if k==n {ids=q.bands[i].right.clone()} else {
+                let t=k.to_f64()/n.to_f64()
+                let bern=swx_bern(t)
+                for row in panel.tracks {
+                    ids.push(mesh.positions.len())
+                    mesh.positions.push(rx_array(rx_world(f,swx_eval(row,bern))))
+                }
+            }
+            for j in 0..panel.sides.len() {
+                let side=panel.sides[j]
+                let l=[last[side.left],last[side.right]]
+                let r=[ids[side.left],ids[side.right]]
+                if k==1 {swx_join(mut mesh,q.bands[i].low[j],r)}
+                else if k==n {swx_join(mut mesh,l,q.bands[i].high[j])}
+                else {swx_join(mut mesh,l,r)}
+            }
+            last=move ids
+        }
+    }
+    mesh
+}
+

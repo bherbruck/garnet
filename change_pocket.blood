@@ -1,0 +1,164 @@
+namespace garnet
+
+@derive(Copy)
+priv struct ChMouth {
+    axis:Placement,curve:BlendArc,lo:f64,hi:f64,r:f64,side:u64
+}
+priv struct ChPocket {cut:XpPost,rounds:Vec<ChMouth>,volume:f64,area:f64}
+
+// Orient x into the opening. A plane x=x0 intersects a concentric
+// sphere in a circle in (y,z), so rotating one section about x gives
+// the exact face up to the two adjoining planes of the pocket.
+priv fn ch_mouth_edge(s:XpPost,p:XYZ,d:f64,cmd:str,rho:f64) -> ChMouth fails {RectError} {
+    if !(d>0.0 && d<s.r) {fail .Invalid}
+    let r=s.r
+    if std.f64.abs(rx_len(rx_sub(p,s.f.origin))-r)>1e-7 {fail .Unsupported}
+    for k in 0..4 {
+        let positive=k<2
+        let u=if k%2==0 {s.f.x} else {s.f.y}
+        let xdir=if positive {u} else {rx_scale(u,-1.0)}
+        let f=Placement {origin:s.f.origin,x:xdir,y:rx_cross(s.f.z,xdir),z:s.f.z}
+        let q=pr_local(f,p)
+        let x=if positive {rx_at(s.lo,k)} else {-rx_at(s.hi,k-2)}
+        if std.f64.abs(q.x-x)>1e-7 || q.z<=s.lo.z {continue}
+        let a=rx_dot(f.y,rx_vector(s.f,s.lo))
+        let b=rx_dot(f.y,rx_vector(s.f,s.hi))
+        let lo=std.num.min(a,b)
+        let hi=std.num.max(a,b)
+        if !(q.y>lo && q.y<hi) {continue}
+        let edge=pm_width(r,x)
+        let contact=rx_zero()
+        let height=0.0
+        let weight=0.0
+        if cmd=="fillet" || cmd=="fillet_radii" {
+            if std.f64.abs(x-d)>=r-d {fail .Invalid}
+            height=pm_width(r-d,x-d)
+            contact=pr_xy((x-d)*r/(r-d),height*r/(r-d))
+            weight=std.f64.sqrt(0.5*(1.0+contact.x/r))
+        } else if cmd=="chamfer" || cmd=="chamfer_distances" || cmd=="fillet_conic" {
+            let angle=std.f64.atan2(edge,x)+2.0*std.f64.asin(d/(2.0*r))
+            contact=pr_xy(r*std.f64.cos(angle),r*std.f64.sin(angle))
+            height=edge-d
+            if cmd=="fillet_conic" {
+                if !(rho>0.0 && rho<1.0) {fail .Invalid}
+                weight=rho/(1.0-rho)
+            }
+        } else {fail .Unsupported}
+        // The rolling centre must run all the way to both adjacent
+        // planes. A smaller radius of revolution winds before it can.
+        let limit=std.f64.hypot(std.num.max(-lo,hi),s.lo.z)
+        if height<=limit || contact.y<=limit || contact.x>=x {fail .Invalid}
+        let corner=pr_xy(x,(r*r-contact.x*x)/contact.y)
+        let curve=BlendArc {a:contact,b:pr_xy(x,height),c:corner,w:weight}
+        return .{axis:f,curve,lo,hi,r,side:k}
+    }
+    fail .Unsupported
+}
+
+priv fn ch_strip_end(r:f64,y:f64) -> f64 {
+    let z=pm_width(r,y)
+    0.5*(y*z+r*r*std.f64.atan2(y,z))
+}
+
+priv fn ch_strip_area(edge:ChMouth,t:f64) -> f64 {
+    ch_strip_end(t,edge.hi)-ch_strip_end(t,edge.lo)
+}
+
+priv fn ch_strip_arc(edge:ChMouth,t:f64) -> f64 {
+    std.f64.asin(edge.hi/t)-std.f64.asin(edge.lo/t)
+}
+
+priv fn ch_mouth_metrics(b:ChMouth) -> ChArea {
+    let delta=ChArea {vol:0.0,area:ch_strip_area(b,b.curve.b.y)-ch_strip_area(b,pm_width(b.r,b.curve.b.x))}
+    for k in 0..4 {for i in 0..16 {
+        let g=ch_gauss(i)
+        let v=sm_jet(b.curve,(k.to_f64()+g.x)*0.25)
+        let before=pm_width(b.r,v.p.x)
+        let after=v.p.y
+        let dx=v.v.x*g.y*0.25
+        delta.vol+=dx*(ch_strip_area(b,after)-ch_strip_area(b,before))
+        delta.area+=rx_len(v.v)*g.y*0.25*after*ch_strip_arc(b,after)-dx*b.r*ch_strip_arc(b,before)
+        for y in [b.lo,b.hi] {delta.area+=dx*(pm_width(before,y)-pm_width(after,y))}
+    }}
+    delta
+}
+
+pub fn ch_pocket_blend(s:WireSolid,cmd:str,edges:[XYZ],values:[f64],rho:f64) -> WireSolid fails {RectError} {
+    let .Pair(pair)=s else {fail .Unsupported}
+    if pair.op!=.Cut || pair.a.kind!=1 || pair.b.kind!=0 {fail .Unsupported}
+    let .Some(cut)=xp_post(pair.a,pair.b) else {fail .Unsupported}
+    if edges.is_empty() || edges.len()!=values.len() {fail .Invalid}
+    let shape=ChPocket {cut,rounds:[],area:pair.area,volume:pair.volume}
+    let adjacent=false
+    for i in 0..edges.len() {
+        let b=ch_mouth_edge(cut,edges[i],values[i],cmd,rho)?
+        for a in shape.rounds {
+            if a.side==b.side {fail .Invalid}
+            if a.side%2!=b.side%2 {adjacent=true}
+        }
+        let delta=ch_mouth_metrics(b)
+        shape.volume+=delta.vol
+        shape.area+=delta.area
+        shape.rounds.push(b)
+    }
+    if adjacent {fail .Unsupported}
+    if !(shape.volume>0.0 && shape.area>0.0) {fail .Failed}
+    .Change(.Pocket(move shape))
+}
+
+priv fn ch_mouth_radius(curve:BlendArc,x:f64) -> f64 {
+    if x<=curve.a.x {return curve.a.y}
+    if x>=curve.b.x {return curve.b.y}
+    if curve.w==0.0 {return curve.a.y+(curve.b.y-curve.a.y)*(x-curve.a.x)/(curve.b.x-curve.a.x)}
+    let q=(x-curve.a.x)/(curve.b.x-x)
+    let u=q/(curve.w+std.f64.sqrt(curve.w*curve.w+q))
+    sm_jet(curve,u/(1.0+u)).p.y
+}
+
+priv fn ch_pocket_at(s:ChPocket,p:XYZ) -> str {
+    let q=pr_local(s.cut.f,p)
+    let distance=rx_len(q)-s.cut.r
+    let d=rx_max(rx_sub(s.cut.lo,q),rx_sub(q,s.cut.hi))
+    let hole=std.num.max(d.x,std.num.max(d.y,d.z))
+    if q.z>=s.cut.lo.z {
+        for b in s.rounds {
+            let v=pr_local(b.axis,p)
+            if v.x<b.curve.a.x || v.x>b.curve.b.x || v.y<b.lo || v.y>b.hi {continue}
+            let u=std.f64.hypot(v.y,v.z)-ch_mouth_radius(b.curve,v.x)
+            if std.f64.abs(v.y-b.lo)<1e-7 || std.f64.abs(v.y-b.hi)<1e-7 {
+                if u>=0.0 && distance<=0.0 {return "on"}
+            }
+            distance=u
+        }
+    }
+    let gap=std.num.max(distance,-hole)
+    if gap>1.01e-7 {"out"} else if gap< -1.01e-7 {"in"} else {"on"}
+}
+
+priv fn ch_pocket_query(s:ChPocket,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    match cmd {
+        "volume" => std.json.encode(s.volume)
+        "area" => std.json.encode(s.area)
+        "check" => if s.volume>0.0 && s.area>0.0 && !s.rounds.is_empty() {"[]"} else {fail .Failed}
+        "classify" => {
+            let result:Vec<str>=[]
+            for p in points {result.push(ch_pocket_at(s,p))}
+            std.json.encode(result)
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn ch_pocket_transform(s:ChPocket,matrix:[Vec<f64>]) -> ChPocket fails {RectError} {
+    let marker=round_transform(round_make("sphere",s.cut.f,1.0,0.0)?,matrix)?
+    let k=marker.r
+    let shape=ChPocket {cut:.{f:marker.frame,lo:rx_scale(s.cut.lo,k),hi:rx_scale(s.cut.hi,k),r:s.cut.r*k},
+                        rounds:[],volume:s.volume*k*k*k,area:s.area*k*k}
+    for b in s.rounds {
+        let f=round_transform(round_make("sphere",b.axis,1.0,0.0)?,matrix)?.frame
+        let arc=BlendArc {a:rx_scale(b.curve.a,k),b:rx_scale(b.curve.b,k),c:rx_scale(b.curve.c,k),w:b.curve.w}
+        shape.rounds.push(.{axis:f,curve:arc,lo:b.lo*k,hi:b.hi*k,r:b.r*k,side:b.side})
+    }
+    move shape
+}
+

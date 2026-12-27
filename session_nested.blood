@@ -1,0 +1,168 @@
+namespace garnet
+
+/// A sphere fully inside a closed spherical cavity in stock. Positive
+/// separation permits independent shells, including a disconnected island.
+@derive(Copy)
+pub struct NestedBall { block:PairBody, island:PrimitivePatch, clearance:f64 }
+
+priv fn ss_nested(s:WireSolid,t:WireSolid) -> Option<NestedBall> {
+    let .Pair(p)=s else {return .None}
+    let .Round(b)=t else {return .None}
+    if b.kind!=1 || p.a.kind!=0 || p.b.kind!=1 || p.op!=.Cut {return .None}
+    let d=p.b.r-b.r-rx_len(rx_sub(b.frame.origin,p.b.f.origin))
+    if d<=1e-9 {return .None}
+    let center=rb_local(p.a.f,rx_sub(p.b.f.origin,p.a.f.origin))
+    for k in 0..3 {
+        let x=rx_at(center,k)
+        if x-p.b.r<=rx_at(p.a.lo,k)+1e-9 || x+p.b.r>=rx_at(p.a.hi,k)-1e-9 {return .None}
+    }
+    let island=patch(t) catch {
+        RectError.Unsupported => return .None
+        RectError.Invalid => return .None
+        RectError.Failed => return .None
+    }
+    .Some(NestedBall{block:p,island,clearance:d})
+}
+
+priv fn ss_nested_boolean(v:NestedBall,reverse:bool,cmd:str) -> WireSolid fails {RectError} {
+    if cmd=="union" {return .Nested(v)}
+    if cmd=="intersection" {
+        let empty:Vec<Brick>=[]
+        return .Rect(from_bricks(v.block.a.f,empty)?)
+    }
+    if reverse {.Round(xr_round(v.island))} else {.Pair(v.block)}
+}
+
+priv fn ss_nested_gap(v:NestedBall,cmd:str) -> str fails {RectError} {
+    if cmd=="distance" {return std.json.encode(v.clearance)}
+    if cmd=="interference" {return std.json.encode(RbContact{gap:v.clearance,volume:0.0})}
+    fail .Unsupported
+}
+
+priv fn ss_nested_transform(v:NestedBall,m:Placement) -> NestedBall fails {RectError} {
+    let k=ss_scale(m)?
+    NestedBall {block:ss_pair(v.block,m)?,island:ss_patch(v.island,m,k),clearance:v.clearance*k}
+}
+
+priv fn ss_nested_step(v:NestedBall) -> str fails {RectError} {
+    let b=bx_slice(v.block.a,v.block.b)?
+    let w=BxWriter{text:step_preamble().replace("Orthogonal solid","Box with internal sphere and island")}
+    let faces:Vec<u64>=[]
+    let inner:Vec<u64>=[]
+    let ports:Vec<u64>=[0,0]
+    bxw_band(mut w,b,b.start,b.stop,false,true,false,false,mut inner,mut ports)
+    let cavity=bxw_shell(mut w,inner)
+    bxw_band(mut w,b,b.lo.z,b.hi.z,true,true,false,false,mut faces,mut ports)
+    let outer=bxw_solid(mut w,faces,cavity)
+    let j=bx_slice(v.block.a,v.island)?
+    let island=bxw_piece(mut w,j,j.start,j.stop)
+    w.text.push("#24=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$outer,#$island),#14);\nENDSEC;\nEND-ISO-10303-21;\n")
+    move w.text
+}
+
+priv fn ss_nested_query(v:NestedBall,cmd:str,points:[XYZ]) -> str fails {RectError} {
+    let p=v.block
+    let c=v.island
+    if cmd=="check" {
+        if v.clearance<=0.0 || p.volume<=0.0 || c.volume<=0.0 {return r#"["invalid cavity separation"]"#}
+        return "[]"
+    }
+    if cmd=="volume" {return std.json.encode(p.volume+c.volume)}
+    if cmd=="area" {return std.json.encode(p.area+c.area)}
+    if cmd=="betti" {return "[2,0,1]"}
+    if cmd=="write_step" {return std.json.encode(ss_nested_step(v)?)}
+    if cmd=="bounding_box" {return ss_bounds(p.a,p.a)}
+    if cmd=="section_area" {
+        let n=rb_unit(points[1])?
+        return std.json.encode(pair_section_area(p,points[0],n)?+px_single(c,points[0],n)?)
+    }
+    if cmd=="raycast" {
+        let out=pair_ray(p,points[0],points[1])?
+        pair_emit(mut out,pair_line(c,points[0],rb_unit(points[1])?))
+        out.sort_by { (a:f64,b:f64) -> Ordering =>
+            if a<b {.Less} else if a>b {.Greater} else {.Equal}
+        }
+        return std.json.encode(out)
+    }
+    if cmd=="classify" {
+        let labels:Vec<str>=[]
+        for q in points {
+            let a=std.num.max(patch_distance(p.a,q),-patch_distance(p.b,q))
+            let d=std.num.min(a,patch_distance(c,q))
+            labels.push(if d>1e-7 {"out"} else if d< -1e-7 {"in"} else {"on"})
+        }
+        return std.json.encode(labels)
+    }
+    let mass=moments(p.b.f.origin)
+    full_moments(mut mass,p.a,1.0)
+    full_moments(mut mass,p.b,-1.0)
+    full_moments(mut mass,c,1.0)
+    ss_moment_result(mass,cmd)?
+}
+
+// A support function of a union is the upper envelope of the operands'
+// support functions. The result is exact whether the operands meet or not.
+priv fn ss_support(p:PrimitivePatch,n:XYZ) -> f64 {
+    let h=rx_dot(p.f.origin,n)
+    if p.kind!=0 {return h+xr_support(p,n)}
+    for k in 0..3 {
+        let sign=rx_dot(bx_axis(p.f,k),n)
+        h+=sign*rx_at(if sign>0.0 {p.hi} else {p.lo},k)
+    }
+    h
+}
+
+priv fn ss_bounds(a:PrimitivePatch,b:PrimitivePatch) -> str {
+    let low:Vec<f64>=[]
+    let high:Vec<f64>=[]
+    let axes=rb_origin_frame()
+    for k in 0..3 {
+        let n=bx_axis(axes,k)
+        let back=rx_scale(n,-1.0)
+        low.push(-std.num.max(ss_support(a,back),ss_support(b,back)))
+        high.push(std.num.max(ss_support(a,n),ss_support(b,n)))
+    }
+    let box:Vec<Vec<f64>>=[move low,move high]
+    std.json.encode(box)
+}
+
+// A through bore wholly inside the four side planes has three disjoint
+// classes of nearest candidates: the exterior sides, the two perforated
+// end planes and the inner barrel including both circular rims.
+priv fn ss_bore_nearest(p:PairBody,points:[XYZ]) -> str fails {RectError} {
+    if p.op!=.Cut || p.a.kind!=0 || p.b.kind!=2 {fail .Unsupported}
+    let b=bx_slice(p.a,p.b)?
+    if b.start>b.lo.z || b.stop<b.hi.z {fail .Unsupported}
+    let out:Vec<Vec<f64>>=[]
+    for point in points {
+        out.push(rx_array(ss_bore_foot(b,point).point))
+    }
+    std.json.encode(out)
+}
+
+priv struct BoreFoot {point:XYZ,ambiguous:bool}
+priv fn ss_bore_foot(b:BxSlice,point:XYZ) -> BoreFoot {
+        let v=rb_local(b.f,rx_sub(point,b.f.origin))
+        let ambiguous=false
+        let radial=std.f64.hypot(v.x,v.y)
+        let z=std.num.clamp(v.z,b.lo.z,b.hi.z)
+        let best=if radial==0.0 {XYZ{x:b.r,y:0.0,z}}
+                 else {XYZ{x:v.x*b.r/radial,y:v.y*b.r/radial,z}}
+        let x=std.num.clamp(v.x,b.lo.x,b.hi.x)
+        let y=std.num.clamp(v.y,b.lo.y,b.hi.y)
+        let gap=rx_square(rx_sub(best,v))
+        for limit in [b.lo,b.hi] {
+            let a=XYZ {x:limit.x,y,z}
+            let c=XYZ {x,y:limit.y,z}
+            let d=XYZ {x,y,z:limit.z}
+            for q in [a,c,d] {
+                if std.f64.hypot(q.x,q.y)<b.r {continue}
+                let delta=rx_square(rx_sub(q,v))
+                if std.f64.abs(delta-gap)<=1e-13*(1.0+gap) {
+                    if rx_square(rx_sub(q,best))>1e-14 {ambiguous=true}
+                } else if delta<gap {ambiguous=false}
+                if delta<gap {best=q;gap=delta}
+            }
+        }
+        .{point:rx_world(b.f,best),ambiguous}
+}

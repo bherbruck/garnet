@@ -1,0 +1,51 @@
+{
+  "continuity": {
+    "passed": true,
+    "axial_G2_passed": true,
+    "angular_requirement": "C0",
+    "angular_passed": true,
+    "degree_u": 10,
+    "degree_v": 5,
+    "samples_per_seam": 257,
+    "axial_seams": 16,
+    "angular_seams_including_wrap": 24,
+    "axial_max": {
+      "position": 2.929642751054232e-14,
+      "unit_normal": 1.293112727478006e-14,
+      "normal_curvature": 2.862589980588711e-14
+    },
+    "angular_max": {
+      "position": 1.5888218580782548e-14,
+      "unit_normal": 0.7992903535953243,
+      "normal_curvature": 0.3841829998961785
+    },
+    "max_error": {
+      "position": 2.929642751054232e-14,
+      "unit_normal": 0.7992903535953243,
+      "normal_curvature": 0.3841829998961785
+    },
+    "tolerance": {
+      "position": 1.2307771733642087e-08,
+      "unit_normal": 1e-09,
+      "normal_curvature": 8.12494756680121e-10
+    },
+    "regularity_grid_per_patch": [
+      33,
+      33
+    ],
+    "min_jacobian": 13.403415928909814,
+    "min_tangent_sine": 0.8747469539306599
+  },
+  "step": {
+    "ocp": "8.0.1.1",
+    "faces": 26,
+    "built": {
+      "area_mm2": 19178.689602526858,
+      "volume_mm3": 146409.15443209774
+    },
+    "step": {
+      "area_mm2": 19178.689602525483,
+      "volume_mm3": 146409.1544320882
+    }
+  }
+}

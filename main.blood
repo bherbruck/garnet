@@ -1,0 +1,148 @@
+namespace garnet
+
+@derive(Copy, Show)
+pub enum InputError { Syntax { line: u64 }, BadInteger { line: u64 }, OutputExtension, InputLimit, SamePath }
+
+priv fn integer(s: str, line: u64) -> i64 fails { InputError } {
+    std.num.parse_i64(s) catch { _ => fail .BadInteger { line } }
+}
+
+/// Read one postfix instruction per line. Coordinates are integer micrometres.
+pub fn parse(text: str) -> Vec<Instruction> fails { InputError } {
+    if text.len() > 262144 { fail .InputLimit }
+    let code: Vec<Instruction> = []
+    let line: u64 = 0
+    for row in text.lines() {
+        line += 1
+        let parts: Vec<str> = []
+        for token in row.replace("\t", " ").trim().split(" ") {
+            if token.starts_with("#") { break }
+            if !token.is_empty() { parts.push(token.clone()) }
+        }
+        if parts.is_empty() { continue }
+        if parts.len() == 7 && parts[0] == "box" {
+            let lo = Point { x: integer(parts[1], line)?, y: integer(parts[2], line)?, z: integer(parts[3], line)? }
+            let hi = Point { x: integer(parts[4], line)?, y: integer(parts[5], line)?, z: integer(parts[6], line)? }
+            code.push(.Block { lo, hi })
+        } else if parts.len() == 1 {
+            let op: Op = match parts[0] {
+                "union" => .Union
+                "cut" => .Cut
+                "common" => .Common
+                "xor" => .Xor
+                _ => fail .Syntax { line }
+            }
+            code.push(.Combine(op))
+        } else { fail .Syntax { line } }
+    }
+    code
+}
+
+priv fn summary(t: Topology, m: Measures, vertices: u64, faces: u64) -> str {
+    let volume = m.volume_um3.to_f64() / 1000000000.0
+    let area = m.area_um2.to_f64() / 1000000.0
+    "volume $volume mm^3  |  area $area mm^2\n$vertices vertices  |  ${t.edges} edges  |  $faces quads  |  ${t.shells} shells  |  Euler ${t.euler}\n"
+}
+
+priv fn load_solid(path: str) -> Solid
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, InputError, ModelError, TopologyError, StepError, ReadError } {
+    let source = std.sys.Fs.read_text(path)?
+    if path.ends_with(".step") || path.ends_with(".stp") || path.ends_with(".STEP") || path.ends_with(".STP") {
+        from_step(source)?
+    } else { build(parse(source)?)? }
+}
+
+priv fn command(args: [str]) -> u8
+    needs { std.sys.Stdio, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, InputError, ModelError, TopologyError, StepError, ReadError, std.json.Bad, garnet.spline.Error } {
+    if args.len()==3 && args[0]=="--plate" {
+        if args[1]==args[2] {fail .SamePath}
+        if !(args[2].ends_with(".step") || args[2].ends_with(".stp")) {fail .OutputExtension}
+        let source=std.sys.Fs.read_text(args[1])?
+        let step=garnet.revolution.plate_json(source) catch {
+            garnet.revolution.Error { reason } => {
+                std.sys.Stdio.eprintln(reason)
+                return 1
+            }
+            _=>?
+        }
+        std.sys.Fs.write_atomic(args[2],step)?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "--conformance" { return conformance()? }
+    if !args.is_empty() && args[0] == "--bench" { return bench_main(args)? }
+    if args.len() == 2 && args[0] == "--predicates" { return garnet.robust.command(args[1])? }
+    if args.len() == 3 && (args[0] == "--resolve" || args[0] == "--mesh" || args[0] == "--refine" || args[0] == "--contacts") {
+        if args[1] == args[2] { fail .SamePath }
+        return garnet.field.execute(args[0], std.sys.Fs.read_text(args[1])?, args[2])?
+    }
+    if args.is_empty() || (args.len() > 2 && args.len() != 4) || args[0] == "--help" {
+        std.sys.Stdio.write_out("Usage: garnet INPUT.csg|INPUT.step [OUTPUT.step|OUTPUT.obj]\n       garnet --cut|--union|--common|--xor A B OUTPUT.step|OUTPUT.obj\n       garnet --resolve HISTORY.json PLAN.json\n       garnet --mesh|--refine HISTORY.json OUTPUT.obj\n       garnet --contacts HISTORY.json REPORT.json\n       garnet --inspect ADVANCED.step\n       garnet --sample SPLINE.json\n       garnet --conformance\n       garnet --plate PLATE.json OUTPUT.step\n       garnet --bench CASE OUTPUT.stl OUTPUT.step\n       garnet --predicates CASES\nInput uses integer micrometres. Output uses millimetres.\n")?
+        return if args.len() > 2 { 2 } else { 0 }
+    }
+    if args[0] == "--sample" && args.len() == 2 {
+        std.sys.Stdio.write_out(sample(std.sys.Fs.read_text(args[1])?)?)?
+        return 0
+    }
+    if args[0] == "--inspect" && args.len() == 2 {
+        let stats = inspect_advanced(std.sys.Fs.read_text(args[1])?)?
+        std.sys.Stdio.write_out("Advanced STEP topology only\n$stats\n")?
+        return 0
+    }
+    let body = if args.len() == 4 {
+        let op: Op = match args[0] {
+            "--cut" => .Cut
+            "--union" => .Union
+            "--common" => .Common
+            "--xor" => .Xor
+            _ => fail .Syntax { line: 0 }
+        }
+        let a = load_solid(args[1])?
+        let b = load_solid(args[2])?
+        boolean(a, op, b)?
+    } else { load_solid(args[0])? }
+    if args.len() == 2 || args.len() == 4 {
+        let path = args[args.len() - 1]
+        if (args.len() == 2 && path == args[0]) || (args.len() == 4 && (path == args[1] || path == args[2])) {
+            fail .SamePath
+        }
+        let text = if path.ends_with(".step") || path.ends_with(".stp") {
+            body.step()?
+        } else if path.ends_with(".obj") {
+            body.obj()
+        } else { fail .OutputExtension }
+        std.sys.Fs.write_atomic(path, text)?
+    }
+    std.sys.Stdio.write_out(summary(body.topology(), body.measures(), body.points().len(), body.quads().len()))?
+    0
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, InputError, ModelError, TopologyError, ReadError, std.json.Bad, garnet.spline.Error } {
+    provide { std.sys.Host } {
+        command(std.os.args()) catch {
+            StepError { id, message } => {
+                std.sys.Stdio.eprintln("STEP #$id - $message")
+                1
+            }
+            InputError.Syntax { line } => {
+                std.sys.Stdio.eprintln("Unknown instruction or argument count on line $line")
+                1
+            }
+            InputError.BadInteger { line } => {
+                std.sys.Stdio.eprintln("Expected integer micrometres on line $line")
+                1
+            }
+            ModelError.SeveralShells => {
+                std.sys.Stdio.eprintln("STEP transfer requires exactly one shell")
+                1
+            }
+            _ => ?
+        }
+    }
+}
+
+
+
+
+

@@ -1,0 +1,35 @@
+namespace garnet
+
+priv fn fb_picks(f:Placement,h:XYZ) -> Vec<XYZ> {
+    let picks:Vec<XYZ>=[]
+    for i in [-1.0f64,1.0] {
+        for j in [-1.0f64,1.0] {
+            picks.push(rx_world(f,.{x:h.x,y:(1.0+i)*h.y,z:(1.0+j)*h.z}))
+            picks.push(rx_world(f,.{x:(1.0+i)*h.x,y:h.y,z:(1.0+j)*h.z}))
+            picks.push(rx_world(f,.{x:(1.0+i)*h.x,y:(1.0+j)*h.y,z:h.z}))
+        }
+    }
+    picks
+}
+
+test "all-edge box blend gives analytic volume, bounds and projected picks" {
+    let f=rb_origin_frame()
+    let box=rect_box(f,fb_ones(10.0))?
+    let edges=fb_picks(f,fb_ones(5.0))
+    let a=full_blend(box,"fillet",edges,2.0)?
+    let b=full_blend(box,"chamfer",edges,2.0)?
+    assert std.f64.abs(fb_mass(a).vol-(648.0+(72.0+32.0/3.0)*std.f64.PI))<1e-10
+    assert std.f64.abs(fb_mass(a).area-(216.0+88.0*std.f64.PI))<1e-10
+    assert std.f64.abs(fb_mass(b).vol-(648.0+144.0+32.0/3.0))<1e-10
+    let tip=fb_ones(2.0-2.0/std.f64.sqrt(3.0))
+    assert full_query(a,"classify",[tip,rx_zero(),fb_ones(5.0)],0.0)?==r#"["on","out","in"]"#
+    assert full_query(b,"classify",[tip,fb_ones(4.0/3.0)],0.0)?==r#"["out","on"]"#
+    let sphere=full_blend(box,"fillet",edges,5.0)?
+    let m=fb_mass(sphere)
+    assert std.f64.abs(m.mom.x/m.vol-10.0)<1e-10
+    assert std.f64.abs(m.vol-500.0*std.f64.PI/3.0)<1e-10
+    assert (try full_blend(box,"fillet",edges,5.01)) is .Err(_)
+    edges[1]=edges[0]
+    assert (try full_blend(box,"fillet",edges,2.0)) is .Err(_)
+}
+

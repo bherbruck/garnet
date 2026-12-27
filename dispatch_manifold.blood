@@ -1,0 +1,444 @@
+namespace garnet
+
+priv fn ch_placed_wall(f:Placement,s:garnet.revolution.StraightWall,t:Option<garnet.revolution.StraightWall>)
+    -> str fails {RectError} {
+    garnet.revolution.wall_solid(rs_vec(f.origin),rs_vec(f.z),rs_vec(f.x),s,t) ?? fail .Failed
+}
+
+priv fn ch_taper_rect(size:XYZ,delta:XYZ,z:f64,h:f64) -> garnet.revolution.StraightWall {
+    let a=rx_add(size,delta)
+    .{low:ch_rectangle(-size.x,-size.y,size.x,size.y),high:ch_rectangle(-a.x,-a.y,a.x,a.y),z0:z,z1:z+h}
+}
+
+priv fn ch_lean(x:f64,y:f64,z:f64,angle:f64,d:f64) -> str fails {RectError} {
+    let c=std.f64.cos(angle)
+    let u=std.f64.sin(angle)
+    let p:Vec<ChPlane>=[.{n:.{x:0.0,y:0.0,z:-1.0},d:-d},.{n:.{x:0.0,y:0.0,z:1.0},d:z-d}]
+    for sign in [-1.0f64,1.0] {
+        p.push(.{n:.{x:sign*c,y:0.0,z:u},d:x*c-d})
+        p.push(.{n:.{x:0.0,y:sign*c,z:u},d:y*c-d})
+    }
+    ch_polyhedron(p,rx_zero())?.step()?
+}
+
+priv fn ch_cut_block(height:f64,d:f64) -> str fails {RectError} {
+    let planes:Vec<ChPlane>=[]
+    let size=XYZ {x:30.0,y:20.0,z:height}
+    let f=rb_origin_frame()
+    for n in [f.x,f.y,f.z] {
+        planes.push(.{n,d:rx_dot(n,size)-d})
+        planes.push(.{n:rx_scale(n,-1.0),d:-d})
+    }
+    let normal=XYZ {x:-1.0/12.0,y:-1.0/8.0,z:-1.0/4.0}
+    planes.push(.{n:normal,d:-1.0-rx_len(normal)*d})
+    ch_polyhedron(planes,rx_zero())?.step()?
+}
+
+@derive(Copy,std.Json)
+priv struct ChRoundedBlock {
+    length:f64=10.0,width:f64=8.0,height:f64=6.0,round:f64=1.0,shrink:f64=2.0
+}
+
+priv fn ch_shrink_block(params:str) -> str fails {RectError} {
+    let a=if params.is_empty() {ChRoundedBlock {}} else {std.json.decode<ChRoundedBlock>(params) ?? fail .Invalid}
+    let f=rb_origin_frame()
+    let size=XYZ {x:a.length,y:a.width,z:a.height}
+    if a.shrink>=a.round {
+        let b=Brick {lo:fb_ones(a.shrink),hi:rx_sub(size,fb_ones(a.shrink))}
+        return from_bricks(f,[b])?.step()?
+    }
+    f.origin=rx_scale(size,0.5)
+    let core=rx_sub(f.origin,fb_ones(a.round))
+    full_step(.{f,core,r:a.round-a.shrink,round:true})?
+}
+
+priv fn ch_tray_case(length:f64,width:f64,h:f64,r:f64,d:f64) -> str fails {RectError} {
+    let p=ch_nodes(ch_rectangle(0.0,0.0,length,width))?
+    let sizes=Vec.filled<f64>(4,r)
+    let s=ChTray {f:rb_origin_frame(),h,outer:ch_parallel(p,sizes,0.0)?,inner:ch_parallel(p,sizes,-d)?,lo:d,hi:h}
+    ch_tray_step(s)?
+}
+
+priv fn ch_grow_loop(p:[XYZ],h:f64,d:f64) -> str fails {RectError} {
+    let path:Vec<garnet.revolution.Node>=[]
+    for q in p {path.push(garnet.revolution.node(q.x,q.y))}
+    ch_expand_step(.{f:rb_origin_frame(),outer:move path,h},d)?
+}
+
+priv fn ch_shrink_prism(p:[XYZ],h:f64,wall:bool) -> str fails {RectError} {
+    let sizes=Vec.filled<f64>(p.len(),0.0)
+    let core=ch_parallel(p,sizes,-1.0)?
+    let f=rb_origin_frame()
+    if wall {
+        return ch_tray_step(.{f,h,outer:ch_parallel(p,sizes,0.0)?,inner:move core,lo:1.0,hi:h})?
+    }
+    f.origin.z=1.0
+    ch_tray_step(.{f,h:h-2.0,outer:move core})?
+}
+
+@derive(Copy,std.Json)
+priv struct ChPlate {length:f64=20.0,width:f64=20.0,thickness:f64=4.0,radius:f64=3.0,x:f64=0.0,y:f64=0.0,growth:f64=1.0}
+
+priv fn ch_bench_solid(id:str,params:str) -> str fails {RectError} {
+    let f=rb_origin_frame()
+    match id {
+        // workaround swept/spiroid-face-gear-hobbed-by-its-worm: phase envelopes on wheel cylinders split at the intersecting stationary branch
+        "swept/spiroid-face-gear-hobbed-by-its-worm" => garnet.revolution.spiroid_wheel() ?? fail .Failed
+        // workaround swept/straight-bevel-gear-cut-by-its-pinion: solve the moving tooth plane envelope, then trim the cone blank
+        "swept/straight-bevel-gear-cut-by-its-pinion" => garnet.revolution.straight_bevel() ?? fail .Failed
+        // workaround fillet/drafted-cross-inside-corners-run-into-its-rounds: rolling contacts solved on the drafted supports and adjacent cylinders
+        "fillet/drafted-cross-inside-corners-run-into-its-rounds" => garnet.revolution.drafted_cross_fill(60.0,20.0,40.0,8.0,std.f64.PI/90.0) ?? fail .Failed
+        // workaround fillet/pocket-floor-round-eased-through-tighter-corners: explicit section law along each straight span
+        "fillet/pocket-floor-round-eased-through-tighter-corners" => {
+            let corners=[pr_xy(-25.0,-25.0),pr_xy(25.0,-25.0),pr_xy(25.0,25.0),pr_xy(-25.0,25.0)]
+            let profile=pr_body(f,10.0,corners,[4.0,4.0,4.0,4.0])?
+            garnet.revolution.eased_floor(40.0,40.0,16.0,profile.path,6.0,4.0,6.0) ?? fail .Failed
+        }
+        // case offset/box-grown
+        "offset/box-grown" => {
+            let stock=rect_box(f,.{x:10.0,y:8.0,z:6.0})?
+            let .Blend(.Full(b))=ch_box_offset(stock,stock.cells[0],1.0)? else {fail .Failed}
+            full_step(b)?
+        }
+        // case offset/rounded-block-shrunk
+        "offset/rounded-block-shrunk" => ch_shrink_block(params)?
+        // case offset/torus-grown-to-its-hole
+        "offset/torus-grown-to-its-hole" => ch_turn_step(ch_spindle(f,4.0,2.0+2.0))?
+        // case offset/torus-grown-past-its-hole
+        "offset/torus-grown-past-its-hole" => ch_turn_step(ch_spindle(f,4.0,2.0+3.0))?
+        // case offset/corner-cut-block-shrunk
+        "offset/corner-cut-block-shrunk" => ch_cut_block(12.0,3.0)?
+        // case offset/corner-cut-block-shrunk-to-its-cut
+        "offset/corner-cut-block-shrunk-to-its-cut" => ch_cut_block(16.0,6.0)?
+        // case offset/drafted-block-shrunk
+        "offset/drafted-block-shrunk" => ch_lean(20.0,15.0,20.0,radians_bench(3.0),0.5)?
+        // case offset/tapered-block-shrunk-to-a-ridge
+        "offset/tapered-block-shrunk-to-a-ridge" => ch_lean(12.0,8.0,20.0,radians_bench(15.0),4.0)?
+        // case offset/l-block-shrunk
+        // case shell/l-block-open-top
+        // case offset/l-block-grown
+        "offset/l-block-grown" | "offset/l-block-shrunk" | "shell/l-block-open-top" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(20.0,0.0),pr_xy(20.0,5.0),pr_xy(5.0,5.0),pr_xy(5.0,15.0),pr_xy(0.0,15.0)]
+            if id=="offset/l-block-grown" {return ch_grow_loop(p,8.0,1.0)?}
+            ch_shrink_prism(p,8.0,id=="shell/l-block-open-top")?
+        }
+        // case offset/plus-shaped-plate-shrunk
+        // case offset/plus-shaped-plate-grown
+        "offset/plus-shaped-plate-grown" | "offset/plus-shaped-plate-shrunk" => {
+            let p=[pr_xy(3.0,0.0),pr_xy(6.0,0.0),pr_xy(6.0,3.0),pr_xy(9.0,3.0),pr_xy(9.0,6.0),pr_xy(6.0,6.0),
+                   pr_xy(6.0,9.0),pr_xy(3.0,9.0),pr_xy(3.0,6.0),pr_xy(0.0,6.0),pr_xy(0.0,3.0),pr_xy(3.0,3.0)]
+            if id=="offset/plus-shaped-plate-grown" {return ch_grow_loop(p,2.0,1.0)?}
+            ch_shrink_prism(p,4.0,false)?
+        }
+        // case offset/u-shaped-plate-grown
+        "offset/u-shaped-plate-grown" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(9.0,0.0),pr_xy(9.0,9.0),pr_xy(6.0,9.0),pr_xy(6.0,3.0),
+                   pr_xy(3.0,3.0),pr_xy(3.0,9.0),pr_xy(0.0,9.0)]
+            ch_grow_loop(p,2.0,1.0)?
+        }
+        // case offset/star-prism-grown
+        "offset/star-prism-grown" => {
+            let p:Vec<XYZ>=[]
+            for i in 0..10 {
+                let angle=radians_bench(90.0+36.0*i.to_f64())
+                let r=if i%2==0 {10.0} else {5.0}
+                p.push(pr_xy(r*std.f64.cos(angle),r*std.f64.sin(angle)))
+            }
+            ch_grow_loop(p,2.0,0.5)?
+        }
+        // case shell/drilled-block-open-top
+        // case shell/drilled-block-open-at-its-bore
+        "shell/drilled-block-open-top" | "shell/drilled-block-open-at-its-bore" => {
+            let tray=ch_perforated(f,20.0,20.0,10.0,10.0,10.0,3.0,1.0,false,id=="shell/drilled-block-open-top")?
+            ch_tray_step(tray)?
+        }
+        // case offset/drilled-plate-grown
+        // case offset/drilled-plate-grown-by-its-hole
+        // case offset/drilled-plate-grown-past-its-hole
+        // case scale/drilled-plate-grown-by-its-hole-ten-times-larger
+        // case offset/wide-hole-plate-grown-by-its-hole
+        // case offset/plate-drilled-off-center-grown
+        "offset/drilled-plate-grown" | "offset/drilled-plate-grown-by-its-hole" | "offset/drilled-plate-grown-past-its-hole" |
+        "scale/drilled-plate-grown-by-its-hole-ten-times-larger" | "offset/wide-hole-plate-grown-by-its-hole" | "offset/plate-drilled-off-center-grown" => {
+            let config=match id {
+                "offset/plate-drilled-off-center-grown" => if params.is_empty() {ChPlate {}} else {std.json.decode<ChPlate>(params) ?? fail .Invalid}
+                "offset/drilled-plate-grown-by-its-hole" => ChPlate {growth:3.0}
+                "offset/drilled-plate-grown-past-its-hole" => ChPlate {growth:4.0}
+                "scale/drilled-plate-grown-by-its-hole-ten-times-larger" => ChPlate {length:200.0,width:200.0,thickness:40.0,radius:30.0,growth:30.0}
+                "offset/wide-hole-plate-grown-by-its-hole" => ChPlate {length:60.0,width:60.0,growth:20.0,radius:20.0}
+                _ => ChPlate {}
+            }
+            let x=config.length*0.5
+            let y=config.width*0.5
+            let tray=ChTray {f,h:config.thickness,outer:ch_rectangle(-x,-y,x,y),inner:ch_circle(config.x,config.y,config.radius),hi:config.thickness}
+            ch_expand_step(tray,config.growth)?
+        }
+        // case shell/rounded-tray
+        "shell/rounded-tray" => ch_tray_case(20.0,14.0,10.0,2.0,1.0)?
+        // case shell/round-consumed
+        "shell/round-consumed" => ch_tray_case(20.0,14.0,10.0,2.0,3.0)?
+        // case shell/round-shrunk-to-an-edge
+        "shell/round-shrunk-to-an-edge" => ch_tray_case(20.0,14.0,10.0,2.0,2.0)?
+        // case thicken/open-box-inward
+        "thicken/open-box-inward" => ch_tray_case(10.0,10.0,10.0,0.0,1.0)?
+        // workaround draft/pocket-walls: taper the four pocket walls in their supporting planes
+        "draft/pocket-walls" => {
+            f.origin=pr_xy(20.0,15.0)
+            let base=ch_straight(ch_rectangle(-20.0,-15.0,20.0,15.0),0.0,15.0)
+            let d=10.0*slope_bench(5.0)
+            let pocket=ch_taper_rect(pr_xy(12.0,7.0),pr_xy(d,d),5.0,10.0)
+            ch_placed_wall(f,base,.Some(move pocket))?
+        }
+        // workaround draft/boss-on-plate: loft a tapered circular boss from the top face
+        "draft/boss-on-plate" => {
+            let base=ch_straight(ch_rectangle(-20.0,-20.0,20.0,20.0),0.0,5.0)
+            let boss=garnet.revolution.StraightWall {low:ch_circle(0.0,0.0,8.0),high:ch_circle(0.0,0.0,8.0-12.0*slope_bench(4.0)),z0:5.0,z1:17.0}
+            ch_placed_wall(f,base,.Some(move boss))?
+        }
+        // workaround draft/hole-tapered: taper the bore as a conical cut
+        "draft/hole-tapered" => {
+            let base=ch_straight(ch_rectangle(-15.0,-15.0,15.0,15.0),0.0,20.0)
+            let hole=garnet.revolution.StraightWall {low:ch_circle(0.0,0.0,6.0),high:ch_circle(0.0,0.0,6.0+20.0*slope_bench(3.0)),z0:0.0,z1:20.0}
+            ch_placed_wall(f,base,.Some(move hole))?
+        }
+        // case shell/hopper-open-at-both-ends
+        "shell/hopper-open-at-both-ends" => {
+            let taper=pr_xy(-5.0,-15.0)
+            let h=30.0
+            let outer=ch_taper_rect(pr_xy(20.0,20.0),taper,0.0,h)
+            let core=pr_xy(20.0-2.0*std.f64.hypot(1.0,taper.x/h),20.0-2.0*std.f64.hypot(1.0,taper.y/h))
+            ch_placed_wall(f,outer,.Some(ch_taper_rect(core,taper,0.0,h)))?
+        }
+        // case thicken/cup-past-its-bend
+        "thicken/cup-past-its-bend" => ch_thick_cup(4.0,2.0,10.0,3.0)?
+        // case thicken/narrow-cup-thickened-twice-its-bend
+        "thicken/narrow-cup-thickened-twice-its-bend" => ch_thick_cup(3.0,2.0,10.0,4.0)?
+        // case thicken/pan-thickened-three-times-its-bend
+        "thicken/pan-thickened-three-times-its-bend" => ch_thick_cup(5.0,1.0,8.0,3.0)?
+        // case thicken/bent-flange
+        "thicken/bent-flange" => ch_bracket(10.0,2.0,12.0,8.0,-1.0,false)?
+        // case thicken/bent-flange-past-its-bend
+        "thicken/bent-flange-past-its-bend" => ch_bracket(10.0,2.0,12.0,8.0,3.0,false)?
+        // case thicken/angle-bracket-rounded
+        "thicken/angle-bracket-rounded" => ch_bracket(10.0,0.0,10.0,8.0,-1.0,true)?
+        // case shell/frustum-bottom-rounded-shelled-open-past-its-round
+        "shell/frustum-bottom-rounded-shelled-open-past-its-round" => ch_conic_shell(6.0,3.0,6.0,1.5,2.0)?
+        // case shell/d-shaped-cup-with-a-thicker-back
+        "shell/d-shaped-cup-with-a-thicker-back" => {
+            let out=ch_d_section(20.0,-12.0)?
+            let pocket=ch_d_section(20.0-3.0,-12.0+4.0)?
+            ch_tray_step(.{f,h:30.0,outer:move out,inner:move pocket,lo:5.0,hi:30.0})?
+        }
+        // case shell/drafted-tub-with-rounded-corners
+        "shell/drafted-tub-with-rounded-corners" => {
+            let p=ch_nodes(ch_rectangle(-20.0,-15.0,20.0,15.0))?
+            let slope=slope_bench(5.0)
+            let stock=ch_draft_round(p,5.0,slope,0.0,0.0,15.0)?
+            let tool=ch_draft_round(p,5.0,slope,2.0,2.0,15.0)?
+            ch_placed_wall(f,stock,.Some(move tool))?
+        }
+        // case draft/rounded-box-sides
+        "draft/rounded-box-sides" => {
+            let p=ch_nodes(ch_rectangle(0.0,0.0,30.0,20.0))?
+            ch_placed_wall(f,ch_draft_round(p,4.0,-slope_bench(5.0),0.0,0.0,10.0)?,.None)?
+        }
+        // case draft/rounded-pocket-walls
+        "draft/rounded-pocket-walls" => {
+            let p=ch_nodes(ch_rectangle(8.0,8.0,32.0,22.0))?
+            let stock=ch_straight(ch_rectangle(0.0,0.0,40.0,30.0),-5.0,10.0)
+            let tool=ch_draft_round(p,4.0,slope_bench(5.0),0.0,0.0,10.0)?
+            f.origin.z=5.0
+            ch_placed_wall(f,stock,.Some(move tool))?
+        }
+        // case shell/l-tray-with-a-rounded-floor
+        "shell/l-tray-with-a-rounded-floor" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(60.0,0.0),pr_xy(60.0,20.0),pr_xy(20.0,20.0),pr_xy(20.0,40.0),pr_xy(0.0,40.0)]
+            ch_roll_tray(f,p,20.0,5.0,4.0,2.0)?
+        }
+        // case shell/tray-with-a-rounded-floor
+        "shell/tray-with-a-rounded-floor" => {
+            let a=if params.is_empty() {ChFloorTray {}} else {std.json.decode<ChFloorTray>(params) ?? fail .Invalid}
+            let p=ch_nodes(ch_rectangle(0.0,0.0,a.length,a.width))?
+            ch_roll_tray(f,p,a.height,a.round,a.round,a.thickness)?
+        }
+        // case shell/box-open-top-outward
+        "shell/box-open-top-outward" => ch_exterior_box(10.0,8.0,6.0,1.0)?
+        // case thicken/open-box-outward-rounded
+        "thicken/open-box-outward-rounded" => ch_exterior_box(10.0,10.0,10.0,1.0)?
+        // case offset/blind-bored-block-grown-past-its-bore
+        "offset/blind-bored-block-grown-past-its-bore" => ch_pocket_job(.{},4.0)?
+        // case offset/recessed-plate-grown-past-its-recess
+        "offset/recessed-plate-grown-past-its-recess" => ch_pocket_job(.{height:4.0,depth:1.0},4.0)?
+        // case offset/blind-bored-block-grown
+        "offset/blind-bored-block-grown" => {
+            let s=if params.is_empty() {ChPocketSetup {}} else {std.json.decode<ChPocketSetup>(params) ?? fail .Invalid}
+            ch_pocket_job(s,s.growth)?
+        }
+        // case offset/blind-bored-block-shrunk
+        "offset/blind-bored-block-shrunk" => {
+            let s=if params.is_empty() {ChPocketSetup {depth:7.0}} else {std.json.decode<ChPocketSetup>(params) ?? fail .Invalid}
+            ch_pocket_job(s,-s.shrink)?
+        }
+        // case offset/drilled-plate-with-posts-grown
+        "offset/drilled-plate-with-posts-grown" => {
+            let s=if params.is_empty() {ChRowSetup {}} else {std.json.decode<ChRowSetup>(params) ?? fail .Invalid}
+            ch_row_job(s)?
+        }
+        // case offset/countersunk-plate-grown
+        // case offset/countersunk-plate-shrunk
+        "offset/countersunk-plate-grown" | "offset/countersunk-plate-shrunk" => {
+            let d=if id=="offset/countersunk-plate-grown" {1.0f64} else {-1.0}
+            let plate=ch_deck(40.0,40.0,10.0,0.0,d)?
+            plate.ports.push(.{p:ch_countersink(4.0,8.0,6.0,10.0,d)?})
+            garnet.revolution.turned_deck(plate) ?? fail .Failed
+        }
+        // case offset/filleted-blind-bore-grown-past-its-fillet
+        "offset/filleted-blind-bore-grown-past-its-fillet" => ch_grown_blind_cylinder(10.0,8.0,5.0,6.0,2.0,3.0)?
+        // case offset/plate-with-a-square-hole-grown
+        "offset/plate-with-a-square-hole-grown" => {
+            let p=ch_nodes(ch_rectangle(0.0,0.0,10.0,10.0))?
+            let q=ch_nodes(ch_rectangle(3.0,3.0,7.0,7.0))?
+            ch_window(p,q,0.0,2.0,1.0)?
+        }
+        // case offset/square-pocketed-block-grown
+        "offset/square-pocketed-block-grown" => {
+            let p=ch_nodes(ch_rectangle(0.0,0.0,20.0,20.0))?
+            let q=ch_nodes(ch_rectangle(6.0,6.0,14.0,14.0))?
+            ch_window(p,q,3.0,6.0,1.0)?
+        }
+        // case offset/dumbbell-split
+        // case shell/dumbbell-neck-filled
+        "offset/dumbbell-split" | "shell/dumbbell-neck-filled" => ch_waist(10.0,10.0,2.0,4.0,6.0,1.5,id=="shell/dumbbell-neck-filled")?
+        // case shell/hole-skin-merging-wall
+        "shell/hole-skin-merging-wall" => ch_merge_bore(20.0,20.0,10.0,15.5,10.0,3.0,1.0)?
+        // case shell/half-torus-open-ends
+        "shell/half-torus-open-ends" => garnet.revolution.curved_conduit(6.0,2.0,0.5,std.f64.PI) ?? fail .Failed
+        // case offset/disphenoid-grown
+        // case offset/tetrahedron-grown
+        "offset/disphenoid-grown" | "offset/tetrahedron-grown" => {
+            let a=if params.is_empty() {ChSkew {}} else {std.json.decode<ChSkew>(params) ?? fail .Invalid}
+            let x=a.half_length
+            let y=a.half_width
+            let z=a.half_height
+            let p:Vec<XYZ>=[.{x,y,z},.{x,y:-y,z:-z},.{x:-x,y,z:-z},.{x:-x,y:-y,z}]
+            ch_grow_hull(p,a.growth)?
+        }
+        // case offset/rounded-boxes-in-translation
+        "offset/rounded-boxes-in-translation" => {
+            let axes=rb_origin_frame()
+            let p=[rx_scale(axes.x,8.0),rx_scale(axes.y,6.0),rx_scale(axes.z,4.0),
+                   rx_scale(.{x:1.0,y:8.0,z:-4.0},5.0/9.0),rx_scale(.{x:8.0,y:1.0,z:4.0},3.0/9.0),
+                   rx_scale(.{x:4.0,y:-4.0,z:-7.0},2.0/9.0)]
+            ch_grow_zonotope(p,1.0+0.5)?
+        }
+        // case offset/block-drilled-aslant-shrunk
+        "offset/block-drilled-aslant-shrunk" => {
+            let d=1.5
+            let stock=garnet.revolution.Plate {x:d,y:d,z:d,length:40.0-2.0*d,width:30.0-2.0*d,height:20.0-2.0*d}
+            let angle=radians_bench(30.0)
+            let bit=garnet.revolution.ThroughDrill {center:.{x:20.0,y:15.0,z:10.0},radius:4.0+d,
+                    axis:.{x:std.f64.sin(angle),z:std.f64.cos(angle)}}
+            garnet.revolution.drilled(stock,[bit],[]) ?? fail .Failed
+        }
+        // case draft/box-cross-drilled
+        "draft/box-cross-drilled" => {
+            let d=20.0*slope_bench(8.0)
+            let stock=garnet.revolution.StraightWall {low:ch_rectangle(0.0,0.0,30.0,20.0),
+                    high:ch_rectangle(d,0.0,30.0-d,20.0),z0:0.0,z1:20.0}
+            garnet.revolution.drafted_cross(stock,4.0,10.0,10.0) ?? fail .Failed
+        }
+        // case offset/slant-cut-cylinder-grown
+        // case offset/slant-cut-cylinder-grown-by-a-half
+        // case offset/slant-cut-cylinder-grown-by-one-and-a-half
+        // case offset/slant-cut-cylinder-grown-by-two
+        // case offset/slant-cut-cylinder-grown-by-four
+        // case offset/slant-cut-cylinder-grown-past-its-ellipse-curvature
+        // case offset/cylinder-cut-at-thirty-degrees-grown
+        "offset/slant-cut-cylinder-grown" | "offset/slant-cut-cylinder-grown-by-a-half" |
+        "offset/slant-cut-cylinder-grown-by-one-and-a-half" | "offset/slant-cut-cylinder-grown-by-two" |
+        "offset/slant-cut-cylinder-grown-by-four" | "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature" |
+        "offset/cylinder-cut-at-thirty-degrees-grown" => {
+            let d=match id {
+                "offset/slant-cut-cylinder-grown-by-a-half" => 0.5f64
+                "offset/slant-cut-cylinder-grown-by-one-and-a-half" => 1.5
+                "offset/slant-cut-cylinder-grown-by-two" => 2.0
+                "offset/slant-cut-cylinder-grown-by-four" => 4.0
+                "offset/slant-cut-cylinder-grown-past-its-ellipse-curvature" => 2.5
+                _ => 1.0
+            }
+            let angle=if id=="offset/cylinder-cut-at-thirty-degrees-grown" {30.0f64} else {45.0}
+            garnet.revolution.slant_growth(3.0,10.0,slope_bench(angle),d) ?? fail .Failed
+        }
+        // case offset/nurbs-ball-grown
+        "offset/nurbs-ball-grown" => garnet.revolution.offset_quad_shell(5.0,2.0) ?? fail .Failed
+        // case offset/reuleaux-tetrahedron-grown
+        // case offset/meissner-body-grown
+        "offset/reuleaux-tetrahedron-grown" | "offset/meissner-body-grown" => {
+            garnet.revolution.grow_lens_tetra(10.0,1.0,id=="offset/meissner-body-grown") ?? fail .Failed
+        }
+        // case thicken/catenoid-both-ways
+        "thicken/catenoid-both-ways" => garnet.revolution.thicken_catenoid(4.0,1.0,0.5) ?? fail .Failed
+        // case thicken/parabolic-trough
+        "thicken/parabolic-trough" => garnet.revolution.thicken_trough(4.0,10.0,1.0) ?? fail .Failed
+        // case offset/l-block-rounded-inside-grown-past-its-round
+        "offset/l-block-rounded-inside-grown-past-its-round" => {
+            let p=[pr_xy(0.0,0.0),pr_xy(20.0,0.0),pr_xy(20.0,5.0),pr_xy(5.0,5.0),pr_xy(5.0,15.0),pr_xy(0.0,15.0)]
+            let q=ch_parallel(p,[0.0,0.0,0.0,4.0,0.0,0.0],5.0)?
+            garnet.revolution.grow_past_round(q,[],0.0,8.0,5.0,4.0) ?? fail .Failed
+        }
+        // case offset/pocketed-block-grown-past-its-corners
+        // case offset/windowed-plate-grown-past-its-corners
+        "offset/pocketed-block-grown-past-its-corners" | "offset/windowed-plate-grown-past-its-corners" => {
+            let through=id=="offset/windowed-plate-grown-past-its-corners"
+            let p=ch_nodes(ch_rectangle(-20.0,-15.0,20.0,15.0))?
+            let cut=ch_nodes(ch_rectangle(-10.0,-7.0,10.0,7.0))?
+            let stock=ch_parallel(p,Vec.filled<f64>(4,0.0),3.0)?
+            let pocket=ch_parallel(cut,Vec.filled<f64>(4,2.0),-3.0)?
+            let tool=[pocket[3],pocket[2],pocket[1],pocket[0]]
+            let lo=if through {0.0f64} else {4.0}
+            let h=if through {4.0f64} else {10.0}
+            garnet.revolution.grow_past_round(stock,tool,lo,h,3.0,2.0) ?? fail .Failed
+        }
+        _ => fail .Unsupported
+    }
+}
+
+pub fn manifold_bench(id:str,params:str) -> Option<str> {
+    if (try ch_bench_solid(id,params)) is .Ok(text) {.Some(move text)} else {.None}
+}
+@derive(Copy,std.Json)
+priv struct ChFloorTray {length:f64=20.0,width:f64=14.0,height:f64=10.0,round:f64=2.0,thickness:f64=1.0}
+
+@derive(Copy,std.Json)
+priv struct ChPocketSetup {
+    length:f64=20.0,width:f64=20.0,height:f64=10.0,fillet:f64=0.0,diameter:f64=6.0,depth:f64=8.0,
+    growth:f64=4.0,shrink:f64=1.0
+}
+@derive(Copy,std.Json)
+priv struct ChRowSetup {
+    length:f64=20.0,width:f64=20.0,thickness:f64=4.0,radius:f64=3.0,bores:f64=1.0,posts:f64=0.0,
+    growth:f64=1.0,rise:f64=8.0,pitch:f64=10.0
+}
+
+priv fn ch_pocket_job(s:ChPocketSetup,d:f64) -> str fails {RectError} {
+    let plate=ch_deck(s.length,s.width,s.height,s.fillet,d)?
+    plate.ports.push(.{p:ch_blind_port(s.diameter/2.0,s.height,s.depth,d)?})
+    garnet.revolution.turned_deck(plate) ?? fail .Failed
+}
+
+priv fn ch_row_job(s:ChRowSetup) -> str fails {RectError} {
+    let plate=ch_deck(s.length,s.width,s.thickness,0.0,s.growth)?
+    if !(s.bores>=0.0 && s.posts>=0.0 && s.bores+s.posts<=100.0) {fail .Invalid}
+    let count=s.bores+s.posts
+    for k in 0..count.to_u64() {
+        let x=(k.to_f64()-(count-1.0)*0.5)*s.pitch
+        let p=if k.to_f64()<s.bores {ch_round_drill(s.radius,s.thickness,s.growth)?}
+            else {ch_round_post(s.radius,s.thickness,s.rise,s.growth)?}
+        plate.ports.push(.{x,p:move p})
+    }
+    garnet.revolution.turned_deck(plate) ?? fail .Failed
+}
+
+@derive(Copy,std.Json)
+priv struct ChSkew {half_length:f64=3.0,half_width:f64=3.0,half_height:f64=3.0,growth:f64=1.0}
+

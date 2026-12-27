@@ -1,0 +1,110 @@
+namespace garnet
+
+priv fn cq_bounds(s:ChainBody,n:XYZ) -> f64 {
+    let extent=ss_support(s.nodes[0].p,n)
+    for k in 1..s.nodes.len() {
+        let t=s.nodes[k]
+        let h=ss_support(t.p,n)
+        if t.op==.Union {extent=std.num.max(extent,h)}
+        if t.op==.Common {extent=std.num.min(extent,h)}
+        if t.reverse {extent=h}
+    }
+    extent
+}
+
+priv fn cq_ray(s:ChainBody,o:XYZ,direction:XYZ) -> Vec<f64> fails {RectError} {
+    let d=rb_unit(direction)?
+    let hits:Vec<f64>=[]
+    for k in 0..s.nodes.len() {
+        let t=s.nodes[k].p
+        let events:Vec<f64>=[]
+        if t.kind==0 {pair_emit(mut events,pair_line(t,o,d))}
+        else {events=rb_ray(xr_round(t),o,d)?}
+        for u in events {
+            if cq_sign(s.nodes,k,rx_add(o,rx_scale(d,u)))==0.0 {continue}
+            hits.push(u)
+        }
+    }
+    hits.sort_by{(x:f64,y:f64) -> Ordering => if x<y {.Less} else if x>y {.Greater} else {.Equal}}
+    let out:Vec<f64>=[]
+    for x in hits {if out.is_empty() || x-out[out.len()-1]>1e-11*(1.0+x) {out.push(x)}}
+    out
+}
+
+// Integrate occupied chords. Origins lie strictly outside the support
+// envelope and alternate entering and leaving the regularized solid.
+priv fn cq_plane(s:ChainBody,o:XYZ,normal:XYZ) -> f64 fails {RectError} {
+    let f=pm_frame(o,rb_unit(normal)?)?
+    let left= -cq_bounds(s,rx_scale(f.x,-1.0))-1.0
+    let lo= -cq_bounds(s,rx_scale(f.y,-1.0))
+    let hi=cq_bounds(s,f.y)
+    if hi<=lo {return 0.0}
+    let a=rx_add(rx_scale(f.z,rx_dot(f.z,o)),rx_scale(f.x,left))
+    let dy=(hi-lo)/1024.0
+    let area=0.0
+    for i in 0..1024 {
+        let p=rx_add(a,rx_scale(f.y,lo+(i.to_f64()+0.5)*dy))
+        let t=cq_ray(s,p,f.x)?
+        if t.len()%2!=0 {fail .Unsupported}
+        for k in 0..(t.len()/2) {area+=dy*(t[2*k+1]-t[2*k])}
+    }
+    area
+}
+
+priv fn cq_mesh(s:ChainBody,tol:f64) -> RbMesh fails {RectError} {
+    if !(tol>0.0) {fail .Invalid}
+    let mesh=RbMesh{positions:[],triangles:[]}
+    let lo=rx_zero()
+    let hi=rx_zero()
+    for i in 0..3 {
+        let n=direct_set(rx_zero(),i,1.0)
+        lo=direct_set(lo,i,-cq_bounds(s,rx_scale(n,-1.0)))
+        hi=direct_set(hi,i,cq_bounds(s,n))
+        if rx_at(lo,i)>=rx_at(hi,i) {return mesh}
+    }
+    let span=rx_sub(hi,lo)
+    let size=vc_max(span)
+    let pitch=std.num.min(size/42.0,std.f64.sqrt(size*tol*0.4))
+    if size/pitch>148.0 {fail .Unsupported}
+    let o=rx_sub(lo,fb_ones(1.41421356237*pitch))
+    let nx=std.f64.ceil(span.x/pitch).to_u64()+5
+    let ny=std.f64.ceil(span.y/pitch).to_u64()+5
+    let nz=std.f64.ceil(span.z/pitch).to_u64()+5
+    let data:Vec<f64>=[]
+    for k in 0..nz {
+        let z=o.z+k.to_f64()*pitch
+        for j in 0..ny {
+            let y=o.y+j.to_f64()*pitch
+            for i in 0..nx {
+                let p=XYZ{x:o.x+i.to_f64()*pitch,y,z}
+                let d=cq_gap(s.nodes[0].p,p)
+                for t in 1..s.nodes.len() {d=cq_eval(d,cq_gap(s.nodes[t].p,p),s.nodes[t])}
+                data.push(d)
+            }
+        }
+    }
+    let out=garnet.field.extract_iso(data,nx,ny,nz,.{x:o.x,y:o.y,z:o.z},pitch) catch {_=>fail .Failed}
+    for p in out.points {mesh.positions.push([p.x,p.y,p.z])}
+    for t in out.triangles {mesh.triangles.push([t.a,t.b,t.c])}
+    mesh
+}
+
+priv fn cq_pair_gap(p:PairBody,b:WireSolid,cmd:str) -> str fails {RectError} {
+    if p.bevel!=0.0 || p.blend!=0.0 {fail .Unsupported}
+    let node=ChainTerm{p:p.a,op:.Union}
+    let pair=ChainBody{nodes:[node,ChainTerm{p:p.b,op:p.op}],area:p.area,volume:p.volume,mass:moments(p.a.f.origin)}
+    cq_distance(pair,b,cmd)?
+}
+
+priv fn cq_distance(s:ChainBody,b:WireSolid,cmd:str) -> str fails {RectError} {
+    if cmd!="distance" && cmd!="interference" {fail .Unsupported}
+    let tool=patch(b)?
+    let nodes=s.nodes.clone()
+    nodes.push(.{p:tool,op:.Common})
+    let clipped=cq_make(move nodes)?
+    // A visible patch on either operand strictly inside the other
+    // witnesses a common point and therefore a zero separation.
+    let gap=if clipped.area>0.0 && clipped.volume>0.0 {0.0} else {cq_spacing(s,tool)?}
+    if cmd=="interference" {return std.json.encode(RbContact{gap,volume:clipped.volume})}
+    std.json.encode(gap)
+}

@@ -1,0 +1,71 @@
+namespace garnet
+
+test "worm motion inverse pose follows the right handed thread in gear coordinates" {
+    let g=xq_part()
+    for i in 0..24 {
+        let u=i.to_f64()/23.0
+        let x=g.x0+(g.x1-g.x0)*u
+        let a=x/g.lead
+        let r=g.pitch_radius+x*g.taper
+        let t=g.travel*(1.0-u)
+        let y=g.offset+r*std.f64.cos(a+t)
+        let s=std.f64.sin(t/g.ratio)
+        let c=std.f64.cos(t/g.ratio)
+        let p=XYZ{x:c*x+s*y,y:c*y-s*x,z:g.elevation+r*std.f64.sin(a+t)}
+        let q=xq_pose(g,p,t)
+        assert std.f64.abs(q.x-x)+std.f64.abs(q.d)+std.f64.abs(q.phase)<1e-11
+        assert xq_gap(g,p,0.4)<0.001
+    }
+}
+
+test "worm motion support pruning retains the minimum on the dyadic time grid" {
+    let g=xq_part()
+    for i in 0..96 {
+        let s=i.to_f64()
+        let p=XYZ{x:38.0+8.0*std.f64.cos(0.2*s),y:26.0+14.0*std.f64.sin(s),
+                  z:6.0+10.0*std.f64.cos(1.1*s)}
+        let d=0.45
+        for k in 0..=16384 {
+            let t=g.travel*k.to_f64()/16384.0
+            d=std.num.min(d,xq_value(g,xq_pose(g,p,t)))
+        }
+        let q=xq_gap(g,p,0.45)
+        assert std.f64.abs(q-std.num.max(-0.45,d))<1e-10
+    }
+}
+
+test "worm motion lattice preserves a resolved through hole" {
+    let field:Vec<f64>=[]
+    for k in 0..15 {
+        let z=k.to_f64()-7.01
+        for j in 0..15 {
+            let y=j.to_f64()-6.91
+            for i in 0..15 {
+                let x=i.to_f64()-7.03
+                let rho=std.f64.hypot(x,y)-4.0
+                field.push(std.f64.hypot(rho,z)-1.51)
+            }
+        }
+    }
+    let mesh=xq_boundary(field,15,15,15,.{x:-7.03,y:-6.91,z:-7.01},1.0)?
+    let report=garnet.field.audit_iso(mesh)?
+    assert report.shells==1 && report.euler==0
+    assert report.volume>140.0 && report.volume<200.0
+}
+
+test "worm motion rejects separated resolved portions instead of omitting either" {
+    let field:Vec<f64>=[]
+    for k in 0..10 {
+        for j in 0..10 {
+            for i in 0..10 {
+                let x=std.f64.abs(i.to_f64()-4.5)-2.7
+                let y=j.to_f64()-4.5
+                let z=k.to_f64()-4.5
+                field.push(x*x+y*y+z*z-2.1)
+            }
+        }
+    }
+    let mesh=xq_boundary(field,10,10,10,.{x:0.0,y:0.0,z:0.0},1.0)?
+    assert garnet.field.audit_iso(mesh)?.shells==2
+    assert (try xq_connected(move mesh,1.0)) is .Err
+}
