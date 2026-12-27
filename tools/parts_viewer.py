@@ -15,6 +15,7 @@ import math
 import re
 import sys
 import zlib
+from parts.surfaces import compile_history
 from array import array
 from pathlib import Path
 
@@ -74,7 +75,7 @@ def vector(values, length):
     return result
 
 
-def bundle(manifest):
+def bundle(manifest, exe=None):
     library = json.loads(manifest.read_text(encoding="utf8"))
     meshes, items, seen = [], [], {}
 
@@ -94,6 +95,9 @@ def bundle(manifest):
         if info.get("history"):
             raw = (manifest.parent / info["history"]).read_bytes()
             json.loads(raw)
+            m = meshes[part["mesh"]]
+            if "surface" not in m:
+                m["surface"] = compile_history(manifest.parent/info["history"], exe)
             part["history"] = base64.b64encode(raw).decode("ascii")
         if info.get("step"):
             raw = (manifest.parent / info["step"]).read_bytes()
@@ -120,6 +124,17 @@ def bundle(manifest):
     template = Path(__file__).with_name("parts_viewer.html").read_text(encoding="utf8")
     icon = (Path(__file__).resolve().parents[1] / "docs/garnet.png").read_bytes()
     data = json.dumps(dict(items=items, meshes=meshes), separators=(",", ":"), allow_nan=False)
+    return assemble(template, icon, data)
+
+
+def assemble(template, icon, data):
+    folder = Path(__file__).resolve().parent/"parts"
+    surface = folder/"surface"
+    code = (folder/"mesh_modes.js").read_text(encoding="utf8")+"\n"+(surface/"display.js").read_text(encoding="utf8")
+    code += "\n"+(folder/"edit.js").read_text(encoding="utf8")
+    shade = template[template.index("      float key=max("):template.index("      color=vec4(rgb,1.);")]
+    code = code.replace("@@SHADE@@", shade).replace("@@WASM@@", base64.b64encode((surface/"view.wasm").read_bytes()).decode())
+    template = template.replace("@@LIBRARIES@@", code)
     return template.replace("@@ICON@@", base64.b64encode(icon).decode("ascii")).replace(
         "@@DATA@@", data.replace("<", "\\u003c"))
 
@@ -128,8 +143,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--exe", type=Path, help="Native Garnet for resolving field histories")
     args = parser.parse_args()
-    html = bundle(args.manifest)
+    html = bundle(args.manifest, args.exe)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(html, encoding="utf8")
     print(f"Bundled {args.out.name} ({len(html.encode('utf8')):,} bytes)")

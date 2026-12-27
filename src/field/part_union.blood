@@ -1,0 +1,109 @@
+namespace garnet.field
+
+/// Each translation is in world millimetres and applies to the finished
+/// part, including its cutters and any locally combined components.
+@derive(std.Json)
+pub struct PartOperand {
+    pub history:History, pub mode:str,
+    pub at:V=.{x:0.0,y:0.0,z:0.0},
+    pub blend:f64=0.0, pub bevel:f64=0.0
+}
+
+@derive(std.Json)
+pub struct PartAssembly { pub bodies:Vec<PartOperand>, pub pitch:f64=1.0 }
+
+priv fn part_plans(a:PartAssembly) -> Vec<Plan> fails {DesignError} {
+    if a.bodies.is_empty() || !(a.pitch>=0.01 && a.pitch<=100.0) {
+        fail invalid("assembly","provide at least one part and a pitch from 0.01 to 100 mm")
+    }
+    let out:Vec<Plan>=[]
+    for i in 0..a.bodies.len() {
+        let part=a.bodies[i]
+        if (i==0 && part.mode!="base") || (i>0 && part.mode!="join" && part.mode!="cut") {
+            fail invalid("body $i","expected a base followed by joins or cuts")
+        }
+        if !(part.blend>=0.0 && part.bevel>=0.0 && part.blend+part.bevel<=5000.0) ||
+           (part.blend>0.0 && part.bevel>0.0) || (i==0 && part.blend+part.bevel>0.0) {
+            fail invalid("body $i","invalid assembly seam")
+        }
+        let plan=resolve(part.history) catch {
+            DesignError{id,reason}=>fail invalid("body $i / $id",reason)
+        }
+        if plan.features.is_empty() {fail invalid("body $i","history has no solid")}
+        plan.pitch=a.pitch
+        for t in mut plan.features {
+            t.center=plus(t.center,part.at)
+            if !(dot(t.center,t.center)<=1e12) {fail invalid("body $i","invalid translated position")}
+        }
+        out.push(move plan)
+    }
+    move out
+}
+
+// Reuse the single-history grid, padding and raster work checks. This
+// temporary plan contains only bounds data and is never resolved or sampled.
+// A whole-part subtraction cannot increase the occupied envelope. Each
+// additional operand costs one full lattice merge, just like a local combine.
+priv fn part_grid(a:PartAssembly,plans:[Plan]) -> Lattice fails {DesignError} {
+    let bounds=Plan{features:[],pitch:a.pitch}
+    for i in 0..plans.len() {
+        let part=a.bodies[i]
+        for j in 0..plans[i].features.len() {
+            let t=plans[i].features[j]
+            let op=if part.mode=="cut" {"cut"} else {t.op.clone()}
+            let tool=Tool{id:"",op:move op,kind:t.kind.clone(),center:t.center,x:t.x,y:t.y,z:t.z,
+                          length:t.length,width:t.width,height:t.height,amplitude:t.amplitude,
+                          edge:"both",rim:0.0,chamfer:0.0,blend:t.blend,bevel:t.bevel,
+                          combine:t.combine.clone()}
+            // The first tool creates the parent, so only later tools can
+            // carry an existing, locally scoped combine operation.
+            if i>0 && j==0 {
+                tool.combine=.Some(.{id:"",cut:part.mode=="cut",blend:part.blend,bevel:part.bevel})
+            }
+            bounds.features.push(move tool)
+        }
+    }
+    lattice(bounds)?
+}
+
+priv fn part_values(a:PartAssembly,plans:[Plan],g:Lattice) -> Vec<f64> fails {DesignError} {
+    let field=surface_samples(plans[0],g,corner_paths(plans[0])?)
+    for i in 1..plans.len() {
+        let part=a.bodies[i]
+        let cut=part.mode=="cut"
+        let next=surface_samples(plans[i],g,corner_paths(plans[i])?)
+        for j in 0..field.len() {
+            let value=compose(field[j],next[j],cut,part.blend,part.bevel)
+            field[j]=std.num.clamp(value,-g.band,g.band)
+        }
+    }
+    move field
+}
+
+/// Sample every operand on the same phased lattice. Local cuts are
+/// evaluated before the enclosing Boolean. Extract the boundary only once.
+pub fn combine_parts(a:PartAssembly) -> Mesh fails {DesignError,MeshError} {
+    let plans=part_plans(a)?
+    let g=part_grid(a,plans)?
+    let field=part_values(a,plans,g)?
+    extract_iso(field,g.nx,g.ny,g.nz,g.origin,g.pitch)?
+}
+
+pub fn execute_parts(text:str,path:str) -> u8 needs {std.sys.Stdio,std.sys.Fs} fails {std.sys.IoError} {
+    let .Ok(a)=try std.json.decode<PartAssembly>(text) else {
+        std.sys.Stdio.eprintln("Invalid part assembly JSON or missing history")
+        return 1
+    }
+    let mesh=combine_parts(a) catch {
+        DesignError{id,reason}=>{std.sys.Stdio.eprintln("$id - $reason");return 1}
+        err=>{std.sys.Stdio.eprintln("$err");return 1}
+    }
+    if mesh.triangles.is_empty() {
+        std.sys.Stdio.eprintln("Empty part assembly at the requested pitch")
+        return 1
+    }
+    let report=audit_iso(mesh) catch {err=>{std.sys.Stdio.eprintln("$err");return 1}}
+    std.sys.Fs.write_atomic(path,triangle_obj(mesh))?
+    std.sys.Stdio.write_out("pitch ${a.pitch} mm | ${mesh.triangles.len()} triangles | $report\n")?
+    0
+}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline' 'wasm-unsafe-eval';worker-src blob:;img-src data:">
 <title>Garnet · Parts studio</title>
 <style>
 :root{font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:#212634;--muted:#626974;--ruby:#ae1945;--ink:#222533;--line:#e1e1e4;--pink:#fff0f4;--mono:Consolas,monospace}
@@ -64,6 +64,19 @@ nav{padding:15px 20px;border-top:1px solid var(--line);gap:13px;min-width:0}
 @media(max-width:490px){header span{display:none}.tools{left:6px;right:6px}.tools button{padding:6px}#zoom{display:none}#scale{right:10px;font-size:11px}header b{font-size:20px}}
 @media(max-height:565px){body{height:auto;min-height:100dvh}main{min-height:370px}aside{max-height:380px}nav{padding-block:8px}}
 @media(max-height:565px) and (max-width:820px){main{grid-template-rows:300px 220px}}
+#surfaceState{position:absolute;right:20px;top:72px;font:11px var(--mono);pointer-events:none;letter-spacing:.04em;color:#6b7280}
+@media(max-width:1220px){.tools .mode{display:none}}
+@media(max-width:570px){.tools{gap:4px;left:6px;right:6px}.group button{padding:6px}#zoom{display:none}#angle{max-width:83px;font-size:11px;padding:7px 3px}.tools svg{width:15px}}
+#composer summary{cursor:pointer;font-size:15px;font-weight:650}
+#parameters select,#donor{width:100%;margin:12px 0;box-shadow:none}
+#parameters input,#composer input{min-width:0;width:100%;font:13px var(--mono);accent-color:var(--ruby)}
+input[type=number]{border:1px solid var(--line);padding:9px 6px;border-radius:7px;color:var(--ink);background:white}
+#parameters #dimension{max-width:74px}.sizes span,.offsets label,#composer small,#editState,#opList{font-size:12px;color:var(--muted);line-height:1.45}
+#editState:not(:empty),#opList:not(:empty){display:block;margin-top:8px}#composer .row{margin-bottom:10px}
+#composer select{min-width:0;padding:9px 6px;box-shadow:none;flex:1 0 auto}#composer button{margin-top:9px}
+#composer .row button{flex:1;padding:9px}#composer #applyPart,#downloadCombination{width:100%;background:var(--ink);color:white}
+#composer #problem{color:var(--ruby);display:block}#opList{overflow-wrap:anywhere}
+#surfaceState{background:#fffC;border-radius:4px;padding:3px 6px;top:68px}
 </style>
 </head>
 <body>
@@ -74,20 +87,39 @@ nav{padding:15px 20px;border-top:1px solid var(--line);gap:13px;min-width:0}
 <div id="stage">
 <canvas id="view" tabindex="0" aria-label="3D model. Drag to orbit, shift drag to pan and scroll to zoom. Press F to fit."></canvas>
 <div class="row tools">
-<div class="group"><button id="solid" data-icon="cube" title="Shaded"><span class="mode">Shaded</span></button><button id="wire" data-icon="wire" title="Wire overlay"><span class="mode">Wire</span></button></div>
+<div class="group"><button id="solid" data-icon="cube" title="Shaded"><span class="mode">Shaded</span></button><button id="outline" data-icon="shadedEdges" title="Shaded with edges"><span class="mode">Shaded with edges</span></button><button id="edges" data-icon="outline" title="Edges only"><span class="mode">Edges only</span></button><button id="wire" data-icon="hiddenEdges" title="See-through wireframe"><span class="mode">Wireframe</span></button></div>
 <select id="angle" aria-label="Camera orientation"><option>Isometric</option><option>Front</option><option>Top</option><option>Right</option><option disabled>Orbit</option></select>
 <div class="group right"><button id="minus" data-icon="minus" title="Zoom out"></button><div id="zoom"></div><button id="plus" data-icon="plus" title="Zoom in"></button><button id="fit" data-icon="fit" title="Fit to view (F)"></button></div>
 </div>
-<svg id="axes" viewBox="0 0 100 100"></svg><div id="scale"></div>
+<div id="surfaceState"></div><svg id="axes" viewBox="0 0 100 100"></svg><div id="scale"></div>
 <div id="modelLabel" hidden></div><div id="hint">Drag to orbit · Shift + drag to pan · Scroll to zoom</div>
 <div id="toast" role="status">Loading parts...</div>
 </div>
 <aside>
 <section><div class="tag" id="type"></div><h1 id="name"></h1><p id="desc"></p><div id="facts"></div></section>
-<section><div class="row"><h2 id="count"></h2><button id="all" class="text right">Show all</button></div>
+<section id="original"><div class="row"><h2 id="count"></h2><button id="all" class="text right">Show all</button></div>
 <div id="parts"></div><button id="save" data-icon="save" hidden>Download history JSON</button>
 <button id="stepFile" data-icon="save" hidden>Download STEP</button>
 <button id="explode" data-icon="explode">Explode assembly</button></section>
+<section id="parameters" hidden>
+<div class="row"><h2>Fillets &amp; chamfers</h2><button class="text right" id="resetSizes">Reset all</button></div>
+<select id="feature" aria-label="Finish to edit"></select>
+<div class="row sizes"><input type="range" id="amount" aria-label="Adjust finish size"><input type="number" id="dimension" aria-label="Finish size in millimetres"><span>mm</span></div>
+<small id="editState"></small></section>
+<section id="composer" hidden><details><summary>Combine bodies</summary>
+<div id="opList"></div>
+<select id="donor" aria-label="Body to combine"></select>
+<div class="row"><select id="boolean" aria-label="Operation"><option value="join">Join</option><option value="cut">Cut</option></select>
+<select id="joint" aria-label="Finish at joint"><option value="blend">Fillet</option><option value="bevel">Chamfer</option></select>
+<input type="number" id="seamSize" aria-label="Joint finish in millimetres" title="Joint finish in mm" min="0" max="25" step="0.25" value="1.5"></div>
+<div class="row offsets"><label>X<input type="number" id="tx" step="0.5"></label><label>Y<input type="number" id="ty" step="0.5"></label><label>Z<input type="number" id="tz" step="0.5"></label></div>
+<small>World offsets and joint size in mm. Position bodies to overlap.</small>
+<button id="applyPart">Add operation</button>
+<div id="comboActions" hidden>
+<div class="row"><button id="updatePart">Update last</button><button id="undoPart">Undo</button></div>
+<button id="downloadCombination">Download combined history</button>
+<button class="text" id="closeCombo">Return to original</button>
+</div><small id="problem" role="alert"></small></details></section>
 <section id="steps"><div class="row"><h2>Feature history</h2><button class="text right" id="final">Finished model</button></div><div id="player" hidden>
 <button id="play" class="icon" title="Play steps"></button>
 <input type="range" min="0" step="1" id="scrub" aria-label="Preview a feature step">
@@ -98,7 +130,7 @@ nav{padding:15px 20px;border-top:1px solid var(--line);gap:13px;min-width:0}
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const icons={save:'M12 3V15M7 10L12 15L17 10M4 15V21H20V15',play:'M7 4L20 12L7 20Z',pause:'M7 5V19M17 5V19',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',minus:'M5 12H19',plus:'M5 12H19M12 5V19',fit:'M4 10V4H10M14 4H20V10M4 14V20H10M14 20H20V14',cube:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22',wire:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M3 17L12 12L21 17M12 2V12M3 7H21M3 7L12 22L21 7',explode:'M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17',eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',hide:'M3 3L21 21M2 12Q4 9 6 8M10 5Q17 4 22 12L19 16M2 12Q8 21 15 18',solo:'M6 5H3V8M18 5H21V8M6 19H3V16M18 19H21V16M7 12L12 7L17 12L12 17Z'};
+const icons={shadedEdges:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M5 10L10 13M5 13L10 16M5 16L10 19',outline:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22',hiddenEdges:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M12 4V6M12 8V10M4 16L6 15M8 14L10 13M14 13L16 14M18 15L20 16',save:'M12 3V15M7 10L12 15L17 10M4 15V21H20V15',play:'M7 4L20 12L7 20Z',pause:'M7 5V19M17 5V19',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',minus:'M5 12H19',plus:'M5 12H19M12 5V19',fit:'M4 10V4H10M14 4H20V10M4 14V20H10M14 20H20V14',cube:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22',wire:'M3 7L12 2L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22M3 17L12 12L21 17M12 2V12M3 7H21M3 7L12 22L21 7',explode:'M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17',eye:'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12',hide:'M3 3L21 21M2 12Q4 9 6 8M10 5Q17 4 22 12L19 16M2 12Q8 21 15 18',solo:'M6 5H3V8M18 5H21V8M6 19H3V16M18 19H21V16M7 12L12 7L17 12L12 17Z'};
 function icon(b,key,title){
   b.title=title;b.setAttribute('aria-label',title);
   b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[key]+'"/></svg>');
@@ -132,19 +164,19 @@ function startGL(){
     uniform vec3 scale;
     uniform vec2 pan;
     centroid out vec3 N;
-    out vec3 edges;
+
     void main(){
       N=camera*norm;
       vec3 p=camera*(pos*span+offset);
-      edges=vec3(0.); edges[gl_VertexID%3]=1.;
+
       gl_Position=vec4(p*scale+vec3(pan,0.),1.);
     }`);
   shader(gl.FRAGMENT_SHADER,`
     centroid in vec3 N;
-    in vec3 edges;
+
     uniform vec3 base;
     uniform bool pick;
-    uniform float wire,selected;
+    uniform float selected;
     out vec4 color;
     void main(){
       if(pick){color=vec4(base,1.);return;}
@@ -158,10 +190,6 @@ function startGL(){
       rgb+=vec3(.22,.23,.26)*shine+vec3(.22,.21,.19)*fill+vec3(.10,.13,.16)*rim;
       rgb=mix(rgb,vec3(1.,.72,.24),max(selected,0.)*(.18+.50*rim));
       rgb=mix(rgb,vec3(dot(rgb,vec3(.3,.59,.11))*.65+.26),max(-selected,0.)*.52);
-      if(wire>0.){
-        vec3 lines=smoothstep(vec3(0.),fwidth(edges)*wire,edges);
-        rgb=mix(rgb*.54,min(rgb*1.10+.1,vec3(1.)),min(lines.x,min(lines.y,lines.z)));
-      }
       color=vec4(rgb,1.);
     }`);
   gl.linkProgram(program);
@@ -237,7 +265,7 @@ async function upload(m){
   gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.SHORT,true,12,6);
 }
 const loadPart=p=>{const m=meshes[p.mesh];return m.pending??=upload(m)};
-let index=0,item,parts=[],hidden=new Set(),selected=-1,preview=-1,wire=false,request=0,explosion=0,exploded=false;
+let index=0,item,parts=[],hidden=new Set(),selected=-1,preview=-1,mode=0,revision=0,request=0,explosion=0,exploded=false;
 let angle,origin,extent,scale,zoom=1,dx=0,dy=0;
 function box(parts,amount=0){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
@@ -266,13 +294,21 @@ function fit(){
 }
 function render(list,rotation,center,depth,pixels,w,h,amount,thumb=false,pick=false){
   const rot=basis(rotation);
+  if(!thumb){
+    const surface=surfaceView.show(rot,pixels,w,h);
+    if(!surface&&(composition||list.some(p=>meshes[p.mesh].procedural))){
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);return rot;
+    }
+    if(mode&&!pick)return meshModes(list,rotation,center,depth,pixels,w,h,amount,mode,surface);
+    if(surface){surface.paint(pick,false);return rot}
+  }
   gl.viewport(0,0,w,h);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix3fv(loc('camera'),false,rot[0].flatMap((_,i)=>rot.map(row=>row[i])));
   gl.uniform3f(loc('scale'),2*pixels/w,2*pixels/h,-.78/depth);
   gl.uniform2f(loc('pan'),thumb?0:2*dx/canvas.clientWidth,thumb?0:-2*dy/canvas.clientHeight);
   gl.uniform1i(loc('pick'),pick);
-  gl.uniform1f(loc('wire'),wire&&!thumb?.66*w/canvas.clientWidth:0);
+
   list.forEach((p,i)=>{
     if(!thumb&&hidden.has(i))return;
     const m=meshes[p.mesh],d=mul(p.explode||[0,0,0],amount);
@@ -304,10 +340,12 @@ function draw(pick=false){
 const pretty=n=>Number(n.toPrecision(5)).toLocaleString('en-US',{maximumFractionDigits:4});
 function facts(){
   if(!parts.length)return;
+  if(composition)return;
+  if(parts.some(p=>p.changes?.size)){$('facts').textContent='Edited surface preview';return}
   const selectedParts=selected<0?parts:[parts[selected]];
   const size=box(selectedParts).size;
   const triangles=selectedParts.reduce((a,p)=>a+meshes[p.mesh].triangles,0);
-  $('facts').textContent=size.map(pretty).join(' × ')+' mm · '+triangles.toLocaleString('en-US')+' triangles';
+  $('facts').textContent=size.map(pretty).join(' × ')+' mm';
   $('facts').title=selected<0?'Overall size in X, Y and Z':parts[selected].name+' size in X, Y and Z';
 }
 function select(i){
@@ -316,6 +354,7 @@ function select(i){
   refresh();draw();
 }
 function saveHistory(p,step=false){
+  if(!step&&p.changes?.size)return saveDocument(p.name+'-edited',currentDocument(p));
   const data=Uint8Array.from(atob(step?p.step:p.history),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([data],{type:step?'model/step':'application/json'}));
   const a=document.createElement('a');a.href=url;a.download=p.name.replace(/[^a-zA-Z0-9_-]+/g,'-')+(step?'.step':'.json');
@@ -347,7 +386,9 @@ function refresh(){
     }
   });
   const focus=selected>=0?parts[selected]:parts.length===1?parts[0]:null;
-  $('stepFile').hidden=!focus?.step;$('stepFile').onclick=()=>saveHistory(focus,true);
+  parameters(focus);offerCombination(focus);
+  $('save').textContent=focus?.changes?.size?'Download edited history':'Download history JSON';
+  $('stepFile').hidden=!focus?.step||!!focus.changes?.size;$('stepFile').onclick=()=>saveHistory(focus,true);
   $('save').hidden=!focus?.history;$('save').onclick=()=>saveHistory(focus);
   $('modelLabel').hidden=selected<0&&preview<0;
   $('modelLabel').textContent=focus?(preview<0?'':(preview+1)+' · ')+focus.name:'';
@@ -390,7 +431,12 @@ function historyPanel(){
     if(b.disabled)b.title='No preview supplied';
   });
 }
-function switchMode(value){wire=value;pressed('solid',!wire);pressed('wire',wire);draw()}
+const styleButtons=['solid','outline','edges','wire'];
+function switchMode(value){
+  mode=Number(value);
+  styleButtons.forEach((id,i)=>pressed(id,i===mode));
+  draw();
+}
 let anim=0;
 async function openModel(i,step=-1,playback=false){
   if(!playback)pause();
@@ -400,7 +446,8 @@ async function openModel(i,step=-1,playback=false){
   try{
     for(const p of list)await loadPart(p);
     if(id!==request)return;
-    const fresh=item!==next,restore=explosion>0;
+    const fresh=item!==next||!!composition,restore=explosion>0;
+    abandonCombination();
     cancelAnimationFrame(anim);
     parts=list;item=next;index=i;selected=-1;hidden.clear();explosion=0;exploded=false;preview=step;
     $('number').textContent=(index+1)+' / '+items.length;
@@ -444,17 +491,18 @@ function zoomAt(f,x=0,y=0){
 }
 $('angle').onchange=()=>{if(!item)return;angle=[...([item.camera,[-90,0],[-90,90],[0,0]][$('angle').selectedIndex])];draw()};
 $('fit').onclick=fit;$('plus').onclick=()=>zoomAt(1.25);$('minus').onclick=()=>zoomAt(.8);
-$('wire').onclick=()=>switchMode(true);$('solid').onclick=()=>switchMode(false);
+styleButtons.forEach((id,i)=>$(id).onclick=()=>switchMode(i));
 $('explode').onclick=explode;
 $('all').onclick=()=>{hidden.clear();selected=-1;refresh();draw()};
 $('final').onclick=()=>openModel(index);
 $('next').onclick=()=>openModel((index+1)%items.length);
 $('prev').onclick=()=>openModel((index+items.length-1)%items.length);
 document.addEventListener('keydown',e=>{
-  if(!item||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(composition&&e.key.toLowerCase()==='e')return;
+  if(!item||e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey)return;
   switch(e.key.toLowerCase()){
-    case 'f':fit();break;case 'w':switchMode(!wire);break;case 'e':explode();break;
-    case 'escape':$('all').click();break;
+    case 'f':fit();break;case 'w':switchMode((mode+1)%4);break;case 'e':explode();break;
+    case 'escape':if(!composition)$('all').click();break;
     case '+':case '=':zoomAt(1.25);break;case '-':zoomAt(.8);break;
     case 'arrowleft':$('prev').click();break;case 'arrowright':$('next').click();break;
   }
@@ -494,7 +542,7 @@ canvas.onpointermove=e=>{
 canvas.onpointercancel=e=>{pointers.delete(e.pointerId);clickAt=null};
 canvas.onpointerup=e=>{
   pointers.delete(e.pointerId);
-  if(!clickAt||!parts.length)return;
+  if(!clickAt||!parts.length||composition)return;
   clickAt=null;const r=canvas.getBoundingClientRect(),color=new Uint8Array(4);
   draw(true);gl.readPixels(Math.floor((e.clientX-r.left)*canvas.width/r.width),canvas.height-1-Math.floor((e.clientY-r.top)*canvas.height/r.height),1,1,gl.RGBA,gl.UNSIGNED_BYTE,color);
   const id=color[0]*65536+color[1]*256+color[2]-1;
@@ -511,7 +559,7 @@ function resize(){
   resize.w=w;resize.h=h;draw();
 }
 async function boot(){
-  startGL();resize();new ResizeObserver(resize).observe(canvas);switchMode(false);
+  startGL();resize();new ResizeObserver(resize).observe(canvas);switchMode(1);
   $('prev').disabled=$('next').disabled=items.length<2;
   document.querySelector('nav').hidden=items.length<2;
   const images=items.map((scene,i)=>{
@@ -541,6 +589,7 @@ async function boot(){
     ctx.drawImage(canvas,0,canvas.height-n,n,n,0,0,n,n);images[i].src=thumb.toDataURL();draw();
   }
 }
+@@LIBRARIES@@
 boot().catch(error);
 </script>
 </body>

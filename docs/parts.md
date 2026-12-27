@@ -1,6 +1,12 @@
 # Parts and assemblies
 
-[Open Parts studio](https://bherbruck.github.io/garnet/parts.html) in a WebGL 2 browser with DecompressionStream. Drag to orbit, Shift-drag to pan and scroll to zoom. Choose a stage to see a saved rebuild or press play. In an assembly, click a body to select it, hide neighbouring parts or use **Explode assembly**. The single-file viewer works offline. It displays indexed meshes with 16-bit coordinates per axis and smooth shading for sampled parts. Zoom does not generate more triangles.
+[Open Parts studio](https://bherbruck.github.io/garnet/parts.html) in a WebGL 2 browser with DecompressionStream. Drag to orbit, Shift-drag to pan and scroll to zoom. Choose a stage to see a saved rebuild or press play. In an assembly, click a body to select it, hide neighbouring parts or use **Explode assembly**. The single-file viewer works offline. The default **Shaded with edges** mode highlights creases and silhouettes. **Edges only** removes hidden lines. **Wireframe** includes occluded outlines. W cycles the modes. The initial frame uses an indexed preview mesh. Once the camera settles, WebAssembly workers evaluate Garnet's resolved tools per pixel. Curved profiles use sampled chords. Hidden lines use up to four depth layers, so deep stacks may hide some edges.
+
+Use **Fillets & chamfers** to choose an existing finish and change its size. Select a body to reveal controls on supported assemblies. A change updates the final preview and its downloadable history. The saved stages and STEP files represent the original model. An edited mount must be rebuilt to regenerate STEP. Changes live in the current tab. Download the JSON to keep them.
+
+**Combine bodies** lets you place a second field body at a world offset, join or subtract it, and set the joint fillet or bevel. Apply additional operations or update the last one. Download the combined history and run `bin/garnet-linux-x86_64 --combine-parts combination.json result.obj`. Native rebuilds check the mesh. A rendered preview alone cannot guarantee contact, valid radii or a connected result. The browser accepts up to 256 primitives and 27,000 contour samples. Combining the analytic mount and vise histories is unsupported.
+
+The view program is in [tools/parts/surface](../tools/parts/surface). Rebuild its freestanding WebAssembly module with `bash tools/parts/surface/build.sh` using Clang and wasm-ld or rust-lld. The geometry kernel and native history resolver are Blood.
 
 | Design | What to try |
 |---|---|
@@ -38,7 +44,7 @@ Open `/tmp/parts/parts.html`. Its history downloads use three formats. Documents
 
 ## What the checks establish
 
-The seed 42 gallery has 32 independently audited bodies. The assembly screen finds 160 separated mesh pairs and nine contact candidates at the intended vise seats. No pair was classified as overlapping. The lamp has nominal 0.10 mm bond allowances. The vise allows room for retaining compound. Adhesives, wiring, fasteners, load ratings and full-motion collision checks are outside this model.
+The seed 42 gallery has 56 independently audited bodies. The assembly screen finds 202 separated mesh pairs and nine contact candidates at the intended vise seats. No pair was classified as overlapping. The lamp has nominal 0.10 mm bond allowances. The vise allows room for retaining compound. Adhesives, wiring, fasteners, load ratings and full-motion collision checks are outside this model.
 
 The native intake sweep checks material signs, connectivity and Euler characteristic on seeds 0 through 127. Its saved stages also check the direction of volume changes. The independent triangle check traces five segments per passage through the intake and combined casting. These samples do not certify a minimum wall thickness, self-intersection freedom or arbitrary part families.
 

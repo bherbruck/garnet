@@ -18,7 +18,7 @@ The src row holds entry files. Nested directories roll up to the parent subsyste
 | src/edge | 21 | 4 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/exchange | 10 | 8 | 14 | 2 | 2 | 1 | 0 | 1 | 1 |
 | src/extra | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| src/field | 11 | 13 | 26 | 1 | 1 | 1 | 0 | 0 | 1 |
+| src/field | 12 | 14 | 29 | 1 | 1 | 1 | 0 | 0 | 1 |
 | src/fullblend | 59 | 7 | 10 | 2 | 2 | 1 | 0 | 1 | 1 |
 | src/helix | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/housing | 5 | 1 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -46,7 +46,7 @@ The src row holds entry files. Nested directories roll up to the parent subsyste
 | src/swept | 26 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/vessel | 8 | 1 | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 | src/worm | 3 | 1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Total | 535 | 110 | 221 | 17 | 17 | 15 | 0 | 2 | 15 |
+| Total | 536 | 111 | 224 | 17 | 17 | 15 | 0 | 2 | 15 |
 
 ## Model proof tests
 

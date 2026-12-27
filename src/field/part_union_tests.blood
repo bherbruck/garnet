@@ -1,0 +1,72 @@
+namespace garnet.field
+
+test "part assembly keeps local cutters inside grouped operands" {
+    let a=PartAssembly{pitch:1.0,bodies:[
+        .{mode:"base",history:.{features:[
+            .{id:"stock",op:"base",length:16.0,width:14.0,height:6.0}
+        ]}},
+        .{mode:"join",at:.{x:2.0,y:0.0,z:5.0},blend:0.7,history:.{features:[
+            .{id:"stock",op:"base",kind:"circle",length:8.0,height:6.0},
+            .{id:"sub",op:"begin"},
+            .{id:"drill",op:"base",kind:"circle",length:4.0,height:24.0},
+            .{id:"bore",op:"combine",mode:"cut"}
+        ]}}
+    ]}
+    let plans=part_plans(a)?
+    let g=part_grid(a,plans)?
+    let values=part_values(a,plans,g)?
+    let base=corner_paths(plans[0])?
+    let boss=corner_paths(plans[1])?
+    for k in 0..g.nz {
+        for j in 0..g.ny {
+            for i in 0..g.nx {
+                let p=sample_point(g,i,j,k)
+                let x=field_value(plans[0],base,p,g.band)
+                let y=field_value(plans[1],boss,p,g.band)
+                let expected=compose(x,y,false,0.7,0.0)
+                let d=values[(k*g.ny+j)*g.nx+i]
+                assert (d<0.0)==(expected<0.0)
+                if std.f64.abs(d)<g.pitch {assert std.f64.abs(d-expected)<1e-9}
+            }
+        }
+    }
+    // The deep drill terminates on the parent, leaving a blind pocket.
+    let report=audit_iso(combine_parts(a)?)?
+    assert report.shells==1 && report.euler==2
+}
+
+test "part assembly through cut sees only its own history and placement" {
+    let a=PartAssembly{bodies:[
+        .{mode:"base",history:.{features:[.{id:"base",op:"base",length:16.0,width:14.0,height:6.0}]}},
+        .{mode:"cut",at:.{x:2.0,y:0.0,z:0.0},bevel:0.5,history:.{features:[
+            .{id:"base",op:"base",kind:"circle",length:5.0,height:20.0}
+        ]}}
+    ]}
+    let bore=audit_iso(combine_parts(a)?)?
+    assert bore.shells==1 && bore.euler==0
+    a.bodies[1].at.x=50000.0
+    let missed=audit_iso(combine_parts(a)?)?
+    assert missed.shells==1 && missed.euler==2 && missed.volume>bore.volume
+}
+
+test "part assembly validates limits on each history independently" {
+    let h=History{features:[.{id:"core",op:"base",length:4.0,width:4.0,height:4.0}]}
+    for i in 0..127 {
+        h.features.push(.{id:"rim$i",op:"finish",anchor:"core",kind:"rim",rim:0.25})
+    }
+    let a=PartAssembly{bodies:[
+        .{mode:"base",history:h.clone()},
+        .{mode:"join",history:h.clone(),at:.{x:8.0,y:0.0,z:0.0}}
+    ]}
+    let plans=part_plans(a)?
+    assert plans.len()==2 && plans[0].features.len()==1 && plans[1].features.len()==1
+    a.bodies[1].history.features.push(.{id:"overflow",op:"finish",anchor:"core",kind:"rim"})
+    assert (try part_plans(a)) is .Err
+    a.bodies[1].history=move h
+    a.bodies[1].mode="base"
+    assert (try part_plans(a)) is .Err
+    a.bodies[1].mode="join"
+    a.bodies[1].blend=1.0
+    a.bodies[1].bevel=1.0
+    assert (try part_plans(a)) is .Err
+}
