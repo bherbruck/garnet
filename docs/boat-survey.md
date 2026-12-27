@@ -7,7 +7,7 @@ The metrology source is Daniel Norée’s [#3DBenchy](https://www.printables.com
 Run this from the Garnet source directory to repeat the **offline** survey. The initial run used Python 3.14.2, NumPy 2.4.1 and SciPy 1.18.1. Matrix arithmetic in other builds can change the last digit. The program takes only a STEP source, compressed or plain, and a numeric table destination.
 
 ```sh
-python tools/measure_boat.py ../brep-bench/cases/integration/benchy.step.gz hull_stations.blood
+python tools/measure_boat.py ../brep-bench/cases/integration/benchy.step.gz src/vessel/hull_stations.blood
 ```
 
 The generated module has two independently sorted tables in millimetres. Each row is a variable-length series of decimal measurements. String literals are chunked for the compiler. Newlines separate records. The script preserves local side and orientation information. It inspects incident faces to decide which two sides to probe and which way their normals point. In particular this is a dense survey of the original curve network, not an independent redesign from the length and beam alone.

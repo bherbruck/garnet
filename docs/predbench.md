@@ -32,7 +32,7 @@ The [Python driver](../tools/predbench.py) converts each finite float to its exa
 
 ## Using the native predicates
 
-Each accepted query returns one output line. The [batch reader](../predbench_io.blood) accepts decimal coordinates or `bits=N` for the unsigned decimal representation of a binary64 bit pattern, using one space between tokens. The file limit is 16 MiB. Malformed or non-finite inputs reject the entire batch. The integer-only `grid` operation returns signed twice-area in µm² or `out` for coordinates outside the grid.
+Each accepted query returns one output line. The [batch reader](../src/robust/predbench_io.blood) accepts decimal coordinates or `bits=N` for the unsigned decimal representation of a binary64 bit pattern, using one space between tokens. The file limit is 16 MiB. Malformed or non-finite inputs reject the entire batch. The integer-only `grid` operation returns signed twice-area in µm² or `out` for coordinates outside the grid.
 
 ```sh
 printf '%s\n' 'orient2d 0 0 1 0 0 1' 'incircle 1 0 0 1 -1 0 0 -1' > predicates.txt
@@ -43,7 +43,7 @@ The expected lines are 1 and 0. In Blood, call `garnet.robust.sign(.Orient2d, [0
 
 ## Why the fixed storage suffices
 
-[The native implementation](../predbench.blood) expands the determinant by columns. For finite binary64, write each coordinate as ±m × 2^(s−1074), where 0 ≤ m < 2⁵³ and 0 ≤ s ≤ 2045. This representation includes subnormals. All monomials of a given determinant share degree d, so the common positive factor 2^(−1074d) has no effect on the sign.
+[The native implementation](../src/robust/predbench.blood) expands the determinant by columns. For finite binary64, write each coordinate as ±m × 2^(s−1074), where 0 ≤ m < 2⁵³ and 0 ≤ s ≤ 2045. This representation includes subnormals. All monomials of a given determinant share degree d, so the common positive factor 2^(−1074d) has no effect on the sign.
 
 * The degree is at most five. Each mantissa product is less than 2²⁶⁵ and needs at most eleven base-2²⁶ digits. One multiplication column sums at most three pairs of digits and a carry. With B = 2²⁶ and incoming carry below 3B, the sum is below 3B² and the next carry is below 3B. A 64-bit unsigned intermediate suffices.
 * A term starts at bin floor(Σs/26), at most 393. Adding at most eleven digits uses indices through 403. Each digit shifts left by at most 25 more bits. The largest expansion contains 5! × 3 = 360 signed terms, each contributing less than 2⁵¹ in magnitude to any single bin.

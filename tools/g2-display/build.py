@@ -7,7 +7,8 @@ if target.exists():
  raise FileExistsError("Choose a new preview filename")
 with tempfile.TemporaryDirectory(prefix="garnet-preview-") as handle:
  root=Path(handle)
- for path in source.glob("*.blood"):
+ shutil.copy2(source/"package.blood",root/"package.blood")
+ for path in (source/"src").rglob("*.blood"):
   if path.is_file():shutil.copy2(path,root/path.name)
  shutil.copy2(here/"blend_preview.blood.txt",root/"blend_preview.blood")
  path=root/'prism.blood'

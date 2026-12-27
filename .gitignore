@@ -15,6 +15,7 @@ __pycache__/
 /previews/
 /gallery/*
 !/gallery/examples/
+!/gallery/*.html
 *.log
 .venv/
 .env

@@ -31,7 +31,7 @@ def main():
     kernel.mkdir(parents=True)
     dst = kernel / "garnet"
     shutil.copy2(exe, dst)
-    shutil.copy2(root / "modules.toml", kernel / "modules.toml")
+    shutil.copy2(root / "benchmarks" / "modules.toml", kernel / "modules.toml")
     dst.chmod(0o755)
     # This local assessment uses one combined Blood runner. No upstream
     # scripts, grading logic, case files or original results are modified.
@@ -41,7 +41,7 @@ def main():
              "source": "kernels/garnet/bench.blood"}
     (out/"kernels.json").write_text(json.dumps({"kernels": [entry]}), encoding="utf8")
     flags = {}
-    for file in root.glob("*.blood"):
+    for file in (root / "src").rglob("*.blood"):
         if not file.is_file():
             continue
         shutil.copy2(file, kernel / file.name)

@@ -1,6 +1,6 @@
 namespace garnet
 
-// Garnet. Remove the final main function in main.blood in a temporary
+// Garnet. Remove the final main function in src/main.blood in a temporary
 // copy of Garnet 0.2 and add this file alongside it.
 // blood build garnet.main -o gem
 // ./gem Garnet.step [nominal-diameter-mm]

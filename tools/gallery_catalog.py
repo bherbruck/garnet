@@ -10,14 +10,14 @@ def main():
     results=json.loads((docs/'native-cases.json').read_text(encoding='utf8'))
     flags=set(summary['workarounds'])
     annotations={}
-    for source in sorted(root.glob('*.blood')):
+    for source in sorted((root/'src').rglob('*.blood')):
         if not source.is_file():
             continue
         for line,text in enumerate(source.read_text(encoding='utf8').splitlines(),1):
             match=re.match(r'^\s*// workaround ([\w/-]+): (.+)$',text)
             if match:
                 name,reason=match.groups()
-                annotations[name]={'reason':reason.strip(),'file':source.name,'line':line}
+                annotations[name]={'reason':reason.strip(),'file':source.relative_to(root).as_posix(),'line':line}
     catalog=[]
     for case in results['cases']:
         if case['outcome']!='pass':

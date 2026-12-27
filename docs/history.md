@@ -62,7 +62,7 @@ History is limited to 128 entries, pitch 0.01–100 mm, extents up to 10000 mm p
 
 [The rounded S](../examples/profiles/rounded-s.json) uses `corner: 3` at the four vertical junctions and `rim: 2` on both cap loops. For separate history entries, choose finish kind `corner` and supply the planar radius in `corner`. An ordinary linked spline inherits this radius unless it has its own nonzero corner. The direct CAD evaluator rounds the four axial edges before dressing the end loops. The native preview trims the cubics and inserts rational circular arcs, then uses 48 chords per curved span for signed distances.
 
-For a lower rail tangent of slope m, the interior unit normal is (−m,1) / √(1+m²). For a wall at x = σL/2, σ = ±1, the fillet center must be at x = σ(L/2−r). Equating this coordinate to the x coordinate of the rail shifted by r times its normal yields the one-variable equation in [scorners.blood](../scorners.blood). Central inversion gives the other rail. Tangent continuity is G1. The curvature of a circular arc generally differs from that of the adjoining line or cubic. Large radii can consume a straight end or exceed local curvature limits.
+For a lower rail tangent of slope m, the interior unit normal is (−m,1) / √(1+m²). For a wall at x = σL/2, σ = ±1, the fillet center must be at x = σ(L/2−r). Equating this coordinate to the x coordinate of the rail shifted by r times its normal yields the one-variable equation in [scorners.blood](../src/loft/scorners.blood). Central inversion gives the other rail. Tangent continuity is G1. The curvature of a circular arc generally differs from that of the adjoining line or cubic. Large radii can consume a straight end or exceed local curvature limits.
 
 ## Profiles and transitions
 

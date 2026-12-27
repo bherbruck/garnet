@@ -2,7 +2,7 @@
 
 Build from a named feature history, extract a planar loop or join unlike profiles. Blood resolves supports and linked sketches, constructs rational transition patches, evaluates implicit solids and produces audited meshes. A separate Open Cascade companion constructs curved boundary representations, exports STEP, reopens the files and checks the results. The two evaluators can disagree. The [validation report](curved-validation.md) includes failures and measured discrepancies.
 
-[Open the offline gallery](../studio.html) · [Live editor](../Start%20Garnet.cmd) · [History format](history.md) · [Blood sources](../history.blood) · [Earlier orthogonal kernel](../v0.1.md)
+[Open the offline gallery](../gallery/studio.html) · [Live editor](../tools/Start%20Garnet.cmd) · [History format](history.md) · [Blood sources](../src/field/history.blood) · [Earlier orthogonal kernel](v0.1.md)
 
 ![Hollow transition with linked flanges](duct.png)
 
@@ -18,7 +18,7 @@ The [offline catalog](scoreboard.html#history) includes per-step measurements. S
 
 [Rebuild a native feature history](feature-history.md) · [Benchmark results and limitations](benchmarks.md) · [Springcraft report](springcraft.html) · [BRep Bench](native-bench.md) · [STEP coverage](readbench.md) · [Exact predicate tests](predbench.md)
 
-Zoom the [live duct](http://127.0.0.1:8743/#duct) or the [offline duct](../studio.html#duct). Use **Wireframe** to see refinement, or click **Adaptive** to compare the underlying triangles. [How zoom works](meshing.md#adaptive-detail) explains the geometry and display limits.
+Zoom the [live duct](http://127.0.0.1:8743/#duct) or the [offline duct](../gallery/studio.html#duct). Use **Wireframe** to see refinement, or click **Adaptive** to compare the underlying triangles. [How zoom works](meshing.md#adaptive-detail) explains the geometry and display limits.
 
 The native Blood kernel now exposes a JSON session for placed solids, revolved sections, selected Booleans, edge treatments, STEP and measurements. See [the native workflow](native-session.md) and try the [rounded plate](../examples/rounded-plate.step), [slot plate](../examples/slot-plate.step), [intersecting cylinders](../examples/steinmetz-common.step) or [joined cylinders](../examples/steinmetz-union.step). These operations are available through the command line. The live history editor retains its own command set.
 
@@ -93,7 +93,7 @@ On Linux omit `wsl.exe --exec`, use `python3`, and run `chmod +x bin/garnet-linu
 
 ## Scope
 
-The original [orthogonal solid kernel](../v0.1.md) remains available. Its integer CSG, STEP reader, OBJ format and limits are distinct from the new millimetre-based history and triangle format. Use `--inspect` to read supported advanced topology. General curved STEP re-import into editable Blood geometry is open work. Keep the JSON alongside STEP.
+The original [orthogonal solid kernel](v0.1.md) remains available. Its integer CSG, STEP reader, OBJ format and limits are distinct from the new millimetre-based history and triangle format. Use `--inspect` to read supported advanced topology. General curved STEP re-import into editable Blood geometry is open work. Keep the JSON alongside STEP.
 
 The [full set of CAD examples](../examples/models/) includes adapted first-sketch contours from [CADFS by Pyatov et al.](https://huggingface.co/datasets/VladPyatov/CADFS#license), CC BY 4.0. See [author credits and transformations](cadfs-profiles.md#reproducible-sample).
 

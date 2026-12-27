@@ -129,4 +129,4 @@ if __name__ == "__main__":
     template = Path("tools/gallery.template.html").read_text(encoding="utf-8")
     template = template.replace("/*GARNET_LOD*/",Path("tools/lod.js").read_text(encoding="utf-8"))
     data = json.dumps(parts,separators=(",",":")).replace("<","\\u003c")
-    Path("studio.html").write_text(template.replace('"REPLACE_DATA"',data),encoding="utf-8")
+    Path("gallery/studio.html").write_text(template.replace('"REPLACE_DATA"',data),encoding="utf-8")
