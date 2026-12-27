@@ -53,7 +53,7 @@ const liveView=(()=>{
     if(r.error)job.error=r.error;
     else job.tiles[r.tile]=r;
     if(--job.remaining)return;
-    const {p,edits,start,tiles,error}=job;job=null;
+    const {p,edits,start,tiles,error,cell}=job;job=null;
     if(!parts.includes(p)){ensure();return}
     if(error||tiles.every(tile=>!tile.indices.byteLength)){
       p.failed=edits;
@@ -76,7 +76,7 @@ const liveView=(()=>{
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,r.indices,gl.DYNAMIC_DRAW);
       }
       gl.bindVertexArray(null);
-      live.edits=edits;
+      live.edits=edits;live.cell=cell;
       stats.builds++;stats.compute=Math.max(...tiles.map(t=>t.ms));stats.latency=performance.now()-start;
       if(cache.size>Math.max(10,parts.length)){
         for(const [k,v] of cache)if(!parts.includes(k)){
@@ -99,9 +99,12 @@ const liveView=(()=>{
       if(!pool.length)begin();
       const raw=m.raw??=new Float32Array(Uint8Array.from(atob(m.surface.data),c=>c.charCodeAt(0)).buffer);
       job={p,edits,tiles:[],remaining:pool.length,start:performance.now()};
-      const extra=padding(p);
-      for(const [tile,worker] of pool.entries())worker.postMessage({tile,tiles:pool.length,raw,count:m.surface.count,lo:sub(m.lo,extra),hi:add(m.hi,extra),
-        edits:[...(edits||[])],res:p.changes?.size?96:116});
+      const extra=padding(p),lo=sub(m.lo,extra),hi=add(m.hi,extra);
+      const res=p.changes?.size ? 96 : 116;
+      job.cell=Math.max(...sub(hi,lo))/res;
+      for(const [tile,worker] of pool.entries())worker.postMessage({
+        tile,tiles:pool.length,raw,count:m.surface.count,lo,hi,edits:[...(edits||[])],res
+      });
       return;
     }
   }

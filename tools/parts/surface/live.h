@@ -124,7 +124,7 @@ static void liveSolve(LiveCell *q) {
     P m=mul(q->sum,1.f/q->count);
     float a=q->xx,b=q->xy,c=q->xz,d=q->yy,e=q->yz,f=q->zz;
     P rhs=sub(q->rhs,(P){a*m.x+b*m.y+c*m.z,b*m.x+d*m.y+e*m.z,c*m.x+e*m.y+f*m.z});
-    float reg=.002f*q->count;
+    float reg=.009f*q->count;
     a+=reg;d+=reg;f+=reg;
     P u={d*f-e*e,c*e-b*f,b*e-c*d};
     P v={u.y,a*f-c*c,b*c-a*e};
@@ -132,7 +132,15 @@ static void liveSolve(LiveCell *q) {
     float det=a*u.x+b*u.y+c*u.z;
     P off=mul((P){dot(u,rhs),dot(v,rhs),dot(w,rhs)},1.f/det);
     P fit=add(m,off);
-    if(min(fit.x,min(fit.y,fit.z))<-.025f||max(fit.x,max(fit.y,fit.z))>1.025f)fit=m;
+    // Bound the fit without snapping a nearly valid edge back to
+    // the centroid. Keep the fitted crease even in a grazing cell.
+    if(min(fit.x,min(fit.y,fit.z))<-.02f||max(fit.x,max(fit.y,fit.z))>1.02f){
+        for(int j=0;j<5;j++){
+            fit.x=max(0,min(1,m.x+(rhs.x-b*(fit.y-m.y)-c*(fit.z-m.z))/a));
+            fit.y=max(0,min(1,m.y+(rhs.y-b*(fit.x-m.x)-e*(fit.z-m.z))/d));
+            fit.z=max(0,min(1,m.z+(rhs.z-c*(fit.x-m.x)-e*(fit.y-m.y))/f));
+        }
+    }
     int k=q->index/lsz,j=(q->index-k*lsz)/lsy;
     P p=livePoint(add(fit,(P){q->index-k*lsz-j*lsy,j,k}));
     for(int j=q->head;j>=0;){
@@ -173,6 +181,20 @@ static void liveEdge(const Node *tree,int e,int i,int s,int u,int v,P start,P di
     }else{
         float r=t-q.d/(slope*ls);
         if(r>=0&&r<=1)t=r;
+    }
+    // At a trimmed edge the first derivative can belong to the other
+    // side of the crease. A bracketed root keeps the hit on the sheet.
+    if(absf(q.d)>ls*.012f||absf(slope)<.2f){
+        float lo=0,hi=1;
+        for(int step=0;step<6;step++){
+            P hit=livePoint(add(start,mul(dir,t)));
+            float d=field(tree,e,hit);
+            if(absf(d)<ls*.0001f)break;
+            if((d<0)==(a<0)){lo=t;a=d;}else{hi=t;b=d;}
+            float u=a/(a-b);
+            t=lo+(hi-lo)*(step%2==0?.5f:u);
+        }
+        q=liveJet(tree,e,livePoint(add(start,mul(dir,t))));
     }
     P n=dot(q.n,q.n)>1e-10f?liveUnit(q.n):mul(dir,a<0?1:-1);
     p=mul(dir,t);

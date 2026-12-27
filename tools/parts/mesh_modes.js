@@ -42,6 +42,13 @@ function meshModes(list,rotation,center,depth,pixels,w,h,amount,mode,surface){
   gl.uniform1i(finish.depthMap,1);
   gl.uniform1i(finish.material,2);
   gl.uniform1f(finish.depthScale,depth*pixels/.39);
+  // Screen space error of the live contour grows with magnification.
+  // Only apply its tolerance to this body's mesh, never to a ray hit.
+  const cellPixels=new Float32Array(32);
+  if(!surface)list.slice(0,32).forEach((p,i)=>{
+    cellPixels[i]=pixels*(liveView.get(p)?.cell||0);
+  });
+  gl.uniform1fv(finish['cellPixels[0]'],cellPixels);
   gl.uniform1f(finish.strength,Math.min(1.04,ratio*.54));
   gl.uniform2i(finish.last,w-1,h-1);
   gl.uniform1i(finish.mode,mode);
@@ -161,6 +168,7 @@ function makeMeshInk(){
     uniform highp sampler2D normals,depthMap,material;
     uniform float depthScale,strength,focus,radius;
     uniform int mode;
+    uniform float cellPixels[32];
     uniform ivec2 last;
     uniform bool occluded;
     out vec4 color;
@@ -180,7 +188,26 @@ function makeMeshInk(){
       // can have a large raw depth derivative with zero discontinuity.
       vec3 v=vec3(vec2(q-pt),dz);
       float gap=min(abs(dot(v,n)),abs(dot(v,m)));
-      float jump=smoothstep(1.45,2.75,gap);
+      // Project both one-sided depth slopes. A very narrow, steep
+      // triangle can cross many depth units per pixel on a smooth fillet.
+      // Require a discontinuity relative to both adjacent runs.
+      float jump=0.;
+      if(gap>1.45){
+        ivec2 stepDir=q-pt;
+        float before=texelFetch(depthMap,clamp(pt-stepDir,ivec2(0),last),0).r;
+        float after=texelFetch(depthMap,clamp(q+stepDir,ivec2(0),last),0).r;
+        float da=(before-z)*depthScale;
+        float db=(z-after)*depthScale-dz;
+        float residual=min(abs(dz-da),abs(dz-db));
+        // Preserve small steps viewed square-on, even when both faces
+        // are parallel. A sliver has a steep continuation on one side.
+        float parallelFaces=1.-smoothstep(.35,1.5,max(abs(da),abs(db)));
+        float grazing=1.-smoothstep(.08,.28,min(n.z,m.z));
+        float support=max(max(parallelFaces,grazing),smoothstep(12.,20.,gap));
+        int owner=clamp(int(face.a*255.+.5)-1,0,31);
+        float tolerance=max(1.45,.12*cellPixels[owner]*(1.-parallelFaces));
+        jump=smoothstep(tolerance,tolerance+1.3,gap)*smoothstep(1.45,2.75,residual)*support;
+      }
       return max(smoothstep(.12,.27,crease),jump);
     }
     // A tessellated field rounds a nominal corner over several samples.

@@ -41,13 +41,18 @@ vec4 profile(vec3 p,vec4 info,vec4 lower,float h,bool loft){
     vec2 d=t-v*r;
     float f=dot(d,d);
     if(f<best){
-      gradient=vec3(d,-slope*dot(d,mix(a.zw-a.xy,b.zw-b.xy,r)));
+      // On the chord, use its perpendicular. Normalizing a tiny
+      // subtraction near the surface amplifies floating point noise.
+      vec2 normal=vec2(v.y,-v.x)/max(length(v),1.e-12);
+      if(r<=0.||r>=1.)normal=d/max(length(d),1.e-12);
+      if(dot(normal,d)<0.)normal=-normal;
+      gradient=vec3(normal,-slope*dot(normal,mix(a.zw-a.xy,b.zw-b.xy,r)));
       best=f;
     }
     a=b;
   }
   float dist=sqrt(best)*(inside?-1.:1.);
-  return vec4(gradient/(abs(dist)>1.e-8?dist:1.),dist);
+  return vec4(inside?-gradient:gradient,dist);
 }
 vec4 sampleTool(int i,vec3 point,float opened){
   int k=i*9;
@@ -86,5 +91,9 @@ vec3 surfaceNormal(vec3 fallback){
   vec4 q=combine(stock,root,body);
   vec3 n=camera*q.xyz;
   if(dot(n,n)<1.e-8)return fallback;
-  return normalize(n)*(n.z<0.?-1.:1.);
+  n=normalize(n);
+  // A sample at a silhouette may select the back of the adjacent
+  // fillet. Flipping it would invent a second, brightly lit edge.
+  if(n.z<0.&&dot(n,fallback)<.5)return fallback;
+  return n;
 }
