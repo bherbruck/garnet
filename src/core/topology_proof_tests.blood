@@ -1,0 +1,159 @@
+namespace garnet
+
+// Two independent finite domains. No geometry tolerances are involved.
+priv fn proof_cube(mut mesh: Vec<Quad>, k: u64) {
+    mesh.push(.{ a: k, b: k + 3, c: k + 2, d: k + 1 })
+    mesh.push(.{ a: k + 4, b: k + 5, c: k + 6, d: k + 7 })
+    for i in 0..4 {
+        let a = k + i
+        let b = k + (i + 1) % 4
+        mesh.push(.{ a, b, c: b + 4, d: a + 4 })
+    }
+}
+
+priv fn proof_corner(q: Quad, index: u64) -> u64 {
+    match index % 4 {
+        0 => q.a,
+        1 => q.b,
+        2 => q.c,
+        _ => q.d,
+    }
+}
+
+// At a cube corner the three outgoing half-edges form a cycle of length
+// exactly three. A vertex shared by two shells still has two such cycles.
+priv fn proof_twins(vertices: u64, mesh: [Quad]) -> bool {
+    let .Ok(t) = try pair_edges(vertices, mesh) else { return false }
+    if t.len() != mesh.len() * 4 { return false }
+    for h in 0..t.len() {
+        let expected = (h / 4) * 4 + (h + 1) % 4
+        if next_corner(h) != expected || t[h] >= t.len() { return false }
+    }
+    for h in 0..t.len() {
+        let k = t[h]
+        if k == h || t[k] != h { return false }
+        let q = mesh[h / 4]
+        let r = mesh[k / 4]
+        if proof_corner(q, h) != proof_corner(r, k + 1) || proof_corner(q, h + 1) != proof_corner(r, k) { return false }
+        let second = next_corner(k)
+        let third = next_corner(t[second])
+        if second == h || third == h || next_corner(t[third]) != h { return false }
+    }
+    true
+}
+
+// The six ternary digits mean absent, forward or reversed. Adjacency is
+// determined by the three pairs of opposing planes, independently of edges.
+@derive(Copy)
+priv struct CubeFaceModel {}
+
+impl verify.Model<u64, u64> for CubeFaceModel {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, s: u64, mut out: Vec<u64>) {
+        let place: u64 = 1
+        for _ in 0..6 {
+            if s / place % 3 == 0 {
+                out.push(place)
+                out.push(2 * place)
+            }
+            place *= 3
+        }
+    }
+    fn step(_m: Self, s: u64, a: u64) -> Option<u64> { .Some(s + a) }
+    fn check(_m: Self, s: u64, mut broken: Vec<verify.FailureId>) {
+        let cube: Vec<Quad> = []
+        proof_cube(mut cube, 0)
+        let mesh: Vec<Quad> = []
+        let axes: [u64] = [2, 2, 1, 0, 1, 0]
+        let digits: Vec<u64> = []
+        let code = s
+        let conflict = false
+        for i in 0..6 {
+            let digit = code % 3
+            code /= 3
+            digits.push(digit)
+            if digit == 0 { continue }
+            let q = cube[i]
+            if digit == 1 { mesh.push(q) }
+            else { mesh.push(.{ a: q.a, b: q.d, c: q.c, d: q.b }) }
+            for j in 0..i {
+                if axes[j] != axes[i] && digits[j] != 0 && digits[j] != digit { conflict = true }
+            }
+        }
+        let outcome = try audit(8, mesh)
+        let correct = if conflict { outcome is .Err(.DuplicateDirection { .. }) }
+            else if mesh.len() == 0 { outcome is .Err(.IsolatedVertex) }
+            else if mesh.len() < 6 { outcome is .Err(.OpenEdge { .. }) }
+            else { outcome is .Ok(Topology { edges: 12, shells: 1, euler: 2 }) && proof_twins(8, mesh) }
+        if !correct { broken.push(verify.FailureId.invariant("cube", .Custom("orientation_or_incidence"))) }
+    }
+}
+
+impl verify.Named<u64> for CubeFaceModel {
+    fn action_name(_m: Self, a: u64) -> str { "add ternary face $a" }
+}
+
+test "all cube face omissions and reversals classify by plane adjacency" {
+    let model = verify.spec<CubeFaceModel, u64, u64>(CubeFaceModel {})
+    let proof = model.try_explore(.{ name: "cube-winding" }).verdict
+    proof.assert_proved()
+    // Six choices of face, two orientations and 3^5 other face states.
+    assert proof is .Proved { stats: .Graph { states: 729, edges: 2916, .. } }
+}
+
+// Replace one vertex of the second shell with one from the first, moving
+// the last vertex into the vacated slot so the index space stays dense.
+priv fn proof_weld(v: u64, removed: u64, kept: u64) -> u64 {
+    if v == removed { kept } else if v == 15 { removed } else { v }
+}
+
+@derive(Copy)
+priv struct VertexWeldModel {}
+
+impl verify.Model<u64, u64> for VertexWeldModel {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, s: u64, mut out: Vec<u64>) {
+        if s == 0 {
+            for pair in 1..65 { out.push(pair) }
+        }
+    }
+    fn step(_m: Self, _s: u64, pair: u64) -> Option<u64> { .Some(pair) }
+    fn check(_m: Self, s: u64, mut broken: Vec<verify.FailureId>) {
+        let mesh: Vec<Quad> = []
+        proof_cube(mut mesh, 0)
+        proof_cube(mut mesh, 8)
+        if s == 0 {
+            if !((try audit(16, mesh)) is .Ok(Topology { edges: 24, shells: 2, euler: 4 })) {
+                broken.push(verify.FailureId.invariant("weld", .Custom("disjoint_shells")))
+            }
+        } else {
+            let kept = (s - 1) / 8
+            let removed = 8 + (s - 1) % 8
+            for q in mut mesh {
+                q.a = proof_weld(q.a, removed, kept)
+                q.b = proof_weld(q.b, removed, kept)
+                q.c = proof_weld(q.c, removed, kept)
+                q.d = proof_weld(q.d, removed, kept)
+            }
+            let outcome = try audit(15, mesh)
+            let correct = if outcome is .Err(.SplitFan { vertex }) { vertex == kept } else { false }
+            if !correct {
+                broken.push(verify.FailureId.invariant("weld", .Custom("pinch_location")))
+            }
+        }
+        if !proof_twins(if s == 0 { 16 } else { 15 }, mesh) {
+            broken.push(verify.FailureId.invariant("weld", .Custom("twin_or_fan")))
+        }
+    }
+}
+
+impl verify.Named<u64> for VertexWeldModel {
+    fn action_name(_m: Self, pair: u64) -> str { "weld vertex pair $pair" }
+}
+
+test "every single vertex weld of two cubes splits the fan without breaking edge pairs" {
+    let model = verify.spec<VertexWeldModel, u64, u64>(VertexWeldModel {})
+    let proof = model.try_explore(.{ name: "cube-weld" }).verdict
+    proof.assert_proved()
+    assert proof is .Proved { stats: .Graph { states: 65, edges: 64, .. } }
+}

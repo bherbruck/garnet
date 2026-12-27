@@ -1,0 +1,100 @@
+namespace garnet
+
+// Three ordered picks with replacement on the twelve edges of an 8 x 10 x 12
+// box. Each pick is the edge midpoint, with radius 1, 2 or 3 by direction.
+// This finite proof covers all 12^3 selections. It makes no claim about
+// arbitrary coordinates, tolerance bands, curved supports or other radii.
+@derive(Copy)
+priv struct BlendSelections { priv swap_radii: bool }
+
+// Bit i denotes the high end of coordinate i. Each edge has two endpoints.
+// The oracle uses only vertex incidence, independently of the geometric
+// classifier that recovers the corner and local frame from the picks.
+priv fn blend_vertex(id: u64) -> XYZ {
+    .{x: 8.0*(id%2).to_f64(), y: 10.0*(id/2%2).to_f64(), z: 12.0*(id/4).to_f64()}
+}
+
+priv fn blend_selection_ok(code: u64, swap_radii: bool) -> bool {
+    let ids = [code/144, code/12%12, code%12]
+    let base: [u64;12] = [0,0,0, 2,1,1, 4,4,2, 6,5,3]
+    let stride: [u64;3] = [1,2,4]
+    let picks: Vec<XYZ> = []
+    let radii: Vec<f64> = []
+    let shared = 255u64
+    for edge in ids {
+        let lo = base[edge]
+        let hi = lo + stride[edge%3]
+        shared = shared & ((1u64 << lo) | (1u64 << hi))
+        picks.push(rx_scale(rx_add(blend_vertex(lo), blend_vertex(hi)), 0.5))
+        radii.push((edge%3+1).to_f64())
+    }
+    let distinct = ids[0]!=ids[1] && ids[0]!=ids[2] && ids[1]!=ids[2]
+    let stock = rect_box(rb_origin_frame(), blend_vertex(7)) ?? return false
+    if swap_radii && shared==128 && distinct {
+        let old = radii[0]
+        radii[0] = radii[1]
+        radii[1] = old
+    }
+    if !distinct || shared==0 {
+        return (try vc_corner(stock, picks, radii, 6.0)) is .Err(_)
+    }
+    let c = vc_corner(stock, picks, radii, 6.0) ?? return false
+    // There must be exactly one incident vertex. An inward traversal of
+    // the three full widths reaches its antipode, even on reflected frames.
+    for i in 0..8 {
+        if shared == (1u64 << i) {
+            if rx_len(rx_sub(c.f.origin, blend_vertex(i)))!=0.0 {return false}
+            if rx_len(rx_sub(rx_world(c.f,c.width), blend_vertex(7-i)))!=0.0 {return false}
+        }
+    }
+    if (shared & (shared-1))!=0 || c.extent!=6.0 || !(c.core>3.0 && c.core<6.0) {return false}
+    for axis in 0..3 {
+        let start = vc_size(c,axis,c.core)
+        let end = vc_size(c,axis,c.extent)
+        if start.radius!=c.core || end.radius!=(axis+1).to_f64() {return false}
+        if start.slope!=0.0 || end.slope!=0.0 {return false}
+    }
+    // The setback must exceed the largest radius and fit the shortest edge.
+    (try vc_corner(stock,picks,radii,3.0)) is .Err(_) &&
+    (try vc_corner(stock,picks,radii,8.0)) is .Ok(_) &&
+    (try vc_corner(stock,picks,radii,9.0)) is .Err(_)
+}
+
+impl verify.Named<u64> for BlendSelections {
+    fn action_name(_m: Self, edge: u64) -> str { "pick edge ${edge}" }
+}
+
+impl verify.Model<u64, u64> for BlendSelections {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, s: u64, mut out: Vec<u64>) {
+        if s<157 { for edge in 0..12 { out.push(edge) } }
+    }
+    fn step(_m: Self, s: u64, edge: u64) -> Option<u64> {
+        if s>=157 || edge>=12 {return .None}
+        .Some(12*s+1+edge)
+    }
+    fn check(m: Self, s: u64, mut broken: Vec<verify.FailureId>) {
+        if s>=157 && !blend_selection_ok(s-157,m.swap_radii) {
+            broken.push(verify.FailureId.invariant("corner", verify.FailureKind.Custom("edge incidence or trim mismatch")))
+        }
+    }
+}
+
+test "blend proof covers all ordered three-edge box selections" {
+    let model = BlendSelections {swap_radii: false}
+    let walk = verify.spec<BlendSelections,u64,u64>(model).try_explore(.{name: "corner selections"})
+    walk.verdict.assert_proved()
+    if walk.verdict is verify.Proof.Proved {stats: verify.ProofStats.Graph {states,edges,depth,..}} {
+        // 1 + 12 + 144 prefixes and 1728 terminal selections.
+        // Exactly 8 corners times 6 orders are admissible.
+        assert states==1885
+        assert edges==1884
+        assert depth==3
+    } else {assert false}
+}
+
+test "blend proof catches swapped trim radii at the far vertex" {
+    let model = BlendSelections {swap_radii: true}
+    let walk = verify.spec<BlendSelections,u64,u64>(model).try_explore(.{name: "swapped radii"})
+    walk.verdict.assert_violated()
+}

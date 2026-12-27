@@ -1,0 +1,66 @@
+namespace garnet
+
+// A right-handed local face frame. Roll changes the reference edge on
+// this face. Fold crosses that edge onto the neighboring face.
+@derive(Eq, Ord, Hash, Copy)
+priv struct StepAxes { priv u: u64, priv v: u64 }
+
+@derive(Eq, Ord, Hash, Copy)
+priv enum StepMove { Roll, Fold }
+
+@derive(Copy)
+priv struct StepWinding { priv reverse_one: bool }
+
+impl verify.Named<StepMove> for StepWinding {
+    fn action_name(_m: Self, a: StepMove) -> str {
+        match a { .Roll => "roll", .Fold => "fold" }
+    }
+}
+
+impl verify.Model<StepAxes, StepMove> for StepWinding {
+    fn init(_m: Self, mut out: Vec<StepAxes>) { out.push(.{u: 0, v: 1}) }
+    fn actions(_m: Self, _s: StepAxes, mut out: Vec<StepMove>) {
+        out.push(.Roll)
+        out.push(.Fold)
+    }
+    fn step(_m: Self, s: StepAxes, a: StepMove) -> Option<StepAxes> {
+        match a {
+            .Roll => .Some(.{u: s.v, v: (s.u + 3) % 6})
+            .Fold => .Some(.{u: s.u, v: step_normal(s.u, s.v)})
+        }
+    }
+    fn check(m: Self, s: StepAxes, mut broken: Vec<verify.FailureId>) {
+        if s.u >= 6 || s.v >= 6 || s.u % 3 == s.v % 3 {
+            broken.push(verify.FailureId.invariant("STEP", verify.FailureKind.Custom("invalid frame")))
+            return
+        }
+        let u = step_basis(s.u)
+        let v = step_basis(s.v)
+        let o = Point {x: 0, y: 0, z: 0}
+        let code = if m.reverse_one && s.u == 4 && s.v == 3 {
+            step_normal(s.v, s.u)
+        } else { step_normal(s.u, s.v) }
+        let n = step_basis(code)
+        if code >= 6 || step_direction(o, u) != s.u || step_direction(o, v) != s.v ||
+           n.x != u.y * v.z - u.z * v.y || n.y != u.z * v.x - u.x * v.z ||
+           n.z != u.x * v.y - u.y * v.x {
+            broken.push(verify.FailureId.invariant("STEP", verify.FailureKind.Custom("inverted normal")))
+        }
+    }
+}
+
+test "STEP proof covers every signed frame under rolls and folds" {
+    let model = StepWinding {reverse_one: false}
+    let walk = verify.spec<StepWinding, StepAxes, StepMove>(model).try_explore(.{name: "STEP winding"})
+    walk.verdict.assert_proved()
+    if walk.verdict is verify.Proof.Proved {stats: verify.ProofStats.Graph {states, edges, ..}} {
+        assert states == 24
+        assert edges == 48
+    } else { assert false }
+}
+
+test "STEP proof detects one reversed winding away from the initial face" {
+    let model = StepWinding {reverse_one: true}
+    let walk = verify.spec<StepWinding, StepAxes, StepMove>(model).try_explore(.{name: "inverted STEP winding"})
+    walk.verdict.assert_violated()
+}

@@ -1,0 +1,219 @@
+namespace garnet.spline
+
+// Insert copies of either interior knot, or extend both ends beyond
+// the active domain. Exterior knots put a zero-width interval just
+// inside each search bound. At full interior multiplicity, the two
+// neighboring polynomial pieces need not even agree at their seam.
+@derive(Copy, Eq, Hash)
+priv struct KnotState { degree: u64, first: u64, second: u64, extended: bool }
+
+@derive(Copy)
+priv enum KnotEdit { InsertFirst, InsertSecond, Extend }
+
+@derive(Copy)
+priv struct KnotModel {}
+
+priv fn knot_span_contract(s: KnotState) -> bool {
+    let p = s.degree
+    let knots: Vec<f64> = []
+    if s.extended { knots.push(-1.0) }
+    for _ in 0..=p { knots.push(0.0) }
+    for _ in 0..s.first { knots.push(1.0) }
+    for _ in 0..s.second { knots.push(2.0) }
+    for _ in 0..=p { knots.push(3.0) }
+    if s.extended { knots.push(4.0) }
+    let b = Basis.new(p, move knots) ?? return false
+    if b.domain().0 != 0.0 || b.domain().1 != 3.0 { return false }
+    if !((try span(b, -0.5)) is .Err(.OutsideDomain)) { return false }
+    if !((try span(b, 3.5)) is .Err(.OutsideDomain)) { return false }
+    let expected = if s.extended { p + 1 } else { p }
+    for i in 0..7 {
+        if i == 2 { expected += s.first }
+        if i == 4 { expected += s.second }
+        let t = i.to_f64() * 0.5
+        let k = span(b, t) ?? return false
+        // No search in the oracle. Each inserted knot shifts the
+        // correct interval once, starting exactly at that knot.
+        if k != expected || k < p || k >= b.control_count() { return false }
+        if !(b.knots[k] <= t && t <= b.knots[k+1] && b.knots[k] < b.knots[k+1]) {
+            return false
+        }
+    }
+    true
+}
+
+impl verify.Model<KnotState, KnotEdit> for KnotModel {
+    fn init(_m: Self, mut out: Vec<KnotState>) {
+        for p in 1..=16 { out.push(.{ degree: p, first: 0, second: 0, extended: false }) }
+    }
+
+    fn actions(_m: Self, s: KnotState, mut out: Vec<KnotEdit>) {
+        if s.first <= s.degree { out.push(.InsertFirst) }
+        if s.second <= s.degree { out.push(.InsertSecond) }
+        if !s.extended { out.push(.Extend) }
+    }
+
+    fn step(_m: Self, s: KnotState, a: KnotEdit) -> Option<KnotState> {
+        match a {
+            .InsertFirst => .Some(.{ first: s.first + 1, ..s })
+            .InsertSecond => .Some(.{ second: s.second + 1, ..s })
+            .Extend => .Some(.{ extended: true, ..s })
+        }
+    }
+
+    fn check(_m: Self, s: KnotState, mut broken: Vec<verify.FailureId>) {
+        if !knot_span_contract(s) {
+            broken.push(verify.FailureId.invariant("span", .Custom("wrong active interval")))
+        }
+    }
+}
+
+test "prove knot insertion preserves active span and one-sided limits" {
+    let model = verify.spec<KnotModel, KnotState, KnotEdit>(KnotModel {})
+    let graph = model.try_explore(.{ name: "knot insertion" })
+    graph.verdict.assert_proved()
+    // For n = degree + 2, each of two n-by-n grids has
+    // 2*n*(n-1) directed edges. Another n*n edges extend the grid.
+    assert graph.space.is_exhausted()
+    assert graph.space.states_len() == 4208
+    assert graph.space.generated_edges() == 9848
+}
+
+@derive(Copy)
+priv struct PatchModel {}
+
+// Low bits select the four heights. High bits select the four
+// independent positive weights. The Cartesian corners are fixed.
+priv fn patch_bit(mask: u64, i: u64) -> f64 { ((mask >> i) & 1).to_f64() }
+
+priv fn patch_contract(mask: u64) -> bool {
+    let u = Basis.new(1, [-1.0, -1.0, 1.0, 1.0]) ?? return false
+    let v = Basis.new(1, [1.0, 1.0, 5.0, 5.0]) ?? return false
+    let net: Vec<Control> = []
+    for i in 0..4 {
+        net.push(.{ x: (i % 2).to_f64(), y: (i / 2).to_f64(),
+                    z: patch_bit(mask, i), weight: 1.0 + patch_bit(mask, 4+i) })
+    }
+    let surface = Surface.new(move u, move v, net) ?? return false
+    for i in 0..5 {
+        for j in 0..5 {
+            let a = i.to_f64()
+            let b = j.to_f64()
+            let p = surface.at(-1.0 + 0.5*a, 1.0 + b) ?? return false
+            // Direct tensor Bernstein formula. Multiply through by
+            // 16 so all coefficients and sums are small integers.
+            // The native evaluation has exact dyadic intermediates.
+            // Only the final projective divisions may need rounding.
+            let q00 = (4.0-a)*(4.0-b)*net[0].weight
+            let q10 = a*(4.0-b)*net[1].weight
+            let q01 = (4.0-a)*b*net[2].weight
+            let q11 = a*b*net[3].weight
+            let total = q00 + q10 + q01 + q11
+            let h = q00*net[0].z + q10*net[1].z + q01*net[2].z + q11*net[3].z
+            if p.x != (q10 + q11)/total || p.y != (q01 + q11)/total || p.z != h/total {
+                return false
+            }
+        }
+    }
+    true
+}
+
+impl verify.Model<u64, u64> for PatchModel {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _s: u64, mut out: Vec<u64>) {
+        for i in 0..8 { out.push(i) }
+    }
+    fn step(_m: Self, s: u64, bit: u64) -> Option<u64> { .Some(s ^ (1u64 << bit)) }
+    fn check(_m: Self, mask: u64, mut broken: Vec<verify.FailureId>) {
+        if !patch_contract(mask) {
+            broken.push(verify.FailureId.invariant("Surface.at", .Custom("rational patch mismatch")))
+        }
+    }
+}
+
+test "prove rational bilinear evaluation under height and weight edits" {
+    let model = verify.spec<PatchModel, u64, u64>(PatchModel {})
+    let graph = model.try_explore(.{ name: "rational bilinear patch" })
+    graph.verdict.assert_proved()
+    assert graph.space.is_exhausted()
+    assert graph.space.states_len() == 256
+    assert graph.space.generated_edges() == 2048
+}
+
+// Refining a rational quadratic at its midpoint changes the local
+// controls and multiplicity. At multiplicity three there are two
+// independent spans. Refinement must still preserve their common point.
+@derive(Copy, Eq, Hash)
+priv struct Refinement { mask: u64, copies: u64 }
+
+@derive(Copy)
+priv struct RefinementModel {}
+
+priv fn refine_half(a: Control, b: Control) -> Control {
+    let sum = a.weight + b.weight
+    .{ x: (a.x*a.weight + b.x*b.weight)/sum,
+       y: (a.y*a.weight + b.y*b.weight)/sum, weight: sum*0.5 }
+}
+
+priv fn refinement_contract(s: Refinement) -> bool {
+    let original: Vec<Control> = []
+    for i in 0..3 {
+        original.push(.{ x: i.to_f64(), y: patch_bit(s.mask, i),
+                         weight: 1.0 + patch_bit(s.mask, i+3) })
+    }
+    let knots: Vec<f64> = [0.0, 0.0, 0.0]
+    for _ in 0..s.copies { knots.push(1.0) }
+    for _ in 0..3 { knots.push(2.0) }
+    let basis = Basis.new(2, move knots) ?? return false
+    let points: Vec<Control> = [original[0]]
+    if s.copies == 0 {
+        points.push(original[1])
+    } else {
+        let a = refine_half(original[0], original[1])
+        let b = refine_half(original[1], original[2])
+        points.push(a)
+        for _ in 1..s.copies { points.push(refine_half(a, b)) }
+        points.push(b)
+    }
+    points.push(original[2])
+    let curve = Curve.new(move basis, points) ?? return false
+    for i in 0..9 {
+        let a = i.to_f64()
+        let b = 8.0 - a
+        let p = curve.at(a * 0.25) ?? return false
+        // The reference uses only the original three controls.
+        let u = b*b*original[0].weight
+        let v = 2.0*a*b*original[1].weight
+        let w = a*a*original[2].weight
+        let x = (v + 2.0*w)/(u+v+w)
+        let y = (u*original[0].y + v*original[1].y + w*original[2].y)/(u+v+w)
+        if !(std.f64.abs(p.x-x) <= 1e-15 && std.f64.abs(p.y-y) <= 1e-15) { return false }
+    }
+    true
+}
+
+impl verify.Model<Refinement, u64> for RefinementModel {
+    fn init(_m: Self, mut out: Vec<Refinement>) { out.push(.{ mask: 0, copies: 0 }) }
+    fn actions(_m: Self, s: Refinement, mut out: Vec<u64>) {
+        for i in 0..6 { out.push(i) }
+        if s.copies < 3 { out.push(6) }
+    }
+    fn step(_m: Self, s: Refinement, action: u64) -> Option<Refinement> {
+        if action == 6 { return .Some(.{ copies: s.copies+1, ..s }) }
+        .Some(.{ mask: s.mask ^ (1u64 << action), ..s })
+    }
+    fn check(_m: Self, s: Refinement, mut broken: Vec<verify.FailureId>) {
+        if !refinement_contract(s) {
+            broken.push(verify.FailureId.invariant("Curve.at", .Custom("refinement changed curve")))
+        }
+    }
+}
+
+test "prove rational quadratic midpoint refinement preserves the sampled curve" {
+    let model = verify.spec<RefinementModel, Refinement, u64>(RefinementModel {})
+    let graph = model.try_explore(.{ name: "midpoint refinement" })
+    graph.verdict.assert_proved()
+    assert graph.space.is_exhausted()
+    assert graph.space.states_len() == 256
+    assert graph.space.generated_edges() == 1728
+}

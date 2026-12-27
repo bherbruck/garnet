@@ -26,3 +26,9 @@ https://creativecommons.org/licenses/by/4.0/
 
 The Blood compiler, Open Cascade and third-party benchmark executables
 are external dependencies. They are not distributed in this source tree.
+
+Additional dataset studies
+The scripts under tools/datasets use CADEvolve by kulibinai and
+Zero-To-CAD-100k by ADSKAILab. Both dataset cards specify Apache-2.0.
+The samples are downloaded separately. See docs/dataset-checks.md
+for source revisions, attribution, scope and reproduction steps.

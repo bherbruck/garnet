@@ -1,0 +1,93 @@
+{
+  "dataset": "ADSKAILab/Zero-To-CAD-100k",
+  "executable_sha256": "bb64c2beee42683a453612ee24238ecbdd2e838de422a64e27229f81b9900cd5",
+  "groups": {
+    "BREP_WITH_VOIDS": {
+      "files": 11,
+      "inspect": {
+        "STEP # - Expected exactly two opposite uses": 1,
+        "ok": 10
+      },
+      "inspected_counts": {
+        "face_mismatch": 0,
+        "faces": 317,
+        "solid_mismatch": 0,
+        "solids": 10
+      },
+      "reread": {},
+      "source_faces": 330,
+      "transfer": {
+        "STEP # - Orthogonal transfer requires one ordinary closed solid": 11
+      }
+    },
+    "MANIFOLD_SOLID_BREP": {
+      "files": 125,
+      "inspect": {
+        "STEP # - Disconnected vertex fan": 3,
+        "STEP # - Expected exactly two opposite uses": 6,
+        "ok": 116
+      },
+      "inspected_counts": {
+        "face_mismatch": 0,
+        "faces": 5149,
+        "solid_mismatch": 0,
+        "solids": 116
+      },
+      "reread": {},
+      "source_faces": 5415,
+      "transfer": {
+        "STEP # - Disconnected vertex fan": 3,
+        "STEP # - Expected exactly two opposite uses": 6,
+        "STEP # - coordinate off micrometre grid (tolerance 0.0001 um)": 31,
+        "STEP # - expected LINE with 2 references, found SURFACE_CURVE": 71,
+        "STEP # - expected PLANE with 1 references, found CONICAL_SURFACE": 1,
+        "STEP # - expected PLANE with 1 references, found CYLINDRICAL_SURFACE": 13
+      }
+    },
+    "SHELL_BASED_SURFACE_MODEL": {
+      "files": 2,
+      "inspect": {
+        "STEP # - No MANIFOLD_SOLID_BREP": 2
+      },
+      "inspected_counts": {},
+      "reread": {},
+      "source_faces": 44,
+      "transfer": {
+        "STEP # - No MANIFOLD_SOLID_BREP": 2
+      }
+    },
+    "all": {
+      "files": 138,
+      "inspect": {
+        "STEP # - Disconnected vertex fan": 3,
+        "STEP # - Expected exactly two opposite uses": 7,
+        "STEP # - No MANIFOLD_SOLID_BREP": 2,
+        "ok": 126
+      },
+      "inspected_counts": {
+        "face_mismatch": 0,
+        "faces": 5466,
+        "solid_mismatch": 0,
+        "solids": 126
+      },
+      "reread": {},
+      "source_faces": 5789,
+      "transfer": {
+        "STEP # - Disconnected vertex fan": 3,
+        "STEP # - Expected exactly two opposite uses": 6,
+        "STEP # - No MANIFOLD_SOLID_BREP": 2,
+        "STEP # - Orthogonal transfer requires one ordinary closed solid": 11,
+        "STEP # - coordinate off micrometre grid (tolerance 0.0001 um)": 31,
+        "STEP # - expected LINE with 2 references, found SURFACE_CURVE": 71,
+        "STEP # - expected PLANE with 1 references, found CONICAL_SURFACE": 1,
+        "STEP # - expected PLANE with 1 references, found CYLINDRICAL_SURFACE": 13
+      }
+    }
+  },
+  "license": "Apache-2.0",
+  "manifest_sha256": "b912b994f03a81c8e9758751661b51e75a02ecff02ef72454f2094429f6d1b07",
+  "revision": "48bcf0a8c6fbfb47a27f5662007c24dff8d754ae",
+  "shard": "data/test/89_93ae18509d914a69bf2646431db2c6ab_000023_000000-0.parquet",
+  "shard_sha256": "b75585a2cf29b02b67f026df84952531777695c608c058de1ff3aca526cbbd40",
+  "split": "test"
+}

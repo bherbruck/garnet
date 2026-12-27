@@ -1,0 +1,52 @@
+{
+  "sample_sha256": "0afe8c6f7b91c9c2fab835dbe090fa9ea1b3f87ae2f058c29294527995e4a2c7",
+  "passed": 9,
+  "selected": 9,
+  "cases": [
+    {
+      "row": 7,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 147,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 148,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 162,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 165,
+      "loops": 1,
+      "failures": []
+    },
+    {
+      "row": 184,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 185,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 238,
+      "loops": 2,
+      "failures": []
+    },
+    {
+      "row": 254,
+      "loops": 2,
+      "failures": []
+    }
+  ]
+}

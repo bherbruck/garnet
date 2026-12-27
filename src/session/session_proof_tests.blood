@@ -1,0 +1,152 @@
+namespace garnet
+
+// A finite editor: vary the stock, scrub across the history (including one
+// invalid position), and damage or repair one reference or operation.
+@derive(Eq, Ord, Hash, Copy)
+priv struct EditState {
+    priv stop: u64,
+    priv wide: bool,
+    priv fault: u8,
+}
+
+@derive(Copy)
+priv struct EditModel {}
+
+priv fn history_agrees(s: EditState) -> bool {
+    let length = if s.wide { 40.0 } else { 24.0 }
+    let h = garnet.field.History { stop:s.stop, features:[
+        .{id:"stock", op:"base", length, width:20.0, height:16.0},
+        .{id:"edge", op:"finish", kind:"chamfer", anchor:"stock", chamfer:4.0},
+        .{id:"pin", op:"join", profile:"stock", profile_scale:0.25,
+          anchor:"stock", face:"chamfer", height:6.0}
+    ] }
+    match s.fault {
+        1 => { h.features[0].op = "join" }
+        2 => { h.features[1].anchor = "pin" }
+        3 => { h.features[1].id = "stock" }
+        4 => { h.features[2].profile = "edge" }
+        5 => { h.features[2].anchor = "pin" }
+        6 => { h.features[2].op = "base" }
+        _ => {}
+    }
+    // A bad edit matters exactly when its feature enters the prefix.
+    let n = if s.stop == 0 { 3u64 } else { s.stop }
+    let bad = n > 3 || s.fault == 1 || (n >= 2 && (s.fault == 2 || s.fault == 3)) ||
+        (n == 3 && s.fault >= 4)
+    let .Ok(p) = try garnet.field.resolve(h) else { return bad }
+    if bad || p.features.len() != (if n == 3 { 2u64 } else { 1u64 }) { return false }
+    if p.features[0].id != "stock" || p.features[0].length != length { return false }
+    if p.features[0].chamfer != (if n >= 2 { 4.0 } else { 0.0 }) { return false }
+    if n != 3 { return true }
+    let pin = p.features[1]
+    pin.id == "pin" && pin.length == length/4.0 && pin.width == 5.0 &&
+        pin.center.x == length/2.0-2.0 && pin.center.z == 6.0
+}
+
+impl verify.Model<EditState, u8> for EditModel {
+    fn init(_m: Self, mut out: Vec<EditState>) {
+        out.push(.{stop:0,wide:false,fault:0})
+    }
+    fn actions(_m: Self, _s: EditState, mut out: Vec<u8>) {
+        for i:u8 in 0..3 { out.push(i) }
+    }
+    fn step(_m: Self, s: EditState, a: u8) -> Option<EditState> {
+        match a {
+            0 => .Some(EditState {stop:(s.stop+1)%5, ..s}),
+            1 => .Some(EditState {wide:!s.wide, ..s}),
+            2 => .Some(EditState {fault:(s.fault+1)%7, ..s}),
+            _ => .None,
+        }
+    }
+    fn check(_m: Self, s: EditState, mut broken: Vec<verify.FailureId>) {
+        if !history_agrees(s) {
+            broken.push(verify.FailureId.invariant("resolve", verify.FailureKind.Custom("prefix or dependency")))
+        }
+    }
+}
+
+test "editor proof checks every rollback prefix and linked profile after edits" {
+    let run = verify.spec<EditModel, EditState, u8>(EditModel {}).try_explore(.{name:"history"})
+    run.verdict.assert_proved()
+    assert run.space.states_len() == 70
+    assert run.space.generated_edges() == 210
+}
+
+// Total allocations never decrease. Reset retires all handles even if the
+// client immediately allocates another solid. Exhaust all interleavings up
+// to four allocations, with any number of resets and mode changes.
+@derive(Eq, Ord, Hash, Copy)
+priv struct HandleState {
+    priv issued: u64,
+    priv retired: u64,
+    priv enabled: bool,
+    priv broken: bool = false,
+}
+
+@derive(Copy)
+priv struct HandleModel {}
+
+priv fn session_agrees(s: HandleState, a: u8, next: HandleState) -> bool fails { RectError } {
+    let session = WireSession { base:s.retired+1, constructive:s.enabled }
+    for i in s.retired..s.issued {
+        let ball = round_make("sphere",bench_frame(),(i+1).to_f64(),0.0)?
+        let id = wire_store(mut session, .Round(move ball))
+        if id != std.json.encode(i+1) { return false }
+    }
+    if a == 0 {
+        let ball = round_make("sphere",bench_frame(),next.issued.to_f64(),0.0)?
+        let id = wire_store(mut session, .Round(move ball))
+        if id != std.json.encode(next.issued) { return false }
+    } else {
+        let cmd = if a == 1 { "reset" } else { "enable_constructive" }
+        let answer = wire_answer(mut session, .{cmd}, "")?
+        if answer != "null" { return false }
+    }
+    if session.constructive != next.enabled || session.base != next.retired+1 ||
+        session.bodies.len() != next.issued-next.retired || session.links.len() != session.bodies.len() {
+        return false
+    }
+    for id in 0..(next.issued+2) {
+        let live = id > next.retired && id <= next.issued
+        if live {
+            let .Round(ball) = wire_handle(session,id)? else { return false }
+            if ball.r != id.to_f64() { return false }
+        } else {
+            if (try wire_handle(session,id)) is .Ok { return false }
+        }
+    }
+    true
+}
+
+impl verify.Model<HandleState, u8> for HandleModel {
+    fn init(_m: Self, mut out: Vec<HandleState>) {
+        out.push(.{issued:0,retired:0,enabled:false})
+    }
+    fn actions(_m: Self, s: HandleState, mut out: Vec<u8>) {
+        if s.issued < 4 { out.push(0) }
+        out.push(1)
+        out.push(2)
+    }
+    fn step(_m: Self, s: HandleState, a: u8) -> Option<HandleState> {
+        let next = match a {
+            0 => HandleState {issued:s.issued+1, ..s},
+            1 => HandleState {retired:s.issued, enabled:false, ..s},
+            2 => HandleState {enabled:true, ..s},
+            _ => return .None,
+        }
+        let ok = (try session_agrees(s,a,next)) is .Ok(true)
+        .Some(HandleState {broken:!ok, ..next})
+    }
+    fn check(_m: Self, s: HandleState, mut broken: Vec<verify.FailureId>) {
+        if s.broken {
+            broken.push(verify.FailureId.invariant("session", verify.FailureKind.Custom("handle lifetime")))
+        }
+    }
+}
+
+test "session proof retires stale handles and disables constructive mode on reset" {
+    let run = verify.spec<HandleModel, HandleState, u8>(HandleModel {}).try_explore(.{name:"handles"})
+    run.verdict.assert_proved()
+    assert run.space.states_len() == 30
+    assert run.space.generated_edges() == 80
+}

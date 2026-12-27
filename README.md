@@ -14,8 +14,9 @@ Use Linux x86-64 or WSL, [Blood 0.0.24](https://github.com/anomalyco/blood/relea
 
 ~~~sh
 mkdir -p bin
-blood check
-blood test --release
+blood pkg fetch
+blood check --frozen
+blood test --release --frozen
 blood build -o bin/garnet-linux-x86_64
 ./bin/garnet-linux-x86_64 examples/bracket.csg bracket.step
 ~~~
@@ -35,6 +36,12 @@ Open [the garnet](http://127.0.0.1:8743/gallery#examples/garnet), [the S profile
 ## Source layout
 
 [package.blood](package.blood) declares the package. The [entry point](src/main.blood) dispatches to the [modeling session](src/conformance/), [STEP exchange](src/exchange/), [profile tools](src/profiles/) and [benchmark implementations](src/bench/). The [source guide](src/README.md) maps the other subsystems.
+
+## Verification
+
+All 208 tests passed locally with Blood 0.0.24. [Fourteen finite models](docs/proofs.md) check 8,828 reachable states and 26,953 transitions across topology, Boolean operations, box blends, STEP frames, geometric predicates, editing and splines. Two negative controls require the verifier to find a defect. See the [inventory and open areas](docs/verification-inventory.md).
+
+[CADEvolve and Zero-To-CAD](docs/dataset-checks.md) exposed a STEP import gap. Garnet read topology for 126 of 136 solid files in one shard. None transferred to editable solids.
 
 ## Local benchmark results
 

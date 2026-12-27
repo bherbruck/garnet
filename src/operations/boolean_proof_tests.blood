@@ -1,0 +1,219 @@
+namespace garnet
+
+// A five-slab algebra. Bit i denotes the open slab [level[i],level[i+1])
+// crossed with a 3 by 7 rectangle. Unequal widths and a displaced origin
+// distinguish occupancy, measure, and index order. Every subset is reachable
+// from empty by unions, including three separate components.
+@derive(Copy)
+priv struct SlabProof {}
+@derive(Copy)
+priv struct SlabEdit { op: Op, low: u64, high: u64 }
+
+priv fn bp_level(i: u64) -> i64 {
+    let levels = [-8i64, -7, -5, -2, 2, 7]
+    levels[i]
+}
+
+priv fn bp_prism(a: u64, b: u64) -> Instruction {
+    .Block { lo: .{x:bp_level(a), y:-2, z:1}, hi: .{x:bp_level(b), y:1, z:8} }
+}
+
+priv fn bp_canonical(mask: u64) -> Vec<Instruction> {
+    // This empty seed also gives the empty state a nonempty program.
+    let program: Vec<Instruction> = [bp_prism(0,5),bp_prism(0,5),.Combine(.Cut)]
+    for i in 0..5 {
+        if mask & (1u64 << i) != 0 {
+            program.push(bp_prism(i,i+1))
+            program.push(.Combine(.Union))
+        }
+    }
+    move program
+}
+
+priv fn bp_width(mask: u64) -> i64 {
+    let w = 0i64
+    for i in 0..5 {
+        if mask & (1u64 << i) != 0 { w += bp_level(i+1)-bp_level(i) }
+    }
+    w
+}
+
+priv fn bp_transition(mask: u64, edit: SlabEdit) -> u64 {
+    // Independent bitset semantics for a single edit.
+    let rhs = (1u64 << edit.high) - (1u64 << edit.low)
+    let want = match edit.op {
+        .Union => mask | rhs
+        .Common => mask & rhs
+        .Cut => mask & ~rhs
+        .Xor => mask ^ rhs
+    }
+    let code = bp_canonical(mask)
+    code.push(bp_prism(edit.low,edit.high))
+    code.push(.Combine(edit.op))
+    let g = partition(code) ?? return 32
+    if g.volume != 21*bp_width(want) || g.ny != 1 || g.nz != 1 { return 33 }
+    // A compressed grid cell can span several reference intervals.
+    // Locate each one by its doubled midpoint, independently of inside().
+    let got = 0u64
+    for i in 0..5 {
+        let p = bp_level(i)+bp_level(i+1)
+        for j in 0..g.nx {
+            if g.filled[j] && 2*g.xs[j] < p && p < 2*g.xs[j+1] { got |= 1u64 << i }
+        }
+        let left = (mask & (1u64 << i)) != 0
+        let right = (rhs & (1u64 << i)) != 0
+        let answer = (want & (1u64 << i)) != 0
+        if edit.op != .Xor && (hx_truth(edit.op,left,right) != answer ||
+            dp_use(edit.op,false,left,right) != answer || dp_use(edit.op,true,right,left) != answer) { return 34 }
+    }
+    if got != want { return 35 }
+    got
+}
+
+impl verify.Model<u64, SlabEdit> for SlabProof {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _s: u64, mut out: Vec<SlabEdit>) {
+        for op in [Op.Union, Op.Common, Op.Cut, Op.Xor] {
+            for low in 0..5 {
+                for high in low+1..6 { out.push(.{op,low,high}) }
+            }
+        }
+    }
+    fn step(_m: Self, s: u64, a: SlabEdit) -> Option<u64> {
+        .Some(bp_transition(s,a))
+    }
+    fn check(_m: Self, s: u64, mut broken: Vec<verify.FailureId>) {
+        if s >= 32 {
+            let reason = match s {
+                32 => "rejected valid program"
+                33 => "cell measure"
+                34 => "helical or tiled occupancy"
+                _ => "interval membership"
+            }
+            broken.push(verify.FailureId.invariant("slab edit", .Custom(reason)))
+            return
+        }
+        let runs = 0u64
+        for i in 0..5 {
+            if (s & (1u64 << i)) != 0 && (i == 0 || (s & (1u64 << (i-1))) == 0) { runs += 1 }
+        }
+        let width = bp_width(s)
+        let result: Option<Solid> = try build(bp_canonical(s))
+        let valid = if result is .Some(body) {
+            body.measures().volume_um3 == 21*width &&
+            body.measures().area_um2 == 20*width + 42*runs.to_i64() &&
+            body.topology().shells == runs && body.topology().euler == 2*runs.to_i64()
+        } else { false }
+        if !valid { broken.push(verify.FailureId.invariant("slab boundary", .Custom("run measures or components"))) }
+    }
+}
+
+@timeout(ms: 120000)
+test "CSG proof checks all slab histories against bitset semantics" {
+    let found = verify.spec<SlabProof,u64,SlabEdit>(SlabProof{}).try_explore(.{name:"slab CSG"})
+    found.verdict.assert_proved()
+    assert found.space.is_exhausted()
+    assert found.space.states_len() == 32
+    assert found.space.generated_edges() == 32*15*4
+}
+
+@derive(Copy)
+priv struct ContactProof {}
+
+// Translate the second 2 x 2 x 2 cube over [-3,3]^3. Magnitudes
+// 0,1,2,3 give equal intervals, proper overlap, touch, or separation.
+// Opposite directions remain distinct so a low/high bias cannot hide.
+priv fn bp_offset(state: u64) -> Point {
+    .{x:(state%7).to_i64()-3, y:((state/7)%7).to_i64()-3, z:(state/49).to_i64()-3}
+}
+
+priv fn bp_contact(p: Point, op: Op) -> bool {
+    let program: Vec<Instruction> = [
+        .Block {lo:.{x:0,y:0,z:0},hi:.{x:2,y:2,z:2}},
+        .Block {lo:p,hi:.{x:p.x+2,y:p.y+2,z:p.z+2}},
+        .Combine(op)
+    ]
+    let g = partition(program) ?? return false
+    let boundary = extract(g) ?? return false
+    let m = measure(boundary.vertices,boundary.faces) ?? return false
+
+    // Inclusion-exclusion for volume. A directional overlap of zero
+    // removes both shared faces of a union, but cannot produce a solid
+    // intersection. A strictly negative overlap preserves both faces.
+    let a = 2-distance(p.x)
+    let b = 2-distance(p.y)
+    let c = 2-distance(p.z)
+    let gap = a<0 || b<0 || c<0
+    let v = if gap {0i64} else {a*b*c}
+    let skin = if gap {0i64} else {2*(a*b+b*c+c*a)}
+    let volume = match op {
+        .Union => 16-v
+        .Common => v
+        .Cut => 8-v
+        .Xor => 16-2*v
+    }
+    if g.volume != volume || m.volume_um3 != volume { return false }
+
+    // In a proper overlap, each displaced support lost to a cut
+    // contributes an equal area on the new wall. Only paired coincident
+    // supports cost area. XOR removes those patches on both operands.
+    let paired = 0i64
+    if a==2 { paired += 2*b*c }
+    if b==2 { paired += 2*c*a }
+    if c==2 { paired += 2*a*b }
+    let area = match op {
+        .Union => 48-skin
+        .Common => if v==0 {0} else {skin}
+        .Cut => if v==0 {24} else {24-paired}
+        .Xor => if v==0 {48-skin} else {48-2*paired}
+    }
+    if m.area_um2 != area { return false }
+
+    let t = try audit(boundary.vertices.len(),boundary.faces)
+    let touching = 0u64
+    let shifted = 0u64
+    for span in [a,b,c] {
+        if span==0 { touching += 1 }
+        if span!=2 { shifted += 1 }
+    }
+    if !gap && (op==.Union || op==.Xor) {
+        if touching==3 { return t is .Err(.SplitFan {..}) }
+        // A crossing of two boundaries leaves opposite quadrants
+        // after exclusive-or, the same bad edge as a line contact.
+        if touching==2 || (op==.Xor && v>0 && shifted>=2) {
+            return t is .Err(.DuplicateDirection {..})
+        }
+    }
+    let .Ok(topology) = t else { return false }
+    let separate = (gap && (op==.Union || op==.Xor)) || (op==.Xor && v>0)
+    let count = if volume==0 {0u64} else if separate {2u64} else {1u64}
+    topology.shells==count && topology.euler==2*count.to_i64()
+}
+
+impl verify.Model<u64, u64> for ContactProof {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _s: u64, mut out: Vec<u64>) {
+        for stride in [1u64,7,49] { out.push(stride) }
+    }
+    fn step(_m: Self, s: u64, stride: u64) -> Option<u64> {
+        // Move to the next translation independently along this axis.
+        .Some(if (s/stride)%7==6 { s-6*stride } else { s+stride })
+    }
+    fn check(_m: Self, s: u64, mut broken: Vec<verify.FailureId>) {
+        let p = bp_offset(s)
+        for op in [Op.Union,Op.Common,Op.Cut,Op.Xor] {
+            if !bp_contact(p,op) {
+                broken.push(verify.FailureId.invariant("cube contact",.Custom("$op at $p")))
+            }
+        }
+    }
+}
+
+@timeout(ms: 120000)
+test "CSG proof distinguishes coincident faces, edge welds and vertex pinches" {
+    let found = verify.spec<ContactProof,u64,u64>(ContactProof{}).try_explore(.{name:"regularized contact"})
+    found.verdict.assert_proved()
+    assert found.space.is_exhausted()
+    assert found.space.states_len()==343
+    assert found.space.generated_edges()==343*3
+}

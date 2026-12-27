@@ -12,6 +12,8 @@ Garnet 0.3.0 at [4a28d52](https://github.com/bherbruck/garnet/tree/4a28d523ad9b3
 
 [Timing comparisons and Boolean chain discrepancies](speed.md)
 
+[Current finite proofs](proofs.md) · [CADEvolve and Zero-To-CAD](dataset-checks.md)
+
 ## What passed
 
 The native executable passed **688 of 688 settled BRep Bench models**, with 17 of the 17 unsettled constructions built. The latter have no upstream reference measurements. The two Springcraft runs each passed every case, including expected refusals.
@@ -60,7 +62,7 @@ The [pipe cross audit](verify-pipe.json) tests both open passages and samples th
 
 ## Regression checks
 
-[Case comparisons](upgrade.json) cover earlier releases and recent engineering builds. No baseline pass was lost and no previous 10⁻⁷ mm pass slipped to a lower tier. All [192 Blood tests](regression.json) and [64 ordered profile pairs](matrix.md) passed. The [512 seeded invocations](checks/seeded-latest.csv) reproduced the [earlier plans and meshes](checks/seeded.csv) byte for byte. [36 section comparisons](sections-check.json) agreed to within 9 × 10⁻¹⁵ mm². The Open Cascade companion independently validated [74 STEP exports](feature-step-audit.json) and [13 contour re-extrusions](recheck-pluck.json). No companion passes contribute to the native score.
+[Case comparisons](upgrade.json) cover earlier releases and recent engineering builds. No baseline pass was lost and no previous 10⁻⁷ mm pass slipped to a lower tier. All [192 tests in the earlier Blood regression run](regression.json) and [64 ordered profile pairs](matrix.md) passed. The [512 seeded invocations](checks/seeded-latest.csv) reproduced the [earlier plans and meshes](checks/seeded.csv) byte for byte. [36 section comparisons](sections-check.json) agreed to within 9 × 10⁻¹⁵ mm². The Open Cascade companion independently validated [74 STEP exports](feature-step-audit.json) and [13 contour re-extrusions](recheck-pluck.json). No companion passes contribute to the native score.
 
 The new binary also replayed [all 4,809 programs from the previous catalog](previous-replays.json) without changing those inputs. The [comparison](history-comparison.json) tracks new programs and changes in the upstream operation traces. Each replay checks intermediate solids and reads their area and volume. The [rounded S](feature-history.md#rounded-s) adds an independent calculation of the rim fillet on three parameter sets. A [tumbling cube readback](native-sweeps.md#tumbling-cube-readback) revealed a reader discrepancy of about 2.4 parts per million despite passing the benchmark.
 
